@@ -127,6 +127,10 @@ def test_scenes_are_versioned_concurrent_safe_and_reference_assets(visual_client
     assert scene['revision'] == 1 and [item['title'] for item in scene['items']] == ['Testovaci obrazek', 'Druhy']
     edited = {'name': 'Upravená scéna', 'items': list(reversed(payload['items'])), 'expected_revision': 1}
     assert client.put(f"/api/v1/visual/scenes/{scene['id']}", json=edited).json()['revision'] == 2
+    current = client.get(f"/api/v1/visual/scenes/{scene['id']}")
+    assert current.status_code == 200 and current.headers['cache-control'] == 'no-store'
+    assert current.json()['revision'] == 2 and current.json()['items'][0]['asset_id'] == second['id']
+    assert client.get('/api/v1/visual/scenes/not-a-scene').status_code == 404
     assert client.put(f"/api/v1/visual/scenes/{scene['id']}", json=edited).status_code == 409
     assert [row['sequence'] for row in client.get(f"/api/v1/visual/scenes/{scene['id']}/history").json()] == [2, 1]
     assert client.post('/api/v1/visual/scenes', json={'name': 'X', 'items': [{'asset_id': '00000000-0000-0000-0000-000000000000'}]}).status_code == 409

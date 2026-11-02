@@ -128,7 +128,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   }
 
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ImagePlus size={20} aria-hidden /><h2>Obrázky, videa a návrhy scén</h2></div></div>
-    <div className="article-content"><p>Místní knihovna a náhled jsou experimentální. Přidání do OBS, další vrstvy a přechody se připravují. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
+    <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Automatické přidání do OBS, další vrstvy a přechody se připravují; použití výstupu v OBS dosud nebylo ověřeno. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
       <p>PNG, JPEG, WebP, MP4 a WebM do 1 GiB. Prohlížeč nemusí podporovat všechny kodeky; video se v náhledu přehrává bez zvuku. Při chybě souboru se zobrazí náhradní obrazovka.</p>
       {error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}{busy && <p role="status">Pracuji s médii…</p>}
     </div>
@@ -152,6 +152,10 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
         <div className="feed-actions"><button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)}>Posunout výše</button><button type="button" disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>Posunout níže</button><button type="button" disabled={busy} onClick={() => { setPreview(false); setItems(current => current.filter((_, position) => position !== index)) }}>Odebrat ze scény</button></div>
       </li>)}</ol>}
       <p>Změny včetně odebrání se uloží jako nová verze scény; původní soubor zůstane v knihovně. Přechod je zatím jednoduchý střih.</p>
+      {selected && <div><h3>Obrazový výstup uložené scény</h3><p>Adresa zobrazuje poslední uloženou verzi bez ovládacích prvků. Neuložené změny neuvidíte; video je ztlumené. Výstup vyžaduje běžící místní aplikaci a není zatím ověřený v OBS.</p>
+        <label htmlFor="visual-output-url">Místní adresa výstupu</label><input id="visual-output-url" readOnly value={`${window.location.origin}/?newsrs_visual_scene=${encodeURIComponent(selected.id)}`} onFocus={event => event.currentTarget.select()} />
+        <a href={`/?newsrs_visual_scene=${encodeURIComponent(selected.id)}`} target="_blank" rel="noopener noreferrer">Otevřít obrazový výstup</a>
+      </div>}
       <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy}>Uložit scénu</button><button type="button" className="subtle-button enabled-button" disabled={busy || !items.length || preview || items.some(item => !Number.isInteger(item.duration_seconds) || item.duration_seconds < 2 || item.duration_seconds > 600)} onClick={() => setPreview(true)}>Spustit místní náhled</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie scény</button>}</div>
       {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí.</p></div>}
       {preview && <Slideshow items={items} onStop={() => setPreview(false)} />}

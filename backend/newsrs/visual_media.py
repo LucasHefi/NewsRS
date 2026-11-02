@@ -10,7 +10,7 @@ from typing import Literal
 from urllib.parse import unquote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
@@ -325,6 +325,13 @@ def create_scene(data: SceneInput, session: Session = Depends(session_for_reques
     session.execute(text('INSERT INTO visual_scenes (id,current_revision,created_at,updated_at) VALUES (:id,1,:now,:now)'), {'id': scene_id, 'now': now})
     _record_scene(session, scene_id, 1, data, now)
     result = _scene(session, scene_id); session.commit(); return result
+
+
+@router.get('/scenes/{scene_id}')
+def read_scene(scene_id: str, response: Response, session: Session = Depends(session_for_request)):
+    session.execute(text('BEGIN'))
+    response.headers['Cache-Control'] = 'no-store'
+    return _scene(session, scene_id)
 
 
 @router.put('/scenes/{scene_id}')

@@ -7,6 +7,7 @@ import { MusicPanel } from './MusicPanel'
 import { PlaylistPanel } from './PlaylistPanel'
 import { StreamPanel } from './StreamPanel'
 import { useObsMonitor } from './ObsStatus'
+import { SceneOutput } from './SceneOutput'
 import { HardwareStatus } from './HardwareStatus'
 import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
@@ -385,4 +386,5 @@ function App() {
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const outputIds = new URLSearchParams(window.location.search).getAll('newsrs_visual_scene')
+createRoot(document.getElementById('root')!).render(outputIds.length ? <SceneOutput id={outputIds.length === 1 ? outputIds[0] : ''} /> : <App />)

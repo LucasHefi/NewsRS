@@ -13,3 +13,11 @@ Nešifrovaná záloha nyní zahrnuje evidovaná média a obnovuje je spolu s his
 Úplná místní backendová sada: 173 úspěšných testů; sestavení rozhraní úspěšné. Testy zahrnují import, neplatné typy, nedostatek místa, příliš pomalý import, limit souběžných importů, načítání části souboru, chybějící či změněná média, historii a konflikt verzí scén, zálohu, obnovu i starší schémata.
 
 V prohlížeči s oddělenými zkušebními daty se dekódoval platný testovací PNG, přehrálo ztlumené ukázkové MP4, při odebrání souboru se zobrazila náhradní obrazovka a upravená scéna se uložila jako nová verze. Média byla předem vložena testovacím klientem, nikoli prostřednictvím výběru souboru v prohlížeči. Skutečné OBS ani vysílací služba se při těchto zkouškách nespouštěly.
+
+## Samostatný obrazový výstup
+
+U uložené scény je v editoru místní adresa bez ovládacích prvků. Stránka zobrazuje poslední uloženou verzi scény, obrázky a ztlumená videa střídá podle zadaných délek s jednoduchým střihem, podporuje fit/fill a jeden text. Scénu kontroluje přibližně pět sekund po dokončení předchozího načtení; nová uložená verze začne od první položky. Při chybě scény či média zobrazí tmavou náhradní obrazovku, při obnovení dostupnosti se znovu pokusí zobrazit obsah. Již načtené médium může zůstat viditelné do dalšího průchodu; pro další průchod používá novou adresu, aby se znovu ověřila dostupnost. Časování podléhá omezením prohlížeče a není synchronizováno s playlistem.
+
+Výstup lze otevřít v místním prohlížeči; adresa je závislá na běžící vývojové aplikaci a jejím původu a portu. Jde o přípravu pro budoucí použití v prohlížečovém zdroji OBS, nikoli o vytvoření OBS scény. Hlavní vývojové API nemá přihlašování a nelze je tímto považovat za zabezpečené pro vzdálený přístup. Možnosti konkrétního prohlížeče a kodeku rozhodují o funkci videa.
+
+V oddělené dočasné databázi a lokálním prohlížeči se ověřilo střídání syntetických obrázků a titulku, načtení nové uložené verze, otevření adresy z editoru, syntetické H.264 video se ztlumeným zvukem, znovunačtení po obnovení souboru, náhrada po jeho odebrání i po ukončení backendu. Při první zkoušce prohlížeč uchovával již načtený obrázek po odebrání souboru; po doplnění odlišné adresy pro každý další průchod se náhrada zobrazila. OBS, vysílání, jeho vestavěný prohlížeč, finální balení a Windows se neověřovaly; úkol zůstává OPEN.
