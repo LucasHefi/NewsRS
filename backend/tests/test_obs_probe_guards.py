@@ -24,3 +24,14 @@ def test_websocket_probe_rejects_mutations_before_connection(tmp_path):
         assert result.returncode == 2
         assert 'mutation probes disabled' in result.stderr and 'not-a-real-secret' not in result.stderr
         assert list(tmp_path.iterdir()) == []
+
+
+def test_vst3_internal_processes_refuse_default_jack(tmp_path, monkeypatch):
+    for key in ('JACK_DEFAULT_SERVER', 'JACK_NO_START_SERVER', 'NEWSRS_TEST_ROOT', 'NEWSRS_TEST_HOST_PIDFILE'):
+        monkeypatch.delenv(key, raising=False)
+    for command in ('host', 'measure'):
+        result = subprocess.run([sys.executable, str(PROBES / 'vst3_dummy_recovery.py'), command],
+                                cwd=tmp_path, capture_output=True, text=True, timeout=5)
+        assert result.returncode == 2
+        assert 'isolated named JACK server' in result.stderr
+        assert list(tmp_path.iterdir()) == []

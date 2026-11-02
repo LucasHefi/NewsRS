@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Isolated JACK dummy/VST3 crash experiment; no OBS or audio devices.
+
+Requires separately supplied Carla, JACK dummy and 3BandEQ files. Timing is
+exploratory, especially when JACK reports xruns. See the integration evidence.
+"""
+import array, ctypes as c, json, math, os, random, re, secrets, signal, subprocess, sys, tempfile, time
+from pathlib import Path
+
+ROOT=Path(os.environ.get('NEWSRS_TEST_ROOT', '/nonexistent'))
+
+def host():
+    sys.path.insert(0,str(ROOT/'share/carla'))
+    from carla_backend import CarlaHostDLL,BINARY_POSIX64,PLUGIN_VST3,ENGINE_OPTION_PATH_BINARIES,ENGINE_OPTION_PATH_RESOURCES
+    h=CarlaHostDLL(str(ROOT/'lib/carla/libcarla_standalone2.so'),False)
+    h.set_engine_option(ENGINE_OPTION_PATH_BINARIES,0,str(ROOT/'lib/carla'))
+    h.set_engine_option(ENGINE_OPTION_PATH_RESOURCES,0,str(ROOT/'share/carla/resources'))
+    if not h.engine_init('JACK','NewsRS_VST_host'):raise RuntimeError(h.get_last_error())
+    if not h.add_plugin(BINARY_POSIX64,PLUGIN_VST3,str(ROOT/'lib/vst3/3BandEQ.vst3'),None,'3 Band EQ',-829444581,None,0):raise RuntimeError(h.get_last_error())
+    info=h.get_plugin_info(0)
+    if info['name'] != '3 Band EQ' or info['type'] != PLUGIN_VST3: raise RuntimeError('Unexpected plugin')
+    h.set_active(0,True)
+    print('READY',flush=True)
+    while True:
+        h.engine_idle();time.sleep(.05)
+
+def measure():
+    child=subprocess.Popen(['xvfb-run','-a',sys.executable,__file__,'host'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
+    Path(os.environ['NEWSRS_TEST_HOST_PIDFILE']).write_text(str(child.pid))
+    j=c.CDLL('libjack.so.0');j.jack_client_open.restype=c.c_void_p;j.jack_client_open.argtypes=[c.c_char_p,c.c_int,c.POINTER(c.c_int)]
+    j.jack_port_register.restype=c.c_void_p;j.jack_port_register.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p,c.c_ulong,c.c_ulong]
+    j.jack_port_get_buffer.restype=c.c_void_p;j.jack_port_get_buffer.argtypes=[c.c_void_p,c.c_uint32]
+    j.jack_set_process_callback.argtypes=[c.c_void_p,c.c_void_p,c.c_void_p];j.jack_set_xrun_callback.argtypes=[c.c_void_p,c.c_void_p,c.c_void_p]
+    j.jack_get_sample_rate.argtypes=[c.c_void_p];j.jack_get_sample_rate.restype=c.c_uint32
+    j.jack_get_buffer_size.argtypes=[c.c_void_p];j.jack_get_buffer_size.restype=c.c_uint32
+    j.jack_activate.argtypes=[c.c_void_p];j.jack_connect.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p];j.jack_client_close.argtypes=[c.c_void_p]
+    client=None
+    try:
+        import selectors
+        with selectors.DefaultSelector() as sel:
+            sel.register(child.stdout,selectors.EVENT_READ)
+            if not sel.select(20) or child.stdout.readline().strip()!='READY':raise RuntimeError('host did not start')
+        status=c.c_int();client=j.jack_client_open(b'NewsRS_signal',1,c.byref(status))
+        if not client:raise RuntimeError('cannot connect test JACK')
+        if j.jack_get_sample_rate(client)!=48000 or j.jack_get_buffer_size(client)!=512:raise RuntimeError('unexpected JACK configuration')
+        typ=b'32 bit float mono audio'
+        ports=[j.jack_port_register(client,n,typ,f,0) for n,f in ((b'out_1',2),(b'out_2',2),(b'in_1',1),(b'in_2',1))]
+        if not all(ports):raise RuntimeError('port registration failed')
+        rng=random.Random(31337);samples=array.array('f',[.2 if rng.getrandbits(1) else -.2 for _ in range(262144)])
+        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];state={'frames':0,'xruns':0,'buffer_error':False}
+        CB=c.CFUNCTYPE(c.c_int,c.c_uint32,c.c_void_p);XC=c.CFUNCTYPE(c.c_int,c.c_void_p)
+        @CB
+        def callback(n,_):
+            frame=state['frames']
+            if frame+n > len(samples):state['buffer_error']=True;return 1
+            out=[j.jack_port_get_buffer(p,n) for p in ports]
+            c.memmove(out[0],base+frame*4,n*4);c.memmove(out[1],base+frame*4,n*4)
+            for k in range(2):captured[k].frombytes(c.string_at(out[k+2],n*4))
+            state['frames']+=n
+            return 0
+        @XC
+        def xrun(_):state['xruns']+=1;return 0
+        if j.jack_set_process_callback(client,c.cast(callback,c.c_void_p),None) or j.jack_set_xrun_callback(client,c.cast(xrun,c.c_void_p),None) or j.jack_activate(client):raise RuntimeError('activation failed')
+        for a,b in [(b'NewsRS_signal:out_1',b'3 Band EQ:input_1'),(b'NewsRS_signal:out_2',b'3 Band EQ:input_2'),(b'3 Band EQ:output_1',b'NewsRS_signal:in_1'),(b'3 Band EQ:output_2',b'NewsRS_signal:in_2')]:
+            if j.jack_connect(client,a,b):raise RuntimeError(f'wet routing failed {a} {b}')
+        time.sleep(1.0)
+        before=state['frames'];start=time.monotonic()
+        os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
+        delay_ms=int(os.environ.get('NEWSRS_TEST_BYPASS_DELAY_MS','0'))
+        if not 0 <= delay_ms <= 300: raise RuntimeError('bad test delay')
+        time.sleep(delay_ms/1000)
+        for a,b in [(b'NewsRS_signal:out_1',b'NewsRS_signal:in_1'),(b'NewsRS_signal:out_2',b'NewsRS_signal:in_2')]:
+            if j.jack_connect(client,a,b):raise RuntimeError('dry routing failed')
+        control_ms=1000*(time.monotonic()-start);after=state['frames']
+        time.sleep(1.0);end=state['frames']
+        j.jack_client_close(client);client=None
+        if state['buffer_error'] or end<before+24000:raise RuntimeError('incomplete capture')
+        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':before,'reconnected_frame':after,'control_reconnect_ms':round(control_ms,2),'xruns':state['xruns'],'host_exit':child.returncode,'intentional_delay_ms':delay_ms,'channels':[]}
+        for data in captured:
+            finite=all(math.isfinite(x) for x in data)
+            best=(0,0);run=None
+            for i in range(max(0,before-512),min(len(data),after+24000)):
+                if abs(data[i])<1e-7:
+                    if run is None:run=i
+                    if i-run+1>best[1]:best=(run,i-run+1)
+                else:run=None
+            # PRBS makes a 32-sample exact match an unambiguous local alignment.
+            index=min(len(data)-1000,after+12000)
+            if index<0:raise RuntimeError('not enough dry audio')
+            lags=[]
+            for lag in range(0,min(index,4096)):
+                if all(abs(data[index+k]-samples[index+k-lag])<1e-6 for k in range(32)):
+                    lags.append(lag)
+            lag=lags[0] if len(lags)==1 else None
+            pre_index=max(4096,before-12000)
+            pre_lags=[d for d in range(0,min(pre_index,4096)) if all(abs(data[pre_index+k]-samples[pre_index+k-d])<1e-6 for k in range(32))]
+            pre_lag=pre_lags[0] if len(pre_lags)==1 else None
+            valid_lags=[d for d in {pre_lag,lag} if d is not None]
+            bad=[]
+            for block in range(max(4096,before-4096),min(len(data)-512,after+12000),512):
+                errors_for_lags=[sum(abs(data[block+k]-samples[block+k-d]) for k in range(512))/512 for d in valid_lags]
+                if not errors_for_lags or min(errors_for_lags)>1e-6: bad.append(block)
+            max_bad=0; current=0; last=None
+            for block in bad:
+                current=current+1 if last is not None and block-last==512 else 1
+                max_bad=max(max_bad,current); last=block
+            errors=[abs(data[i]-samples[i-lag]) for i in range(index,min(index+4000,len(data)))] if lag is not None else []
+            result['channels'].append({'finite':finite,'zero_run_start':best[0] if best[1] else None,'zero_run_frames':best[1], 'zero_run_ms':round(best[1]/48,2),'wet_matching_lag_frames':pre_lag,'dry_matching_lag_frames':lag,'bad_512_frame_blocks':len(bad),'longest_bad_block_run':max_bad,'dry_max_abs_error':max(errors) if errors else None,'wet_rms':round(math.sqrt(sum(v*v for v in data[max(0,before-16000):before-1000])/15000),6)})
+        print(json.dumps(result),flush=True)
+        if any(not x['finite'] or x['dry_matching_lag_frames'] is None or x['dry_max_abs_error']>1e-6 for x in result['channels']):raise RuntimeError('recovery signal differs from original')
+    finally:
+        if client:j.jack_client_close(client)
+        if child.poll() is None:
+            os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
+        Path(os.environ['NEWSRS_TEST_HOST_PIDFILE']).unlink(missing_ok=True)
+
+def main():
+    import argparse
+    parser=argparse.ArgumentParser(description='Run a VST3 recovery experiment using only JACK dummy.')
+    parser.add_argument('--root', required=True, type=Path, help='Extracted dependency root ending in usr')
+    parser.add_argument('--delay-ms', type=int, default=0, choices=range(301), metavar='0..300')
+    args=parser.parse_args()
+    global ROOT
+    ROOT=args.root.resolve(strict=True)
+    for relative in ('bin/jackd','lib/x86_64-linux-gnu/jack/jack_dummy.so','lib/carla/libcarla_standalone2.so','share/carla/carla_backend.py','lib/vst3/3BandEQ.vst3'):
+        if not (ROOT/relative).exists(): parser.error('Missing required dependency: '+relative)
+    with tempfile.TemporaryDirectory(prefix='newsrs-jack-') as tmp:
+        env=os.environ.copy(); name='newsrs_'+secrets.token_hex(6)
+        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),
+                    'JACK_DEFAULT_SERVER':name,'JACK_NO_START_SERVER':'1','JACK_DRIVER_DIR':str(ROOT/'lib/x86_64-linux-gnu/jack'),
+                    'LD_LIBRARY_PATH':str(ROOT/'lib/x86_64-linux-gnu'), 'PULSE_SERVER':f'unix:{tmp}/no-pulse','ALSA_CONFIG_PATH':'/dev/null',
+                    'XDG_CONFIG_HOME':f'{tmp}/config','XDG_DATA_HOME':f'{tmp}/data','XDG_CACHE_HOME':f'{tmp}/cache',
+                    'DBUS_SESSION_BUS_ADDRESS':f'unix:path={tmp}/no-bus'})
+        env.pop('JACK_PROMISCUOUS_SERVER',None)
+        with open(f'{tmp}/jack.log','w+') as log:
+            server=subprocess.Popen([str(ROOT/'bin/jackd'),'-r','-n',name,'-d','dummy','-C','0','-P','0','-r','48000','-p','512'],env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+            try:
+                time.sleep(1)
+                if server.poll() is not None:raise RuntimeError('test JACK failed to start')
+                run=subprocess.run([sys.executable,__file__,'measure'],env=env,capture_output=True,text=True,timeout=30,start_new_session=True)
+                print(run.stdout,end='');print(run.stderr,end='',file=sys.stderr)
+                if run.returncode:raise RuntimeError(f'measurement exit {run.returncode}')
+                log.flush();log.seek(0);text=log.read()
+                print(json.dumps({'jack_log_xruns':text.lower().count('xrun')}),flush=True)
+            finally:
+                pidfile=Path(env['NEWSRS_TEST_HOST_PIDFILE'])
+                if pidfile.exists():
+                    try: os.killpg(int(pidfile.read_text()),signal.SIGKILL)
+                    except ProcessLookupError: pass
+                if server.poll() is None:
+                    os.killpg(server.pid,signal.SIGTERM)
+                    try:server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:os.killpg(server.pid,signal.SIGKILL);server.wait()
+if __name__=='__main__':
+    if len(sys.argv)>1 and sys.argv[1] in {'host','measure'}:
+        name=os.environ.get('JACK_DEFAULT_SERVER','')
+        if (not re.fullmatch(r'newsrs_[0-9a-f]{12}',name) or os.environ.get('JACK_NO_START_SERVER')!='1'
+                or not os.environ.get('NEWSRS_TEST_HOST_PIDFILE') or not ROOT.is_absolute() or not ROOT.exists()):
+            print('Internal test process requires an isolated named JACK server.',file=sys.stderr)
+            sys.exit(2)
+        if sys.argv[1]=='host':host()
+        else:measure()
+    else:main()
