@@ -136,6 +136,10 @@ function SourcesPanel() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [articleVersion, setArticleVersion] = useState(0)
   const [notice, setNotice] = useState('')
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [fileKey, setFileKey] = useState(0)
+  const [importNotice, setImportNotice] = useState('')
+  const [importError, setImportError] = useState('')
 
   async function refresh(signal?: AbortSignal) {
     setLoading(true)
@@ -198,6 +202,24 @@ function SourcesPanel() {
     finally { setBusy(false) }
   }
 
+  async function importSources(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!importFile) return
+    setBusy(true); setImportError(''); setImportNotice('')
+    try {
+      if (importFile.size > 512 * 1024) throw new Error('Soubor OPML může mít nejvýše 512 kB.')
+      let content: string
+      try { content = new TextDecoder('utf-8', { fatal: true }).decode(await importFile.arrayBuffer()) }
+      catch { throw new Error('Soubor nelze přečíst jako UTF-8.') }
+      const response = await feedRequest('/api/v1/feeds/import-opml', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) })
+      const result: { added: number; skipped: number } = await response.json()
+      setImportNotice(`Import dokončen: přidáno ${result.added}, přeskočeno ${result.skipped}.`)
+      setImportFile(null); setFileKey(current => current + 1)
+      await refresh()
+    } catch (err) { setImportError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Import se nepodařil.') }
+    finally { setBusy(false) }
+  }
+
   return <>
     <div className="page-heading"><p className="eyebrow">SPRÁVA OBSAHU</p><h1>Zprávy</h1><p>Přidejte zdroj, načtěte zprávy a vyberte témata k dalšímu zpracování.</p></div>
     <div className="sources-grid">
@@ -220,6 +242,11 @@ function SourcesPanel() {
         </div>
       </section>
     </div>
+    <section className="panel opml-panel" aria-labelledby="opml-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="opml-title">Přenos seznamu zdrojů</h2></div></div>
+      <form className="opml-form" onSubmit={importSources}><label htmlFor="opml-file">Soubor OPML v UTF-8</label><input key={fileKey} id="opml-file" type="file" accept=".opml,.xml,text/xml,application/xml,text/x-opml" onChange={event => setImportFile(event.target.files?.[0] ?? null)} /><button type="submit" className="subtle-button enabled-button" disabled={busy || !importFile}>Importovat zdroje</button><a className="subtle-button enabled-button opml-export" href="/api/v1/feeds/export-opml" download>Exportovat zdroje</a></form>
+      {importNotice && <p role="status">{importNotice}</p>}{importError && <p role="alert" className="error-message">{importError}</p>}
+      <p>Import přidá nové zdroje a existující přeskočí. Přenášejí se názvy a adresy, nikoli uložené zprávy nebo stav pozastavení.</p>
+    </section>
     <section className="panel articles-panel" aria-labelledby="articles-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="articles-title">Načtené zprávy</h2></div></div><div className="article-content"><ArticleList version={articleVersion} feeds={feeds} /></div></section>
     <p className="footer-note">Výběr se ukládá místně. Tvorba textů a hudby se připravuje.</p>
   </>

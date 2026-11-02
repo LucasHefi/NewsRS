@@ -101,6 +101,13 @@ h3 { font-size: 14px; margin: 0; }
 .feed-list .feed-url { overflow-wrap: anywhere; margin: 5px 0 11px; }
 .feed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .articles-panel { margin-top: 18px; }
+.opml-panel { margin-top: 18px; }
+.opml-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 16px 18px 8px; font-size: 12px; }
+.opml-form input { max-width: 100%; color: var(--muted); font: inherit; }
+.opml-export { display: inline-block; text-decoration: none; }
+.opml-panel > p { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 0; padding: 0 18px 16px; }
+.opml-panel > .error-message { color: #ef9a8f; font-weight: 700; }
+:root[data-theme='light'] .opml-panel > .error-message { color: #a02f24; }
 .article-content { padding: 18px; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .article-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 16px; }
 .article-filters label { display: flex; flex-direction: column; gap: 4px; min-width: 145px; flex: 1; font-weight: 700; }

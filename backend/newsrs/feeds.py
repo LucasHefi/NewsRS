@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 
 def validate_feed_url(value: str) -> str:
     value = value.strip()
-    if len(value) > 2048 or any(ord(ch) < 33 or ord(ch) == 127 for ch in value):
+    if len(value) > 2048 or any(ord(ch) < 33 or ord(ch) == 127 or 0xD800 <= ord(ch) <= 0xDFFF or ord(ch) in (0xFFFE, 0xFFFF) for ch in value):
         raise ValueError("Adresa zdroje obsahuje nepovolené znaky")
     try:
         parsed = urlsplit(value)
@@ -40,6 +40,15 @@ def validate_feed_url(value: str) -> str:
         raise ValueError(str(exc)) from exc
 
 
+def validate_feed_title(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("Zadejte název zdroje")
+    if any(ord(ch) < 32 or 0xD800 <= ord(ch) <= 0xDFFF or ord(ch) in (0xFFFE, 0xFFFF) for ch in value):
+        raise ValueError("Název zdroje obsahuje nepovolené znaky")
+    return value
+
+
 class FeedCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=300)
@@ -48,10 +57,7 @@ class FeedCreate(BaseModel):
     @field_validator("title")
     @classmethod
     def clean_title(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Zadejte název zdroje")
-        return value
+        return validate_feed_title(value)
 
     @field_validator("url")
     @classmethod
@@ -68,9 +74,7 @@ class FeedUpdate(BaseModel):
     @classmethod
     def clean_title(cls, value: str | None) -> str | None:
         if value is not None:
-            value = value.strip()
-            if not value:
-                raise ValueError("Zadejte název zdroje")
+            value = validate_feed_title(value)
         return value
 
 

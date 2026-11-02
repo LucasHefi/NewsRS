@@ -1,17 +1,26 @@
 """Local-only application entry point for the first development slice."""
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from newsrs.feeds import router as feeds_router
 from newsrs.refresh import router as refresh_router
 from newsrs.articles import router as articles_router
+from newsrs.opml_api import router as opml_router
 
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
 app.include_router(feeds_router)
 app.include_router(refresh_router)
 app.include_router(articles_router)
+app.include_router(opml_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def hide_invalid_input(_request, _exc):
+    # Validation errors must not echo submitted URLs, tokens or OPML contents.
+    return JSONResponse(status_code=422, content={"detail": "Zkontrolujte prosím zadané údaje."})
 
 
 @app.middleware("http")
