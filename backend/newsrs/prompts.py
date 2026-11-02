@@ -1,5 +1,6 @@
 """Local, versioned prompts and an offline preview of trusted/untrusted input."""
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -51,6 +52,7 @@ class RevisionView(BaseModel):
     id: str
     sequence: int
     instruction: str
+    origin: Literal["local", "imported"]
     created_at: datetime
 
 

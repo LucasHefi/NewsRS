@@ -144,6 +144,7 @@ class PromptRevision(Base):
     template_id: Mapped[str] = mapped_column(ForeignKey("prompt_templates.id", ondelete="RESTRICT"), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     instruction: Mapped[str] = mapped_column(Text, nullable=False)
+    origin: Mapped[str] = mapped_column(String(16), CheckConstraint("origin IN ('local', 'imported')", name="ck_prompt_revisions_origin"), nullable=False, default="local", server_default="local")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 

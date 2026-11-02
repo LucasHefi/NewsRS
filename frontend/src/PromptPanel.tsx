@@ -3,10 +3,11 @@ import { FileText, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { LyricsPanel } from './LyricsPanel'
 
-type Revision = { id: string; sequence: number; instruction: string; created_at: string }
+type Revision = { id: string; sequence: number; instruction: string; origin: 'local' | 'imported'; created_at: string }
 type Template = { id: string; name: string; enabled: boolean; current: Revision }
 type SelectedArticle = { id: string; title: string; feed_title: string }
 type Preview = { prompt_revision_id: string; article_revision_id: string; system_instruction: string; source_message: string }
+type TransferPreview = { count: number; total_revisions: number; prompts: { name: string; enabled: boolean; revisions: number; current_instruction: string }[] }
 
 const example = 'Z dostupných informací napiš český text písně se slokou a refrénem. Nepřidávej neověřená tvrzení.'
 const jsonHeaders = { 'Content-Type': 'application/json' }
@@ -25,7 +26,7 @@ function TemplateHistory({ template }: { template: Template }) {
     return () => controller.abort()
   }, [open, template.id, template.current.id])
   return <div className="article-history"><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{open ? 'Skrýt historii' : 'Historie verzí'}</button>
-    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(version => <li key={version.id}><strong>Verze {version.sequence}</strong> · <time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString('cs-CZ')}</time><p>{version.instruction}</p></li>)}</ol>)}
+    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(version => <li key={version.id}><strong>Verze {version.sequence}</strong> · {version.origin === 'imported' ? 'Importováno' : 'Uloženo'} <time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString('cs-CZ')}</time><p>{version.instruction}</p></li>)}</ol>)}
   </div>
 }
 
@@ -45,6 +46,12 @@ export function PromptPanel() {
   const [articleId, setArticleId] = useState('')
   const [style, setStyle] = useState('')
   const [preview, setPreview] = useState<{ templateId: string; data: Preview } | null>(null)
+  const [transferFile, setTransferFile] = useState<File | null>(null)
+  const [transferText, setTransferText] = useState<string | null>(null)
+  const [transferPreview, setTransferPreview] = useState<TransferPreview | null>(null)
+  const [transferNotice, setTransferNotice] = useState('')
+  const [transferError, setTransferError] = useState('')
+  const [fileKey, setFileKey] = useState(0)
 
   async function load(signal?: AbortSignal) {
     setLoading(true)
@@ -103,6 +110,43 @@ export function PromptPanel() {
     finally { setBusy(false) }
   }
 
+  async function previewImport() {
+    if (!transferFile) return
+    setBusy(true); setTransferError(''); setTransferNotice(''); setTransferPreview(null); setTransferText(null)
+    try {
+      if (transferFile.size > 512 * 1024) throw new Error('Soubor je příliš velký; maximum je 512 KiB.')
+      const contents = await transferFile.text()
+      const response = await apiRequest('/api/v1/prompts/import-preview', { method: 'POST', headers: jsonHeaders, body: contents })
+      setTransferPreview(await response.json() as TransferPreview); setTransferText(contents)
+    } catch (err) { setTransferError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Soubor nelze načíst.') }
+    finally { setBusy(false) }
+  }
+
+  async function importPrompts() {
+    if (transferText === null || !transferPreview) return
+    setBusy(true); setTransferError(''); setTransferNotice('')
+    try {
+      const response = await apiRequest('/api/v1/prompts/import', { method: 'POST', headers: jsonHeaders, body: transferText })
+      const result: { added: number; revisions: number } = await response.json()
+      setTransferFile(null); setTransferText(null); setTransferPreview(null); setFileKey(value => value + 1)
+      setTransferNotice(`Importováno: ${result.added} promptů, ${result.revisions} verzí.`)
+      await load()
+    } catch (err) { setTransferError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Import se nezdařil.') }
+    finally { setBusy(false) }
+  }
+
+  async function exportPrompts() {
+    setBusy(true); setTransferError(''); setTransferNotice('')
+    try {
+      const response = await apiRequest('/api/v1/prompts/export')
+      const url = URL.createObjectURL(await response.blob())
+      try { const link = document.createElement('a'); link.href = url; link.download = 'newsrs-prompty.json'; link.click() }
+      finally { window.setTimeout(() => URL.revokeObjectURL(url), 30_000) }
+      setTransferNotice('Export promptů byl připraven ke stažení.')
+    } catch (err) { setTransferError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Export se nezdařil.') }
+    finally { setBusy(false) }
+  }
+
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám a připravujte pokyny pro budoucí generování.</p></div>
     <div className="lyrics-area"><LyricsPanel /></div>
@@ -112,6 +156,7 @@ export function PromptPanel() {
           <label htmlFor="prompt-name">Název</label><input id="prompt-name" value={name} maxLength={160} required onChange={event => setName(event.target.value)} placeholder="Například Zpravodajská píseň" />
           <label htmlFor="prompt-instruction">Pokyny pro tvorbu textu</label><textarea id="prompt-instruction" value={instruction} maxLength={12000} required onChange={event => setInstruction(event.target.value)} placeholder={example} rows={7} />
           <p>Při každé úpravě pokynů vznikne nová verze. Zpráva se v náhledu přidá odděleně.</p>
+          <button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setName('Zpravodajská píseň'); setInstruction(example) }}>Použít příklad pokynů</button>
           <button className="primary-button" type="submit" disabled={busy || loading}>Uložit prompt</button>
         </form>
       </section>
@@ -136,6 +181,16 @@ export function PromptPanel() {
         <TemplateHistory template={template} />
         {preview?.templateId === template.id && <div className="prompt-preview"><h3>Systémové pokyny</h3><pre>{preview.data.system_instruction}</pre><h3>Oddělená zpráva a styl</h3><pre>{preview.data.source_message}</pre><p>Jde pouze o náhled. Obsah zprávy může obsahovat nedůvěryhodné pokyny a fakta nejsou automaticky ověřena.</p></div>}
       </li>)}</ul>}</div>
+    </section>
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Přenos promptů</h2></div></div>
+      <div className="feed-form"><p>Export obsahuje pokyny a jejich verze. Import přidá nové kopie a nepřepíše stávající prompty. U importovaných verzí se zobrazí datum importu.</p>
+        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void exportPrompts()}>Stáhnout prompty</button></div>
+        <label htmlFor="prompt-transfer">Soubor NewsRS s prompty</label><input key={fileKey} id="prompt-transfer" type="file" accept="application/json,.json" onChange={event => { setTransferFile(event.target.files?.[0] ?? null); setTransferText(null); setTransferPreview(null); setTransferNotice(''); setTransferError('') }} />
+        <button type="button" className="subtle-button enabled-button" disabled={busy || !transferFile} onClick={() => void previewImport()}>Zkontrolovat soubor</button>
+        {transferNotice && <p role="status">{transferNotice}</p>}
+        {transferError && <p role="alert" className="error-message">{transferError}</p>}
+        {transferPreview && <div className="prompt-preview"><h3>Kontrola před importem</h3><p>{transferPreview.count} promptů · {transferPreview.total_revisions} verzí</p><ul>{transferPreview.prompts.map((item, index) => <li key={index}><strong>{item.name}</strong> · {item.enabled ? 'Zapnutý' : 'Pozastavený'} · {item.revisions} verzí<pre>{item.current_instruction}</pre></li>)}</ul><button type="button" className="primary-button" disabled={busy || !transferPreview.count} onClick={() => void importPrompts()}>Importovat zkontrolované prompty</button></div>}
+      </div>
     </section>
     <p className="footer-note">Automatické generování, poskytovatelé a nastavení klíčů zatím nejsou dostupné.</p>
   </>
