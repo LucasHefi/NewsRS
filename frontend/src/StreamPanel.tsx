@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Radio } from 'lucide-react'
 import { apiRequest } from './api'
 import { ObsStatus, type ObsSnapshot } from './ObsStatus'
+import { VisualScenes } from './VisualScenes'
 
 type Draft = {
   name: string; account_label: string; platform: 'youtube' | 'twitch' | 'kick' | 'custom'; protocol: 'rtmp' | 'rtmps'
@@ -36,10 +37,11 @@ export function StreamPanel({ onDirtyChange, obsSnapshot, onObsSnapshot }: { onD
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [visualDirty, setVisualDirty] = useState(false)
   const active = useRef(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline)
 
-  useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])
+  useEffect(() => { onDirtyChange(dirty || visualDirty) }, [dirty, visualDirty, onDirtyChange])
   useEffect(() => {
     if (!dirty) return
     const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
@@ -102,6 +104,7 @@ export function StreamPanel({ onDirtyChange, obsSnapshot, onObsSnapshot }: { onD
     <div className="page-heading"><p className="eyebrow">VYSÍLÁNÍ</p><h1>Stream a kvalita</h1><p>Připravte si návrhy kvality pro jednotlivé cíle.</p></div>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Jednorázové čtení stavu OBS je experimentální. Spuštění vysílání zatím není dostupné. Profily níže jsou pouze místní návrhy; neověřují účet, enkodér ani skutečný přenos a nic nemění v OBS.</p><button type="button" disabled>Použít v OBS – zatím nedostupné</button></div></section>
     <ObsStatus snapshot={obsSnapshot} onSnapshot={onObsSnapshot} />
+    <VisualScenes onDirtyChange={setVisualDirty} />
     <section className="panel articles-panel"><div className="panel-heading"><h2>Uložené návrhy</h2><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div><div className="article-content">
       <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => switchTo(null)}>Nový návrh</button>
       {loading ? <p>Načítání…</p> : !profiles.length ? <p>Zatím nejsou uložené žádné profily.</p> : <><ul className="article-list">{profiles.map(profile => <li key={profile.id}><strong>{profile.draft.name}</strong> · {platformNames[profile.draft.platform]}{profile.draft.account_label ? ` · ${profile.draft.account_label}` : ''} · verze {profile.revision} <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => switchTo(profile)}>Načíst návrh</button></li>)}</ul><p>Zobrazuje se nejvýše 100 naposledy změněných profilů.</p></>}

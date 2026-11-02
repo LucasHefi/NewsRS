@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -349,3 +349,41 @@ class StreamProfileRevision(Base):
     sequence: Mapped[int] = mapped_column(Integer, CheckConstraint('sequence > 0'), primary_key=True)
     config_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class VisualAsset(Base):
+    __tablename__ = 'visual_assets'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(20), CheckConstraint("media_type IN ('image/png','image/jpeg','image/webp','video/mp4','video/webm')"), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, CheckConstraint('size_bytes > 0 AND size_bytes <= 1073741824'), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class VisualScene(Base):
+    __tablename__ = 'visual_scenes'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    current_revision: Mapped[int] = mapped_column(Integer, CheckConstraint('current_revision > 0'), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class VisualSceneRevision(Base):
+    __tablename__ = 'visual_scene_revisions'
+    scene_id: Mapped[str] = mapped_column(String(36), ForeignKey('visual_scenes.id', ondelete='RESTRICT'), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, CheckConstraint('sequence > 0'), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class VisualSceneItem(Base):
+    __tablename__ = 'visual_scene_items'
+    __table_args__ = (ForeignKeyConstraint(['scene_id', 'sequence'], ['visual_scene_revisions.scene_id', 'visual_scene_revisions.sequence'], ondelete='RESTRICT'),)
+    scene_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, CheckConstraint('position >= 0'), primary_key=True)
+    asset_id: Mapped[str] = mapped_column(String(36), ForeignKey('visual_assets.id', ondelete='RESTRICT'), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, CheckConstraint('duration_seconds BETWEEN 2 AND 600'), nullable=False)
+    fit: Mapped[str] = mapped_column(String(8), CheckConstraint("fit IN ('contain', 'cover')"), nullable=False)
+    caption: Mapped[str] = mapped_column(String(300), nullable=False)

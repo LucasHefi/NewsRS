@@ -23,13 +23,16 @@ import zipfile
 from newsrs.backup import backup_database
 from newsrs.db import default_database_path
 from newsrs.stream_schema import STATEMENTS as STREAM_SCHEMA
+from newsrs.visual_schema import STATEMENTS as VISUAL_SCHEMA
 
-SCHEMA = '0015_stream_profiles'
-RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', SCHEMA}
+SCHEMA = '0016_visual_media'
+RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', SCHEMA}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
 MAX_ASSET = 512 * 1024**2
 MAX_ASSETS = 50000
+MAX_VISUALS = 50000
+MAX_VISUAL_SIZE = 1024**3
 MAX_MANIFEST = 16 * 1024**2
 MAX_TOTAL = 1024**4
 DISK_RESERVE = 128 * 1024**2
@@ -74,7 +77,22 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 WHERE j.status='succeeded' AND (a.id IS NULL OR a.job_id != j.id) LIMIT 1''').fetchone()
             if dangling:
                 raise BackupError('Databáze odkazuje na chybějící záznam skladby.')
-            return artifacts
+            visuals = []
+            if expected_schema == '0016_visual_media':
+                dangling_scene = db.execute('''SELECT 1 FROM visual_scenes AS s
+                    LEFT JOIN visual_scene_revisions AS r ON r.scene_id=s.id AND r.sequence=s.current_revision
+                    WHERE r.scene_id IS NULL LIMIT 1''').fetchone()
+                if dangling_scene:
+                    raise BackupError('Scéna odkazuje na chybějící verzi.')
+                rows = db.execute('SELECT id, size_bytes, sha256 FROM visual_assets ORDER BY id LIMIT ?', (MAX_VISUALS + 1,)).fetchall()
+                if len(rows) > MAX_VISUALS:
+                    raise BackupError('Záloha obsahuje příliš mnoho vizuálních souborů.')
+                for identifier, size, digest in rows:
+                    if (not _uuid(identifier) or type(size) is not int or not 0 < size <= MAX_VISUAL_SIZE
+                        or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)):
+                        raise BackupError('Záznam vizuálního souboru v databázi není platný.')
+                    visuals.append({'id': identifier, 'size': size, 'sha256': digest})
+            return artifacts, visuals
     except (sqlite3.Error, OSError) as error:
         raise BackupError('Databázi nelze ověřit.') from error
 
@@ -115,6 +133,29 @@ def _require_space(directory: Path, needed: int):
         raise BackupError('Pro bezpečné dokončení není v cílovém úložišti dost místa.')
 
 
+def _write_assets(output, source: Path, directory: str, extension: str, items: list[dict]):
+    if not items:
+        return
+    dir_fd = os.open(source / directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(dir_fd)
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise BackupError('Složka souborů není soukromá.')
+        for item in items:
+            filename = item['id'] + extension
+            file_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            with os.fdopen(file_fd, 'rb') as src:
+                before = os.fstat(src.fileno())
+                if not stat.S_ISREG(before.st_mode) or before.st_size != item['size']:
+                    raise BackupError('Soubor chybí nebo neodpovídá záznamu.')
+                with output.open(_entry(directory + '/' + filename), 'w', force_zip64=True) as dst:
+                    digest = _copy_and_hash(src, dst, item['size'])
+                if digest != item['sha256'] or _signature(before) != _signature(os.fstat(src.fileno())):
+                    raise BackupError('Soubor se změnil nebo neprošel kontrolou.')
+    finally:
+        os.close(dir_fd)
+
+
 def create_backup(data_dir: Path, destination: Path):
     source = data_dir.expanduser().resolve(strict=True)
     database = source / 'newsrs.sqlite3'
@@ -131,38 +172,22 @@ def create_backup(data_dir: Path, destination: Path):
             db_size = db_snapshot.stat().st_size
             if not 0 < db_size <= MAX_DB:
                 raise BackupError('Velikost databáze je mimo podporovaný rozsah.')
-            artifacts = _db_info(db_snapshot)
-            if db_size + sum(row['size'] for row in artifacts) > MAX_TOTAL:
+            artifacts, visuals = _db_info(db_snapshot)
+            total = db_size + sum(row['size'] for row in artifacts + visuals)
+            if total > MAX_TOTAL:
                 raise BackupError('Záloha překračuje podporovanou velikost.')
-            _require_space(destination.parent, db_size + sum(row['size'] for row in artifacts))
+            _require_space(destination.parent, total)
             fd, name = tempfile.mkstemp(prefix='.newsrs-export-', suffix='.zip', dir=work)
             os.close(fd)
             archive = Path(name)
             with zipfile.ZipFile(archive, 'w', allowZip64=True) as output:
                 with db_snapshot.open('rb') as src, output.open(_entry('newsrs.sqlite3'), 'w', force_zip64=True) as dst:
                     db_hash = _copy_and_hash(src, dst, db_size)
-                if artifacts:
-                    dir_fd = os.open(source / 'music-artifacts', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-                    try:
-                        info = os.fstat(dir_fd)
-                        if info.st_uid != os.getuid() or info.st_mode & 0o077:
-                            raise BackupError('Složka skladeb není soukromá.')
-                        for item in artifacts:
-                            filename = item['id'] + '.wav'
-                            file_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
-                            with os.fdopen(file_fd, 'rb') as src:
-                                before = os.fstat(src.fileno())
-                                if not stat.S_ISREG(before.st_mode) or before.st_size != item['size']:
-                                    raise BackupError('Zvukový soubor chybí nebo neodpovídá záznamu.')
-                                with output.open(_entry('music-artifacts/' + filename), 'w', force_zip64=True) as dst:
-                                    digest = _copy_and_hash(src, dst, item['size'])
-                                if digest != item['sha256'] or _signature(before) != _signature(os.fstat(src.fileno())):
-                                    raise BackupError('Zvukový soubor se změnil nebo neprošel kontrolou.')
-                    finally:
-                        os.close(dir_fd)
+                _write_assets(output, source, 'music-artifacts', '.wav', artifacts)
+                _write_assets(output, source, 'visual-assets', '.bin', visuals)
                 manifest = {'format': 'newsrs-backup-v1', 'schema': SCHEMA,
                     'created_at': datetime.now(timezone.utc).isoformat(), 'database': {'size': db_size, 'sha256': db_hash},
-                    'artifacts': artifacts, 'excluded': ['system-keyring', 'models', 'runtimes', 'working-files']}
+                    'artifacts': artifacts, 'visual_assets': visuals, 'excluded': ['system-keyring', 'models', 'runtimes', 'working-files']}
                 raw = json.dumps(manifest, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
                 if len(raw) > MAX_MANIFEST:
                     raise BackupError('Soupis zálohy je příliš velký.')
@@ -174,7 +199,7 @@ def create_backup(data_dir: Path, destination: Path):
             except FileExistsError:
                 raise BackupError('Cílový soubor již existuje; nebyl přepsán.') from None
             _fsync_directory(destination.parent)
-            return {'artifacts': len(artifacts), 'bytes': destination.stat().st_size}
+            return {'artifacts': len(artifacts), 'visual_assets': len(visuals), 'bytes': destination.stat().st_size}
         except (OSError, sqlite3.Error, zipfile.BadZipFile) as error:
             raise BackupError('Zálohu nelze vytvořit nebo některý soubor chybí.') from error
 
@@ -192,6 +217,11 @@ def _validate_manifest(raw: bytes):
         if not isinstance(manifest, dict) or manifest.get('format') != 'newsrs-backup-v1' or manifest.get('schema') not in RESTORE_SCHEMAS:
             raise ValueError
         db = manifest['database']; artifacts = manifest['artifacts']
+        visuals = manifest.get('visual_assets', [])
+        if manifest['schema'] == '0016_visual_media' and 'visual_assets' not in manifest:
+            raise ValueError
+        if manifest['schema'] != '0016_visual_media' and visuals:
+            raise ValueError
         if not isinstance(db, dict) or type(db.get('size')) is not int or not 0 < db['size'] <= MAX_DB:
             raise ValueError
         if not isinstance(db.get('sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', db['sha256']):
@@ -205,7 +235,17 @@ def _validate_manifest(raw: bytes):
                 or not isinstance(item.get('sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', item['sha256'])):
                 raise ValueError
             seen.add(item['id']); total += item['size']
+        if not isinstance(visuals, list) or len(visuals) > MAX_VISUALS:
+            raise ValueError
+        seen = set()
+        for item in visuals:
+            if (not isinstance(item, dict) or not _uuid(item.get('id')) or item['id'] in seen
+                or type(item.get('size')) is not int or not 0 < item['size'] <= MAX_VISUAL_SIZE
+                or not isinstance(item.get('sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', item['sha256'])):
+                raise ValueError
+            seen.add(item['id']); total += item['size']
         if total > MAX_TOTAL: raise ValueError
+        manifest['visual_assets'] = visuals
         return manifest
     except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
         raise BackupError('Soupis zálohy je neplatný nebo nepodporovaný.') from None
@@ -223,7 +263,7 @@ def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, e
 def _upgrade_restored_database(path: Path, source_schema: str):
     if source_schema == SCHEMA:
         return
-    if source_schema not in {'0013_model_settings', '0014_lyric_providers'}:
+    if source_schema not in {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles'}:
         raise BackupError('Verze zálohy není podporovaná.')
     # Restore migrations run on an isolated, verified copy, with untrusted
     # schema disabled. The 0015 DDL is shared with the normal migration.
@@ -237,7 +277,10 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         if source_schema == '0013_model_settings':
             db.execute("ALTER TABLE lyric_generations ADD COLUMN provider VARCHAR(16) NOT NULL DEFAULT 'local' "
                        "CONSTRAINT ck_lyric_generations_provider CHECK (provider IN ('local', 'openai', 'anthropic'))")
-        for statement in STREAM_SCHEMA:
+        if source_schema in {'0013_model_settings', '0014_lyric_providers'}:
+            for statement in STREAM_SCHEMA:
+                db.execute(statement)
+        for statement in VISUAL_SCHEMA:
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
@@ -296,7 +339,7 @@ def restore_backup(archive_path: Path, destination: Path):
             with zipfile.ZipFile(input_file, 'r') as archive:
                 entries = archive.infolist()
                 names = [entry.filename for entry in entries]
-                if (len(names) != len(set(names)) or len(names) > MAX_ASSETS + 2 or 'manifest.json' not in names
+                if (len(names) != len(set(names)) or len(names) > MAX_ASSETS + MAX_VISUALS + 2 or 'manifest.json' not in names
                     or any(entry.is_dir() or entry.flag_bits & 1 or entry.compress_type != zipfile.ZIP_STORED
                            or entry.file_size != entry.compress_size for entry in entries)):
                     raise BackupError('Záloha obsahuje nepovolené nebo duplicitní položky.')
@@ -304,7 +347,8 @@ def restore_backup(archive_path: Path, destination: Path):
                 if info.file_size > MAX_MANIFEST:
                     raise BackupError('Soupis zálohy je příliš velký.')
                 manifest = _validate_manifest(archive.read(info))
-                expected = {'manifest.json', 'newsrs.sqlite3'} | {'music-artifacts/' + row['id'] + '.wav' for row in manifest['artifacts']}
+                expected = ({'manifest.json', 'newsrs.sqlite3'} | {'music-artifacts/' + row['id'] + '.wav' for row in manifest['artifacts']}
+                            | {'visual-assets/' + row['id'] + '.bin' for row in manifest['visual_assets']})
                 if set(names) != expected:
                     raise BackupError('Soubory v záloze neodpovídají soupisu.')
                 if archive.getinfo('newsrs.sqlite3').file_size != manifest['database']['size']:
@@ -312,26 +356,35 @@ def restore_backup(archive_path: Path, destination: Path):
                 for item in manifest['artifacts']:
                     if archive.getinfo('music-artifacts/' + item['id'] + '.wav').file_size != item['size']:
                         raise BackupError('Velikost skladby v záloze nesouhlasí.')
-                _require_space(destination.parent, manifest['database']['size'] + sum(item['size'] for item in manifest['artifacts']))
+                for item in manifest['visual_assets']:
+                    if archive.getinfo('visual-assets/' + item['id'] + '.bin').file_size != item['size']:
+                        raise BackupError('Velikost vizuálního souboru v záloze nesouhlasí.')
+                _require_space(destination.parent, manifest['database']['size'] + sum(item['size'] for item in manifest['artifacts'] + manifest['visual_assets']))
                 with tempfile.TemporaryDirectory(prefix='.newsrs-restore-', dir=destination.parent) as temporary:
                     payload = Path(temporary) / 'restored'; payload.mkdir(mode=0o700)
                     database = payload / 'newsrs.sqlite3'
                     _read_archive_file(archive, 'newsrs.sqlite3', database, manifest['database']['size'], manifest['database']['sha256'])
-                    if _db_info(database, manifest['schema']) != sorted(manifest['artifacts'], key=lambda item: item['id']):
-                        raise BackupError('Soupis skladeb neodpovídá databázi.')
+                    actual_artifacts, actual_visuals = _db_info(database, manifest['schema'])
+                    if (actual_artifacts != sorted(manifest['artifacts'], key=lambda item: item['id']) or
+                        actual_visuals != sorted(manifest['visual_assets'], key=lambda item: item['id'])):
+                        raise BackupError('Soupis souborů neodpovídá databázi.')
                     assets = payload / 'music-artifacts'; assets.mkdir(mode=0o700)
                     for item in manifest['artifacts']:
                         name = item['id'] + '.wav'
                         _read_archive_file(archive, 'music-artifacts/' + name, assets / name, item['size'], item['sha256'])
+                    visuals = payload / 'visual-assets'; visuals.mkdir(mode=0o700)
+                    for item in manifest['visual_assets']:
+                        name = item['id'] + '.bin'
+                        _read_archive_file(archive, 'visual-assets/' + name, visuals / name, item['size'], item['sha256'])
                     if _signature(before) != _signature(os.fstat(input_file.fileno())):
                         raise BackupError('Soubor zálohy se během obnovy změnil.')
                     _upgrade_restored_database(database, manifest['schema'])
                     outcome = _interrupt_restored_work(database)
                     _db_info(database)
-                    _fsync_directory(assets); _fsync_directory(payload)
+                    _fsync_directory(assets); _fsync_directory(visuals); _fsync_directory(payload)
                     _rename_noreplace(payload, destination)
                     _fsync_directory(destination.parent)
-                    return {'artifacts': len(manifest['artifacts']), **outcome}
+                    return {'artifacts': len(manifest['artifacts']), 'visual_assets': len(manifest['visual_assets']), **outcome}
     except (OSError, sqlite3.Error, zipfile.BadZipFile, RuntimeError, KeyError) as error:
         raise BackupError('Zálohu nelze bezpečně obnovit.') from error
 

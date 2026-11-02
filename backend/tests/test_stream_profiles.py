@@ -111,6 +111,8 @@ def test_restore_older_0014_archive_migrates_to_current_schema(stream_client, tm
     del stream_client
     db_path = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(db_path) as db:
+        for table in ('visual_scene_items', 'visual_scene_revisions', 'visual_scenes', 'visual_assets'):
+            db.execute(f'DROP TABLE {table}')
         db.execute('DROP TABLE stream_profile_revisions')
         db.execute('DROP TABLE stream_profiles')
         db.execute("UPDATE alembic_version SET version_num='0014_lyric_providers'")

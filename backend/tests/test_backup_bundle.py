@@ -35,7 +35,7 @@ def test_backup_restore_preserves_audio_and_interrupts_unfinished_work(tmp_path,
     assert target.read_bytes() == original
     destination = tmp_path / 'restored'
     outcome = restore_backup(target, destination)
-    assert outcome == {'artifacts': 1, 'music_jobs_interrupted': 2, 'lyric_requests_interrupted': 0}
+    assert outcome == {'artifacts': 1, 'visual_assets': 0, 'music_jobs_interrupted': 2, 'lyric_requests_interrupted': 0}
     assert destination.stat().st_mode & 0o077 == 0
     assert (destination / 'music-artifacts' / f'{artifact_id}.wav').read_bytes() == (tmp_path / 'music-artifacts' / f'{artifact_id}.wav').read_bytes()
     restored_queue = JobQueue(create_sqlite_engine(destination / 'newsrs.sqlite3'))

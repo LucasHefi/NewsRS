@@ -269,6 +269,8 @@ def test_old_backup_restore_upgrades_generation_provenance(setup_generation, mon
     result = client.post('/api/v1/lyric-generations', json=payload).json()
     assert result['status'] == 'completed'
     with sqlite3.connect(database) as db:
+        for table in ('visual_scene_items', 'visual_scene_revisions', 'visual_scenes', 'visual_assets'):
+            db.execute(f'DROP TABLE {table}')
         db.execute('DROP TABLE stream_profile_revisions')
         db.execute('DROP TABLE stream_profiles')
         db.execute('ALTER TABLE lyric_generations DROP COLUMN provider')
