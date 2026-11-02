@@ -4,7 +4,9 @@ import { apiRequest } from './api'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
 type Revision = { id: string; sequence: number; title: string; body: string; status: 'draft' | 'approved'; created_at: string }
-type Lyric = { id: string; origin: 'manual'; created_at: string; current: Revision; source: {
+type Lyric = { id: string; origin: 'manual' | 'local_ai'; created_at: string; current: Revision; generation: null | {
+  prompt_name: string; prompt_sequence: number; model_requested: string; model_returned: string | null; input_tokens: number | null; output_tokens: number | null
+}; source: {
   article_id: string; article_revision_id: string; revision_sequence: number; title: string; summary: string | null
   url: string | null; feed_title: string; feed_url: string; confirmed_current: boolean; inferred: boolean; captured_at: string
 } }
@@ -33,7 +35,7 @@ function LyricHistory({ lyric }: { lyric: Lyric }) {
   </div>
 }
 
-export function LyricsPanel() {
+export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number }) {
   const [articles, setArticles] = useState<Article[]>([])
   const [lyrics, setLyrics] = useState<Lyric[]>([])
   const [articleId, setArticleId] = useState('')
@@ -50,6 +52,8 @@ export function LyricsPanel() {
   const [notice, setNotice] = useState('')
   const pageSize = 20
 
+  useEffect(() => { if (refreshVersion > 0) setPage(0) }, [refreshVersion])
+
   async function load(signal?: AbortSignal) {
     setLoading(true)
     try {
@@ -64,7 +68,7 @@ export function LyricsPanel() {
     } catch (err) { if (!signal?.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Texty nelze načíst.') }
     finally { if (!signal?.aborted) setLoading(false) }
   }
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [page])
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [page, refreshVersion])
 
   async function mutate(path: string, payload: object, message: string) {
     setBusy(true); setError(''); setNotice('')
@@ -106,9 +110,10 @@ export function LyricsPanel() {
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Texty písní</h2></div></div><div className="article-content">
       {error && <p className="error-message" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
       {loading ? <p role="status">Načítání textů…</p> : lyrics.length === 0 ? <p>Zatím zde nejsou žádné texty.</p> : <ul className="article-list">{lyrics.slice(0, pageSize).map(lyric => <li key={lyric.id}>
-        <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · ručně · verze {lyric.current.sequence}</span></div>
+        <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · {lyric.origin === 'manual' ? 'ručně' : 'místní AI'} · verze {lyric.current.sequence}</span></div>
         {!lyric.source.confirmed_current && <p className="error-message">Zdroj se změnil nebo již není vybraný. {lyric.current.status === 'approved' ? 'Dřívější schválení se nevztahuje na aktuální zprávu.' : 'Pro schválení vytvořte nový návrh z aktuálně potvrzené zprávy.'}</p>}
         <details><summary>Zdroj: {lyric.source.feed_title} · {lyric.source.title}</summary><p>Znění zprávy {lyric.source.revision_sequence} · zachyceno <time dateTime={lyric.source.captured_at}>{new Date(lyric.source.captured_at).toLocaleString('cs-CZ')}</time>{lyric.source.inferred && ' · záznam vytvořený při migraci'}</p>{lyric.source.summary && <p>{lyric.source.summary}</p>}{safeUrl(lyric.source.url) && <a href={safeUrl(lyric.source.url)!} target="_blank" rel="noopener noreferrer">Otevřít původní článek</a>}</details>
+        {lyric.generation && <details><summary>Původ AI návrhu</summary><p>Prompt: {lyric.generation.prompt_name}, verze {lyric.generation.prompt_sequence}. Model: {lyric.generation.model_returned || lyric.generation.model_requested}.</p><p>Vstupní tokeny: {lyric.generation.input_tokens ?? 'nezjištěno'} · výstupní tokeny: {lyric.generation.output_tokens ?? 'nezjištěno'}.</p><p>Výstup modelu je třeba redakčně zkontrolovat.</p></details>}
         {editing === lyric.id ? <form className="edit-feed prompt-edit" onSubmit={event => void save(event, lyric)}><label htmlFor={`lyric-edit-title-${lyric.id}`}>Název textu</label><input id={`lyric-edit-title-${lyric.id}`} required maxLength={200} value={editTitle} onChange={event => setEditTitle(event.target.value)} /><label htmlFor={`lyric-edit-body-${lyric.id}`}>Text písně</label><textarea id={`lyric-edit-body-${lyric.id}`} rows={8} required maxLength={20000} value={editBody} onChange={event => setEditBody(event.target.value)} /><p>Změna schváleného textu vytvoří nový návrh.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit změny</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setEditing(null)}>Zrušit</button></div></form> : <><p className="prompt-instruction">{lyric.current.body}</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setEditing(lyric.id); setEditTitle(lyric.current.title); setEditBody(lyric.current.body); setExpected(lyric.current.id) }}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy || !lyric.source.confirmed_current || lyric.current.status === 'approved'} onClick={() => void approve(lyric)}>Schválit text</button></div></>}
         <LyricHistory lyric={lyric} />
       </li>)}</ul>}

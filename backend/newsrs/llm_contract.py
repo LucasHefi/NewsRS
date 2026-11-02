@@ -74,6 +74,8 @@ class ProviderFailure(str, Enum):
     TIMEOUT = "timeout"
     NETWORK = "network"
     REMOTE = "remote"
+    INCOMPLETE = "incomplete"
+    REFUSED = "refused"
 
 
 class ProviderError(Exception):

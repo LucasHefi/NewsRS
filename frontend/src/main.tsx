@@ -22,7 +22,7 @@ const navigation: { label: string; icon: Icon }[] = [
 
 const stages: { label: string; icon: Icon; description: string }[] = [
   { label: 'Zpráva', icon: Rss, description: 'Ruční výběr dostupný' },
-  { label: 'Text', icon: FileText, description: 'Ruční texty a prompty dostupné' },
+  { label: 'Text', icon: FileText, description: 'Ruční texty a místní AI' },
   { label: 'Píseň', icon: Music2, description: 'Zatím nedostupné' },
   { label: 'Playlist', icon: ListMusic, description: 'Zatím nedostupné' },
   { label: 'Stream', icon: Radio, description: 'Zatím nedostupné' },
@@ -340,7 +340,7 @@ function App() {
           <section aria-labelledby="workflow-title">
             <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>Jednotlivé kroky zpřístupníme postupně.</p></div></div>
             <div className="workflow">{stages.map(({ label, icon: StageIcon, description }, index) => <div className="stage-wrap" key={label}>
-              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index < 2 ? <button type="button" className="stage-action" onClick={() => setPage(index === 0 ? 'sources' : 'prompts')}>{index === 0 ? 'Spravovat zdroje' : 'Spravovat prompty'}</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
+              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index < 2 ? <button type="button" className="stage-action" onClick={() => setPage(index === 0 ? 'sources' : 'prompts')}>{index === 0 ? 'Spravovat zdroje' : 'Spravovat texty'}</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
               {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
             </div>)}</div>
           </section>

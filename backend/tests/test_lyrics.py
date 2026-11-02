@@ -85,11 +85,11 @@ def test_database_rejects_decision_from_another_article(tmp_path, monkeypatch):
         other_decision = connection.execute("SELECT id FROM article_decisions WHERE revision_id = ?",
                                             (articles[1]["current_revision_id"],)).fetchone()[0]
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute("INSERT INTO lyric_documents VALUES (?, ?, ?, ?, ?, ?)",
+            connection.execute("INSERT INTO lyric_documents (id, article_revision_id, selection_decision_id, source_title, source_url, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 ("bad", articles[0]["current_revision_id"], other_decision, "Zdroj", "https://example.org", "2026-11-02T00:00:00Z"))
         correct_decision = connection.execute("SELECT id FROM article_decisions WHERE revision_id = ?",
                                               (articles[0]["current_revision_id"],)).fetchone()[0]
-        connection.execute("INSERT INTO lyric_documents VALUES (?, ?, ?, ?, ?, ?)",
+        connection.execute("INSERT INTO lyric_documents (id, article_revision_id, selection_decision_id, source_title, source_url, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             ("good", articles[0]["current_revision_id"], correct_decision, "Zdroj", "https://example.org", "2026-11-02T00:00:00Z"))
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute("UPDATE lyric_documents SET selection_decision_id = ? WHERE id = 'good'", (other_decision,))

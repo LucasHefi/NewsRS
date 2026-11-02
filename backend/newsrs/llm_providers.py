@@ -105,6 +105,8 @@ class OpenAIProvider:
             {"model": request.model, "instructions": request.input.system_instruction,
              "input": request.input.source_message, "max_output_tokens": request.max_output_tokens,
              "store": False}, request.timeout_seconds, self.transport)
+        if data.get("status") == "incomplete":
+            raise ProviderError(ProviderFailure.INCOMPLETE)
         if data.get("status") != "completed" or not isinstance(data.get("output"), list):
             raise ProviderError(ProviderFailure.REMOTE)
         texts = []
@@ -117,6 +119,8 @@ class OpenAIProvider:
                     or item.get("status") != "completed" or not isinstance(item.get("content"), list)):
                 raise ProviderError(ProviderFailure.REMOTE)
             for part in item["content"]:
+                if isinstance(part, dict) and part.get("type") == "refusal":
+                    raise ProviderError(ProviderFailure.REFUSED)
                 if not isinstance(part, dict) or part.get("type") != "output_text" or not isinstance(part.get("text"), str):
                     raise ProviderError(ProviderFailure.REMOTE)
                 texts.append(part["text"])
@@ -134,6 +138,10 @@ class AnthropicProvider:
             {"model": request.model, "system": request.input.system_instruction,
              "messages": [{"role": "user", "content": request.input.source_message}],
              "max_tokens": request.max_output_tokens}, request.timeout_seconds, self.transport)
+        if data.get("stop_reason") in {"max_tokens", "model_context_window_exceeded"}:
+            raise ProviderError(ProviderFailure.INCOMPLETE)
+        if data.get("stop_reason") == "refusal":
+            raise ProviderError(ProviderFailure.REFUSED)
         if data.get("stop_reason") != "end_turn" or not isinstance(data.get("content"), list):
             raise ProviderError(ProviderFailure.REMOTE)
         texts = []
@@ -160,6 +168,10 @@ class LocalOpenAICompatibleProvider:
             raise ProviderError(ProviderFailure.REMOTE)
         choice = choices[0]
         message = choice.get("message")
+        if choice.get("finish_reason") == "length":
+            raise ProviderError(ProviderFailure.INCOMPLETE)
+        if isinstance(message, dict) and message.get("refusal"):
+            raise ProviderError(ProviderFailure.REFUSED)
         if (choice.get("finish_reason") != "stop" or not isinstance(message, dict)
                 or message.get("role") != "assistant" or not isinstance(message.get("content"), str)
                 or message.get("refusal") or message.get("tool_calls")):

@@ -154,6 +154,7 @@ class LyricDocument(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     article_revision_id: Mapped[str] = mapped_column(ForeignKey("article_revisions.id", ondelete="RESTRICT"), nullable=False)
     selection_decision_id: Mapped[str] = mapped_column(ForeignKey("article_decisions.id", ondelete="RESTRICT"), nullable=False)
+    origin: Mapped[str] = mapped_column(String(16), CheckConstraint("origin IN ('manual', 'local_ai')", name="ck_lyric_documents_origin"), nullable=False, default="manual", server_default="manual")
     # Keep the source label at the time of creation, even if the feed is renamed.
     source_title: Mapped[str] = mapped_column(String(300), nullable=False)
     source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
@@ -222,3 +223,34 @@ class GenerationJobEvent(Base):
     event: Mapped[str] = mapped_column(String(32), nullable=False)
     attempt: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class LyricGeneration(Base):
+    __tablename__ = "lyric_generations"
+    __table_args__ = (
+        CheckConstraint("status IN ('running', 'completed', 'failed', 'interrupted')", name="ck_lyric_generations_status"),
+        CheckConstraint("(status = 'completed' AND document_id IS NOT NULL) OR (status != 'completed' AND document_id IS NULL)", name="ck_lyric_generations_document"),
+        CheckConstraint("output_limit BETWEEN 1 AND 8192 AND timeout_seconds BETWEEN 1 AND 120", name="ck_lyric_generations_limits"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    request_key: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    article_revision_id: Mapped[str] = mapped_column(ForeignKey("article_revisions.id", ondelete="RESTRICT"), nullable=False)
+    selection_decision_id: Mapped[str] = mapped_column(ForeignKey("article_decisions.id", ondelete="RESTRICT"), nullable=False)
+    prompt_revision_id: Mapped[str] = mapped_column(ForeignKey("prompt_revisions.id", ondelete="RESTRICT"), nullable=False)
+    prompt_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("lyric_documents.id", ondelete="RESTRICT"), unique=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    model_requested: Mapped[str] = mapped_column(String(200), nullable=False)
+    model_returned: Mapped[str | None] = mapped_column(String(200))
+    endpoint: Mapped[str] = mapped_column(String(128), nullable=False)
+    system_instruction: Mapped[str] = mapped_column(Text, nullable=False)
+    source_message: Mapped[str] = mapped_column(Text, nullable=False)
+    output_limit: Mapped[int] = mapped_column(Integer, nullable=False)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    failure_code: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)

@@ -2,10 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { FileText, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { LyricsPanel } from './LyricsPanel'
+import { LocalTextGeneration } from './LocalTextGeneration'
 
 type Revision = { id: string; sequence: number; instruction: string; origin: 'local' | 'imported'; created_at: string }
 type Template = { id: string; name: string; enabled: boolean; current: Revision }
-type SelectedArticle = { id: string; title: string; feed_title: string }
+type SelectedArticle = { id: string; title: string; feed_title: string; current_revision_id: string }
 type Preview = { prompt_revision_id: string; article_revision_id: string; system_instruction: string; source_message: string }
 type TransferPreview = { count: number; total_revisions: number; prompts: { name: string; enabled: boolean; revisions: number; current_instruction: string }[] }
 
@@ -52,6 +53,7 @@ export function PromptPanel() {
   const [transferNotice, setTransferNotice] = useState('')
   const [transferError, setTransferError] = useState('')
   const [fileKey, setFileKey] = useState(0)
+  const [lyricsVersion, setLyricsVersion] = useState(0)
 
   async function load(signal?: AbortSignal) {
     setLoading(true)
@@ -149,7 +151,9 @@ export function PromptPanel() {
 
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám a připravujte pokyny pro budoucí generování.</p></div>
-    <div className="lyrics-area"><LyricsPanel /></div>
+    <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} />
+      <LocalTextGeneration articles={articles} templates={templates} onCreated={() => setLyricsVersion(value => value + 1)} />
+    </div>
     <div className="sources-grid">
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>
         <form className="feed-form" onSubmit={create}>
@@ -164,7 +168,7 @@ export function PromptPanel() {
         <div className="feed-form"><label htmlFor="prompt-article">Potvrzená zpráva</label><select id="prompt-article" value={articleId} onChange={event => { setArticleId(event.target.value); setPreview(null) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
           <label htmlFor="prompt-style">Požadovaný styl (volitelné)</label><input id="prompt-style" value={style} maxLength={500} onChange={event => { setStyle(event.target.value); setPreview(null) }} placeholder="Například jemný pop" />
           <p>{articles.length ? 'U vybraného promptu zvolte Náhled.' : 'Nejprve ve Zprávách potvrďte aktuální znění alespoň jedné zprávy.'}</p>
-          <p>Náhled je místní a nic neodesílá. Připojení AI a generování textu se připravuje.</p>
+          <p>Náhled je místní a nic neodesílá. Generování vyžaduje výslovné spuštění výše.</p>
         </div>
       </section>
     </div>
@@ -192,6 +196,6 @@ export function PromptPanel() {
         {transferPreview && <div className="prompt-preview"><h3>Kontrola před importem</h3><p>{transferPreview.count} promptů · {transferPreview.total_revisions} verzí</p><ul>{transferPreview.prompts.map((item, index) => <li key={index}><strong>{item.name}</strong> · {item.enabled ? 'Zapnutý' : 'Pozastavený'} · {item.revisions} verzí<pre>{item.current_instruction}</pre></li>)}</ul><button type="button" className="primary-button" disabled={busy || !transferPreview.count} onClick={() => void importPrompts()}>Importovat zkontrolované prompty</button></div>}
       </div>
     </section>
-    <p className="footer-note">Automatické generování, poskytovatelé a nastavení klíčů zatím nejsou dostupné.</p>
+    <p className="footer-note">Cloudoví poskytovatelé a nastavení jejich klíčů zatím nejsou dostupné.</p>
   </>
 }

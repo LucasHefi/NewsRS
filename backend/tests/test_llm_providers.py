@@ -101,18 +101,18 @@ def test_upstream_errors_are_sanitized_and_never_retried(status, category):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("response", [
-    response(200, content=b"x" * (MAX_RESPONSE_BYTES + 1)),
-    response(200, content=b"invalid-json"),
-    response(200, headers={"content-encoding": "gzip"}, content=gzip.compress(b"invalid")),
-    response(200, json_body={"status": "incomplete", "output": [], "model": "m"}),
-    response(200, json_body={"status": "completed", "output": [{"type": "message", "role": "assistant",
-        "status": "completed", "content": [{"type": "refusal", "refusal": "sensitive"}]}], "model": "m"}),
+@pytest.mark.parametrize("response,category", [
+    (response(200, content=b"x" * (MAX_RESPONSE_BYTES + 1)), ProviderFailure.REMOTE),
+    (response(200, content=b"invalid-json"), ProviderFailure.REMOTE),
+    (response(200, headers={"content-encoding": "gzip"}, content=gzip.compress(b"invalid")), ProviderFailure.REMOTE),
+    (response(200, json_body={"status": "incomplete", "output": [], "model": "m"}), ProviderFailure.INCOMPLETE),
+    (response(200, json_body={"status": "completed", "output": [{"type": "message", "role": "assistant",
+        "status": "completed", "content": [{"type": "refusal", "refusal": "sensitive"}]}], "model": "m"}), ProviderFailure.REFUSED),
 ])
-def test_malformed_or_partial_response_is_rejected(response):
+def test_malformed_or_partial_response_is_rejected(response, category):
     with pytest.raises(ProviderError) as error:
         run(OpenAIProvider("secret", httpx.MockTransport(lambda req: response)))
-    assert error.value.category is ProviderFailure.REMOTE
+    assert error.value.category is category
 
 
 def test_network_failure_is_sanitized():
@@ -166,4 +166,4 @@ def test_other_providers_reject_truncated_output(provider_class, body):
     provider = provider_class(first_arg, httpx.MockTransport(lambda req: response(200, json_body=body)))
     with pytest.raises(ProviderError) as error:
         run(provider)
-    assert error.value.category is ProviderFailure.REMOTE
+    assert error.value.category is ProviderFailure.INCOMPLETE
