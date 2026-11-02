@@ -5,13 +5,14 @@ import { apiRequest } from './api'
 type ActiveJob = { id: string; title: string; status: 'running' | 'cancel_requested'; engine: string; model: string; progress: number | null; duration_seconds: number }
 type MusicStatus = { active: ActiveJob[]; waiting: number }
 type PlaylistEntry = { id: string; title: string; duration_seconds: number; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
-type PlaylistPreview = { total: number; entries: PlaylistEntry[] }
+type PlaylistPreview = { total: number; current_found: boolean; entries: PlaylistEntry[] }
 
 function useStatus<T>(url: string, valid: (value: unknown) => value is T): { value: T | null; loading: boolean; error: boolean } {
   const [value, setValue] = useState<T | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   useEffect(() => {
+    setValue(null); setLoading(true); setError(false)
     let controller: AbortController | null = null
     let serial = 0
     let ended = false
@@ -48,7 +49,7 @@ function isMusicStatus(value: unknown): value is MusicStatus {
 function isPlaylistPreview(value: unknown): value is PlaylistPreview {
   if (!value || typeof value !== 'object') return false
   const candidate = value as PlaylistPreview
-  return typeof candidate.total === 'number' && Array.isArray(candidate.entries) && candidate.entries.every(item =>
+  return typeof candidate.total === 'number' && typeof candidate.current_found === 'boolean' && Array.isArray(candidate.entries) && candidate.entries.every(item =>
     item && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.duration_seconds === 'number' &&
     typeof item.approved === 'boolean' && typeof item.file_present === 'boolean' && typeof item.source_current === 'boolean' && typeof item.lyric_current === 'boolean')
 }
@@ -61,10 +62,11 @@ export function OverviewGeneration({ open }: { open: () => void }) {
   </div>
 }
 
-export function OverviewPlaylist({ open }: { open: () => void }) {
-  const { value, loading, error } = useStatus<PlaylistPreview>('/api/v1/playlist/preview?limit=3', isPlaylistPreview)
+export function OverviewPlaylist({ open, currentId }: { open: () => void; currentId: string | null }) {
+  const url = `/api/v1/playlist/preview?limit=3${currentId ? `&after=${encodeURIComponent(currentId)}` : ''}`
+  const { value, loading, error } = useStatus<PlaylistPreview>(url, isPlaylistPreview)
   return <>
-    {loading ? <p role="status">Načítání playlistu…</p> : error || !value ? <p><CircleAlert size={15} aria-hidden /> Playlist nelze načíst.</p> : value.entries.length === 0 ? <p>Playlist je prázdný.</p> : <><ol>{value.entries.map(item => <li key={item.id}>{item.title} · {Math.round(item.duration_seconds)} s{(!item.approved || !item.file_present || !item.source_current || !item.lyric_current) && ' · vyžaduje kontrolu'}</li>)}</ol>{value.total > value.entries.length && <p>Dalších skladeb: {value.total - value.entries.length}</p>}</>}
-    <p>Přehrávání playlistu se připravuje.</p><button className="subtle-button enabled-button" type="button" onClick={open}>Otevřít playlist</button>
+    {loading ? <p role="status">Načítání playlistu…</p> : error || !value ? <p><CircleAlert size={15} aria-hidden /> Playlist nelze načíst.</p> : !value.current_found ? <p>Aktuální skladba byla z playlistu odebrána.</p> : value.entries.length === 0 ? <p>{currentId ? 'Žádné další skladby.' : 'Playlist je prázdný.'}</p> : <><ol>{value.entries.map(item => <li key={item.id}>{item.title} · {Math.round(item.duration_seconds)} s{(!item.approved || !item.file_present || !item.source_current || !item.lyric_current) && ' · vyžaduje kontrolu'}</li>)}</ol>{value.total > value.entries.length && <p>Dalších skladeb: {value.total - value.entries.length}</p>}</>}
+    <button className="subtle-button enabled-button" type="button" onClick={open}>Otevřít playlist</button>
   </>
 }

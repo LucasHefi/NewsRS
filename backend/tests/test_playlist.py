@@ -41,12 +41,26 @@ def test_playlist_editing_provenance_and_restart(tmp_path, monkeypatch):
     audio_b.write_bytes(raw_b)
     first = add(a, 0).json()
     assert first['revision'] == 1 and first['entries'][0]['artifact_id'] == a
+    audio_url = f"/api/v1/playlist/entries/{first['entries'][0]['id']}/audio"
+    audio = client.get(audio_url, headers={'Range': 'bytes=0-9'})
+    assert audio.status_code == 206 and audio.content == (tmp_path / 'music-artifacts' / f'{a}.wav').read_bytes()[:10]
+    audio_a = tmp_path / 'music-artifacts' / f'{a}.wav'
+    raw_a = audio_a.read_bytes()
+    audio_a.write_bytes(raw_a[:-1] + b'\2')
+    assert client.get(audio_url).status_code == 409
+    audio_a.write_bytes(raw_a)
+    assert client.post(f'/api/v1/tracks/{a}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+    assert client.get(audio_url).status_code == 409
+    assert client.post(f'/api/v1/tracks/{a}/decisions', json={'decision': 'approved', 'expected_sequence': 2}).status_code == 201
     assert add(a, 1).status_code == 409
     assert add(b, 0).status_code == 409
     second = add(b, 1).json()
     aid, bid = [item['id'] for item in second['entries']]
     preview = client.get('/api/v1/playlist/preview?limit=1').json()
     assert preview['revision'] == 2 and preview['total'] == 2 and [e['artifact_id'] for e in preview['entries']] == [a]
+    following = client.get(f'/api/v1/playlist/preview?limit=1&after={aid}').json()
+    assert following['current_found'] and following['total'] == 1 and following['entries'][0]['id'] == bid
+    assert client.get('/api/v1/playlist/preview?after=invalid').status_code == 422
     assert client.put('/api/v1/playlist/order', json={'entry_ids': [aid, aid], 'expected_revision': 2}).status_code == 409
     reordered = client.put('/api/v1/playlist/order', json={'entry_ids': [bid, aid], 'expected_revision': 2}).json()
     assert reordered['revision'] == 3 and [e['artifact_id'] for e in reordered['entries']] == [b, a]
@@ -56,10 +70,13 @@ def test_playlist_editing_provenance_and_restart(tmp_path, monkeypatch):
     xml[0] = b'<rss><channel><item><guid>1</guid><title>Zmena</title></item></channel></rss>'
     client.post(f'/api/v1/feeds/{feed["id"]}/refresh')
     assert not client.get('/api/v1/playlist').json()['entries'][0]['source_current']
+    assert client.get(audio_url).status_code == 409
     assert client.post(f'/api/v1/playlist/entries/{bid}/remove', json={'expected_revision': 2}).status_code == 409
     removed = client.post(f'/api/v1/playlist/entries/{bid}/remove', json={'expected_revision': 3}).json()
     assert removed['revision'] == 4 and [e['artifact_id'] for e in removed['entries']] == [a]
     assert add(b, 4).status_code == 409
+    assert client.get(f'/api/v1/playlist/entries/{bid}/audio').status_code == 404
+    assert client.get(f'/api/v1/playlist/preview?after={bid}').json()['current_found'] is False
     with Session(engine) as session:
         events = list(session.scalars(select(PlaylistEvent).order_by(PlaylistEvent.revision)))
         assert [event.action for event in events] == ['added', 'added', 'reordered', 'removed']

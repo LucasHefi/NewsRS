@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ListMusic } from 'lucide-react'
 import { apiRequest } from './api'
+import { PlaybackControls, type PlaylistPlayer } from './PlaylistPlayback'
 
 type Track = { id: string; title: string; source_title: string; duration_seconds: number; created_at: string; status: 'draft' | 'approved' | 'rejected'; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type Entry = { id: string; artifact_id: string; title: string; source_title: string; article_title: string; duration_seconds: number; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type Playlist = { revision: number; entries: Entry[] }
 
-export function PlaylistPanel() {
+export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
   const [playlist, setPlaylist] = useState<Playlist | null>(null)
   const [tracks, setTracks] = useState<Track[]>([])
   const [selected, setSelected] = useState('')
@@ -53,7 +54,8 @@ export function PlaylistPanel() {
   const included = new Set(playlist?.entries.map(item => item.artifact_id) || [])
   const choices = tracks.filter(item => item.status === 'approved' && item.file_present && item.source_current && item.lyric_current && !included.has(item.id))
   return <>
-    <div className="page-heading"><p className="eyebrow">HUDEBNÍ VÝBĚR</p><h1>Playlist</h1><p>Ručně sestavte pořadí schválených skladeb. Přehrávání playlistu a automatická pravidla se připravují.</p></div>
+    <div className="page-heading"><p className="eyebrow">HUDEBNÍ VÝBĚR</p><h1>Playlist</h1><p>Ručně sestavte a přehrajte pořadí schválených skladeb. Automatická pravidla se připravují.</p></div>
+    <section className="panel player-panel" aria-label="Přehrávač playlistu"><PlaybackControls player={player} /></section>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Pořadí skladeb</h2></div><button type="button" className="subtle-button enabled-button" disabled={loading || busy} onClick={() => void load()}>Obnovit</button></div>
       <div className="article-content">
         {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}

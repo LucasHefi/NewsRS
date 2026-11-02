@@ -1,10 +1,10 @@
-"""Manual, revision-fenced playlist editing; playback is not implemented yet."""
+"""Revision-fenced playlist editing and checked access to playable entries."""
 import json
 import os
 import stat
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -14,7 +14,7 @@ from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _source_is_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
                            PlaylistEntry, PlaylistEvent, PlaylistState)
-from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track
+from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
 
@@ -52,9 +52,14 @@ def _valid_source(session: Session, job: GenerationJob) -> tuple[bool, bool]:
     return _source_is_confirmed(session, article), _current(session, document.id).id == lyric.id and lyric.status == "approved"
 
 
-def _view(session: Session, state: PlaylistState, limit: int | None = None):
+def _view(session: Session, state: PlaylistState, limit: int | None = None, after: str | None = None):
     entries = []
     all_entries = _entries(session)
+    found = True
+    if after is not None:
+        current = next((index for index, entry in enumerate(all_entries) if entry.id == after), None)
+        found = current is not None
+        all_entries = all_entries[current + 1:] if current is not None else []
     for entry in all_entries if limit is None else all_entries[:limit]:
         artifact, job = _track(session, entry.artifact_id)
         lyric = session.get(LyricRevision, job.lyric_revision_id)
@@ -75,6 +80,7 @@ def _view(session: Session, state: PlaylistState, limit: int | None = None):
     result = {"revision": state.revision, "entries": entries}
     if limit is not None:
         result["total"] = len(all_entries)
+        result["current_found"] = found
     return result
 
 
@@ -94,9 +100,33 @@ def get_playlist(session: Session = Depends(session_for_request)):
 
 
 @router.get("/preview")
-def preview_playlist(limit: int = Query(default=3, ge=1, le=10), session: Session = Depends(session_for_request)):
+def preview_playlist(limit: int = Query(default=3, ge=1, le=10), after: str | None = Query(default=None, max_length=36),
+                     session: Session = Depends(session_for_request)):
+    if after is not None and not _canonical(after):
+        raise HTTPException(422, "Neplatný identifikátor přehrávané položky.")
     session.execute(text("BEGIN"))
-    return _view(session, _state(session), limit)
+    return _view(session, _state(session), limit, after)
+
+
+@router.api_route("/entries/{entry_id}/audio", methods=["GET", "HEAD"])
+def playlist_audio(entry_id: str, request: Request, session: Session = Depends(session_for_request)):
+    if not _canonical(entry_id):
+        raise HTTPException(404, "Položka nebyla nalezena.")
+    session.execute(text("BEGIN"))
+    entry = session.get(PlaylistEntry, entry_id)
+    if entry is None:
+        raise HTTPException(404, "Položka v playlistu nebyla nalezena.")
+    artifact, job = _track(session, entry.artifact_id)
+    decision = _latest_decision(session, artifact.id)
+    source_current, lyric_current = _valid_source(session, job)
+    if not decision or decision.decision != "approved" or not source_current or not lyric_current:
+        raise HTTPException(409, "Skladba, její text nebo zdroj již nejsou aktuálně schválené.")
+    # This also verifies the bytes and implements bounded HTTP range requests.
+    response = stream_track(artifact.id, request, session)
+    # The opened descriptor owns the response; release the SQLite snapshot
+    # before streaming so a slow listener does not pin the WAL indefinitely.
+    session.rollback()
+    return response
 
 
 @router.post("/entries", status_code=201)

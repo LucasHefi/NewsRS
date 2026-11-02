@@ -1,10 +1,11 @@
 import { useEffect, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, FileText, Headphones, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
+import { Activity, AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
 import { PlaylistPanel } from './PlaylistPanel'
+import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
 import { OverviewGeneration, OverviewPlaylist } from './OverviewStatus'
 import './styles.css'
 
@@ -27,7 +28,7 @@ const stages: { label: string; icon: Icon; description: string }[] = [
   { label: 'Zpráva', icon: Rss, description: 'Ruční výběr dostupný' },
   { label: 'Text', icon: FileText, description: 'Ruční texty a místní AI' },
   { label: 'Píseň', icon: Music2, description: 'Místní YuE2 a poslech návrhů' },
-  { label: 'Playlist', icon: ListMusic, description: 'Ruční sestavení pořadí' },
+  { label: 'Playlist', icon: ListMusic, description: 'Ruční pořadí a přehrávání' },
   { label: 'Stream', icon: Radio, description: 'Zatím nedostupné' },
 ]
 
@@ -285,6 +286,7 @@ function App() {
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist'>('overview')
+  const player = usePlaylistPlayback()
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -336,6 +338,7 @@ function App() {
     </aside>
 
     <main id="main" tabIndex={-1}>
+      <audio ref={player.audioRef} hidden preload="none" onEnded={player.ended} onTimeUpdate={player.updated} onLoadedMetadata={player.updated} onError={player.failed} />
       {page === 'overview' ? <>
       <div className="page-heading"><div><p className="eyebrow">VAŠE ZPRÁVY V HUDBĚ</p><h1>Přehled</h1><p>Od vybrané zprávy až k živému vysílání.</p></div></div>
       <div className="dashboard">
@@ -361,10 +364,10 @@ function App() {
           <dl className="metrics">{['Platforma', 'Rozlišení', 'Snímková frekvence', 'Datový tok'].map(label => <div key={label}><dt>{label}</dt><dd>Nedostupné</dd></div>)}</dl>
           <div className="hardware"><div className="heading-icon"><Activity size={18} aria-hidden /><h3>Stav počítače</h3></div><p>Údaje o CPU, GPU a paměti budou dostupné po připojení monitorování.</p></div>
         </aside>
-        <section className="panel player-panel" aria-labelledby="player-title"><div className="player-empty"><div className="album-placeholder"><Headphones size={36} aria-hidden /></div><div><p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">Přehrávač Přehledu se připravuje</h2><p>Návrhy skladeb si můžete poslechnout v knihovně.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('music')}>Přejít ke skladbám</button></div></div><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist open={() => setPage('playlist')} /></div></section>
+        <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} open={() => setPage('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : <PlaylistPanel />}
+      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : <PlaylistPanel player={player} />}
     </main>
   </div>
 }
