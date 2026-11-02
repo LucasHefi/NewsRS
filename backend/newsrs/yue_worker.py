@@ -4,6 +4,7 @@ Runs only operator-provided, checksum-pinned files in a fresh bubblewrap
 namespace. The output is private staging data, not a published library item.
 """
 from dataclasses import dataclass
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -55,15 +56,32 @@ class YueRequest:
             raise ValueError("Neplatné parametry hudební úlohy.")
 
 
-def _hash_file(path: Path) -> str:
+def _hash_fd(fd: int) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
+    while chunk := os.read(fd, 1024 * 1024):
+        digest.update(chunk)
+    os.lseek(fd, 0, os.SEEK_SET)
     return digest.hexdigest()
 
 
-def verified_files(runtime: YueRuntime) -> dict[str, Path]:
+@dataclass(frozen=True)
+class VerifiedFiles:
+    paths: dict[str, Path]
+    descriptors: dict[str, int]
+    signatures: dict[str, tuple[int, int, int, int, int]]
+
+
+def _signature(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def verify_unchanged(files: VerifiedFiles) -> None:
+    if any(_signature(os.fstat(fd)) != files.signatures[name] for name, fd in files.descriptors.items()):
+        raise WorkerError("Soubor enginu nebo modelu se během práce změnil.")
+
+
+@contextmanager
+def verified_files(runtime: YueRuntime):
     if sys.platform != "linux":
         raise WorkerError("Izolovaný YuE2 worker je zatím dostupný pouze pro Linux.")
     root = runtime.engine_dir.resolve(strict=True)
@@ -76,12 +94,25 @@ def verified_files(runtime: YueRuntime) -> dict[str, Path]:
     if any(not path.is_relative_to(root) for path in files.values()):
         raise WorkerError("Soubor enginu je mimo jeho schválenou složku.")
     files.update(model=runtime.model.resolve(strict=True), vae=runtime.vae.resolve(strict=True))
-    for name, path in files.items():
-        if not path.is_file() or _hash_file(path) != runtime.hashes[name]:
-            raise WorkerError("Kontrolní součet souboru enginu nebo modelu nesouhlasí.")
-    if not os.access(files["yue-synth"], os.X_OK):
-        raise WorkerError("Soubor enginu není spustitelný.")
-    return files
+    descriptors = {}
+    signatures = {}
+    try:
+        for name, path in files.items():
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            descriptors[name] = fd
+            before = os.fstat(fd)
+            if not stat.S_ISREG(before.st_mode) or _hash_fd(fd) != runtime.hashes[name]:
+                raise WorkerError("Kontrolní součet souboru enginu nebo modelu nesouhlasí.")
+            after = os.fstat(fd)
+            if _signature(before) != _signature(after):
+                raise WorkerError("Soubor se během kontroly změnil.")
+            signatures[name] = _signature(after)
+        if not os.fstat(descriptors["yue-synth"]).st_mode & 0o111:
+            raise WorkerError("Soubor enginu není spustitelný.")
+        yield VerifiedFiles(files, descriptors, signatures)
+    finally:
+        for fd in descriptors.values():
+            os.close(fd)
 
 
 def _write_request(work: Path, request: YueRequest) -> None:
@@ -93,7 +124,7 @@ def _write_request(work: Path, request: YueRequest) -> None:
         json.dump(data, out, ensure_ascii=False)
 
 
-def build_command(files: dict[str, Path], work: Path, request: YueRequest) -> list[str]:
+def build_command(files: VerifiedFiles, work: Path, request: YueRequest) -> list[str]:
     command = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
                "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64",
                "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache", "--proc", "/proc", "--dev", "/dev",
@@ -101,8 +132,8 @@ def build_command(files: dict[str, Path], work: Path, request: YueRequest) -> li
                "--dev-bind", "/dev/nvidiactl", "/dev/nvidiactl", "--dev-bind", "/dev/nvidia-uvm", "/dev/nvidia-uvm",
                "--dir", "/engine", "--dir", "/models", "--tmpfs", "/tmp"]
     for name in ("yue-synth", *LIBRARIES):
-        command += ["--ro-bind", str(files[name]), f"/engine/{name}"]
-    command += ["--ro-bind", str(files["model"]), "/models/model.gguf", "--ro-bind", str(files["vae"]), "/models/vae.gguf",
+        command += ["--ro-bind-fd", str(files.descriptors[name]), f"/engine/{name}"]
+    command += ["--ro-bind-fd", str(files.descriptors["model"]), "/models/model.gguf", "--ro-bind-fd", str(files.descriptors["vae"]), "/models/vae.gguf",
                 "--bind", str(work), "/work", "--chdir", "/work", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
                 "--setenv", "LD_LIBRARY_PATH", "/engine", "--setenv", "XDG_CACHE_HOME", "/tmp/cache",
                 "/engine/yue-synth", "--model", "/models/model.gguf", "--vae", "/models/vae.gguf",
@@ -147,23 +178,26 @@ class RunningYue:
 
 
 def start(runtime: YueRuntime, request: YueRequest, work_dir: Path) -> RunningYue:
-    return start_verified(verified_files(runtime), request, work_dir)
+    with verified_files(runtime) as files:
+        return start_verified(files, request, work_dir)
 
 
-def start_verified(files: dict[str, Path], request: YueRequest, work_dir: Path) -> RunningYue:
+def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path) -> RunningYue:
     """Start files just validated by this process; internal supervisor use only."""
     work = work_dir.resolve(strict=True)
     if not work.is_dir() or any(work.iterdir()):
         raise WorkerError("Pracovní složka musí být prázdná.")
-    if any(path.is_relative_to(work) for path in files.values()):
+    if any(path.is_relative_to(work) for path in files.paths.values()):
         raise WorkerError("Složka výstupu nesmí obsahovat engine ani model.")
+    verify_unchanged(files)
     work.chmod(0o700)
     _write_request(work, request)
     log_fd = os.open(work / "worker.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     log = os.fdopen(log_fd, "wb")
     try:
         process = subprocess.Popen(build_command(files, work, request), stdin=subprocess.DEVNULL,
-                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                                   pass_fds=tuple(files.descriptors.values()))
     except Exception:
         log.close()
         raise

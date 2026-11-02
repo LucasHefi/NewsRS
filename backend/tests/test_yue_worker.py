@@ -12,7 +12,7 @@ import wave
 import pytest
 
 from newsrs.yue_worker import (LIBRARIES, WorkerError, YueRequest, YueRuntime,
-                               build_command, inspect_wav, start, verified_files)
+                               build_command, inspect_wav, start, verified_files, verify_unchanged)
 
 
 def runtime_fixture(tmp_path):
@@ -30,14 +30,16 @@ def runtime_fixture(tmp_path):
 def test_pin_checks_and_sandbox_command_do_not_embed_lyrics(tmp_path):
     runtime = runtime_fixture(tmp_path)
     request = YueRequest("Soukromý text", "jemný pop", 10)
-    files = verified_files(runtime)
-    command = build_command(files, tmp_path, request)
-    assert "--unshare-all" in command and "--die-with-parent" in command and "--clearenv" in command
-    assert "Soukromý text" not in repr(command) and "jemný pop" not in repr(command)
-    assert "/work/request.json" in command and "/work/song.wav" in command
+    with verified_files(runtime) as files:
+        command = build_command(files, tmp_path, request)
+        assert "--unshare-all" in command and "--die-with-parent" in command and "--clearenv" in command
+        assert "--ro-bind-fd" in command
+        assert "Soukromý text" not in repr(command) and "jemný pop" not in repr(command)
+        assert "/work/request.json" in command and "/work/song.wav" in command
     runtime.model.write_bytes(b"changed")
     with pytest.raises(WorkerError):
-        verified_files(runtime)
+        with verified_files(runtime):
+            pass
 
 
 def test_engine_symlink_cannot_escape_approved_directory(tmp_path):
@@ -45,7 +47,26 @@ def test_engine_symlink_cannot_escape_approved_directory(tmp_path):
     path = runtime.engine_dir / LIBRARIES[0]
     path.unlink(); path.symlink_to(runtime.model)
     with pytest.raises(WorkerError):
-        verified_files(runtime)
+        with verified_files(runtime):
+            pass
+
+
+def test_checked_file_descriptor_survives_path_replacement(tmp_path):
+    runtime = runtime_fixture(tmp_path)
+    with verified_files(runtime) as files:
+        original = runtime.model.read_bytes()
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(b"different model")
+        replacement.replace(runtime.model)
+        assert os.read(files.descriptors["model"], len(original)) == original
+
+
+def test_in_place_model_change_is_detected_before_publication(tmp_path):
+    runtime = runtime_fixture(tmp_path)
+    with verified_files(runtime) as files:
+        runtime.model.write_bytes(b"different content")
+        with pytest.raises(WorkerError):
+            verify_unchanged(files)
 
 
 @pytest.mark.parametrize("kwargs", [{"duration_seconds": 4}, {"duration_seconds": 121}, {"steps": 0},

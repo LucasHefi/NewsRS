@@ -16,7 +16,7 @@ import time
 
 from newsrs.job_queue import JobConflict, JobQueue, LeaseLost
 from newsrs.yue_worker import (MAX_WAV_BYTES, WorkerError, YueRequest, YueRuntime, inspect_wav_fd,
-                               start_verified, verified_files)
+                               start_verified, verified_files, verify_unchanged)
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,12 @@ def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: 
 def run_one(queue: JobQueue, runtime: YueRuntime, data_dir: Path, *, timeout_seconds: int = 600) -> RunOutcome:
     if type(timeout_seconds) is not int or not 10 <= timeout_seconds <= 1800:
         raise ValueError("Neplatný časový limit procesu.")
-    files = verified_files(runtime)  # Do not claim work until runtime is ready.
+    # Pin open files from the digest check through the subprocess launch.
+    with verified_files(runtime) as files:
+        return _run_verified(queue, runtime, data_dir, files, timeout_seconds)
+
+
+def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, timeout_seconds: int) -> RunOutcome:
     root = data_dir.resolve(strict=True)
     if not root.is_dir():
         raise WorkerError("Datová složka není dostupná.")
@@ -138,6 +143,7 @@ def run_one(queue: JobQueue, runtime: YueRuntime, data_dir: Path, *, timeout_sec
         next_beat = time.monotonic()
         while running.process.poll() is None:
             if time.monotonic() >= next_beat:
+                verify_unchanged(files)
                 if queue.heartbeat(job.id, lease.token):
                     running.stop()
                     return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
@@ -152,6 +158,7 @@ def run_one(queue: JobQueue, runtime: YueRuntime, data_dir: Path, *, timeout_sec
             time.sleep(0.5)
         if running.wait(5) != 0:
             return RunOutcome(queue.fail(job.id, lease.token, "worker_error").status, job.id, True)
+        verify_unchanged(files)
         if queue.heartbeat(job.id, lease.token):
             return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
         _publish(queue, job.id, lease.token, staging / "song.wav", artifacts)

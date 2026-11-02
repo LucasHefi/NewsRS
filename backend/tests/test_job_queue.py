@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import timedelta
 from multiprocessing import get_context
 
@@ -176,7 +177,8 @@ def test_supervisor_publishes_one_verified_artifact(tmp_path, monkeypatch):
     job, _ = queue.enqueue("music-success", JobSpec(spec.lyric_revision_id, "yue2", "yue2-3b-q8_0", 10, 42,
                                                      style="klidný pop", steps=8))
     runtime = YueRuntime(Path("/unused"), Path("/unused"), Path("/unused"), {})
-    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: {})
+    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: nullcontext({}))
+    monkeypatch.setattr("newsrs.music_supervisor.verify_unchanged", lambda _: None)
     monkeypatch.setattr("newsrs.music_supervisor._gpu_free_mib", lambda: 5000)
     class Completed:
         class Process:
@@ -212,7 +214,8 @@ def test_supervisor_does_not_publish_after_source_changes(tmp_path, monkeypatch)
     _, _, queue, spec, client, _, article, _, _ = fixture_queue(tmp_path, monkeypatch)
     job, _ = queue.enqueue("music-source-change", JobSpec(spec.lyric_revision_id, "yue2", "yue2-3b-q8_0", 10, 42))
     runtime = YueRuntime(Path("/unused"), Path("/unused"), Path("/unused"), {})
-    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: {})
+    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: nullcontext({}))
+    monkeypatch.setattr("newsrs.music_supervisor.verify_unchanged", lambda _: None)
     monkeypatch.setattr("newsrs.music_supervisor._gpu_free_mib", lambda: 5000)
     class Completed:
         class Process:
@@ -240,7 +243,8 @@ def test_supervisor_cancellation_does_not_publish(tmp_path, monkeypatch):
     _, _, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
     job, _ = queue.enqueue("music-cancel", JobSpec(spec.lyric_revision_id, "yue2", "yue2-3b-q8_0", 10, 42))
     runtime = YueRuntime(Path("/unused"), Path("/unused"), Path("/unused"), {})
-    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: {})
+    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: nullcontext({}))
+    monkeypatch.setattr("newsrs.music_supervisor.verify_unchanged", lambda _: None)
     monkeypatch.setattr("newsrs.music_supervisor._gpu_free_mib", lambda: 5000)
     stopped = []
     class Running:
@@ -268,7 +272,8 @@ def test_supervisor_preserves_existing_file_on_collision(tmp_path, monkeypatch):
     artifacts = tmp_path / "music-artifacts"; artifacts.mkdir(mode=0o700)
     existing = artifacts / f"{job.id}.wav"; existing.write_bytes(b"preexisting file")
     runtime = YueRuntime(Path("/unused"), Path("/unused"), Path("/unused"), {})
-    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: {})
+    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: nullcontext({}))
+    monkeypatch.setattr("newsrs.music_supervisor.verify_unchanged", lambda _: None)
     monkeypatch.setattr("newsrs.music_supervisor._gpu_free_mib", lambda: 5000)
     class Completed:
         class Process:
@@ -295,7 +300,8 @@ def test_committed_artifact_is_retained_if_acknowledgement_is_lost(tmp_path, mon
     _, _, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
     job, _ = queue.enqueue("music-lost-ack", JobSpec(spec.lyric_revision_id, "yue2", "yue2-3b-q8_0", 10, 42))
     runtime = YueRuntime(Path("/unused"), Path("/unused"), Path("/unused"), {})
-    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: {})
+    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: nullcontext({}))
+    monkeypatch.setattr("newsrs.music_supervisor.verify_unchanged", lambda _: None)
     monkeypatch.setattr("newsrs.music_supervisor._gpu_free_mib", lambda: 5000)
     class Completed:
         class Process:
