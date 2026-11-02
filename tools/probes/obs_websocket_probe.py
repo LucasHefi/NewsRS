@@ -67,22 +67,36 @@ def main():
         send(sock, {"op": 1, "d": {"rpcVersion": 1, "authentication": token, "eventSubscriptions": 0}})
         if receive(sock).get("op") != 2:
             raise RuntimeError("OBS authentication failed")
-        results = {}
-        for request in ("GetVersion", "GetStreamStatus", "GetSourceFilterKindList"):
-            send(sock, {"op": 6, "d": {"requestType": request, "requestId": request}})
+        def request_obs(request, data=None):
+            payload = {"requestType": request, "requestId": request}
+            if data is not None:
+                payload["requestData"] = data
+            send(sock, {"op": 6, "d": payload})
             reply = receive(sock)
             while reply.get("op") == 5:
                 reply = receive(sock)
             if reply.get("op") != 7 or reply["d"]["requestId"] != request or not reply["d"]["requestStatus"]["result"]:
                 raise RuntimeError(f"OBS {request} failed: {reply}")
-            results[request] = reply["d"]["responseData"]
+            return reply["d"].get("responseData", {})
+
+        results = {name: request_obs(name) for name in ("GetVersion", "GetStreamStatus", "GetSourceFilterKindList")}
         version = results["GetVersion"]
-        print(json.dumps({"obsVersion": version["obsVersion"],
-                          "obsWebSocketVersion": version["obsWebSocketVersion"],
-                          "rpcVersion": version["rpcVersion"],
-                          "outputActive": results["GetStreamStatus"]["outputActive"],
-                          "vst_filters": [item for item in results["GetSourceFilterKindList"]["sourceFilterKinds"]
-                                          if "vst" in str(item).lower()]}))
+        summary = {"obsVersion": version["obsVersion"],
+                   "obsWebSocketVersion": version["obsWebSocketVersion"],
+                   "rpcVersion": version["rpcVersion"],
+                   "outputActive": results["GetStreamStatus"]["outputActive"],
+                   "vst_filters": [item for item in results["GetSourceFilterKindList"]["sourceFilterKinds"]
+                                   if "vst" in str(item).lower()]}
+        if "test_vst_path" in config:
+            request_obs("CreateScene", {"sceneName": "NewsRS test"})
+            request_obs("CreateInput", {"sceneName": "NewsRS test", "inputName": "NewsRS test source",
+                                        "inputKind": "ffmpeg_source", "inputSettings": {}})
+            request_obs("CreateSourceFilter", {"sourceName": "NewsRS test source", "filterName": "NewsRS VST test",
+                                               "filterKind": "vst_filter", "filterSettings": {
+                                                   "plugin_path": config["test_vst_path"]}})
+            settings = request_obs("GetSourceFilter", {"sourceName": "NewsRS test source", "filterName": "NewsRS VST test"})
+            summary["filter_path_matches"] = settings["filterSettings"]["plugin_path"] == config["test_vst_path"]
+        print(json.dumps(summary))
 
 
 if __name__ == "__main__":
