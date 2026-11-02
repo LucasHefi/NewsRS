@@ -115,6 +115,10 @@ h3 { font-size: 14px; margin: 0; }
 .feed-form input, .feed-form select, .feed-form textarea, .edit-feed input, .edit-feed textarea { width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; font: inherit; font-size: 13px; }
 .feed-form p, .feed-list p { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .feed-form p { margin: 4px 0; }
+.feed-form .obs-source { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 4px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.feed-form .obs-source legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+.feed-form .obs-source label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.feed-form .obs-source input { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
 .primary-button { align-self: flex-start; border: 1px solid var(--accent); background: var(--accent-bg); color: var(--accent); padding: 9px 14px; border-radius: 6px; font-size: 12px; font-weight: 800; cursor: pointer; }
 .primary-button:disabled { opacity: .55; }
 .feed-list ul { margin: 0; padding: 0; list-style: none; }

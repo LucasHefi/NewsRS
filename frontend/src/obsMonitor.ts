@@ -3,25 +3,26 @@ export type ObsSnapshot = {
   output_bytes: number; skipped_frames: number; total_frames: number; current_scene: string | null; scenes: string[]
   scenes_truncated: boolean; width: number; height: number; fps_numerator: number; fps_denominator: number; checked_at: string
 }
-export type ObsState = { phase: 'idle' | 'checking' | 'watching' | 'snapshot' | 'retrying' | 'error'; snapshot: ObsSnapshot | null; bitrateKbps: number | null; error: string; repeat: boolean; retrySeconds: number | null; port: number | null }
+export type ObsState = { phase: 'idle' | 'checking' | 'watching' | 'snapshot' | 'retrying' | 'error'; snapshot: ObsSnapshot | null; bitrateKbps: number | null; error: string; repeat: boolean; retrySeconds: number | null; port: number | null; source: 'direct' | 'broker' | null }
 type Timer = ReturnType<typeof setTimeout>
 type Dependencies = { request: typeof fetch; schedule: (fn: () => void, milliseconds: number) => Timer; cancel: (timer: Timer) => void; now: () => number }
-const initial: ObsState = { phase: 'idle', snapshot: null, bitrateKbps: null, error: '', repeat: false, retrySeconds: null, port: null }
+const initial: ObsState = { phase: 'idle', snapshot: null, bitrateKbps: null, error: '', repeat: false, retrySeconds: null, port: null, source: null }
 const messages: Record<string, string> = {
   unavailable: 'OBS se nepodařilo na místním portu kontaktovat.', timeout: 'OBS neodpovědělo v časovém limitu.',
   authentication: 'OBS odmítlo přístup. Zkontrolujte heslo a verzi obs-websocket.',
   authentication_required: 'V OBS zapněte ověřování heslem pro WebSocket.',
   invalid_response: 'OBS vrátilo neočekávanou odpověď; stav není známý.',
   request_failed: 'OBS nedokázalo poskytnout požadované údaje; stav není známý.',
+  broker_unavailable: 'Místní čtecí služba OBS není nastavená nebo dostupná.', busy: 'Místní čtecí služba OBS je zaneprázdněná.',
 }
 class Failure extends Error { constructor(readonly code: string) { super(code) } }
 
-function parseSnapshot(value: unknown, port: number): ObsSnapshot {
+function parseSnapshot(value: unknown, port: number | null): ObsSnapshot {
   if (!value || typeof value !== 'object') throw new Failure('invalid_response')
   const data = value as Record<string, unknown>
   const nonnegative = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0
   const positive = (v: unknown) => nonnegative(v) && Number(v) > 0
-  if (data.port !== port || typeof data.obs_version !== 'string' || !data.obs_version || typeof data.websocket_version !== 'string' || !data.websocket_version ||
+  if (!positive(data.port) || Number(data.port) > 65535 || (port !== null && data.port !== port) || typeof data.obs_version !== 'string' || !data.obs_version || typeof data.websocket_version !== 'string' || !data.websocket_version ||
       typeof data.active !== 'boolean' || typeof data.reconnecting !== 'boolean' || typeof data.scenes_truncated !== 'boolean' ||
       !['duration_ms', 'output_bytes', 'skipped_frames', 'total_frames'].every(key => nonnegative(data[key])) ||
       !['width', 'height', 'fps_numerator', 'fps_denominator'].every(key => positive(data[key])) ||
@@ -35,7 +36,7 @@ export class ObsMonitor {
   private sequence = 0
   private timer: Timer | null = null
   private controller: AbortController | null = null
-  private credentials: { port: number; password: string; repeat: boolean } | null = null
+  private credentials: ({ source: 'direct'; port: number; password: string } | { source: 'broker' }) & { repeat: boolean } | null = null
   private previous: { snapshot: ObsSnapshot; received: number } | null = null
   private failures = 0
   private state: ObsState = initial
@@ -57,8 +58,14 @@ export class ObsMonitor {
     if (!Number.isInteger(port) || port < 1 || port > 65535 || !password) {
       this.state = { ...initial, phase: 'error', error: 'Zkontrolujte port a heslo.' }; this.publish(this.state); return
     }
-    this.credentials = { port, password, repeat }
-    this.state = { ...initial, phase: 'checking', repeat, port }; this.publish(this.state)
+    this.credentials = { source: 'direct', port, password, repeat }
+    this.state = { ...initial, phase: 'checking', repeat, port, source: 'direct' }; this.publish(this.state)
+    void this.poll(this.sequence)
+  }
+  startBroker(repeat: boolean) {
+    this.clear()
+    this.credentials = { source: 'broker', repeat }
+    this.state = { ...initial, phase: 'checking', repeat, source: 'broker' }; this.publish(this.state)
     void this.poll(this.sequence)
   }
   private async poll(sequence: number) {
@@ -67,13 +74,13 @@ export class ObsMonitor {
     const controller = new AbortController(); this.controller = controller
     let delay: number | null = null
     try {
-      const response = await this.deps.request('/api/v1/obs/check', {
+      const response = await this.deps.request(credentials.source === 'broker' ? '/api/v1/obs/broker/check' : '/api/v1/obs/check', {
         method: 'POST', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ port: credentials.port, password: credentials.password }),
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials.source === 'broker' ? {} : { port: credentials.port, password: credentials.password }),
       })
       if (!response.ok) throw new Failure(response.headers.get('X-NewsRS-Obs-Error') || (response.status >= 500 ? 'unavailable' : 'invalid_response'))
       const raw: unknown = await response.json().catch(() => { throw new Failure('invalid_response') })
-      const snapshot = parseSnapshot(raw, credentials.port)
+      const snapshot = parseSnapshot(raw, credentials.source === 'broker' ? null : credentials.port)
       if (sequence !== this.sequence) return
       const now = this.deps.now(); const prior = this.previous
       let bitrateKbps: number | null = null
@@ -94,7 +101,7 @@ export class ObsMonitor {
       if (sequence !== this.sequence || controller.signal.aborted) return
       const code = error instanceof Failure ? error.code : 'unavailable'
       this.previous = null
-      const transient = code === 'unavailable' || code === 'timeout'
+      const transient = code === 'unavailable' || code === 'timeout' || code === 'broker_unavailable' || code === 'busy'
       const message = messages[code] || 'Kontrolu OBS se nepodařilo dokončit; stav není známý.'
       if (credentials.repeat && transient) {
         delay = Math.min(30000, 5000 * 2 ** Math.min(this.failures++, 3))

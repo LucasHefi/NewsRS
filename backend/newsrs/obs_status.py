@@ -5,6 +5,10 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import logging
+import os
+from pathlib import Path
+import socket as socket_module
+import struct
 from typing import Any
 from uuid import uuid4
 
@@ -52,6 +56,8 @@ MESSAGES = {
     'timeout': 'OBS neodpovědělo v časovém limitu.',
     'invalid_response': 'OBS vrátilo neočekávanou odpověď; stav není známý.',
     'request_failed': 'OBS nedokázalo poskytnout požadované údaje; stav není známý.',
+    'broker_unavailable': 'Místní čtecí služba OBS není nastavená nebo dostupná.',
+    'busy': 'Místní čtecí služba OBS je zaneprázdněná.',
 }
 
 
@@ -179,6 +185,91 @@ async def get_snapshot(port: int, password: str) -> dict:
     except Exception:
         # Never expose or log arbitrary peer data, auth tokens, or request bodies.
         raise ObsProblem('invalid_response') from None
+
+
+def _validated_broker_snapshot(value: object) -> dict:
+    try:
+        data = _dictionary(value)
+        port = _integer(data['port'], 65535)
+        if port == 0:
+            raise ObsProblem('invalid_response')
+        names = data['scenes']
+        if not isinstance(names, list) or len(names) > 200:
+            raise ObsProblem('invalid_response')
+        result = _summarize(
+            {'obsVersion': data['obs_version'], 'obsWebSocketVersion': data['websocket_version']},
+            {'outputActive': data['active'], 'outputReconnecting': data['reconnecting'],
+             'outputDuration': data['duration_ms'], 'outputBytes': data['output_bytes'],
+             'outputSkippedFrames': data['skipped_frames'], 'outputTotalFrames': data['total_frames']},
+            {'currentProgramSceneName': data['current_scene'], 'scenes': [{'sceneName': name} for name in names]},
+            {'outputWidth': data['width'], 'outputHeight': data['height'],
+             'fpsNumerator': data['fps_numerator'], 'fpsDenominator': data['fps_denominator']})
+        checked_at = _string(data['checked_at'], 64)
+        if datetime.fromisoformat(checked_at.replace('Z', '+00:00')).utcoffset() is None:
+            raise ObsProblem('invalid_response')
+        result.update(port=port, checked_at=checked_at, scenes_truncated=_boolean(data['scenes_truncated']))
+        return result
+    except (KeyError, ValueError, TypeError, RecursionError):
+        raise ObsProblem('invalid_response') from None
+
+
+async def get_broker_snapshot() -> dict:
+    path = os.environ.get('NEWSRS_OBS_BROKER_SOCKET', '')
+    if not path or not Path(path).is_absolute() or '\0' in path or len(os.fsencode(path)) > 107:
+        raise ObsProblem('broker_unavailable')
+    writer = None
+    try:
+        async with asyncio.timeout(11):
+            reader, writer = await asyncio.open_unix_connection(path, limit=1024 * 1024 + 1)
+            peer = writer.get_extra_info('socket')
+            if not hasattr(socket_module, 'SO_PEERCRED') or not hasattr(os, 'getuid'):
+                raise ObsProblem('broker_unavailable')
+            credentials = peer.getsockopt(socket_module.SOL_SOCKET, socket_module.SO_PEERCRED, struct.calcsize('3i'))
+            if struct.unpack('3i', credentials)[1] != os.getuid():
+                raise ObsProblem('broker_unavailable')
+            writer.write(b'{"operation":"snapshot"}\n')
+            await writer.drain()
+            raw = await reader.readline()
+            if len(raw) > 1024 * 1024 or not raw.endswith(b'\n'):
+                raise ObsProblem('invalid_response')
+            value = _dictionary(json.loads(raw))
+            if value.get('ok') is False:
+                code = value.get('error')
+                if not isinstance(code, str) or code not in MESSAGES:
+                    raise ObsProblem('invalid_response')
+                raise ObsProblem(code)
+            if value.get('ok') is not True:
+                raise ObsProblem('invalid_response')
+            return _validated_broker_snapshot(value.get('snapshot'))
+    except ObsProblem:
+        raise
+    except TimeoutError:
+        raise ObsProblem('timeout') from None
+    except (OSError, ConnectionError):
+        raise ObsProblem('broker_unavailable') from None
+    except (ValueError, TypeError, AttributeError, struct.error, RecursionError):
+        raise ObsProblem('invalid_response') from None
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+
+class BrokerCheckInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+
+@router.post('/broker/check')
+async def check_obs_broker(_data: BrokerCheckInput, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        return await get_broker_snapshot()
+    except ObsProblem as error:
+        raise HTTPException(status_code=502, detail=MESSAGES[error.code],
+                            headers={'Cache-Control': 'no-store', 'X-NewsRS-Obs-Error': error.code}) from None
 
 
 @router.post('/check')

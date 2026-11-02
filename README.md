@@ -49,7 +49,7 @@ Lze také vytvářet, upravovat, duplikovat a pozastavovat prompty a prohlížet
 
 Při průběžném sledování může Přehled zobrazit také orientační celkový datový tok vypočtený ze změny odeslaných bajtů mezi dvěma kontrolami. Není to samostatný video ani audio bitrate a při neúplných nebo nevěrohodných údajích se označí jako nedostupný. [Způsob výpočtu a hranice ověření](docs/spikes/2026-11-02-obs-stav.md).
 
-**Oddělené čtení OBS (experimentální):** na Linuxu lze pro izolovaný proces samostatně spustit místní službu, která přes soukromý socket poskytuje pouze snímek stavu. Ověřena byla se simulovaným OBS a klientem v síťově odděleném Flatpaku; integrace do aplikace a skutečné OBS zatím ověřeny nejsou. [Postup a omezení](docs/spikes/2026-11-02-obs-broker.md).
+**Oddělené čtení OBS (experimentální):** na Linuxu lze pro izolovaný proces samostatně spustit místní službu, která přes soukromý socket poskytuje pouze snímek stavu. Po nastavení cesty ke službě při spuštění backendu ji lze zvolit v části Stream; její stav se propíše i do Přehledu. Ověřena byla se simulovaným OBS a klientem v síťově odděleném Flatpaku, skutečné OBS zatím ověřeno není. [Postup a omezení](docs/spikes/2026-11-02-obs-broker.md).
 
 **Stav počítače:** Přehled na Linuxu průběžně zobrazuje dostupné údaje CPU a RAM, na podporované NVIDIA kartě také GPU, VRAM a teplotu. Síťové rychlosti jsou rozdělené podle jednotlivých rozhraní a nepředstavují bitrate streamu. Zdroje, čas měření a další čidla jsou v rozbalitelném detailu. Při ztrátě přístupu k údajům se zobrazí nedostupnost; Windows, jiné GPU a výsledný Flatpak zatím nebyly ověřeny.
 

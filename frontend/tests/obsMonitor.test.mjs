@@ -73,6 +73,17 @@ test('temporary backend or proxy failure can recover', async () => {
   h.monitor.stop()
 })
 
+test('broker monitoring sends no credentials, clears stale data and retries', async () => {
+  const unavailable = new Response('{}', { status: 502, headers: { 'X-NewsRS-Obs-Error': 'broker_unavailable' } })
+  const h = harness([success(), unavailable, success()])
+  h.monitor.startBroker(true); await tick()
+  assert.equal(h.current().phase, 'watching'); assert.equal(h.current().source, 'broker')
+  assert.equal(h.calls[0][0], '/api/v1/obs/broker/check'); assert.equal(h.calls[0][1].body, '{}')
+  h.run(); await tick(); assert.equal(h.current().phase, 'retrying'); assert.equal(h.current().snapshot, null)
+  h.run(); await tick(); assert.equal(h.current().phase, 'watching'); assert.equal(h.current().snapshot.port, 4455)
+  h.monitor.stop(); assert.equal(h.current().source, null)
+})
+
 test('total bitrate uses monotonic sample time and rejects resets, reconnects and long gaps', async () => {
   const answer = overrides => new Response(JSON.stringify({ ...snapshot, ...overrides }), { status: 200 })
   const h = harness([

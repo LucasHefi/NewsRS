@@ -6,10 +6,14 @@ import signal
 import socket
 import subprocess
 import sys
+from threading import Thread
 
 import pytest
+from fastapi.testclient import TestClient
 
 from test_obs_status import FakeObs
+from newsrs.main import app
+from newsrs.obs_status import ObsProblem, _validated_broker_snapshot
 
 
 @pytest.fixture
@@ -88,6 +92,57 @@ def test_broker_rejects_invalid_configuration_without_exposing_password():
                              input=b'confidential-test-password\n', capture_output=True, timeout=5)
     assert process.returncode == 2 and process.stdout == b''
     assert b'confidential-test-password' not in process.stderr
+
+
+def test_app_can_read_configured_broker_without_receiving_credentials(broker, monkeypatch):
+    with FakeObs() as obs:
+        _process, path = broker(obs.port)
+        monkeypatch.setenv('NEWSRS_OBS_BROKER_SOCKET', str(path))
+        client = TestClient(app)
+        assert client.post('/api/v1/obs/broker/check', json={'port': 4455}).status_code == 422
+        assert client.post('/api/v1/obs/broker/check', json={}, headers={'Origin': 'https://untrusted.example'}).status_code == 403
+        assert obs.requests == []
+        response = client.post('/api/v1/obs/broker/check', json={})
+        assert response.status_code == 200
+        assert response.json()['current_scene'] == 'Studio'
+        assert response.headers['cache-control'] == 'no-store'
+        assert 'test-password' not in response.text and 'never-return-me' not in response.text
+        assert obs.requests == ['GetVersion', 'GetStreamStatus', 'GetSceneList', 'GetVideoSettings']
+
+
+def test_app_rejects_unconfigured_broker_and_malformed_response(tmp_path, monkeypatch):
+    monkeypatch.delenv('NEWSRS_OBS_BROKER_SOCKET', raising=False)
+    client = TestClient(app)
+    response = client.post('/api/v1/obs/broker/check', json={})
+    assert response.status_code == 502 and response.headers['x-newsrs-obs-error'] == 'broker_unavailable'
+    path = tmp_path / 'fake.sock'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(str(path)); server.listen()
+        def send_invalid():
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(2048)
+                connection.sendall(b'{"ok":true,"snapshot":{"secret":"do-not-return"}}\n')
+        thread = Thread(target=send_invalid, daemon=True); thread.start()
+        monkeypatch.setenv('NEWSRS_OBS_BROKER_SOCKET', str(path))
+        response = client.post('/api/v1/obs/broker/check', json={})
+        thread.join(3)
+        assert not thread.is_alive()
+    assert response.status_code == 502 and response.headers['x-newsrs-obs-error'] == 'invalid_response'
+    assert 'do-not-return' not in response.text and str(path) not in response.text
+
+
+def test_broker_snapshot_drops_extra_data_and_rejects_invalid_fields():
+    value = {'port': 4455, 'obs_version': '33', 'websocket_version': '5', 'active': True,
+             'reconnecting': False, 'duration_ms': 42, 'output_bytes': 10, 'skipped_frames': 0,
+             'total_frames': 30, 'current_scene': 'Studio', 'scenes': ['Studio'], 'scenes_truncated': False,
+             'width': 1920, 'height': 1080, 'fps_numerator': 30, 'fps_denominator': 1,
+             'checked_at': '2026-11-02T12:00:00Z', 'stream_key': 'not-allowed'}
+    assert 'stream_key' not in _validated_broker_snapshot(value)
+    for invalid in ({**value, 'active': 'true'}, {**value, 'port': 0}, {**value, 'checked_at': '2026-11-02'},
+                    {**value, 'scenes': ['x'] * 201}, {**value, 'scenes_truncated': 1}):
+        with pytest.raises(ObsProblem):
+            _validated_broker_snapshot(invalid)
 
 
 @pytest.mark.skipif(os.environ.get('NEWSRS_TEST_FLATPAK') != '1', reason='explicit Flatpak integration test')
