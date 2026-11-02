@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Read-only obs-websocket v5 smoke test. Credentials are read from stdin."""
+import base64
+import hashlib
+import json
+import os
+import socket
+import struct
+import sys
+
+
+def read_exact(sock, count):
+    data = b""
+    while len(data) < count:
+        chunk = sock.recv(count - len(data))
+        if not chunk:
+            raise RuntimeError("WebSocket closed")
+        data += chunk
+    return data
+
+
+def receive(sock):
+    header = read_exact(sock, 2)
+    if header[0] & 15 != 1 or not header[0] & 128:
+        raise RuntimeError("Unexpected WebSocket frame")
+    length = header[1] & 127
+    if length == 126:
+        length = struct.unpack("!H", read_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", read_exact(sock, 8))[0]
+    if header[1] & 128 or length > 1048576:
+        raise RuntimeError("Unexpected WebSocket frame length or mask")
+    return json.loads(read_exact(sock, length))
+
+
+def send(sock, message):
+    payload = json.dumps(message).encode()
+    mask = os.urandom(4)
+    length = len(payload)
+    header = bytes([0x81, 0x80 | length]) if length < 126 else bytes([0x81, 0xfe]) + struct.pack("!H", length)
+    sock.sendall(header + mask + bytes(value ^ mask[i % 4] for i, value in enumerate(payload)))
+
+
+def main():
+    config = json.load(sys.stdin)
+    with socket.create_connection(("127.0.0.1", int(config["port"])), timeout=5) as sock:
+        key = base64.b64encode(os.urandom(16)).decode()
+        sock.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{config['port']}\r\n"
+                      f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+                      "Sec-WebSocket-Version: 13\r\n\r\n").encode())
+        # Read byte by byte so a coalesced Hello frame is never discarded.
+        response = b""
+        while not response.endswith(b"\r\n\r\n") and len(response) < 16384:
+            response += read_exact(sock, 1)
+        expected = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+        lines = response.split(b"\r\n")
+        headers = {name.strip().lower(): value.strip() for line in lines[1:] if b":" in line
+                   for name, value in [line.split(b":", 1)]}
+        if not response.startswith(b"HTTP/1.1 101") or headers.get(b"sec-websocket-accept") != expected:
+            raise RuntimeError("WebSocket handshake failed")
+        hello = receive(sock)
+        if hello.get("op") != 0 or "authentication" not in hello["d"]:
+            raise RuntimeError("OBS did not request authentication")
+        auth = hello["d"]["authentication"]
+        secret = base64.b64encode(hashlib.sha256((config["password"] + auth["salt"]).encode()).digest()).decode()
+        token = base64.b64encode(hashlib.sha256((secret + auth["challenge"]).encode()).digest()).decode()
+        send(sock, {"op": 1, "d": {"rpcVersion": 1, "authentication": token, "eventSubscriptions": 0}})
+        if receive(sock).get("op") != 2:
+            raise RuntimeError("OBS authentication failed")
+        results = {}
+        for request in ("GetVersion", "GetStreamStatus", "GetSourceFilterKindList"):
+            send(sock, {"op": 6, "d": {"requestType": request, "requestId": request}})
+            reply = receive(sock)
+            while reply.get("op") == 5:
+                reply = receive(sock)
+            if reply.get("op") != 7 or reply["d"]["requestId"] != request or not reply["d"]["requestStatus"]["result"]:
+                raise RuntimeError(f"OBS {request} failed: {reply}")
+            results[request] = reply["d"]["responseData"]
+        version = results["GetVersion"]
+        print(json.dumps({"obsVersion": version["obsVersion"],
+                          "obsWebSocketVersion": version["obsWebSocketVersion"],
+                          "rpcVersion": version["rpcVersion"],
+                          "outputActive": results["GetStreamStatus"]["outputActive"],
+                          "vst_filters": [item for item in results["GetSourceFilterKindList"]["sourceFilterKinds"]
+                                          if "vst" in str(item).lower()]}))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        sys.exit(1)
