@@ -1,4 +1,4 @@
-"""One-shot YuE2 supervisor; internal only, not connected to the UI.
+"""One-shot YuE2 supervisor launched by the separate music worker.
 
 A completed result is published once under its job UUID after WAV validation.
 Crashes between file publication and SQLite commit can leave an orphan; this
@@ -111,15 +111,15 @@ def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: 
             partial.unlink(missing_ok=True)
 
 
-def run_one(queue: JobQueue, runtime: YueRuntime, data_dir: Path, *, timeout_seconds: int = 600) -> RunOutcome:
+def run_one(queue: JobQueue, runtime: YueRuntime, data_dir: Path, *, timeout_seconds: int = 600, worker_lock_fd: int | None = None) -> RunOutcome:
     if type(timeout_seconds) is not int or not 10 <= timeout_seconds <= 1800:
         raise ValueError("Neplatný časový limit procesu.")
     # Pin open files from the digest check through the subprocess launch.
     with verified_files(runtime) as files:
-        return _run_verified(queue, runtime, data_dir, files, timeout_seconds)
+        return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd)
 
 
-def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, timeout_seconds: int) -> RunOutcome:
+def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, timeout_seconds: int, worker_lock_fd: int | None) -> RunOutcome:
     root = data_dir.resolve(strict=True)
     if not root.is_dir():
         raise WorkerError("Datová složka není dostupná.")
@@ -141,7 +141,8 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
         if _gpu_free_mib() < 4500:
             return RunOutcome(queue.fail(job.id, lease.token, "low_memory").status, job.id, True)
         request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps)
-        running = start_verified(files, request, staging)
+        running = (start_verified(files, request, staging, worker_lock_fd=worker_lock_fd) if worker_lock_fd is not None
+                   else start_verified(files, request, staging))
         next_beat = time.monotonic()
         while running.process.poll() is None:
             if time.monotonic() >= next_beat:

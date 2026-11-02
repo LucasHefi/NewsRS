@@ -186,13 +186,14 @@ def test_supervisor_publishes_one_verified_artifact(tmp_path, monkeypatch):
         process = Process()
         def wait(self, _timeout): return 0
         def stop(self): pass
-    def fake_start(_files, request, directory):
+    def fake_start(_files, request, directory, *, worker_lock_fd):
+        assert worker_lock_fd == 123
         assert request.lyrics == "Sloka" and request.style == "klidný pop"
         with wave.open(str(directory / "song.wav"), "wb") as out:
             out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b"\x01\x00\x01\x00" * 100)
         return Completed()
     monkeypatch.setattr("newsrs.music_supervisor.start_verified", fake_start)
-    outcome = run_one(queue, runtime, tmp_path)
+    outcome = run_one(queue, runtime, tmp_path, worker_lock_fd=123)
     assert outcome.status == "succeeded" and outcome.job_id == job.id and not outcome.staging_retained
     audio = tmp_path / "music-artifacts" / f"{job.id}.wav"
     assert audio.exists() and audio.stat().st_mode & 0o777 == 0o600

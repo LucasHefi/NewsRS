@@ -103,18 +103,25 @@ def test_wav_validation_rejects_truncation_and_symlinks(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux bubblewrap test")
-def test_sandbox_exits_if_its_supervisor_is_killed():
+@pytest.mark.parametrize("with_lock", [False, True])
+def test_sandbox_exits_if_its_supervisor_is_killed(tmp_path, with_lock):
     marker = "newsrs-parent-death-" + uuid4().hex
-    bootstrap = r'''import subprocess, sys, time
+    bootstrap = r'''import fcntl, os, subprocess, sys, time
 args = ['/usr/bin/bwrap','--unshare-all','--die-with-parent','--ro-bind','/usr','/usr',
         '--ro-bind','/lib','/lib','--ro-bind','/lib64','/lib64','--proc','/proc','--dev','/dev',
         '/usr/bin/bash','-c','exec -a "$1" /usr/bin/sleep 30','newsrs-test',sys.argv[1]]
-p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+passed_fds = ()
+if sys.argv[3] == 'sync':
+    fd = os.open(sys.argv[2], os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    args[1:1] = ['--sync-fd', str(fd)]
+    passed_fds = (fd,)
+p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=passed_fds)
 time.sleep(0.5)
 print(p.pid if p.poll() is None else 'unavailable', flush=True)
 time.sleep(30)
 '''
-    parent = subprocess.Popen([sys.executable, "-c", bootstrap, marker], stdout=subprocess.PIPE, text=True)
+    parent = subprocess.Popen([sys.executable, "-c", bootstrap, marker, str(tmp_path / "lock"), "sync" if with_lock else "none"], stdout=subprocess.PIPE, text=True)
     worker_pid = None
     found = False
     def marked_process_exists():
@@ -156,3 +163,87 @@ time.sleep(30)
                 os.killpg(worker_pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+def test_worker_passes_lock_descriptor_to_bwrap_monitor(tmp_path, monkeypatch):
+    import fcntl
+    from newsrs.yue_worker import start_verified
+    runtime = runtime_fixture(tmp_path)
+    work = tmp_path / 'work'; work.mkdir()
+    lock_fd = os.open(tmp_path / 'worker.lock', os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    captured = {}
+    class DummyProcess:
+        pid = 123
+    def fake_popen(command, **kwargs):
+        captured.update(command=command, kwargs=kwargs)
+        return DummyProcess()
+    monkeypatch.setattr('newsrs.yue_worker.subprocess.Popen', fake_popen)
+    try:
+        with verified_files(runtime) as files:
+            handle = start_verified(files, YueRequest('Text', '', 10), work, worker_lock_fd=lock_fd)
+            assert captured['command'][0] == '/usr/bin/bwrap'
+            assert captured['command'][1:3] == ['--sync-fd', str(lock_fd)]
+            assert lock_fd in captured['kwargs']['pass_fds']
+            assert set(files.descriptors.values()).issubset(captured['kwargs']['pass_fds'])
+            handle._log.close()
+    finally:
+        os.close(lock_fd)
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux flock and bubblewrap required')
+def test_sandbox_sync_fd_keeps_worker_lock_after_supervisor_death(tmp_path):
+    """A deliberate no-parent-death control leaves only our synthetic child alive."""
+    import fcntl
+    bootstrap = r'''import fcntl, os, subprocess, sys
+fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+args = ['/usr/bin/bwrap', '--unshare-all', '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib',
+        '--ro-bind', '/lib64', '/lib64', '--proc', '/proc', '--dev', '/dev']
+if sys.argv[2] == 'sync': args += ['--sync-fd', str(fd)]
+args += ['/usr/bin/python3', '-u', '-c', 'import time; print("READY", flush=True); time.sleep(30)']
+p = subprocess.Popen(args, pass_fds=(fd,) if sys.argv[2] == 'sync' else (), start_new_session=True,
+                     stderr=subprocess.DEVNULL)
+print('PID=' + str(p.pid), flush=True)
+p.wait()
+'''
+    def acquire(fd):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+    for mode, expected_held in [('no-sync', False), ('sync', True)]:
+        lock_path = tmp_path / f'{mode}.lock'
+        parent = subprocess.Popen([sys.executable, '-u', '-c', bootstrap, str(lock_path), mode],
+                                  stdout=subprocess.PIPE, bufsize=0)
+        sandbox_pid = None
+        lock_fd = None
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(parent.stdout, selectors.EVENT_READ)
+                if not selector.select(8): pytest.fail('Synthetic sandbox did not start')
+                pid_line = parent.stdout.readline().strip()
+                assert pid_line.startswith(b'PID=')
+                sandbox_pid = int(pid_line[4:])
+                if not selector.select(8):
+                    if parent.poll() is not None: pytest.skip('Bubblewrap namespace is unavailable')
+                    pytest.fail('Synthetic sandbox did not become ready')
+                assert parent.stdout.readline().strip() == b'READY'
+            lock_fd = os.open(lock_path, os.O_RDWR | os.O_NOFOLLOW)
+            assert not acquire(lock_fd)
+            parent.kill(); parent.wait(timeout=5)
+            # This sandbox intentionally has no --die-with-parent: it stays
+            # alive so the lock's ownership is observable after parent death.
+            assert acquire(lock_fd) is not expected_held
+            if not expected_held: fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            if parent.poll() is None: parent.kill(); parent.wait(timeout=5)
+            if sandbox_pid is not None:
+                try: os.killpg(sandbox_pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+            if lock_fd is not None:
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline and not acquire(lock_fd): time.sleep(.05)
+                assert acquire(lock_fd), 'Synthetic sandbox retained the lock after termination'
+                os.close(lock_fd)

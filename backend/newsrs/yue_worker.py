@@ -182,7 +182,7 @@ def start(runtime: YueRuntime, request: YueRequest, work_dir: Path) -> RunningYu
         return start_verified(files, request, work_dir)
 
 
-def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path) -> RunningYue:
+def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path, *, worker_lock_fd: int | None = None) -> RunningYue:
     """Start files just validated by this process; internal supervisor use only."""
     work = work_dir.resolve(strict=True)
     if not work.is_dir() or any(work.iterdir()):
@@ -195,9 +195,18 @@ def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path) ->
     log_fd = os.open(work / "worker.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     log = os.fdopen(log_fd, "wb")
     try:
-        process = subprocess.Popen(build_command(files, work, request), stdin=subprocess.DEVNULL,
+        command = build_command(files, work, request)
+        passed_fds = tuple(files.descriptors.values())
+        if worker_lock_fd is not None:
+            # Caller owns an exclusive flock; bwrap keeps this same open file
+            # description until its sandbox ends, including after our death.
+            if type(worker_lock_fd) is not int or worker_lock_fd < 3 or not stat.S_ISREG(os.fstat(worker_lock_fd).st_mode):
+                raise WorkerError("Zámek pracovního procesu není platný.")
+            command[1:1] = ["--sync-fd", str(worker_lock_fd)]
+            passed_fds += (worker_lock_fd,)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-                                   pass_fds=tuple(files.descriptors.values()))
+                                   pass_fds=passed_fds)
     except Exception:
         log.close()
         raise

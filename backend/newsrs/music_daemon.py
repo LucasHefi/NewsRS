@@ -34,7 +34,7 @@ def main() -> int:
                     return 2
             queue = JobQueue(engine)
             queue.recover_expired()
-            outcome = run_one(queue, runtime, root)
+            outcome = run_one(queue, runtime, root, worker_lock_fd=fd)
             return 0 if outcome.status in {'idle', 'succeeded', 'cancelled', 'failed'} else 1
         finally:
             engine.dispose()
