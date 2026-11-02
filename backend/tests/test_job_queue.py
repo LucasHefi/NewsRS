@@ -473,3 +473,18 @@ def test_track_decisions_require_current_source_and_verified_audio(tmp_path, mon
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: client.post(url, json={"decision": "rejected", "expected_sequence": 3}).status_code, range(2)))
     assert sorted(results) == [201, 409]
+
+
+def test_dashboard_uses_actual_active_and_waiting_jobs(tmp_path, monkeypatch):
+    _, _, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    assert client.get('/api/v1/music/jobs/active').json() == {'active': [], 'waiting': 0}
+    first, _ = queue.enqueue('dashboard-one', spec)
+    queue.enqueue('dashboard-two', spec)
+    lease = queue.claim()
+    assert lease.job.id == first.id
+    status = client.get('/api/v1/music/jobs/active').json()
+    assert status['waiting'] == 1 and len(status['active']) == 1
+    assert status['active'][0]['id'] == first.id and status['active'][0]['engine'] == spec.engine
+    assert status['active'][0]['progress'] is None
+    queue.cancel(first.id)
+    assert client.get('/api/v1/music/jobs/active').json()['active'][0]['status'] == 'cancel_requested'

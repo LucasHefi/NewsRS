@@ -45,6 +45,8 @@ def test_playlist_editing_provenance_and_restart(tmp_path, monkeypatch):
     assert add(b, 0).status_code == 409
     second = add(b, 1).json()
     aid, bid = [item['id'] for item in second['entries']]
+    preview = client.get('/api/v1/playlist/preview?limit=1').json()
+    assert preview['revision'] == 2 and preview['total'] == 2 and [e['artifact_id'] for e in preview['entries']] == [a]
     assert client.put('/api/v1/playlist/order', json={'entry_ids': [aid, aid], 'expected_revision': 2}).status_code == 409
     reordered = client.put('/api/v1/playlist/order', json={'entry_ids': [bid, aid], 'expected_revision': 2}).json()
     assert reordered['revision'] == 3 and [e['artifact_id'] for e in reordered['entries']] == [b, a]

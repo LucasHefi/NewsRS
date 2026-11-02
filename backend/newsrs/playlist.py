@@ -4,7 +4,7 @@ import os
 import stat
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -52,9 +52,10 @@ def _valid_source(session: Session, job: GenerationJob) -> tuple[bool, bool]:
     return _source_is_confirmed(session, article), _current(session, document.id).id == lyric.id and lyric.status == "approved"
 
 
-def _view(session: Session, state: PlaylistState):
+def _view(session: Session, state: PlaylistState, limit: int | None = None):
     entries = []
-    for entry in _entries(session):
+    all_entries = _entries(session)
+    for entry in all_entries if limit is None else all_entries[:limit]:
         artifact, job = _track(session, entry.artifact_id)
         lyric = session.get(LyricRevision, job.lyric_revision_id)
         document = session.get(LyricDocument, lyric.document_id)
@@ -71,7 +72,10 @@ def _view(session: Session, state: PlaylistState):
                         "duration_seconds": artifact.frames / artifact.sample_rate,
                         "approved": bool(decision and decision.decision == "approved"),
                         "source_current": source_current, "lyric_current": lyric_current, "file_present": present})
-    return {"revision": state.revision, "entries": entries}
+    result = {"revision": state.revision, "entries": entries}
+    if limit is not None:
+        result["total"] = len(all_entries)
+    return result
 
 
 def _record(session: Session, state: PlaylistState, action: Literal["added", "removed", "reordered"], artifact_id: str | None):
@@ -87,6 +91,12 @@ def _record(session: Session, state: PlaylistState, action: Literal["added", "re
 def get_playlist(session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN"))
     return _view(session, _state(session))
+
+
+@router.get("/preview")
+def preview_playlist(limit: int = Query(default=3, ge=1, le=10), session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN"))
+    return _view(session, _state(session), limit)
 
 
 @router.post("/entries", status_code=201)

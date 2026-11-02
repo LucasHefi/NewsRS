@@ -5,6 +5,7 @@ import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
 import { PlaylistPanel } from './PlaylistPanel'
+import { OverviewGeneration, OverviewPlaylist } from './OverviewStatus'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
@@ -351,7 +352,7 @@ function App() {
               <div className="article-content"><ArticleList version={0} selectedOnly /></div>
             </section>
             <section className="panel generation-panel" aria-labelledby="generation-title"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2 id="generation-title">Aktuální generování</h2></div></div>
-              <div className="empty-state"><div className="empty-icon purple"><Sparkles size={25} aria-hidden /></div><h3>Stav na Přehledu se připravuje</h3><p>Aktuální úlohy najdete v části Generování.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('music')}>Otevřít generování</button></div>
+              <OverviewGeneration open={() => setPage('music')} />
             </section>
           </div>
         </div>
@@ -360,7 +361,7 @@ function App() {
           <dl className="metrics">{['Platforma', 'Rozlišení', 'Snímková frekvence', 'Datový tok'].map(label => <div key={label}><dt>{label}</dt><dd>Nedostupné</dd></div>)}</dl>
           <div className="hardware"><div className="heading-icon"><Activity size={18} aria-hidden /><h3>Stav počítače</h3></div><p>Údaje o CPU, GPU a paměti budou dostupné po připojení monitorování.</p></div>
         </aside>
-        <section className="panel player-panel" aria-labelledby="player-title"><div className="player-empty"><div className="album-placeholder"><Headphones size={36} aria-hidden /></div><div><p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">Přehrávač Přehledu se připravuje</h2><p>Návrhy skladeb si můžete poslechnout v knihovně.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('music')}>Přejít ke skladbám</button></div></div><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><p>Pořadí skladeb najdete v playlistu; přehrávání se připravuje.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('playlist')}>Otevřít playlist</button></div></section>
+        <section className="panel player-panel" aria-labelledby="player-title"><div className="player-empty"><div className="album-placeholder"><Headphones size={36} aria-hidden /></div><div><p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">Přehrávač Přehledu se připravuje</h2><p>Návrhy skladeb si můžete poslechnout v knihovně.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('music')}>Přejít ke skladbám</button></div></div><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist open={() => setPage('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
       </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : <PlaylistPanel />}

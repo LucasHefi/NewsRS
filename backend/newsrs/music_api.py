@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
@@ -96,6 +96,16 @@ def list_jobs(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(
               session: Session = Depends(session_for_request)):
     jobs = list(session.scalars(select(GenerationJob).order_by(GenerationJob.created_at.desc(), GenerationJob.id).offset(offset).limit(limit)))
     return [_view(session, job) for job in jobs]
+
+
+@router.get("/jobs/active")
+def active_jobs(session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN"))
+    active = list(session.scalars(select(GenerationJob)
+        .where(GenerationJob.status.in_(["running", "cancel_requested"]))
+        .order_by(GenerationJob.created_at, GenerationJob.id).limit(20)))
+    waiting = session.scalar(select(func.count()).select_from(GenerationJob).where(GenerationJob.status == "queued"))
+    return {"active": [{**_view(session, job).model_dump(), "engine": job.engine} for job in active], "waiting": waiting}
 
 
 @router.get("/jobs/by-request/{request_key}", response_model=MusicJobView)
