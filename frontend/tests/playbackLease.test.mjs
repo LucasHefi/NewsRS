@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { PlaybackLease } from '../src/playbackLease.ts'
+
+const token = 'a'.repeat(43)
+const ok = value => new Response(JSON.stringify(value), { status: 200 })
+const tick = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)) }
+function harness(answers) {
+  const calls = [], timers = []; let lost = 0
+  const deps = {
+    request: (...args) => { calls.push(args); const answer = answers.shift(); return typeof answer === 'function' ? answer(...args) : Promise.resolve(answer) },
+    schedule: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer },
+    cancel: timer => { const index = timers.indexOf(timer); if (index >= 0) timers.splice(index, 1) },
+  }
+  const lease = new PlaybackLease(() => { lost++ }, deps)
+  return { lease, calls, timers, lost: () => lost, run: () => timers.shift().fn() }
+}
+
+test('acquire, renew, and close release the same lease', async () => {
+  const h = harness([ok({ token, valid_for_seconds: 20 }), ok({ valid_for_seconds: 20 }), ok({ released: true })])
+  assert.equal(await h.lease.acquire(), true); assert.equal(h.timers[0].ms, 5000)
+  h.run(); await tick(); assert.equal(h.lost(), 0); assert.equal(h.timers.length, 1)
+  assert.equal(JSON.parse(h.calls[1][1].body).token, token)
+  h.lease.close(); await tick()
+  assert.equal(h.timers.length, 0); assert.equal(h.calls[2][0], '/api/v1/playback/lease/release')
+  assert.equal(JSON.parse(h.calls[2][1].body).token, token)
+})
+
+test('competing player is rejected before heartbeat', async () => {
+  const h = harness([new Response('{}', { status: 409 })])
+  await assert.rejects(h.lease.acquire(), /jiném okně/)
+  assert.equal(h.timers.length, 0); assert.equal(h.calls.length, 1)
+})
+
+test('lost renewal stops player and releases token', async () => {
+  const h = harness([ok({ token, valid_for_seconds: 20 }), new Response('{}', { status: 409 }), ok({ released: false })])
+  await h.lease.acquire(); h.run(); await tick()
+  assert.equal(h.lost(), 1); assert.equal(h.timers.length, 0)
+  assert.equal(h.calls[2][0], '/api/v1/playback/lease/release')
+})
+
+test('closing during acquisition releases any late token', async () => {
+  let finish
+  const h = harness([() => new Promise(resolve => { finish = resolve }), ok({ released: true })])
+  const pending = h.lease.acquire(); h.lease.close()
+  assert.equal(h.calls[0][1].signal.aborted, true)
+  finish(ok({ token, valid_for_seconds: 20 }))
+  assert.equal(await pending, false); await tick()
+  assert.equal(h.calls[1][0], '/api/v1/playback/lease/release'); assert.equal(h.lost(), 0)
+})
+
+test('closing during renewal ignores the late response', async () => {
+  let finish
+  const h = harness([ok({ token, valid_for_seconds: 20 }), () => new Promise(resolve => { finish = resolve }), ok({ released: true })])
+  await h.lease.acquire(); h.run(); h.lease.close()
+  assert.equal(h.calls[1][1].signal.aborted, true)
+  finish(ok({ valid_for_seconds: 20 })); await tick()
+  assert.equal(h.timers.length, 0); assert.equal(h.lost(), 0)
+  assert.equal(h.calls[2][0], '/api/v1/playback/lease/release')
+})
+
+test('unusable lease duration is released and rejected', async () => {
+  const h = harness([ok({ token, valid_for_seconds: 2 }), ok({ released: true })])
+  await assert.rejects(h.lease.acquire(), /nelze ověřit/); await tick()
+  assert.equal(h.calls[1][0], '/api/v1/playback/lease/release'); assert.equal(h.timers.length, 0)
+})

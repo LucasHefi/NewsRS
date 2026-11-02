@@ -190,7 +190,7 @@ def test_backup_rejects_scene_referencing_missing_current_revision(visual_client
 def test_0015_backup_is_upgraded_without_visual_files(visual_client, tmp_path, monkeypatch):
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
-        for table in ('visual_scene_items', 'visual_scene_revisions', 'visual_scenes', 'visual_assets'):
+        for table in ('playlist_playback_lease', 'visual_scene_items', 'visual_scene_revisions', 'visual_scenes', 'visual_assets'):
             db.execute(f'DROP TABLE {table}')
         db.execute("UPDATE alembic_version SET version_num='0015_stream_profiles'")
     latest = backup_bundle.SCHEMA

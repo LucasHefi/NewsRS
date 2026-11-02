@@ -24,9 +24,11 @@ from newsrs.backup import backup_database
 from newsrs.db import default_database_path
 from newsrs.stream_schema import STATEMENTS as STREAM_SCHEMA
 from newsrs.visual_schema import STATEMENTS as VISUAL_SCHEMA
+from newsrs.playback_schema import STATEMENTS as PLAYBACK_SCHEMA
 
-SCHEMA = '0016_visual_media'
-RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', SCHEMA}
+SCHEMA = '0017_playback_lease'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease'}
+RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
 MAX_ASSET = 512 * 1024**2
@@ -78,7 +80,7 @@ def _db_info(path: Path, expected_schema: str | None = None):
             if dangling:
                 raise BackupError('Databáze odkazuje na chybějící záznam skladby.')
             visuals = []
-            if expected_schema == '0016_visual_media':
+            if expected_schema in VISUAL_SCHEMAS:
                 dangling_scene = db.execute('''SELECT 1 FROM visual_scenes AS s
                     LEFT JOIN visual_scene_revisions AS r ON r.scene_id=s.id AND r.sequence=s.current_revision
                     WHERE r.scene_id IS NULL LIMIT 1''').fetchone()
@@ -169,6 +171,13 @@ def create_backup(data_dir: Path, destination: Path):
         db_snapshot = work / 'newsrs.sqlite3'
         try:
             backup_database(database, db_snapshot)
+            if SCHEMA == '0017_playback_lease':
+                # Playback is a live, process-owned state and must never be
+                # resurrected when an archive is restored elsewhere.
+                with closing(sqlite3.connect(db_snapshot)) as db:
+                    db.execute('PRAGMA secure_delete=ON')
+                    db.execute('DELETE FROM playlist_playback_lease')
+                    db.commit()
             db_size = db_snapshot.stat().st_size
             if not 0 < db_size <= MAX_DB:
                 raise BackupError('Velikost databáze je mimo podporovaný rozsah.')
@@ -218,9 +227,9 @@ def _validate_manifest(raw: bytes):
             raise ValueError
         db = manifest['database']; artifacts = manifest['artifacts']
         visuals = manifest.get('visual_assets', [])
-        if manifest['schema'] == '0016_visual_media' and 'visual_assets' not in manifest:
+        if manifest['schema'] in VISUAL_SCHEMAS and 'visual_assets' not in manifest:
             raise ValueError
-        if manifest['schema'] != '0016_visual_media' and visuals:
+        if manifest['schema'] not in VISUAL_SCHEMAS and visuals:
             raise ValueError
         if not isinstance(db, dict) or type(db.get('size')) is not int or not 0 < db['size'] <= MAX_DB:
             raise ValueError
@@ -263,7 +272,7 @@ def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, e
 def _upgrade_restored_database(path: Path, source_schema: str):
     if source_schema == SCHEMA:
         return
-    if source_schema not in {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles'}:
+    if source_schema not in {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', '0016_visual_media'}:
         raise BackupError('Verze zálohy není podporovaná.')
     # Restore migrations run on an isolated, verified copy, with untrusted
     # schema disabled. The 0015 DDL is shared with the normal migration.
@@ -280,7 +289,9 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         if source_schema in {'0013_model_settings', '0014_lyric_providers'}:
             for statement in STREAM_SCHEMA:
                 db.execute(statement)
-        for statement in VISUAL_SCHEMA:
+        for statement in VISUAL_SCHEMA if source_schema != '0016_visual_media' else ():
+            db.execute(statement)
+        for statement in PLAYBACK_SCHEMA:
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
@@ -301,6 +312,7 @@ def _interrupt_restored_work(path: Path):
                        (str(uuid4()), job_id, sequence, 'restored_interrupted', attempt, now))
         lyric_requests = db.execute("UPDATE lyric_generations SET status='interrupted', failure_code='restore_interrupted', updated_at=? WHERE status='running'", (now,)).rowcount
         db.execute('UPDATE feeds SET refresh_lease_token=NULL, refresh_lease_until=NULL WHERE refresh_lease_token IS NOT NULL OR refresh_lease_until IS NOT NULL')
+        db.execute('DELETE FROM playlist_playback_lease')
         db.commit()
     with path.open('rb') as file:
         os.fsync(file.fileno())

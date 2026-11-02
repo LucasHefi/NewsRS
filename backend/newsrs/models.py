@@ -296,6 +296,15 @@ class PlaylistState(Base):
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class PlaylistPlaybackLease(Base):
+    __tablename__ = 'playlist_playback_lease'
+    __table_args__ = (CheckConstraint('id = 1'), CheckConstraint('length(token_hash) = 64'),
+                      CheckConstraint('expires_unix > 0'))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_unix: Mapped[float] = mapped_column(Float, nullable=False)
+
+
 class PlaylistEntry(Base):
     __tablename__ = "playlist_entries"
     __table_args__ = (CheckConstraint("position >= 0", name="ck_playlist_entry_position"),)

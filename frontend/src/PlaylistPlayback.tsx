@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Headphones } from 'lucide-react'
 import { apiRequest } from './api'
 import { chooseEntry, Unplayable } from './playlistRules'
+import { PlaybackLease } from './playbackLease'
 
 type Entry = { id: string; title: string; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type Playlist = { entries: Entry[] }
@@ -19,6 +20,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   const audioRef = useRef<HTMLAudioElement>(null)
   const generation = useRef(0)
   const release = useRef<(() => void) | null>(null)
+  const serverLease = useRef<PlaybackLease | null>(null)
   const controller = useRef<AbortController | null>(null)
   const requesting = useRef(false)
   const active = useRef<Entry | null>(null)
@@ -38,6 +40,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     generation.current++
     active.current = null; advancing.current = false; requesting.current = false
     controller.current?.abort(); controller.current = null
+    serverLease.current?.close(); serverLease.current = null
     const audio = audioRef.current
     if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load() }
     release.current?.(); release.current = null
@@ -47,6 +50,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   useEffect(() => () => {
     generation.current++; active.current = null
     controller.current?.abort(); controller.current = null
+    serverLease.current?.close(); serverLease.current = null
     const audio = audioRef.current
     if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load() }
     release.current?.(); release.current = null
@@ -106,6 +110,11 @@ export function usePlaylistPlayback(): PlaylistPlayer {
       release.current = unlock
       requesting.current = false
       try {
+        const lease = new PlaybackLease(() => {
+          if (generation.current === token) finish('Spojení pro řízení přehrávání selhalo; přehrávání se zastavilo.', true)
+        })
+        serverLease.current = lease
+        if (!await lease.acquire() || generation.current !== token) { lease.close(); return }
         const entries = await playlist()
         if (generation.current !== token) return
         if (!entries.length) { finish('Playlist je prázdný.'); return }
@@ -170,7 +179,7 @@ export function PlaybackControls({ player }: { player: PlaylistPlayer }) {
     <p>{player.phase === 'starting' ? 'Připravuji skladbu…' : player.current ? `${player.phase === 'playing' ? 'Přehrává se' : 'Pozastaveno'} · ${formatTime(player.time)} / ${player.duration === null ? '—' : formatTime(player.duration)}` : 'Playlist spustíte od první skladby.'}</p>
     <div className="feed-actions">{player.phase === 'idle' ? <button type="button" className="subtle-button enabled-button" onClick={player.start}>Přehrát playlist</button> : <><button type="button" className="subtle-button enabled-button" disabled={player.phase === 'starting'} onClick={player.toggle}>{player.phase === 'playing' ? 'Pozastavit' : 'Přehrát'}</button><button type="button" className="subtle-button enabled-button" disabled={player.phase === 'starting'} onClick={player.next}>Další skladba</button><button type="button" className="subtle-button enabled-button" onClick={player.stop}>Zastavit</button></>}</div>
     <label>Hlasitost <input type="range" min="0" max="100" value={player.volume} onChange={event => player.setVolume(Number(event.target.value))} /> {player.volume} %</label>
-    <div className="playback-rules"><label><input type="checkbox" checked={player.repeat} onChange={event => player.setRepeat(event.target.checked)} /> Opakovat playlist</label><label><input type="checkbox" checked={player.skipInvalid} onChange={event => player.setSkipInvalid(event.target.checked)} /> Při kontrole přeskočit neaktuální nebo chybějící skladby</label><p>Volby platí pro další výběr v tomto přehrávači. Chyba spojení nebo přehrávání jej zastaví.</p></div>
+    <div className="playback-rules"><label><input type="checkbox" checked={player.repeat} onChange={event => player.setRepeat(event.target.checked)} /> Opakovat playlist</label><label><input type="checkbox" checked={player.skipInvalid} onChange={event => player.setSkipInvalid(event.target.checked)} /> Při kontrole přeskočit neaktuální nebo chybějící skladby</label><p>Volby platí pro další výběr v tomto přehrávači. Aplikace koordinuje své přehrávače; externí přehrávání je nezávislé. Chyba spojení nebo přehrávání přehrávač zastaví.</p></div>
     {player.message && <p role="status">{player.message}</p>}{player.error && <p role="alert" className="error-message">{player.error}</p>}
   </div></div>
 }
