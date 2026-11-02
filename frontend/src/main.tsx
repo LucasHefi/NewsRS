@@ -1,6 +1,8 @@
 import { useEffect, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, FileText, Headphones, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
+import { apiRequest as feedRequest } from './api'
+import { PromptPanel } from './PromptPanel'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
@@ -20,7 +22,7 @@ const navigation: { label: string; icon: Icon }[] = [
 
 const stages: { label: string; icon: Icon; description: string }[] = [
   { label: 'Zpráva', icon: Rss, description: 'Ruční výběr dostupný' },
-  { label: 'Text', icon: FileText, description: 'Zatím nedostupné' },
+  { label: 'Text', icon: FileText, description: 'Správa promptů dostupná' },
   { label: 'Píseň', icon: Music2, description: 'Zatím nedostupné' },
   { label: 'Playlist', icon: ListMusic, description: 'Zatím nedostupné' },
   { label: 'Stream', icon: Radio, description: 'Zatím nedostupné' },
@@ -36,16 +38,6 @@ function safeArticleUrl(value: string | null): string | null {
     const url = new URL(value)
     return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : null
   } catch { return null }
-}
-
-async function feedRequest(path: string, options?: RequestInit): Promise<Response> {
-  const response = await fetch(path, options)
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null)
-    const detail = typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string' ? body.detail : 'Požadavek se nepodařilo dokončit.'
-    throw new Error(detail)
-  }
-  return response
 }
 
 function ArticleHistory({ articleId }: { articleId: string }) {
@@ -289,7 +281,7 @@ function SourcesPanel() {
 function App() {
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
-  const [page, setPage] = useState<'overview' | 'sources'>('overview')
+  const [page, setPage] = useState<'overview' | 'sources' | 'prompts'>('overview')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -334,7 +326,7 @@ function App() {
 
     <aside className="sidebar" aria-label="Hlavní navigace">
       <nav><ul>{navigation.map(({ label, icon: ItemIcon }, index) => <li key={label}>
-        {index < 2 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : 'sources') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : 'sources') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : 'sources')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
+        {index < 3 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : 'prompts') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : 'prompts') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : index === 1 ? 'sources' : 'prompts')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
           <button className="nav-item" type="button" disabled title="Připravujeme"><ItemIcon size={20} aria-hidden /><span>{label}</span><span className="sr-only"> – zatím nedostupné</span></button>}
       </li>)}</ul></nav>
       <div className="sidebar-note"><span className="eyebrow">VÝVOJOVÁ VERZE</span><p>Další funkce postupně doplňujeme.</p></div>
@@ -348,7 +340,7 @@ function App() {
           <section aria-labelledby="workflow-title">
             <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>Jednotlivé kroky zpřístupníme postupně.</p></div></div>
             <div className="workflow">{stages.map(({ label, icon: StageIcon, description }, index) => <div className="stage-wrap" key={label}>
-              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index === 0 ? <button type="button" className="stage-action" onClick={() => setPage('sources')}>Spravovat zdroje</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
+              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index < 2 ? <button type="button" className="stage-action" onClick={() => setPage(index === 0 ? 'sources' : 'prompts')}>{index === 0 ? 'Spravovat zdroje' : 'Spravovat prompty'}</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
               {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
             </div>)}</div>
           </section>
@@ -369,7 +361,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><div className="player-empty"><div className="album-placeholder"><Headphones size={36} aria-hidden /></div><div><p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">Zatím nic nehraje</h2><p>Přehrávání a knihovna skladeb se připravují.</p><button className="subtle-button" type="button" disabled>Přehrát</button></div></div><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><p>Playlist zatím není dostupný.</p></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : <SourcesPanel />}
+      </> : page === 'sources' ? <SourcesPanel /> : <PromptPanel />}
     </main>
   </div>
 }
