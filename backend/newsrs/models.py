@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -37,7 +37,12 @@ class UTCDateTime(TypeDecorator):
 
 class Feed(Base):
     __tablename__ = "feeds"
-    __table_args__ = (CheckConstraint("enabled IN (0, 1)", name="ck_feeds_enabled"),)
+    __table_args__ = (
+        CheckConstraint("enabled IN (0, 1)", name="ck_feeds_enabled"),
+        CheckConstraint("refresh_interval_minutes IS NULL OR refresh_interval_minutes BETWEEN 5 AND 1440", name="ck_feeds_refresh_interval"),
+        CheckConstraint("refresh_failures >= 0", name="ck_feeds_refresh_failures"),
+        Index("ix_feeds_refresh_due", "enabled", "next_refresh_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     url: Mapped[str] = mapped_column(String(2048), nullable=False, unique=True)
@@ -46,6 +51,12 @@ class Feed(Base):
     etag: Mapped[str | None] = mapped_column(String(1024))
     last_modified: Mapped[str | None] = mapped_column(String(256))
     last_fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    refresh_interval_minutes: Mapped[int | None] = mapped_column(Integer)
+    next_refresh_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    refresh_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    last_refresh_error: Mapped[str | None] = mapped_column(String(500))
+    refresh_lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    refresh_lease_token: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
 

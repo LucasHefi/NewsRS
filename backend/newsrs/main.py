@@ -1,4 +1,7 @@
 """Local-only application entry point for the first development slice."""
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -8,8 +11,20 @@ from newsrs.feeds import router as feeds_router
 from newsrs.refresh import router as refresh_router
 from newsrs.articles import router as articles_router
 from newsrs.opml_api import router as opml_router
+from newsrs.feed_scheduler import start_scheduler
 
-app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def lifespan(_app):
+    stop, thread = start_scheduler()
+    try:
+        yield
+    finally:
+        stop.set()
+        await asyncio.to_thread(thread.join, 20)
+
+
+app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
 app.include_router(feeds_router)
 app.include_router(refresh_router)

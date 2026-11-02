@@ -1,0 +1,126 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+import threading
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from newsrs.db import create_sqlite_engine
+from newsrs.feed_scheduler import claim_due, finish_claim, run_one
+from newsrs.main import app
+from newsrs.migrate import upgrade_database
+from newsrs.models import Feed, utc_now
+from newsrs.rss_fetch import FetchError, FeedResponse
+import newsrs.feed_scheduler as scheduler
+
+
+def setup_feed(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
+    path = tmp_path / "newsrs.sqlite3"
+    upgrade_database(path)
+    client = TestClient(app)
+    feed = client.post("/api/v1/feeds", json={"title": "Zdroj", "url": "https://example.org/feed"}).json()
+    assert feed["refresh_interval_minutes"] is None
+    assert feed["next_refresh_at"] is None
+    assert client.patch(f"/api/v1/feeds/{feed['id']}", json={"refresh_interval_minutes": 1}).status_code == 422
+    response = client.patch(f"/api/v1/feeds/{feed['id']}", json={"refresh_interval_minutes": 5})
+    assert response.status_code == 200
+    assert response.json()["next_refresh_at"] is not None
+    return path, client, feed["id"]
+
+
+def test_retry_backoff_is_persistent_and_success_resets_it(tmp_path, monkeypatch):
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    current = datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = current
+            session.commit()
+
+        def fail(*_args, **_kwargs):
+            raise FetchError("Zdroj je dočasně nedostupný.")
+
+        monkeypatch.setattr("newsrs.refresh.fetch_feed", fail)
+        assert run_one(path, clock=lambda: current) is True
+        with Session(engine) as session:
+            source = session.get(Feed, feed_id)
+            assert source.refresh_failures == 1
+            assert source.next_refresh_at == current + timedelta(minutes=5)
+            assert source.last_refresh_error == "Zdroj je dočasně nedostupný."
+            assert source.refresh_lease_token is None
+        assert run_one(path, clock=lambda: current) is False
+        current += timedelta(minutes=5)
+        assert run_one(path, clock=lambda: current) is True
+        with Session(engine) as session:
+            source = session.get(Feed, feed_id)
+            assert source.refresh_failures == 2
+            assert source.next_refresh_at == current + timedelta(minutes=10)
+        current += timedelta(minutes=10)
+        monkeypatch.setattr("newsrs.refresh.fetch_feed", lambda url, **kw:
+                            FeedResponse(200, b"<rss><channel><item><title>OK</title></item></channel></rss>", None, None, url))
+        assert run_one(path, clock=lambda: current) is True
+        with Session(engine) as session:
+            source = session.get(Feed, feed_id)
+            assert source.refresh_failures == 0
+            assert source.last_refresh_error is None
+            assert source.last_fetched_at is not None
+            assert source.next_refresh_at == source.last_fetched_at + timedelta(minutes=5)
+        assert client.patch(f"/api/v1/feeds/{feed_id}", json={"refresh_interval_minutes": None}).json()["next_refresh_at"] is None
+    finally:
+        engine.dispose()
+
+
+def test_only_one_lease_is_granted_and_expired_or_revoked_claim_cannot_finish(tmp_path, monkeypatch):
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    now = utc_now()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = now
+            session.commit()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claims = list(pool.map(lambda _: claim_due(engine, now), range(2)))
+        active = [claim for claim in claims if claim is not None]
+        assert len(active) == 1
+        old_token = active[0][1]
+        newer = claim_due(engine, now + timedelta(seconds=91))
+        assert newer is not None and newer[1] != old_token
+        finish_claim(engine, feed_id, old_token, now + timedelta(seconds=92), "Stará chyba")
+        with Session(engine) as session:
+            assert session.get(Feed, feed_id).refresh_lease_token == newer[1]
+        assert client.patch(f"/api/v1/feeds/{feed_id}", json={"enabled": False}).status_code == 200
+        finish_claim(engine, feed_id, newer[1], now + timedelta(seconds=93), "Stará chyba")
+        with Session(engine) as session:
+            source = session.get(Feed, feed_id)
+            assert source.refresh_lease_token is None
+            assert source.last_refresh_error is None
+            assert source.next_refresh_at is None
+    finally:
+        engine.dispose()
+
+
+def test_application_lifespan_runs_due_opted_in_source(tmp_path, monkeypatch):
+    path, _client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    completed = threading.Event()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = utc_now() - timedelta(seconds=1)
+            session.commit()
+        monkeypatch.setattr("newsrs.refresh.fetch_feed", lambda url, **kw:
+                            FeedResponse(200, b"<rss><channel><item><title>Planned</title></item></channel></rss>", None, None, url))
+        original_finish = scheduler.finish_claim
+
+        def notify_finish(*args, **kwargs):
+            original_finish(*args, **kwargs)
+            completed.set()
+
+        monkeypatch.setattr(scheduler, "finish_claim", notify_finish)
+        with TestClient(app) as client:
+            assert completed.wait(5), "Scheduler did not complete its due task"
+            assert client.get("/api/v1/articles").json()[0]["title"] == "Planned"
+        with Session(engine) as session:
+            assert session.get(Feed, feed_id).refresh_lease_token is None
+    finally:
+        engine.dispose()

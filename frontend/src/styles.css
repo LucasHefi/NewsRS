@@ -99,6 +99,8 @@ h3 { font-size: 14px; margin: 0; }
 .feed-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .feed-row-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 .feed-list .feed-url { overflow-wrap: anywhere; margin: 5px 0 11px; }
+.schedule-label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+.schedule-label select { color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
 .feed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .articles-panel { margin-top: 18px; }
 .opml-panel { margin-top: 18px; }

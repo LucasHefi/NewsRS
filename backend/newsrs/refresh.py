@@ -1,5 +1,6 @@
 """Manual RSS refresh with network work outside the SQLite write transaction."""
 from urllib.parse import urlsplit
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -83,5 +84,9 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     else:
         feed.etag = feed.last_modified = None
     feed.last_fetched_at = utc_now()
+    feed.last_refresh_error = None
+    feed.refresh_failures = 0
+    if feed.enabled and feed.refresh_interval_minutes:
+        feed.next_refresh_at = feed.last_fetched_at + timedelta(minutes=feed.refresh_interval_minutes)
     session.commit()
     return RefreshResult(added=added, updated=updated, conflicts=conflicts, unchanged=response.status == 304)

@@ -1,6 +1,6 @@
 """Local feed configuration and validation."""
 from collections.abc import Generator
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
-from newsrs.models import Feed
+from newsrs.models import Feed, utc_now
 
 router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 
@@ -69,6 +69,7 @@ class FeedUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(default=None, min_length=1, max_length=300)
     enabled: bool | None = None
+    refresh_interval_minutes: int | None = Field(default=None, ge=5, le=1440)
 
     @field_validator("title")
     @classmethod
@@ -85,6 +86,9 @@ class FeedView(BaseModel):
     url: str
     enabled: bool
     last_fetched_at: datetime | None
+    refresh_interval_minutes: int | None
+    next_refresh_at: datetime | None
+    last_refresh_error: str | None
 
 
 def session_for_request() -> Generator[Session, None, None]:
@@ -131,6 +135,14 @@ def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(sessi
         feed.title = data.title
     if data.enabled is not None:
         feed.enabled = data.enabled
+    if "refresh_interval_minutes" in data.model_fields_set:
+        feed.refresh_interval_minutes = data.refresh_interval_minutes
+    if "refresh_interval_minutes" in data.model_fields_set or data.enabled is not None:
+        feed.refresh_lease_until = feed.refresh_lease_token = None
+        feed.refresh_failures = 0
+        feed.last_refresh_error = None
+        feed.next_refresh_at = (utc_now() + timedelta(minutes=feed.refresh_interval_minutes)
+                                if feed.enabled and feed.refresh_interval_minutes else None)
     session.commit()
     session.refresh(feed)
     return feed
