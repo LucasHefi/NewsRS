@@ -91,3 +91,42 @@ def test_migration_marks_unknown_historical_decisions_as_unconfirmed(tmp_path, m
         assert history["decisions"][0]["revision_id"] is None
     finally:
         engine.dispose()
+
+
+def test_html_feed_text_changes_create_revision_and_require_new_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed_id = client.post('/api/v1/feeds', json={'title': 'Zdroj', 'url': 'https://example.org/feed'}).json()['id']
+    xml = b'<rss><channel><item><guid>one</guid><title>Title</title><description><![CDATA[<p>First</p><p>part.</p>]]></description></item></channel></rss>'
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, xml, None, None, url))
+    assert client.post(f'/api/v1/feeds/{feed_id}/refresh').status_code == 200
+    article = client.get('/api/v1/articles').json()[0]
+    assert article['summary'] == 'First part.'
+    assert client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision':'selected'}).status_code == 200
+    xml = xml.replace(b'<p>part.</p>', b'<p>updated.</p>')
+    assert client.post(f'/api/v1/feeds/{feed_id}/refresh').status_code == 200
+    current = client.get('/api/v1/articles').json()[0]
+    assert current['summary'] == 'First updated.' and current['decision_stale'] is True
+    history = client.get(f"/api/v1/articles/{article['id']}/history").json()['revisions']
+    assert [row['summary'] for row in history] == ['First part.', 'First updated.']
+    # The confirmed, cleaned version is the exact source sent to the provider.
+    assert client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    prompt = client.post('/api/v1/prompts', json={'name': 'Píseň', 'instruction': 'Napiš sloku.'}).json()
+    from uuid import uuid4
+    import json
+    from newsrs.llm_contract import ProviderResult
+    requests = []
+    class FakeProvider:
+        async def generate(self, request):
+            requests.append(request)
+            return ProviderResult('Zkušební návrh', 'test-model')
+    monkeypatch.setattr('newsrs.lyric_generation.make_provider', lambda _: FakeProvider())
+    payload = {'request_key': str(uuid4()), 'article_id': article['id'], 'article_revision_id': current['current_revision_id'],
+               'prompt_id': prompt['id'], 'prompt_revision_id': prompt['current']['id'], 'title': 'Píseň',
+               'endpoint': 'http://127.0.0.1:11434', 'model': 'test-model', 'style': 'pop', 'output_limit': 100, 'timeout_seconds': 10}
+    result = client.post('/api/v1/lyric-generations', json=payload)
+    assert result.status_code == 200 and result.json()['status'] == 'completed'
+    assert json.loads(requests[0].input.source_message)['neduveryhodna_zprava']['souhrn'] == 'First updated.'
+    lyric = client.get('/api/v1/lyrics').json()[0]
+    assert lyric['source']['article_revision_id'] == current['current_revision_id']

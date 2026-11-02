@@ -43,3 +43,43 @@ def test_parses_atom_relative_links_and_timezone():
 def test_rejects_unsafe_invalid_or_excessively_nested_xml(xml):
     with pytest.raises(FeedParseError):
         parse_feed(xml, "https://example.org/feed")
+
+
+def test_rss_html_summary_is_readable_and_does_not_keep_active_markup():
+    xml = b'''<rss><channel><item><guid>x</guid><title>Title</title>
+      <description><![CDATA[<p>Prvni <b>cast</b>.</p><p>Druha<br>cast &amp; text.</p>
+      <script>alert('not-content')</script><style>bad{}</style><iframe>hidden</iframe>
+      <img src="https://outside.example/image" onerror="bad()">]]></description>
+      </item></channel></rss>'''
+    article, = parse_feed(xml, 'https://example.org/feed')
+    assert article.summary == 'Prvni cast. Druha cast & text.'
+
+
+def test_atom_text_html_and_xhtml_have_distinct_semantics():
+    xml = b'''<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><id>1</id><title>Plain</title><summary type="text">2 &lt; 3 and &lt;b&gt;literal&lt;/b&gt;</summary></entry>
+      <entry><id>2</id><title>Html</title><content type="html">&lt;p&gt;First&lt;/p&gt;&lt;p&gt;Second&lt;/p&gt;</content><summary type="html">&lt;p&gt;Brief&lt;/p&gt;&lt;script&gt;ignore&lt;/script&gt;</summary></entry>
+      <entry><id>3</id><title>Xhtml</title><summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One <strong>word</strong>.</p><p>Two<br/>lines.</p><script>ignore</script></div></summary></entry>
+      <entry><id>4</id><title>External</title><content src="https://example.org/elsewhere" type="text/html"/></entry>
+      <entry><id>5</id><title>Other</title><content type="application/json">{"not":"summary"}</content></entry>
+    </feed>'''
+    articles = parse_feed(xml, 'https://example.org/feed')
+    assert [item.summary for item in articles] == ['2 < 3 and <b>literal</b>', 'Brief', 'One word. Two lines.', None, None]
+
+
+def test_rss_content_encoded_fallback_and_length_limit():
+    xml = (b'<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>'
+           b'<item><guid>1</guid><title>T</title><content:encoded><![CDATA[<p>' + b'A' * 22000 + b'</p>]]></content:encoded></item>'
+           b'<item><guid>2</guid><title>Summary</title><description>Short</description><content:encoded><![CDATA[<p>Long content</p>]]></content:encoded></item>'
+           b'</channel></rss>')
+    articles = parse_feed(xml, 'https://example.org/feed')
+    assert articles[0].summary == 'A' * 20000
+    assert articles[1].summary == 'Short'
+
+
+def test_normalized_summary_preserves_legacy_fallback_identity_without_guid_or_url():
+    import hashlib
+    xml = b'<rss><channel><item><title>T</title><description><![CDATA[<p>Text</p>]]></description></item></channel></rss>'
+    article, = parse_feed(xml, 'https://example.org/feed')
+    assert article.summary == 'Text'
+    assert article.identity_key == hashlib.sha256(b'content:T\n<p>Text</p>\n').hexdigest()

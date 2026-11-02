@@ -69,7 +69,12 @@ def test_flatpak_isolation_probe_checks_failures_and_fixed_command(tmp_path, mon
                    'outside_test_secret_visible': False, 'outside_secret_visible_through_symlink': False,
                    'session_address_simple': True, 'ordinary_obs_profile_visible': False,
                    'flatpak_obs_profile_visible': False, 'document_portal_visible': False,
-                   'display_present': False, 'session_bus_connectable': False}
+                   'display_present': False, 'session_bus_connectable': False,
+                   'other_x_socket_count': 0, 'pipewire_socket_visible': False,
+                   'system_bus_socket_visible': False, 'other_obs_profile_in_sandbox_home_visible': False,
+                   'home_is_test_folder': True, 'runtime_is_test_folder': True,
+                   'session_address_is_test_path': True, 'host_test_listener_reachable': False,
+                   'sandbox_child_loopback_works': True}
 
     def fake_run(command, **_kwargs):
         assert '--sandbox' in command and '--no-session-bus' in command
@@ -82,6 +87,13 @@ def test_flatpak_isolation_probe_checks_failures_and_fixed_command(tmp_path, mon
     monkeypatch.setattr(probe.subprocess, 'run', fake_run)
     assert probe.main() == 0
     assert json.loads(capsys.readouterr().out)['pass'] is True
-    mock_result['session_bus_connectable'] = True
-    assert probe.main() == 1
-    assert json.loads(capsys.readouterr().out)['pass'] is False
+    for key, unsafe in [('session_bus_connectable', True), ('other_x_socket_count', 1),
+                        ('pipewire_socket_visible', True), ('system_bus_socket_visible', True),
+                        ('other_obs_profile_in_sandbox_home_visible', True),
+                        ('home_is_test_folder', False), ('runtime_is_test_folder', False),
+                        ('session_address_is_test_path', False), ('host_test_listener_reachable', True),
+                        ('sandbox_child_loopback_works', False)]:
+        original = mock_result[key]; mock_result[key] = unsafe
+        assert probe.main() == 1, key
+        assert json.loads(capsys.readouterr().out)['pass'] is False
+        mock_result[key] = original

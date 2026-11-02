@@ -3,8 +3,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
+from html.parser import HTMLParser
 import unicodedata
 from urllib.parse import urljoin
+from xml.etree import ElementTree as XmlTree
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
@@ -44,6 +46,77 @@ def _text(node, limit: int) -> str:
     if node is None:
         return ""
     return " ".join("".join(node.itertext()).split())[:limit]
+
+
+# Formatting is converted to ordinary text, never rendered as HTML.
+_BLOCKS = frozenset({'p', 'div', 'br', 'hr', 'li', 'ul', 'ol', 'blockquote', 'pre',
+                     'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'tr', 'td', 'th', 'section', 'article'})
+_OMIT = frozenset({'script', 'style', 'template', 'noscript', 'iframe', 'object', 'svg', 'math', 'head'})
+_CONTENT_NS = 'http://purl.org/rss/1.0/modules/content/'
+
+
+class _FeedText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.omitted = 0
+
+    def handle_starttag(self, tag, _attrs):
+        tag = tag.rsplit(':', 1)[-1]
+        if tag in _OMIT:
+            if not self.omitted:
+                self.parts.append(' ')
+            self.omitted += 1
+        elif not self.omitted and tag in _BLOCKS:
+            self.parts.append(' ')
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        tag = tag.rsplit(':', 1)[-1]
+        if self.omitted:
+            if tag in _OMIT:
+                self.omitted -= 1
+                if not self.omitted:
+                    self.parts.append(' ')
+        elif tag in _BLOCKS:
+            self.parts.append(' ')
+
+    def handle_data(self, value):
+        if not self.omitted:
+            self.parts.append(value)
+
+
+def _summary(entry, atom: bool) -> str | None:
+    if atom:
+        node = _first(entry, 'summary')
+        if node is None:
+            node = _first(entry, 'content')
+        if node is None or node.get('src') is not None:
+            return None
+        kind = node.get('type', 'text').lower().strip()
+        if kind not in {'text', 'text/plain', 'html', 'text/html', 'xhtml', 'application/xhtml+xml'}:
+            return None
+        if kind in {'text', 'text/plain'} and len(node) == 0:
+            return _text(node, 20000) or None
+    else:
+        node = _first(entry, 'description')
+        if node is None:
+            node = next((child for child in entry if child.tag == '{' + _CONTENT_NS + '}encoded'), None)
+        if node is None:
+            return None
+    # XML children are serialized to preserve element boundaries. Text-only
+    # HTML fields have already been XML-decoded and must be parsed directly.
+    raw = XmlTree.tostring(node, encoding='unicode', method='html') if len(node) else (node.text or '')
+    parser = _FeedText()
+    try:
+        parser.feed(raw)
+        parser.close()
+    except (ValueError, AssertionError):
+        return None
+    return ' '.join(''.join(parser.parts).split())[:20000] or None
 
 
 def _date(value: str) -> datetime | None:
@@ -120,11 +193,14 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         if len(external_id) > 2048:
             external_id = ""
         url = _article_url(node, base_url, atom)
-        summary = _text(_first(node, "summary", "description", "content"), 20000) or None
+        summary = _summary(node, atom)
+        # Preserve the pre-normalization identity for items with neither ID
+        # nor URL, so upgrading the parser does not manufacture a new item.
+        legacy_summary = _text(_first(node, "summary", "description", "content"), 20000) or None
         published = _date(_text(_first(node, "published", "pubdate", "date", "updated"), 128))
         if (external_id and external_id in seen_ids) or (url and url in seen_urls):
             continue
-        fallback = "\n".join((title, summary or "", published.isoformat() if published else ""))
+        fallback = "\n".join((title, legacy_summary or "", published.isoformat() if published else ""))
         source = "id:" + external_id if external_id else "url:" + url if url else "content:" + fallback
         identity = hashlib.sha256(unicodedata.normalize("NFC", source).encode("utf-8")).hexdigest()
         if identity in seen_keys:
