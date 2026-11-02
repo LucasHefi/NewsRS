@@ -4,6 +4,7 @@ import { Activity, AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, 
 import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
+import { PlaylistPanel } from './PlaylistPanel'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
@@ -25,7 +26,7 @@ const stages: { label: string; icon: Icon; description: string }[] = [
   { label: 'Zpráva', icon: Rss, description: 'Ruční výběr dostupný' },
   { label: 'Text', icon: FileText, description: 'Ruční texty a místní AI' },
   { label: 'Píseň', icon: Music2, description: 'Místní YuE2 a poslech návrhů' },
-  { label: 'Playlist', icon: ListMusic, description: 'Zatím nedostupné' },
+  { label: 'Playlist', icon: ListMusic, description: 'Ruční sestavení pořadí' },
   { label: 'Stream', icon: Radio, description: 'Zatím nedostupné' },
 ]
 
@@ -282,7 +283,7 @@ function SourcesPanel() {
 function App() {
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
-  const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music'>('overview')
+  const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist'>('overview')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -327,7 +328,7 @@ function App() {
 
     <aside className="sidebar" aria-label="Hlavní navigace">
       <nav><ul>{navigation.map(({ label, icon: ItemIcon }, index) => <li key={label}>
-        {index < 4 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : 'music') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : 'music') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : 'music')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
+        {index < 5 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : 'playlist') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : 'playlist') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : 'playlist')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
           <button className="nav-item" type="button" disabled title="Připravujeme"><ItemIcon size={20} aria-hidden /><span>{label}</span><span className="sr-only"> – zatím nedostupné</span></button>}
       </li>)}</ul></nav>
       <div className="sidebar-note"><span className="eyebrow">VÝVOJOVÁ VERZE</span><p>Další funkce postupně doplňujeme.</p></div>
@@ -341,7 +342,7 @@ function App() {
           <section aria-labelledby="workflow-title">
             <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>Jednotlivé kroky zpřístupníme postupně.</p></div></div>
             <div className="workflow">{stages.map(({ label, icon: StageIcon, description }, index) => <div className="stage-wrap" key={label}>
-              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index < 3 ? <button type="button" className="stage-action" onClick={() => setPage(index === 0 ? 'sources' : index === 1 ? 'prompts' : 'music')}>{index === 0 ? 'Spravovat zdroje' : index === 1 ? 'Spravovat texty' : 'Spravovat hudbu'}</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
+              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index < 4 ? <button type="button" className="stage-action" onClick={() => setPage(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : 'playlist')}>{index === 0 ? 'Spravovat zdroje' : index === 1 ? 'Spravovat texty' : index === 2 ? 'Spravovat hudbu' : 'Spravovat playlist'}</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
               {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
             </div>)}</div>
           </section>
@@ -359,10 +360,10 @@ function App() {
           <dl className="metrics">{['Platforma', 'Rozlišení', 'Snímková frekvence', 'Datový tok'].map(label => <div key={label}><dt>{label}</dt><dd>Nedostupné</dd></div>)}</dl>
           <div className="hardware"><div className="heading-icon"><Activity size={18} aria-hidden /><h3>Stav počítače</h3></div><p>Údaje o CPU, GPU a paměti budou dostupné po připojení monitorování.</p></div>
         </aside>
-        <section className="panel player-panel" aria-labelledby="player-title"><div className="player-empty"><div className="album-placeholder"><Headphones size={36} aria-hidden /></div><div><p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">Přehrávač Přehledu se připravuje</h2><p>Návrhy skladeb si můžete poslechnout v knihovně.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('music')}>Přejít ke skladbám</button></div></div><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><p>Playlist zatím není dostupný.</p></div></section>
+        <section className="panel player-panel" aria-labelledby="player-title"><div className="player-empty"><div className="album-placeholder"><Headphones size={36} aria-hidden /></div><div><p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">Přehrávač Přehledu se připravuje</h2><p>Návrhy skladeb si můžete poslechnout v knihovně.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('music')}>Přejít ke skladbám</button></div></div><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><p>Pořadí skladeb najdete v playlistu; přehrávání se připravuje.</p><button className="subtle-button enabled-button" type="button" onClick={() => setPage('playlist')}>Otevřít playlist</button></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : <MusicPanel />}
+      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : <PlaylistPanel />}
     </main>
   </div>
 }

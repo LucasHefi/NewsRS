@@ -1,0 +1,167 @@
+"""Manual, revision-fenced playlist editing; playback is not implemented yet."""
+import json
+import os
+import stat
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from newsrs.db import default_database_path
+from newsrs.feeds import session_for_request
+from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
+                           PlaylistEntry, PlaylistEvent, PlaylistState)
+from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track
+
+router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
+
+
+class ExpectedRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(ge=0, strict=True)
+
+
+class AddEntry(ExpectedRevision):
+    artifact_id: str = Field(min_length=36, max_length=36)
+
+
+class Reorder(ExpectedRevision):
+    entry_ids: list[str] = Field(max_length=1000)
+
+
+def _state(session: Session, expected: int | None = None):
+    state = session.get(PlaylistState, "main")
+    if state is None:
+        raise HTTPException(503, "Playlist zatím není připraven. Spusťte databázové migrace.")
+    if expected is not None and state.revision != expected:
+        raise HTTPException(409, "Playlist se mezitím změnil; obnovte jej.")
+    return state
+
+
+def _entries(session: Session):
+    return list(session.scalars(select(PlaylistEntry).order_by(PlaylistEntry.position)))
+
+
+def _valid_source(session: Session, job: GenerationJob) -> tuple[bool, bool]:
+    lyric = session.get(LyricRevision, job.lyric_revision_id)
+    document = session.get(LyricDocument, lyric.document_id)
+    article = session.get(ArticleRevision, document.article_revision_id)
+    return _source_is_confirmed(session, article), _current(session, document.id).id == lyric.id and lyric.status == "approved"
+
+
+def _view(session: Session, state: PlaylistState):
+    entries = []
+    for entry in _entries(session):
+        artifact, job = _track(session, entry.artifact_id)
+        lyric = session.get(LyricRevision, job.lyric_revision_id)
+        document = session.get(LyricDocument, lyric.document_id)
+        article = session.get(ArticleRevision, document.article_revision_id)
+        decision = _latest_decision(session, artifact.id)
+        source_current, lyric_current = _valid_source(session, job)
+        try:
+            info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
+            present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
+        except OSError:
+            present = False
+        entries.append({"id": entry.id, "artifact_id": artifact.id, "title": lyric.title,
+                        "source_title": document.source_title, "article_title": article.title,
+                        "duration_seconds": artifact.frames / artifact.sample_rate,
+                        "approved": bool(decision and decision.decision == "approved"),
+                        "source_current": source_current, "lyric_current": lyric_current, "file_present": present})
+    return {"revision": state.revision, "entries": entries}
+
+
+def _record(session: Session, state: PlaylistState, action: Literal["added", "removed", "reordered"], artifact_id: str | None):
+    session.flush()
+    order = [{"entry_id": e.id, "artifact_id": e.artifact_id} for e in _entries(session)]
+    state.revision += 1
+    session.add(PlaylistEvent(revision=state.revision, action=action, artifact_id=artifact_id,
+                              order_json=json.dumps(order, separators=(",", ":"))))
+    session.flush()
+
+
+@router.get("")
+def get_playlist(session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN"))
+    return _view(session, _state(session))
+
+
+@router.post("/entries", status_code=201)
+def add_entry(data: AddEntry, session: Session = Depends(session_for_request)):
+    artifact, _ = _track(session, data.artifact_id)
+    file_metadata = (artifact.id, artifact.sha256, artifact.size_bytes)
+    fd = _open_artifact(artifact)
+    try:
+        before = os.fstat(fd)
+        session.rollback()
+        session.execute(text("BEGIN IMMEDIATE"))
+        state = _state(session, data.expected_revision)
+        artifact, job = _track(session, data.artifact_id)
+        if (artifact.id, artifact.sha256, artifact.size_bytes) != file_metadata:
+            raise HTTPException(409, "Záznam skladby se mezitím změnil.")
+        decision = _latest_decision(session, artifact.id)
+        source_current, lyric_current = _valid_source(session, job)
+        if not decision or decision.decision != "approved" or not source_current or not lyric_current:
+            raise HTTPException(409, "Skladba, její text nebo zdroj nejsou aktuálně schválené.")
+        try:
+            path_info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
+        except OSError:
+            raise HTTPException(409, "Zvukový soubor již není dostupný.") from None
+        after = os.fstat(fd)
+        if ((before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+            or (after.st_dev, after.st_ino) != (path_info.st_dev, path_info.st_ino)):
+            raise HTTPException(409, "Zvukový soubor se během kontroly změnil.")
+        entries = _entries(session)
+        if len(entries) >= 1000:
+            raise HTTPException(409, "Playlist má maximální počet 1 000 skladeb.")
+        if any(entry.artifact_id == artifact.id for entry in entries):
+            raise HTTPException(409, "Skladba už v playlistu je.")
+        session.add(PlaylistEntry(artifact_id=artifact.id, position=entries[-1].position + 1 if entries else 0))
+        _record(session, state, "added", artifact.id)
+        result = _view(session, state)
+        session.commit()
+        return result
+    finally:
+        os.close(fd)
+
+
+@router.post("/entries/{entry_id}/remove")
+def remove_entry(entry_id: str, data: ExpectedRevision, session: Session = Depends(session_for_request)):
+    if not _canonical(entry_id):
+        raise HTTPException(404, "Položka nebyla nalezena.")
+    session.execute(text("BEGIN IMMEDIATE"))
+    state = _state(session, data.expected_revision)
+    entry = session.get(PlaylistEntry, entry_id)
+    if entry is None:
+        raise HTTPException(404, "Položka nebyla nalezena.")
+    artifact_id = entry.artifact_id
+    session.delete(entry)
+    _record(session, state, "removed", artifact_id)
+    result = _view(session, state)
+    session.commit()
+    return result
+
+
+@router.put("/order")
+def reorder(data: Reorder, session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN IMMEDIATE"))
+    state = _state(session, data.expected_revision)
+    entries = _entries(session)
+    existing = {entry.id: entry for entry in entries}
+    if len(data.entry_ids) != len(existing) or len(set(data.entry_ids)) != len(existing) or set(data.entry_ids) != set(existing):
+        raise HTTPException(409, "Pořadí musí obsahovat právě všechny aktuální položky.")
+    if data.entry_ids != [entry.id for entry in entries]:
+        # Move all rows above the current maximum before assigning new positions.
+        base = (entries[-1].position + 1) if entries else 0
+        for index, entry in enumerate(entries):
+            entry.position = base + index
+        session.flush()
+        for index, entry_id in enumerate(data.entry_ids):
+            existing[entry_id].position = index
+        _record(session, state, "reordered", None)
+    result = _view(session, state)
+    session.commit()
+    return result

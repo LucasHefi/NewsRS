@@ -19,6 +19,7 @@ from newsrs.lyric_generation import router as lyric_generation_router
 from newsrs.music_api import router as music_router
 from newsrs.music_recovery import start_recovery
 from newsrs.tracks import router as tracks_router
+from newsrs.playlist import router as playlist_router
 
 
 @asynccontextmanager
@@ -45,6 +46,7 @@ app.include_router(prompt_transfer_router)
 app.include_router(lyric_generation_router)
 app.include_router(music_router)
 app.include_router(tracks_router)
+app.include_router(playlist_router)
 app.include_router(lyrics_router)
 
 
