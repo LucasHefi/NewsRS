@@ -16,16 +16,22 @@ from newsrs.prompts import router as prompts_router
 from newsrs.lyrics import router as lyrics_router
 from newsrs.prompt_transfer import router as prompt_transfer_router
 from newsrs.lyric_generation import router as lyric_generation_router
+from newsrs.music_api import router as music_router
+from newsrs.music_recovery import start_recovery
+from newsrs.tracks import router as tracks_router
 
 
 @asynccontextmanager
 async def lifespan(_app):
     stop, thread = start_scheduler()
+    music_stop, music_thread = start_recovery()
     try:
         yield
     finally:
         stop.set()
+        music_stop.set()
         await asyncio.to_thread(thread.join, 20)
+        await asyncio.to_thread(music_thread.join, 10)
 
 
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -37,6 +43,8 @@ app.include_router(opml_router)
 app.include_router(prompts_router)
 app.include_router(prompt_transfer_router)
 app.include_router(lyric_generation_router)
+app.include_router(music_router)
+app.include_router(tracks_router)
 app.include_router(lyrics_router)
 
 

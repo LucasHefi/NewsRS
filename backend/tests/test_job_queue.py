@@ -323,3 +323,119 @@ def test_committed_artifact_is_retained_if_acknowledgement_is_lost(tmp_path, mon
     assert outcome.status == "succeeded" and outcome.staging_retained
     assert queue.get(job.id).result_id == job.id
     assert (tmp_path / "music-artifacts" / f"{job.id}.wav").exists()
+
+
+def test_music_api_enqueues_once_and_can_cancel(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    _, _, queue, spec, client, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setattr("newsrs.music_api.local_recording_studio_runtime", lambda: SimpleNamespace(model_id="yue2-3b-q8_0"))
+    monkeypatch.setattr("newsrs.music_api.verified_files", lambda _: nullcontext({}))
+    launches = []
+    monkeypatch.setattr("newsrs.music_api.launch_worker", lambda: launches.append(True))
+    payload = {"request_key": str(uuid4()), "lyric_document_id": lyric["id"], "lyric_revision_id": spec.lyric_revision_id,
+               "style": "klidný pop", "duration_seconds": 10, "steps": 8, "seed": 42}
+    response = client.post("/api/v1/music/jobs", json=payload)
+    assert response.status_code == 200 and response.json()["worker_started"]
+    job_id = response.json()["job_id"]
+    duplicate = client.post("/api/v1/music/jobs", json=payload).json()
+    assert duplicate["job_id"] == job_id and not duplicate["created"] and len(launches) == 1
+    assert client.post("/api/v1/music/jobs", json={**payload, "steps": 9}).status_code == 409
+    assert client.get("/api/v1/music/jobs").json()[0]["title"] == "Píseň"
+    assert client.post(f"/api/v1/music/jobs/{job_id}/cancel").json()["status"] == "cancelled"
+    assert client.post("/api/v1/music/worker/start").json() == {"started": False}
+    assert queue.get(job_id).status == "cancelled"
+
+
+def test_music_api_requires_approved_text_before_runtime_check(tmp_path, monkeypatch):
+    from uuid import uuid4
+    _, _, _, spec, client, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    response = client.post(f"/api/v1/lyrics/{lyric['id']}/revisions", json={"expected_revision_id": spec.lyric_revision_id,
+        "title": "Návrh", "body": "Nová sloka"}).json()
+    monkeypatch.setattr("newsrs.music_api.verified_files", lambda _: pytest.fail("Runtime should not be read"))
+    payload = {"request_key": str(uuid4()), "lyric_document_id": lyric["id"], "lyric_revision_id": response["current"]["id"],
+               "duration_seconds": 10, "steps": 8, "seed": 42}
+    assert client.post("/api/v1/music/jobs", json=payload).status_code == 409
+
+
+def test_tracks_playback_ranges_and_integrity(tmp_path, monkeypatch):
+    import hashlib
+    import os
+    import wave
+    _, _, queue, spec, client, _, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue("track-test", JobSpec(spec.lyric_revision_id, "yue2", "yue2-3b-q8_0", 10, 42))
+    lease = queue.claim()
+    directory = tmp_path / "music-artifacts"; directory.mkdir(mode=0o700)
+    audio = directory / f"{job.id}.wav"
+    with wave.open(str(audio), "wb") as out:
+        out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b"\x01\0\x01\0" * 100)
+    audio.chmod(0o600)
+    raw = audio.read_bytes()
+    queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
+                          {"bytes": len(raw), "frames": 100, "sample_rate": 48000, "channels": 2, "sample_width": 2})
+    tracks = client.get("/api/v1/tracks").json()
+    assert len(tracks) == 1 and tracks[0]["title"] == "Píseň" and tracks[0]["status"] == "draft"
+    assert tracks[0]["source_current"] and tracks[0]["lyric_current"]
+    client.post(f"/api/v1/articles/{article['id']}/decision", json={"decision": "rejected"})
+    client.post(f"/api/v1/lyrics/{lyric['id']}/revisions", json={"expected_revision_id": spec.lyric_revision_id,
+        "title": "Píseň", "body": "Nové znění"})
+    tracks = client.get("/api/v1/tracks").json()
+    assert not tracks[0]["source_current"] and not tracks[0]["lyric_current"]
+    url = f"/api/v1/tracks/{job.id}/audio"
+    whole = client.get(url)
+    assert whole.status_code == 200 and whole.content == raw and whole.headers["accept-ranges"] == "bytes"
+    part = client.get(url, headers={"Range": "bytes=1-9"})
+    assert part.status_code == 206 and part.content == raw[1:10]
+    assert part.headers["content-range"] == f"bytes 1-9/{len(raw)}"
+    assert client.get(url, headers={"Range": "bytes=-5"}).content == raw[-5:]
+    assert client.get(url, headers={"Range": "bytes=0-1", "If-Range": '"wrong"'}).content == raw
+    assert client.get(url, headers={"Range": "bytes=9999-"}).status_code == 416
+    assert client.head(url).status_code == 200 and client.head(url).headers["content-length"] == str(len(raw))
+    audio.write_bytes(raw[:-1] + b"\x02")
+    assert client.get(url).status_code == 409
+    audio.unlink(); audio.symlink_to(tmp_path / "newsrs.sqlite3")
+    assert client.get(url).status_code == 409
+    audio.unlink()
+    assert client.get(url).status_code == 404
+
+
+def test_track_stream_closes_descriptor_on_disconnect(tmp_path):
+    import asyncio
+    import os
+    from newsrs.tracks import FdResponse
+    source = tmp_path / "audio"; source.write_bytes(b"data")
+    fd = os.open(source, os.O_RDONLY)
+    response = FdResponse(fd, 0, 4, status_code=200, headers={"Content-Length": "4"})
+    async def send(_message):
+        raise OSError("client disconnected")
+    async def receive():
+        return {"type": "http.request"}
+    with pytest.raises(Exception):
+        asyncio.run(response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send))
+    with pytest.raises(OSError):
+        os.fstat(fd)
+
+
+def test_recovery_waits_for_worker_lock_before_marking_expired(tmp_path, monkeypatch):
+    import fcntl
+    import os
+    from newsrs.models import GenerationJob
+    from newsrs.music_recovery import recover_if_idle
+
+    _, engine, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue("recovery-lock", spec)
+    lease = queue.claim()
+    with Session(engine) as session:
+        record = session.get(GenerationJob, job.id)
+        record.lease_until = utc_now() - timedelta(seconds=1)
+        session.commit()
+    fd = os.open(tmp_path / ".music-worker.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert recover_if_idle() == 0 and queue.get(job.id).status == "running"
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        assert recover_if_idle() == 1 and queue.get(job.id).status == "interrupted"
+        with pytest.raises(LeaseLost):
+            queue.heartbeat(job.id, lease.token)
+    finally:
+        os.close(fd)

@@ -136,7 +136,9 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
         lyric = queue.lyric_for_worker(job.id, lease.token)
         if queue.heartbeat(job.id, lease.token):
             return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
-        if _gpu_free_mib() < 350:
+        # This one pinned 8 GB target was measured with roughly 3+ GiB of
+        # incremental use. Keep headroom rather than evicting other workloads.
+        if _gpu_free_mib() < 4500:
             return RunOutcome(queue.fail(job.id, lease.token, "low_memory").status, job.id, True)
         request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps)
         running = start_verified(files, request, staging)

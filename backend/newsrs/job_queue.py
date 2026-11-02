@@ -139,6 +139,10 @@ class JobQueue:
                 if existing.request_hash != fingerprint:
                     raise JobConflict("Identifikátor již patří jinému požadavku.")
                 return _snapshot(existing), False
+            pending = session.scalar(select(func.count()).select_from(GenerationJob).where(
+                GenerationJob.status.in_(["queued", "running", "cancel_requested"])))
+            if pending >= 20:
+                raise JobConflict("Fronta je plná; nejprve dokončete nebo zrušte některou úlohu.")
             lyric = session.get(LyricRevision, spec.lyric_revision_id)
             if lyric is None:
                 raise JobConflict("Schválený text nebyl nalezen.")

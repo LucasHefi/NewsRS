@@ -1,0 +1,187 @@
+"""Local, explicit queueing of the one verified YuE2 runtime."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+from threading import Thread
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from newsrs.db import create_sqlite_engine, default_database_path
+from newsrs.feeds import session_for_request
+from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
+from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision
+from newsrs.music_runtime import local_recording_studio_runtime
+from newsrs.yue_worker import WorkerError, verified_files
+
+router = APIRouter(prefix="/api/v1/music", tags=["music"])
+
+
+class MusicRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    request_key: str = Field(min_length=36, max_length=36)
+    lyric_document_id: str = Field(min_length=36, max_length=36)
+    lyric_revision_id: str = Field(min_length=36, max_length=36)
+    style: str = Field(default="", max_length=500)
+    duration_seconds: int = Field(default=45, ge=5, le=120)
+    steps: int = Field(default=32, ge=1, le=64)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
+
+    @field_validator("request_key", "lyric_document_id", "lyric_revision_id")
+    @classmethod
+    def canonical_id(cls, value):
+        try:
+            if str(UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError):
+            raise ValueError("Neplatný identifikátor.") from None
+        return value
+
+    @field_validator("style")
+    @classmethod
+    def valid_style(cls, value):
+        if any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+            raise ValueError("Neplatný styl.")
+        return value.strip()
+
+
+class MusicJobView(BaseModel):
+    id: str
+    lyric_revision_id: str
+    title: str
+    status: Literal["queued", "running", "cancel_requested", "interrupted", "failed", "cancelled", "succeeded"]
+    model: str
+    duration_seconds: int
+    steps: int
+    progress: float | None
+    failure_code: str | None
+    result_id: str | None
+
+
+def _view(session: Session, job: GenerationJob) -> MusicJobView:
+    lyric = session.get(LyricRevision, job.lyric_revision_id)
+    return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title,
+        status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps,
+        progress=job.progress, failure_code=job.failure_code, result_id=job.result_id)
+
+
+def launch_worker() -> None:
+    # The child owns its model process; no shell or user text appears in argv.
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    process = subprocess.Popen([sys.executable, "-m", "newsrs.music_daemon"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+    try:
+        Thread(target=process.wait, daemon=True).start()
+    except RuntimeError:
+        # The process was already started; do not misreport or retry it.
+        pass
+
+
+@router.get("/runtime")
+def runtime_status():
+    return {"detected": local_recording_studio_runtime() is not None,
+            "model": "yue2-3b-q8_0", "engine": "yue2",
+            "message": "Před spuštěním se ověří přesné soubory; původ a licence vah zůstávají k posouzení."}
+
+
+@router.get("/jobs", response_model=list[MusicJobView])
+def list_jobs(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
+              session: Session = Depends(session_for_request)):
+    jobs = list(session.scalars(select(GenerationJob).order_by(GenerationJob.created_at.desc(), GenerationJob.id).offset(offset).limit(limit)))
+    return [_view(session, job) for job in jobs]
+
+
+@router.get("/jobs/by-request/{request_key}", response_model=MusicJobView)
+def get_job_by_request(request_key: str, session: Session = Depends(session_for_request)):
+    job = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == request_key))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Požadavek nebyl nalezen.")
+    return _view(session, job)
+
+
+@router.post("/jobs")
+def create_job(data: MusicRequest, session: Session = Depends(session_for_request)):
+    document = session.get(LyricDocument, data.lyric_document_id)
+    lyric = session.get(LyricRevision, data.lyric_revision_id)
+    if document is None or lyric is None or lyric.document_id != document.id:
+        raise HTTPException(status_code=409, detail="Text nebyl nalezen nebo se změnil.")
+    spec = JobSpec(data.lyric_revision_id, "yue2", "yue2-3b-q8_0", data.duration_seconds,
+                   data.seed, style=data.style, steps=data.steps)
+    existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
+    if existing:
+        if existing.request_hash != spec.fingerprint():
+            raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
+        return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False}
+    source = session.get(ArticleRevision, document.article_revision_id)
+    if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
+            or not _source_is_confirmed(session, source)):
+        raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
+    runtime = local_recording_studio_runtime()
+    if runtime is None:
+        raise HTTPException(status_code=409, detail="Ověřovaný lokální engine a model nebyly nalezeny.")
+    try:
+        # User explicitly requested generation. Do not enqueue if the exact
+        # tested files no longer match; no binary is executed here.
+        with verified_files(runtime):
+            pass
+    except (WorkerError, OSError):
+        raise HTTPException(status_code=409, detail="Soubory enginu nebo modelu nejsou dostupné či neodpovídají ověřené verzi.") from None
+    engine = create_sqlite_engine(default_database_path())
+    try:
+        queue = JobQueue(engine)
+        try:
+            job, created = queue.enqueue(data.request_key, spec)
+        except (JobConflict, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+    finally:
+        engine.dispose()
+    started = False
+    if created:
+        try:
+            launch_worker(); started = True
+        except OSError:
+            pass
+    return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started}
+
+
+@router.post("/worker/start")
+def start_worker(session: Session = Depends(session_for_request)):
+    runtime = local_recording_studio_runtime()
+    if runtime is None:
+        raise HTTPException(status_code=409, detail="Lokální engine a model nebyly nalezeny.")
+    has_work = session.scalar(select(GenerationJob.id).where(GenerationJob.status == "queued").limit(1))
+    if has_work is None:
+        return {"started": False}
+    try:
+        with verified_files(runtime):
+            pass
+    except (WorkerError, OSError):
+        raise HTTPException(status_code=409, detail="Soubory enginu nebo modelu nejsou dostupné či neodpovídají ověřené verzi.") from None
+    try:
+        launch_worker()
+    except OSError:
+        raise HTTPException(status_code=503, detail="Pracovní proces se nepodařilo spustit.") from None
+    return {"started": True}
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=MusicJobView)
+def cancel_job(job_id: str, session: Session = Depends(session_for_request)):
+    engine = create_sqlite_engine(default_database_path())
+    try:
+        try:
+            JobQueue(engine).cancel(job_id)
+        except JobNotFound:
+            raise HTTPException(status_code=404, detail="Úloha nebyla nalezena.") from None
+        except JobConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+    finally:
+        engine.dispose()
+    session.expire_all()
+    return _view(session, session.get(GenerationJob, job_id))
