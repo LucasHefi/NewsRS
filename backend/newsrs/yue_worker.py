@@ -215,6 +215,8 @@ def inspect_wav_fd(fd: int) -> dict[str, int]:
             if channels != 2 or rate != 48000 or width != 2 or frames <= 0 or audio.getcomptype() != "NONE":
                 raise WorkerError("Výstup WAV má nepodporovaný formát.")
             expected_bytes = frames * channels * width
+            if expected_bytes > info.st_size:
+                raise WorkerError("Výstup WAV je neúplný.")
             total = 0
             while chunk := audio.readframes(65536):
                 total += len(chunk)

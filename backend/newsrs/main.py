@@ -17,6 +17,7 @@ from newsrs.lyrics import router as lyrics_router
 from newsrs.prompt_transfer import router as prompt_transfer_router
 from newsrs.lyric_generation import router as lyric_generation_router
 from newsrs.music_api import router as music_router
+from newsrs.orphan_results import router as orphan_results_router
 from newsrs.music_recovery import start_recovery
 from newsrs.model_downloads import manager as model_download_manager
 from newsrs.models_api import router as models_router
@@ -56,6 +57,7 @@ app.include_router(prompts_router)
 app.include_router(prompt_transfer_router)
 app.include_router(lyric_generation_router)
 app.include_router(music_router)
+app.include_router(orphan_results_router)
 app.include_router(models_router)
 app.include_router(tracks_router)
 app.include_router(playlist_router)
