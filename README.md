@@ -2,6 +2,32 @@
 
 Interní projekt aplikace, která převádí vybrané RSS zprávy do písní, playlistu a audiovizuálního streamu. Plán zahrnuje Linux (DEB a Flatpak), Windows, vzdálenou webovou správu, API a MCP.
 
-Projekt je ve fázi specifikace; aplikace zatím není implementována. Kanonické požadavky, roadmapa, rešerše a úkoly jsou v Obsidianu v `Projects/NEWSRS-NewsRS/Project.md`. Výchozím krokem je ověření hudebního modelu na RTX 3070 s 8 GB VRAM, nároků na systém a podmínek zamýšleného použití.
+Projekt je ve vývoji. Místní vývojový základ obsahuje backend se stavovým endpointem a český Přehled podle schválené reference. RSS a ostatní části řetězce zatím nejsou implementovány a rozhraní je označuje jako nedostupné. Kanonické požadavky, roadmapa, rešerše a úkoly jsou v Obsidianu v `Projects/NEWSRS-NewsRS/Project.md`. Technické pokusy a jejich hranice jsou v [evidenci integrací](docs/spikes/2026-11-02-integrace.md).
 
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
+
+## Místní vývoj na Linuxu
+
+Ověřeno na Ubuntu 26.04.1, Pythonu 3.14 a Node.js 22. Jde o vývojové spuštění, nikoli o instalátor nebo ověření Windows. V kořeni projektu vytvořte prostředí a nainstalujte uzamčené závislosti:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install --require-hashes -r backend/requirements-dev.txt
+npm --prefix frontend ci
+```
+
+V prvním terminálu spusťte backend a ve druhém rozhraní:
+
+```sh
+cd backend
+../.venv/bin/python -m uvicorn newsrs.main:app --host 127.0.0.1 --port 18765
+```
+
+```sh
+cd frontend
+npm run dev
+```
+
+Otevřete adresu vypsanou Vite, obvykle `http://127.0.0.1:5173/`. Pokud je port backendu obsazen, uvolněte jej nebo pro vývoj změňte port backendu i proxy ve `frontend/vite.config.ts`. Endpoint `/api/v1/health` potvrzuje pouze dostupnost tohoto backendu, nikoli stav OBS či dalších systémů. Vývojové servery používejte pouze lokálně; vzdálený přístup a autentizace zatím nejsou implementovány.
+
+Kontrola backendu: `cd backend && ../.venv/bin/python -m pytest -q`. Kontrola sestavení rozhraní: `npm --prefix frontend run build`. Lock soubory Pythonu byly sestaveny pro Linux a Python 3.14; podporu dalších platforem je nutné ověřit a případně vytvořit odpovídající lock.

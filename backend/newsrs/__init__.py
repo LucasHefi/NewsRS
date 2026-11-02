@@ -1,0 +1,1 @@
+"""NewsRS backend."""
