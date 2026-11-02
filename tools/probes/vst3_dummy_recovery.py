@@ -33,6 +33,8 @@ def measure():
     j.jack_set_process_callback.argtypes=[c.c_void_p,c.c_void_p,c.c_void_p];j.jack_set_xrun_callback.argtypes=[c.c_void_p,c.c_void_p,c.c_void_p]
     j.jack_get_sample_rate.argtypes=[c.c_void_p];j.jack_get_sample_rate.restype=c.c_uint32
     j.jack_get_buffer_size.argtypes=[c.c_void_p];j.jack_get_buffer_size.restype=c.c_uint32
+    j.jack_get_cycle_times.argtypes=[c.c_void_p,c.POINTER(c.c_uint32),c.POINTER(c.c_uint64),c.POINTER(c.c_uint64),c.POINTER(c.c_float)]
+    j.jack_get_cycle_times.restype=c.c_int
     j.jack_activate.argtypes=[c.c_void_p];j.jack_connect.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p];j.jack_client_close.argtypes=[c.c_void_p]
     client=None
     try:
@@ -47,11 +49,15 @@ def measure():
         ports=[j.jack_port_register(client,n,typ,f,0) for n,f in ((b'out_1',2),(b'out_2',2),(b'in_1',1),(b'in_2',1))]
         if not all(ports):raise RuntimeError('port registration failed')
         rng=random.Random(31337);samples=array.array('f',[.2 if rng.getrandbits(1) else -.2 for _ in range(262144)])
-        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];state={'frames':0,'xruns':0,'buffer_error':False}
+        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];cycles=[];state={'frames':0,'xruns':0,'buffer_error':False,'timing_error':False}
         CB=c.CFUNCTYPE(c.c_int,c.c_uint32,c.c_void_p);XC=c.CFUNCTYPE(c.c_int,c.c_void_p)
         @CB
         def callback(n,_):
             frame=state['frames']
+            jack_frame=c.c_uint32(); cycle_start=c.c_uint64(); cycle_next=c.c_uint64(); period=c.c_float()
+            if j.jack_get_cycle_times(client,c.byref(jack_frame),c.byref(cycle_start),c.byref(cycle_next),c.byref(period)):
+                state['timing_error']=True; return 1
+            cycles.append((frame,jack_frame.value,cycle_start.value,cycle_next.value,state['xruns']))
             if frame+n > len(samples):state['buffer_error']=True;return 1
             out=[j.jack_port_get_buffer(p,n) for p in ports]
             c.memmove(out[0],base+frame*4,n*4);c.memmove(out[1],base+frame*4,n*4)
@@ -66,16 +72,25 @@ def measure():
         time.sleep(1.0)
         before=state['frames'];start=time.monotonic()
         os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
+        stopped=time.monotonic()
         delay_ms=int(os.environ.get('NEWSRS_TEST_BYPASS_DELAY_MS','0'))
         if not 0 <= delay_ms <= 300: raise RuntimeError('bad test delay')
         time.sleep(delay_ms/1000)
+        delay_end=time.monotonic(); connect_ms=[]
         for a,b in [(b'NewsRS_signal:out_1',b'NewsRS_signal:in_1'),(b'NewsRS_signal:out_2',b'NewsRS_signal:in_2')]:
+            connect_start=time.monotonic()
             if j.jack_connect(client,a,b):raise RuntimeError('dry routing failed')
+            connect_ms.append(round(1000*(time.monotonic()-connect_start),2))
         control_ms=1000*(time.monotonic()-start);after=state['frames']
         time.sleep(1.0);end=state['frames']
         j.jack_client_close(client);client=None
-        if state['buffer_error'] or end<before+24000:raise RuntimeError('incomplete capture')
-        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':before,'reconnected_frame':after,'control_reconnect_ms':round(control_ms,2),'xruns':state['xruns'],'host_exit':child.returncode,'intentional_delay_ms':delay_ms,'channels':[]}
+        if state['buffer_error'] or state['timing_error'] or end<before+24000:raise RuntimeError('incomplete capture')
+        # JACK timestamps may advance past skipped cycles after an xrun.
+        relevant=[x for x in cycles if before-4096 <= x[0] <= after+12000]
+        gaps=[{'captured_frame':b[0], 'jack_frame_delta':(b[1]-a[1]) & 0xffffffff,
+               'cycle_time_gap_us':int(b[2])-int(a[3]),'xruns_seen':b[4]}
+              for a,b in zip(relevant,relevant[1:]) if ((b[1]-a[1]) & 0xffffffff)!=512 or b[2]>a[3]+1000]
+        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':before,'reconnected_frame':after,'control_reconnect_ms':round(control_ms,2),'xruns':state['xruns'],'host_exit':child.returncode,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'channels':[]}
         for data in captured:
             finite=all(math.isfinite(x) for x in data)
             best=(0,0);run=None
@@ -136,7 +151,9 @@ def main():
             server=subprocess.Popen([str(ROOT/'bin/jackd'),'-r','-n',name,'-d','dummy','-C','0','-P','0','-r','48000','-p','512'],env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
             try:
                 time.sleep(1)
-                if server.poll() is not None:raise RuntimeError('test JACK failed to start')
+                if server.poll() is not None:
+                    log.flush();log.seek(0)
+                    raise RuntimeError('test JACK failed to start:\n'+log.read())
                 run=subprocess.run([sys.executable,__file__,'measure'],env=env,capture_output=True,text=True,timeout=30,start_new_session=True)
                 print(run.stdout,end='');print(run.stderr,end='',file=sys.stderr)
                 if run.returncode:raise RuntimeError(f'measurement exit {run.returncode}')
