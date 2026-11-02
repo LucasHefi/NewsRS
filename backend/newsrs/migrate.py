@@ -22,6 +22,9 @@ def upgrade_database(path: Path) -> None:
         config = Config()
         config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
         with engine.begin() as connection:
+            # SQLite otherwise autocommits DDL before a write starts, leaving a
+            # partially applied migration when a later step fails.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
     finally:

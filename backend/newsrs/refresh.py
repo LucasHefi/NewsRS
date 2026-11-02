@@ -1,0 +1,87 @@
+"""Manual RSS refresh with network work outside the SQLite write transaction."""
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import or_, select, text
+from sqlalchemy.orm import Session
+
+from newsrs.feeds import get_feed, session_for_request
+from newsrs.models import Article, Feed, utc_now
+from newsrs.rss_fetch import FetchError, fetch_feed
+from newsrs.rss_parse import FeedParseError, parse_feed
+
+router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
+
+
+class RefreshResult(BaseModel):
+    added: int
+    updated: int
+    conflicts: int
+    unchanged: bool
+
+
+def _origin(url: str):
+    parsed = urlsplit(url)
+    return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+@router.post("/{feed_id}/refresh", response_model=RefreshResult)
+def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
+    feed = get_feed(session, feed_id)
+    if not feed.enabled:
+        raise HTTPException(status_code=409, detail="Pozastavený zdroj nelze načíst.")
+    url, etag, last_modified, version = feed.url, feed.etag, feed.last_modified, feed.updated_at
+    # Release the read transaction while the untrusted server is contacted.
+    session.rollback()
+    try:
+        response = fetch_feed(url, etag=etag, last_modified=last_modified)
+        parsed = parse_feed(response.body, response.final_url) if response.status == 200 else []
+    except (FetchError, FeedParseError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    session.execute(text("BEGIN IMMEDIATE"))
+    feed = session.get(Feed, feed_id, populate_existing=True)
+    if feed is None:
+        raise HTTPException(status_code=404, detail="Zdroj byl během načítání smazán.")
+    if not feed.enabled or feed.url != url or feed.updated_at != version:
+        raise HTTPException(status_code=409, detail="Zdroj se během načítání změnil. Zkuste to znovu.")
+    added = updated = conflicts = 0
+    for entry in parsed:
+        comparisons = [Article.identity_key == entry.identity_key]
+        if entry.external_id:
+            comparisons.append(Article.external_id == entry.external_id)
+        if entry.url:
+            comparisons.append(Article.url == entry.url)
+        matches = list(session.scalars(select(Article).where(Article.feed_id == feed_id, or_(*comparisons))))
+        if len(matches) > 1:
+            # Two existing records must never be merged implicitly.
+            conflicts += 1
+            continue
+        if matches:
+            article = matches[0]
+            article.external_id = entry.external_id or article.external_id
+            article.url = entry.url or article.url
+            article.title = entry.title
+            article.summary = entry.summary
+            article.published_at = entry.published_at
+            updated += 1
+        else:
+            session.add(Article(feed_id=feed_id, identity_key=entry.identity_key,
+                                external_id=entry.external_id, url=entry.url,
+                                title=entry.title, summary=entry.summary, published_at=entry.published_at))
+            added += 1
+        # Make each result visible to subsequent duplicate checks in this transaction.
+        session.flush()
+    # Validators from a redirected host must not be sent to the original host.
+    if _origin(url) == _origin(response.final_url):
+        if response.status == 200:
+            feed.etag, feed.last_modified = response.etag, response.last_modified
+        else:
+            feed.etag = response.etag or feed.etag
+            feed.last_modified = response.last_modified or feed.last_modified
+    else:
+        feed.etag = feed.last_modified = None
+    feed.last_fetched_at = utc_now()
+    session.commit()
+    return RefreshResult(added=added, updated=updated, conflicts=conflicts, unchanged=response.status == 304)

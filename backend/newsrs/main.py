@@ -4,10 +4,14 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from newsrs.feeds import router as feeds_router
+from newsrs.refresh import router as refresh_router
+from newsrs.articles import router as articles_router
 
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
 app.include_router(feeds_router)
+app.include_router(refresh_router)
+app.include_router(articles_router)
 
 
 @app.middleware("http")

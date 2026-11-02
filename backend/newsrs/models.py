@@ -45,6 +45,7 @@ class Feed(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     etag: Mapped[str | None] = mapped_column(String(1024))
     last_modified: Mapped[str | None] = mapped_column(String(256))
+    last_fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
 
@@ -54,6 +55,8 @@ class Article(Base):
     __table_args__ = (
         UniqueConstraint("feed_id", "identity_key", name="uq_articles_feed_identity"),
         Index("ix_articles_feed_published", "feed_id", "published_at"),
+        Index("uq_articles_feed_external_id", "feed_id", "external_id", unique=True),
+        Index("uq_articles_feed_url", "feed_id", "url", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

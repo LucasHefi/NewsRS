@@ -1,7 +1,8 @@
-"""Local feed configuration. Fetching remote content is not implemented yet."""
+"""Local feed configuration and validation."""
 from collections.abc import Generator
+from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -25,6 +26,9 @@ def validate_feed_url(value: str) -> str:
             raise ValueError("Zadejte úplnou adresu HTTP nebo HTTPS")
         if parsed.username is not None or parsed.password is not None:
             raise ValueError("Adresa nesmí obsahovat přihlašovací údaje")
+        secret_names = {"token", "access_token", "api_key", "apikey", "key", "password", "secret", "authorization"}
+        if any(name.casefold() in secret_names for name, _ in parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=100)):
+            raise ValueError("Adresa nesmí obsahovat přihlašovací údaje v parametrech")
         # Accessing port detects malformed and out-of-range ports.
         port = parsed.port
         hostname = parsed.hostname.encode("idna").decode("ascii").lower()
@@ -76,6 +80,7 @@ class FeedView(BaseModel):
     title: str
     url: str
     enabled: bool
+    last_fetched_at: datetime | None
 
 
 def session_for_request() -> Generator[Session, None, None]:

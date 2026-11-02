@@ -1,9 +1,12 @@
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -71,5 +74,34 @@ def test_backup_contains_committed_wal_data_and_never_overwrites(tmp_path):
         with pytest.raises(FileExistsError):
             backup_database(source, backup)
         assert backup.read_bytes() == original
+    finally:
+        engine.dispose()
+
+
+def test_failed_upgrade_rolls_back_ddl_and_can_be_retried(tmp_path):
+    path = tmp_path / "old.sqlite3"
+    engine = create_sqlite_engine(path)
+    try:
+        config = Config()
+        config.set_main_option("script_location", str(Path(__file__).parents[1] / "newsrs" / "migrations"))
+        with engine.begin() as connection:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            config.attributes["connection"] = connection
+            command.upgrade(config, "0001_feeds_articles")
+            connection.execute(text("INSERT INTO feeds (id, url, title, enabled, created_at, updated_at) "
+                                    "VALUES ('f', 'https://example.org/', 'Test', 1, 'x', 'x')"))
+            connection.execute(text("INSERT INTO articles (id, feed_id, identity_key, external_id, title, created_at, updated_at) "
+                                    "VALUES ('a', 'f', 'a', 'same', 'A', 'x', 'x'), ('b', 'f', 'b', 'same', 'B', 'x', 'x')"))
+        with pytest.raises(IntegrityError):
+            upgrade_database(path)
+        with engine.begin() as connection:
+            assert "last_fetched_at" not in {item[1] for item in connection.exec_driver_sql("PRAGMA table_info(feeds)")}
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001_feeds_articles"
+            assert connection.execute(text("SELECT count(*) FROM articles")).scalar_one() == 2
+            connection.execute(text("UPDATE articles SET external_id = NULL WHERE id = 'b'"))
+        upgrade_database(path)
+        with engine.connect() as connection:
+            assert "last_fetched_at" in {item[1] for item in connection.exec_driver_sql("PRAGMA table_info(feeds)")}
+            assert connection.execute(text("SELECT count(*) FROM articles")).scalar_one() == 2
     finally:
         engine.dispose()

@@ -24,6 +24,7 @@ def test_feed_configuration_persists_and_preserves_provenance(tmp_path, monkeypa
     assert client.get("/api/v1/feeds").json() == [feed]
     assert client.post("/api/v1/feeds", json={"title": "Stejný", "url": "https://example.org/rss"}).status_code == 409
     assert client.post("/api/v1/feeds", json={"title": "Údaje", "url": "https://name:password@example.org/rss"}).status_code == 422
+    assert client.post("/api/v1/feeds", json={"title": "Token", "url": "https://example.org/rss?%74oken=secret"}).status_code == 422
     assert client.post("/api/v1/feeds", json={"title": "Lokální soubor", "url": "file:///etc/passwd"}).status_code == 422
     assert client.post("/api/v1/feeds", json={"title": "Nepovoleno", "url": "https://example.net"},
                        headers={"Origin": "https://attacker.example"}).status_code == 403
