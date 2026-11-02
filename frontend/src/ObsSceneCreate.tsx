@@ -1,0 +1,60 @@
+import { useRef, useState, type FormEvent } from 'react'
+import { apiRequest } from './api'
+
+type Result = { outcome: string; scene_name: string; input_name: string; width?: number; height?: number }
+
+/** An explicit, one-shot request; no automatic retries after uncertain writes. */
+export function ObsSceneCreate({ sceneId, showCurrent }: { sceneId: string; showCurrent: boolean }) {
+  const [port, setPort] = useState('4455')
+  const [password, setPassword] = useState('')
+  const [attempt, setAttempt] = useState(() => crypto.randomUUID())
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<Result | null>(null)
+  const [error, setError] = useState('')
+  const active = useRef(false)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (active.current || !password) return
+    const location = new URL(window.location.href)
+    if (location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname) || !location.port) {
+      setError('Obrazový výstup musí běžet na místní HTTP adrese s uvedeným portem.'); return
+    }
+    active.current = true; setBusy(true); setError(''); setResult(null)
+    const secret = password; setPassword('')
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 18000)
+    try {
+      const response = await apiRequest('/api/v1/obs/create-visual-scene', {
+        method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ port: Number(port), password: secret, visual_scene_id: sceneId,
+          operation_id: attempt, page_port: Number(location.port), show_current: showCurrent }),
+      })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('outcome' in value) || !('scene_name' in value) || !('input_name' in value) ||
+          typeof value.outcome !== 'string' || typeof value.scene_name !== 'string' || typeof value.input_name !== 'string') throw new Error('Odpověď nebyla platná.')
+      setResult(value as Result)
+    } catch {
+      setError('Operaci se nepodařilo potvrdit. Zkontrolujte v OBS, zda scéna nebo zdroj nevznikly; spojení se mohlo přerušit po jejich vytvoření.')
+    } finally { window.clearTimeout(timeout); active.current = false; setBusy(false) }
+  }
+  const messages: Record<string, string> = {
+    created: 'OBS potvrdilo vytvoření scény a obrazového zdroje. Přístupnost obrazu a jeho vzhled je nutné ověřit v OBS.',
+    unsupported: 'OBS nenabízí zdroj prohlížeče; nic se nepokoušelo vytvořit.',
+    already_exists: 'Název pro tento pokus už v OBS existuje. Zkontrolujte scénu a zdroj; nic se nepřepisovalo.',
+    scene_rejected: 'OBS odmítlo vytvoření scény. Ověřte v OBS, zda název již neexistuje.',
+    input_rejected: 'OBS potvrdilo vytvoření scény, ale odmítlo obrazový zdroj. Zkontrolujte scénu v OBS.',
+    unknown: 'Spojení se přerušilo při vytváření. Zkontrolujte v OBS, zda scéna nebo zdroj vznikly.',
+  }
+  return <form className="feed-form" onSubmit={event => void submit(event)}>
+    <h3>Vytvořit obrazovou scénu v OBS</h3>
+    <p>Experimentální přímé místní připojení. Po stisknutí vznikne nová scéna a nový zdroj prohlížeče v aktuální kolekci OBS. Aplikace neposílá příkaz ke změně aktivní scény ani spuštění streamu. Skutečné OBS ani přístup z jeho Flatpaku zatím nebyly ověřeny.</p>
+    <p>OBS musí mít zapnutý WebSocket s heslem a dostupný zdroj prohlížeče. Ověřte správný port: jiná místní služba se může za OBS vydávat. Obraz zůstane závislý na běžící místní aplikaci.</p>
+    <label htmlFor="obs-scene-port">Port WebSocketu OBS</label><input id="obs-scene-port" type="number" required min={1} max={65535} value={port} disabled={busy} onChange={event => setPort(event.target.value)} />
+    <label htmlFor="obs-scene-password">Heslo WebSocketu OBS</label><input id="obs-scene-password" type="password" required maxLength={1024} autoComplete="off" spellCheck={false} value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
+    <button type="submit" className="subtle-button enabled-button" disabled={busy || !password}>Vytvořit novou scénu v OBS</button>
+    {busy && <p role="status">Vytvářím scénu…</p>}
+    {error && <p role="alert" className="error-message">{error} Název pokusu: NewsRS scéna {attempt.replaceAll('-', '')}.</p>}
+    {result && <div role="status"><p>{messages[result.outcome] ?? 'Výsledek není známý. Zkontrolujte OBS.'}</p><p>Scéna: {result.scene_name}<br />Zdroj: {result.input_name}</p></div>}
+    {(result || error) && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => { setAttempt(crypto.randomUUID()); setResult(null); setError(''); setPassword('') }}>Připravit nový pokus</button>}
+  </form>
+}

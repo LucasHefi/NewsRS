@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ImagePlus } from 'lucide-react'
 import { apiRequest } from './api'
 import { SceneSlideshow, type SceneItem as Item, type SceneTransition } from './SceneSlideshow'
+import { ObsSceneCreate } from './ObsSceneCreate'
 
 type Asset = { id: string; title: string; media_type: string; size_bytes: number; created_at: string }
 type Scene = { id: string; revision: number; name: string; transition: SceneTransition; items: Item[]; created_at: string; updated_at: string }
@@ -109,7 +110,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   }
 
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ImagePlus size={20} aria-hidden /><h2>Obrázky, videa a návrhy scén</h2></div></div>
-    <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Automatické přidání do OBS a další vrstvy se připravují; použití výstupu v OBS dosud nebylo ověřeno. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
+    <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Vytvoření scény v OBS je experimentální a dosud nebylo ověřeno se skutečným OBS; další vrstvy se připravují. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
       <p>PNG, JPEG, WebP, MP4 a WebM do 1 GiB. Prohlížeč nemusí podporovat všechny kodeky; video se v náhledu přehrává bez zvuku. Při chybě souboru se zobrazí náhradní obrazovka.</p>
       {error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}{busy && <p role="status">Pracuji s médii…</p>}
     </div>
@@ -144,5 +145,6 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí.</p></div>}
       {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény"><SceneSlideshow items={items} transition={transition} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
     </form>
+    {selected && <ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} />}
   </section>
 }
