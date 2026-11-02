@@ -439,3 +439,37 @@ def test_recovery_waits_for_worker_lock_before_marking_expired(tmp_path, monkeyp
             queue.heartbeat(job.id, lease.token)
     finally:
         os.close(fd)
+
+
+def test_track_decisions_require_current_source_and_verified_audio(tmp_path, monkeypatch):
+    import hashlib
+    import wave
+    _, _, queue, spec, client, feed, article, xml, _ = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue("decision-test", spec)
+    lease = queue.claim()
+    folder = tmp_path / "music-artifacts"; folder.mkdir(mode=0o700)
+    audio = folder / f"{job.id}.wav"
+    with wave.open(str(audio), "wb") as out:
+        out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b"\1\0\1\0" * 100)
+    raw = audio.read_bytes()
+    queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
+                          {"bytes": len(raw), "frames": 100, "sample_rate": 48000, "channels": 2, "sample_width": 2})
+    url = f"/api/v1/tracks/{job.id}/decisions"
+    response = client.post(url, json={"decision": "approved", "expected_sequence": 0})
+    assert response.status_code == 201 and response.json()["sequence"] == 1
+    assert client.get("/api/v1/tracks").json()[0]["status"] == "approved"
+    assert client.post(url, json={"decision": "rejected", "expected_sequence": 0}).status_code == 409
+    assert client.post(url, json={"decision": "rejected", "expected_sequence": 1}).status_code == 201
+    assert [item["decision"] for item in client.get(url).json()] == ["rejected", "approved"]
+    audio.write_bytes(raw[:-1] + b"\2")
+    assert client.post(url, json={"decision": "approved", "expected_sequence": 2}).status_code == 409
+    audio.write_bytes(raw)
+    xml[0] = b'<rss><channel><item><guid>1</guid><title>Zmena</title></item></channel></rss>'
+    client.post(f"/api/v1/feeds/{feed['id']}/refresh")
+    assert client.post(url, json={"decision": "approved", "expected_sequence": 2}).status_code == 409
+    assert client.post(url, json={"decision": "draft", "expected_sequence": 2}).status_code == 201
+    assert client.get("/api/v1/tracks").json()[0]["decision_sequence"] == 3
+    assert client.get(f"/api/v1/tracks/{article['id']}/decisions").status_code == 404
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(url, json={"decision": "rejected", "expected_sequence": 3}).status_code, range(2)))
+    assert sorted(results) == [201, 409]

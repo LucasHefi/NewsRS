@@ -1,22 +1,47 @@
-"""Read-only access to verified locally generated WAV artifacts."""
+"""Verified WAV artifacts and explicit, versioned editorial decisions."""
 from hashlib import sha256
 import os
 from pathlib import Path
 import re
 import stat
 from uuid import UUID
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _source_is_confirmed
-from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact
+from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, TrackDecision
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
+
+
+class DecisionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approved", "rejected", "draft"]
+    expected_sequence: int = Field(ge=0, le=1000000)
+
+
+def _track(session: Session, artifact_id: str):
+    if not _canonical(artifact_id):
+        raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
+    artifact = session.get(MusicArtifact, artifact_id)
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
+    job = session.get(GenerationJob, artifact.job_id)
+    if job is None or job.status != "succeeded" or job.result_id != artifact.id:
+        raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
+    return artifact, job
+
+
+def _latest_decision(session: Session, artifact_id: str):
+    return session.scalar(select(TrackDecision).where(TrackDecision.artifact_id == artifact_id)
+                          .order_by(TrackDecision.sequence.desc()).limit(1))
 
 
 def _canonical(value: str) -> bool:
@@ -111,13 +136,15 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
         .order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
     result = []
     for artifact, job, lyric, document, article in rows:
+        decision = _latest_decision(session, artifact.id)
         path = default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav"
         try:
             info = path.lstat()
             present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
         except OSError:
             present = False
-        result.append({"id": artifact.id, "title": lyric.title, "model": job.model, "status": "draft",
+        result.append({"id": artifact.id, "title": lyric.title, "model": job.model,
+                       "status": decision.decision if decision else "draft", "decision_sequence": decision.sequence if decision else 0,
                        "duration_seconds": artifact.frames / artifact.sample_rate, "created_at": artifact.created_at,
                        "source_title": document.source_title, "article_title": article.title, "file_present": present,
                        "source_current": _source_is_confirmed(session, article),
@@ -125,16 +152,60 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
     return result
 
 
+@router.get("/{artifact_id}/decisions")
+def decision_history(artifact_id: str, limit: int = Query(default=100, ge=1, le=200),
+                     offset: int = Query(default=0, ge=0, le=1000000),
+                     session: Session = Depends(session_for_request)):
+    _track(session, artifact_id)
+    decisions = session.scalars(select(TrackDecision).where(TrackDecision.artifact_id == artifact_id)
+                                .order_by(TrackDecision.sequence.desc()).offset(offset).limit(limit))
+    return [{"sequence": d.sequence, "decision": d.decision, "created_at": d.created_at} for d in decisions]
+
+
+@router.post("/{artifact_id}/decisions", status_code=201)
+def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depends(session_for_request)):
+    # Verify bytes before acquiring the database write lock. Keep the descriptor
+    # open to detect ordinary in-place writes until the decision is committed.
+    artifact, _ = _track(session, artifact_id)
+    expected_file = (artifact.id, artifact.sha256, artifact.size_bytes)
+    fd = _open_artifact(artifact) if data.decision == "approved" else None
+    try:
+        before = os.fstat(fd) if fd is not None else None
+        session.rollback()
+        session.execute(text("BEGIN IMMEDIATE"))
+        artifact, job = _track(session, artifact_id)
+        if (artifact.id, artifact.sha256, artifact.size_bytes) != expected_file:
+            raise HTTPException(status_code=409, detail="Záznam skladby se během kontroly změnil.")
+        previous = _latest_decision(session, artifact.id)
+        sequence = previous.sequence if previous else 0
+        if data.expected_sequence != sequence:
+            raise HTTPException(status_code=409, detail="Stav skladby se mezitím změnil; obnovte seznam.")
+        if data.decision == "approved":
+            lyric = session.get(LyricRevision, job.lyric_revision_id)
+            document = session.get(LyricDocument, lyric.document_id)
+            article = session.get(ArticleRevision, document.article_revision_id)
+            if not _source_is_confirmed(session, article) or _current(session, document.id).id != lyric.id or lyric.status != "approved":
+                raise HTTPException(status_code=409, detail="Zdroj nebo text už nejsou aktuálně schválené.")
+            after = os.fstat(fd)
+            try:
+                path_info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
+            except OSError:
+                raise HTTPException(status_code=409, detail="Zvukový soubor již není dostupný.") from None
+            if ((before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                or (after.st_dev, after.st_ino) != (path_info.st_dev, path_info.st_ino)):
+                raise HTTPException(status_code=409, detail="Zvukový soubor se během kontroly změnil.")
+        decision = TrackDecision(artifact_id=artifact.id, sequence=sequence + 1, decision=data.decision)
+        session.add(decision)
+        session.commit()
+        return {"sequence": decision.sequence, "decision": decision.decision, "created_at": decision.created_at}
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 @router.api_route("/{artifact_id}/audio", methods=["GET", "HEAD"])
 def stream_track(artifact_id: str, request: Request, session: Session = Depends(session_for_request)):
-    if not _canonical(artifact_id):
-        raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
-    artifact = session.get(MusicArtifact, artifact_id)
-    if artifact is None:
-        raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
-    job = session.get(GenerationJob, artifact.job_id)
-    if job is None or job.status != "succeeded" or job.result_id != artifact.id:
-        raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
+    artifact, _ = _track(session, artifact_id)
     fd = _open_artifact(artifact)
     etag = f'"{artifact.sha256}"'
     value = request.headers.get("range")

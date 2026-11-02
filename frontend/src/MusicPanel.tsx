@@ -5,7 +5,9 @@ import { apiRequest } from './api'
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; source: { confirmed_current: boolean } }
 type Runtime = { detected: boolean; model: string; message: string }
 type Job = { id: string; title: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; steps: number; progress: number | null; failure_code: string | null; result_id: string | null }
-type Track = { id: string; title: string; model: string; status: 'draft'; duration_seconds: number; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean }
+type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean }
+type TrackDecision = { sequence: number; decision: Track['status']; created_at: string }
+const trackLabels: Record<Track['status'], string> = { draft: 'Návrh', approved: 'Schváleno', rejected: 'Zamítnuto' }
 const keyName = 'newsrs-last-music-request'
 const jobLabels: Record<Job['status'], string> = { queued: 'Čeká ve frontě', running: 'Generuje se', cancel_requested: 'Čeká na zastavení', interrupted: 'Přerušeno', failed: 'Chyba', cancelled: 'Zrušeno', succeeded: 'Dokončeno' }
 const failures: Record<string, string> = { low_memory: 'Není dost volné paměti GPU.', worker_error: 'Hudební proces se nepodařilo dokončit.', invalid_output: 'Výstupní zvuk není platný.', source_changed: 'Text nebo zdroj se mezitím změnil.', cancel_unconfirmed: 'Zastavení nebylo potvrzeno.' }
@@ -99,6 +101,20 @@ export function MusicPanel() {
     finally { inFlight.current = false; setBusy(false) }
   }
 
+  async function decide(track: Track, decision: Track['status']) {
+    if (inFlight.current) return
+    inFlight.current = true; setBusy(true); setError(''); setNotice('')
+    try {
+      await apiRequest(`/api/v1/tracks/${encodeURIComponent(track.id)}/decisions`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, expected_sequence: track.decision_sequence }),
+      })
+      setNotice(`Skladba „${track.title}“: ${trackLabels[decision].toLowerCase()}.`)
+      await load(undefined, true)
+    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Rozhodnutí nelze uložit.') }
+    finally { inFlight.current = false; setBusy(false) }
+  }
+
   const approved = lyrics.filter(item => item.current.status === 'approved' && item.source.confirmed_current)
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA HUDBY</p><h1>Generování a skladby</h1><p>Vytvořte hudební návrh ze schváleného textu a poslechněte si výsledek.</p></div>
@@ -121,7 +137,44 @@ export function MusicPanel() {
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>Fronta generování</h2></div>{jobs.some(job => job.status === 'queued') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action('/api/v1/music/worker/start')}>Spustit čekající úlohu</button>}</div>
       <div className="article-content">{loading ? <p role="status">Načítání…</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map(job => <li key={job.id}><div className="feed-row-title"><strong>{job.title}</strong><span className="tag">{jobLabels[job.status]}</span></div><p>{job.duration_seconds} s · {job.steps} kroků · {job.model}{job.status === 'running' && (job.progress === null ? ' · průběh není k dispozici' : ` · ${Math.round(job.progress * 100)} %`)}</p>{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action(`/api/v1/music/jobs/${encodeURIComponent(job.id)}/cancel`)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
     </section>
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div><div className="article-content">{loading ? <p role="status">Načítání…</p> : !tracks.length ? <p>Na této stránce nejsou žádné skladby.</p> : <ul className="article-list">{tracks.slice(0, pageSize).map(track => <li key={track.id}><div className="feed-row-title"><strong>{track.title}</strong><span className="tag">Návrh</span></div><p>{Math.round(track.duration_seconds)} s · {track.model} · {track.source_title}: {track.article_title}</p>{(!track.source_current || !track.lyric_current) && <p className="error-message">Zdroj nebo schválený text se od vytvoření skladby změnil.</p>}{track.file_present ? <audio controls preload="none" aria-label={`Přehrát skladbu ${track.title}`} src={`/api/v1/tracks/${encodeURIComponent(track.id)}/audio`} /> : <p className="error-message">Zvukový soubor není dostupný.</p>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracksPage === 0} onClick={() => setTracksPage(value => value - 1)}>Předchozí skladby</button><span>Strana {tracksPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracks.length <= pageSize} onClick={() => setTracksPage(value => value + 1)}>Další skladby</button></div></div></section>
-    <p className="footer-note">Playlist, vysílání a schvalování nahrávek se připravují.</p>
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div><div className="article-content">{loading ? <p role="status">Načítání…</p> : !tracks.length ? <p>Na této stránce nejsou žádné skladby.</p> : <ul className="article-list">{tracks.slice(0, pageSize).map(track => <TrackRow key={track.id} track={track} busy={busy} decide={decision => void decide(track, decision)} />)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracksPage === 0} onClick={() => setTracksPage(value => value - 1)}>Předchozí skladby</button><span>Strana {tracksPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracks.length <= pageSize} onClick={() => setTracksPage(value => value + 1)}>Další skladby</button></div></div></section>
+    <p className="footer-note">Playlist a vysílání se připravují. Schválení je redakční rozhodnutí, nikoli ověření práv.</p>
   </>
+}
+
+function TrackRow({ track, busy, decide }: { track: Track; busy: boolean; decide: (value: Track['status']) => void }) {
+  const [history, setHistory] = useState<TrackDecision[] | null>(null)
+  const [historyError, setHistoryError] = useState('')
+  const [audioError, setAudioError] = useState(false)
+  const [page, setPage] = useState(0)
+  const [historyBusy, setHistoryBusy] = useState(false)
+  const historyRequest = useRef(0)
+  const pageSize = 20
+  async function readHistory(nextPage: number) {
+    const request = ++historyRequest.current
+    setHistoryBusy(true); setHistoryError('')
+    try {
+      const response = await apiRequest(`/api/v1/tracks/${encodeURIComponent(track.id)}/decisions?limit=${pageSize + 1}&offset=${nextPage * pageSize}`)
+      const data = await response.json() as TrackDecision[]
+      if (!Array.isArray(data)) throw new Error('Historii nelze načíst.')
+      if (request === historyRequest.current) { setHistory(data); setPage(nextPage) }
+    } catch (err) { if (request === historyRequest.current) setHistoryError(err instanceof Error ? err.message : 'Historii nelze načíst.') }
+    finally { if (request === historyRequest.current) setHistoryBusy(false) }
+  }
+  useEffect(() => { historyRequest.current++; setHistory(null); setHistoryBusy(false) }, [track.decision_sequence])
+  return <li><div className="feed-row-title"><strong>{track.title}</strong><span className="tag">{trackLabels[track.status]}</span></div>
+    <p>{Math.round(track.duration_seconds)} s · {track.model} · {track.source_title}: {track.article_title}</p>
+    {(!track.source_current || !track.lyric_current) && <p className="error-message">Zdroj nebo schválený text se od vytvoření skladby změnil.</p>}
+    {track.file_present ? <audio controls preload="none" onError={() => setAudioError(true)} onCanPlay={() => setAudioError(false)} aria-label={`Přehrát skladbu ${track.title}`} src={`/api/v1/tracks/${encodeURIComponent(track.id)}/audio`} /> : <p className="error-message">Zvukový soubor není dostupný.</p>}
+    {audioError && <p className="error-message">Zvuk nelze přehrát nebo ověřit.</p>}
+    <div className="article-actions">
+      {track.status !== 'approved' && <button type="button" className="subtle-button enabled-button" disabled={busy || !track.file_present || !track.source_current || !track.lyric_current} aria-label={`Schválit skladbu ${track.title}`} onClick={() => decide('approved')}>Schválit</button>}
+      {track.status !== 'rejected' && <button type="button" className="subtle-button enabled-button" disabled={busy} aria-label={`Zamítnout skladbu ${track.title}`} onClick={() => decide('rejected')}>Zamítnout</button>}
+      {track.status !== 'draft' && <button type="button" className="subtle-button enabled-button" disabled={busy} aria-label={`Vrátit skladbu ${track.title} mezi návrhy`} onClick={() => decide('draft')}>Vrátit mezi návrhy</button>}
+      <button type="button" className="subtle-button enabled-button" disabled={historyBusy} aria-expanded={history !== null} onClick={() => history === null ? void readHistory(0) : setHistory(null)}>{history === null ? 'Historie rozhodnutí' : 'Skrýt historii'}</button>
+    </div>
+    {historyError && <p role="alert" className="error-message">{historyError}</p>}
+    {history !== null && <div>{history.length === 0 ? <p>Zatím bez rozhodnutí.</p> : <ul>{history.slice(0, pageSize).map(item => <li key={item.sequence}>{trackLabels[item.decision]} · {new Date(item.created_at).toLocaleString('cs-CZ')}</li>)}</ul>}
+      <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={historyBusy || page === 0} onClick={() => void readHistory(page - 1)}>Novější rozhodnutí</button><span>Strana {page + 1}</span><button type="button" className="subtle-button enabled-button" disabled={historyBusy || history.length <= pageSize} onClick={() => void readHistory(page + 1)}>Starší rozhodnutí</button></div></div>}
+  </li>
 }

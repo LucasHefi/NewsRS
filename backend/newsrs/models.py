@@ -271,3 +271,18 @@ class MusicArtifact(Base):
     channels: Mapped[int] = mapped_column(Integer, nullable=False)
     sample_width: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class TrackDecision(Base):
+    __tablename__ = "track_decisions"
+    __table_args__ = (
+        CheckConstraint("sequence > 0", name="ck_track_decisions_sequence"),
+        CheckConstraint("decision IN ('approved', 'rejected', 'draft')", name="ck_track_decisions_decision"),
+        UniqueConstraint("artifact_id", "sequence", name="uq_track_decisions_sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("music_artifacts.id", ondelete="RESTRICT"), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
