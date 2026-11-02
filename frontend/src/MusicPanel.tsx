@@ -10,7 +10,7 @@ type TrackDecision = { sequence: number; decision: Track['status']; created_at: 
 const trackLabels: Record<Track['status'], string> = { draft: 'Návrh', approved: 'Schváleno', rejected: 'Zamítnuto' }
 const keyName = 'newsrs-last-music-request'
 const jobLabels: Record<Job['status'], string> = { queued: 'Čeká ve frontě', running: 'Generuje se', cancel_requested: 'Čeká na zastavení', interrupted: 'Přerušeno', failed: 'Chyba', cancelled: 'Zrušeno', succeeded: 'Dokončeno' }
-const failures: Record<string, string> = { low_memory: 'Není dost volné paměti GPU.', worker_error: 'Hudební proces se nepodařilo dokončit.', invalid_output: 'Výstupní zvuk není platný.', source_changed: 'Text nebo zdroj se mezitím změnil.', cancel_unconfirmed: 'Zastavení nebylo potvrzeno.' }
+const failures: Record<string, string> = { low_memory: 'Není dost volné paměti GPU.', worker_error: 'Hudební proces se nepodařilo dokončit.', invalid_output: 'Výstupní zvuk není platný.', source_changed: 'Text nebo zdroj se mezitím změnil.', cancel_unconfirmed: 'Zastavení nebylo potvrzeno.', restore_interrupted: 'Úloha byla při obnově bezpečně přerušena.' }
 function lastRequest(): string { try { return sessionStorage.getItem(keyName) || '' } catch { return '' } }
 
 export function MusicPanel() {

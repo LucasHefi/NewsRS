@@ -22,6 +22,7 @@ from newsrs.model_downloads import manager as model_download_manager
 from newsrs.models_api import router as models_router
 from newsrs.tracks import router as tracks_router
 from newsrs.playlist import router as playlist_router
+from newsrs.backup_api import router as backup_router
 
 
 @asynccontextmanager
@@ -51,6 +52,7 @@ app.include_router(music_router)
 app.include_router(models_router)
 app.include_router(tracks_router)
 app.include_router(playlist_router)
+app.include_router(backup_router)
 app.include_router(lyrics_router)
 
 

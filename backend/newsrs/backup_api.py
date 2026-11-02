@@ -1,0 +1,227 @@
+"""Local backup creation, download, and isolated restore without overwrites."""
+import asyncio
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+from threading import Lock, Thread
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+
+from newsrs.backup_bundle import BackupError, create_backup, restore_backup
+from newsrs.db import default_database_path
+
+router = APIRouter(prefix='/api/v1/backups', tags=['backups'])
+MAX_UPLOAD = 100 * 1024**3
+BUFFER = 1024 * 1024
+
+
+def _directory(name: str) -> Path:
+    if not sys.platform.startswith('linux'):
+        raise BackupError('Zálohování je v tomto sestavení zatím ověřené pouze na Linuxu.')
+    root = default_database_path().parent
+    try:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            root_info = os.fstat(root_fd)
+            if root_info.st_uid != os.getuid() or root_info.st_mode & 0o077:
+                raise BackupError('Datová složka aplikace není soukromá.')
+            try:
+                os.mkdir(name, 0o700, dir_fd=root_fd)
+            except FileExistsError:
+                pass
+            fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+            try:
+                info = os.fstat(fd)
+                if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    raise BackupError('Složka záloh není soukromá.')
+            finally:
+                os.close(fd)
+        finally:
+            os.close(root_fd)
+    except OSError:
+        raise BackupError('Složku záloh nelze bezpečně otevřít.') from None
+    return root / name
+
+
+def _id(value: str) -> bool:
+    try:
+        return str(UUID(value)) == value
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+class BackupManager:
+    def __init__(self):
+        self.lock = Lock()
+        self.thread: Thread | None = None
+        self.state = 'idle'
+        self.last_id = None
+        self.error = None
+
+    def status(self):
+        with self.lock:
+            return {'state': self.state, 'backup_id': self.last_id, 'error': self.error,
+                    'running': bool(self.thread and self.thread.is_alive())}
+
+    def start(self) -> str:
+        with self.lock:
+            if self.thread and self.thread.is_alive():
+                raise BackupError('Záloha se již vytváří.')
+            directory = _directory('backups')
+            identifier = str(uuid4())
+            self.state = 'running'; self.last_id = identifier; self.error = None
+            self.thread = Thread(target=self._run, args=(directory, identifier), name='newsrs-backup', daemon=True)
+            try:
+                self.thread.start()
+            except Exception:
+                self.thread = None; self.state = 'failed'; self.last_id = None
+                raise BackupError('Zálohování nelze spustit.') from None
+            return identifier
+
+    def _run(self, directory, identifier):
+        try:
+            create_backup(default_database_path().parent, directory / f'{identifier}.zip')
+            with self.lock: self.state = 'complete'
+        except Exception as error:
+            with self.lock:
+                self.state = 'failed'
+                self.error = str(error) if isinstance(error, BackupError) else 'Zálohu nelze vytvořit.'
+
+
+manager = BackupManager()
+
+
+@router.get('')
+def list_backups():
+    try:
+        directory = _directory('backups')
+        files = []
+        for path in directory.iterdir():
+            if path.suffix != '.zip' or not _id(path.stem):
+                continue
+            try:
+                info = path.lstat()
+                if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077 and info.st_nlink == 1:
+                    files.append({'id': path.stem, 'size': info.st_size, 'modified': info.st_mtime})
+            except OSError:
+                continue
+        files.sort(key=lambda item: (-item['modified'], item['id']))
+        restores = _directory('restores')
+        restored = []
+        for path in restores.iterdir():
+            if not _id(path.name):
+                continue
+            try:
+                info = path.lstat()
+                database = (path / 'newsrs.sqlite3').lstat()
+                if (stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
+                    and stat.S_ISREG(database.st_mode) and database.st_uid == os.getuid() and not database.st_mode & 0o077):
+                    restored.append({'id': path.name, 'directory': str(path), 'modified': info.st_mtime})
+            except OSError:
+                continue
+        restored.sort(key=lambda item: (-item['modified'], item['id']))
+        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status()}
+    except BackupError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post('', status_code=202)
+def start_backup():
+    try:
+        return {'backup_id': manager.start()}
+    except BackupError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+class BackupResponse(StreamingResponse):
+    def __init__(self, fd: int, size: int):
+        self.fd = fd
+        def chunks():
+            remaining = size
+            while remaining:
+                block = os.read(fd, min(BUFFER, remaining))
+                if not block: break
+                remaining -= len(block)
+                yield block
+        super().__init__(chunks(), media_type='application/zip', headers={
+            'Content-Disposition': 'attachment; filename="NewsRS-zaloha.zip"', 'Content-Length': str(size),
+            'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            os.close(self.fd)
+
+
+@router.get('/{backup_id}/download')
+def download_backup(backup_id: str):
+    if not _id(backup_id):
+        raise HTTPException(404, 'Záloha nebyla nalezena.')
+    try:
+        directory = _directory('backups')
+        parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(f'{backup_id}.zip', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent)
+        finally:
+            os.close(parent)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+            os.close(fd)
+            raise HTTPException(409, 'Zálohu nelze bezpečně otevřít.')
+        try: return BackupResponse(fd, info.st_size)
+        except Exception: os.close(fd); raise
+    except FileNotFoundError:
+        raise HTTPException(404, 'Záloha nebyla nalezena.') from None
+    except (OSError, BackupError):
+        raise HTTPException(409, 'Zálohu nelze bezpečně otevřít.') from None
+
+
+@router.post('/restore')
+async def restore_upload(request: Request):
+    length = request.headers.get('content-length')
+    try:
+        if length is not None and (int(length) < 0 or int(length) > MAX_UPLOAD):
+            raise HTTPException(413, 'Záloha je příliš velká.')
+    except ValueError:
+        raise HTTPException(400, 'Neplatná velikost zálohy.') from None
+    if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/zip':
+        raise HTTPException(415, 'Vyberte soubor zálohy NewsRS ve formátu ZIP.')
+    try:
+        incoming = _directory('backup-incoming')
+        restores = _directory('restores')
+        if length is not None and shutil.disk_usage(incoming).free < int(length) * 2 + 128 * 1024**2:
+            raise HTTPException(409, 'Pro načtení a obnovu zálohy není dost volného místa.')
+        identifier = str(uuid4())
+        partial = incoming / f'{identifier}.upload'
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except (OSError, BackupError):
+        raise HTTPException(409, 'Složku pro obnovu nelze připravit.') from None
+    total = 0
+    last_check = 0
+    try:
+        with os.fdopen(fd, 'wb') as output:
+            async for block in request.stream():
+                total += len(block)
+                if total > MAX_UPLOAD:
+                    raise HTTPException(413, 'Záloha je příliš velká.')
+                if total - last_check >= 64 * 1024**2:
+                    if shutil.disk_usage(incoming).free < 128 * 1024**2:
+                        raise HTTPException(409, 'V úložišti dochází místo; obnova byla zastavena.')
+                    last_check = total
+                await asyncio.to_thread(output.write, block)
+            await asyncio.to_thread(output.flush)
+            await asyncio.to_thread(os.fsync, output.fileno())
+        result = await asyncio.to_thread(restore_backup, partial, restores / identifier)
+        return {'restore_id': identifier, 'directory': str(restores / identifier), **result}
+    except BackupError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(409, 'Zálohu nelze uložit nebo obnovit.') from None
+    finally:
+        try: partial.unlink()
+        except FileNotFoundError: pass

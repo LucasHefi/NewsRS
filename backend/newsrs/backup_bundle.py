@@ -1,0 +1,334 @@
+"""Private, verified SQLite and music backups with isolated, no-overwrite restore.
+
+The archive is unencrypted and deliberately excludes keyrings, models, runtimes,
+work directories and unrelated files. Only Linux restore publication is supported.
+"""
+from contextlib import closing
+from datetime import datetime, timezone
+from hashlib import sha256
+import argparse
+import ctypes
+import errno
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import sys
+import tempfile
+from uuid import UUID, uuid4
+import zipfile
+
+from newsrs.backup import backup_database
+from newsrs.db import default_database_path
+
+SCHEMA = '0013_model_settings'
+BUFFER = 1024 * 1024
+MAX_DB = 2 * 1024**3
+MAX_ASSET = 512 * 1024**2
+MAX_ASSETS = 50000
+MAX_MANIFEST = 16 * 1024**2
+MAX_TOTAL = 1024**4
+DISK_RESERVE = 128 * 1024**2
+
+
+class BackupError(Exception):
+    pass
+
+
+def _uuid(value):
+    try:
+        return str(UUID(value)) == value
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def _db_info(path: Path):
+    try:
+        with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
+            db.execute('PRAGMA trusted_schema=OFF')
+            db.execute('PRAGMA query_only=ON')
+            db.create_function('newsrs_casefold', 1, lambda value: value.casefold() if value else '', deterministic=True)
+            if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                raise BackupError('Kontrola integrity databáze neprošla.')
+            if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
+                raise BackupError('Databáze obsahuje neplatné vazby.')
+            if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(SCHEMA,)]:
+                raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            rows = db.execute('''SELECT a.id, a.size_bytes, a.sha256, j.status, j.result_id
+                FROM music_artifacts AS a LEFT JOIN generation_jobs AS j ON j.id=a.job_id ORDER BY a.id LIMIT ?''', (MAX_ASSETS + 1,)).fetchall()
+            if len(rows) > MAX_ASSETS:
+                raise BackupError('Záloha obsahuje příliš mnoho skladeb.')
+            artifacts = []
+            for identifier, size, digest, status, result_id in rows:
+                if (not _uuid(identifier) or type(size) is not int or not 0 < size <= MAX_ASSET
+                    or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)
+                    or status != 'succeeded' or result_id != identifier):
+                    raise BackupError('Záznam skladby v databázi není platný.')
+                artifacts.append({'id': identifier, 'size': size, 'sha256': digest})
+            dangling = db.execute('''SELECT 1 FROM generation_jobs AS j LEFT JOIN music_artifacts AS a ON a.id=j.result_id
+                WHERE j.status='succeeded' AND (a.id IS NULL OR a.job_id != j.id) LIMIT 1''').fetchone()
+            if dangling:
+                raise BackupError('Databáze odkazuje na chybějící záznam skladby.')
+            return artifacts
+    except (sqlite3.Error, OSError) as error:
+        raise BackupError('Databázi nelze ověřit.') from error
+
+
+def _signature(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _copy_and_hash(source, destination, expected_size: int):
+    digest = sha256()
+    size = 0
+    while block := source.read(BUFFER):
+        size += len(block)
+        if size > expected_size:
+            raise BackupError('Soubor je větší než jeho záznam.')
+        destination.write(block); digest.update(block)
+    if size != expected_size:
+        raise BackupError('Soubor je neúplný nebo změnil velikost.')
+    return digest.hexdigest()
+
+
+def _entry(name: str):
+    item = zipfile.ZipInfo(name)
+    item.compress_type = zipfile.ZIP_STORED
+    item.external_attr = (stat.S_IFREG | 0o600) << 16
+    return item
+
+
+def _fsync_directory(path: Path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+
+def _require_space(directory: Path, needed: int):
+    info = os.statvfs(directory)
+    if info.f_bavail * info.f_frsize < needed + DISK_RESERVE:
+        raise BackupError('Pro bezpečné dokončení není v cílovém úložišti dost místa.')
+
+
+def create_backup(data_dir: Path, destination: Path):
+    source = data_dir.expanduser().resolve(strict=True)
+    database = source / 'newsrs.sqlite3'
+    destination = destination.expanduser().absolute()
+    if destination.exists() or destination.is_symlink():
+        raise BackupError('Cílový soubor již existuje; nebyl přepsán.')
+    if not destination.parent.is_dir():
+        raise BackupError('Cílová složka neexistuje.')
+    with tempfile.TemporaryDirectory(prefix='.newsrs-backup-', dir=destination.parent) as temporary:
+        work = Path(temporary)
+        db_snapshot = work / 'newsrs.sqlite3'
+        try:
+            backup_database(database, db_snapshot)
+            db_size = db_snapshot.stat().st_size
+            if not 0 < db_size <= MAX_DB:
+                raise BackupError('Velikost databáze je mimo podporovaný rozsah.')
+            artifacts = _db_info(db_snapshot)
+            if db_size + sum(row['size'] for row in artifacts) > MAX_TOTAL:
+                raise BackupError('Záloha překračuje podporovanou velikost.')
+            _require_space(destination.parent, db_size + sum(row['size'] for row in artifacts))
+            fd, name = tempfile.mkstemp(prefix='.newsrs-export-', suffix='.zip', dir=work)
+            os.close(fd)
+            archive = Path(name)
+            with zipfile.ZipFile(archive, 'w', allowZip64=True) as output:
+                with db_snapshot.open('rb') as src, output.open(_entry('newsrs.sqlite3'), 'w', force_zip64=True) as dst:
+                    db_hash = _copy_and_hash(src, dst, db_size)
+                if artifacts:
+                    dir_fd = os.open(source / 'music-artifacts', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    try:
+                        info = os.fstat(dir_fd)
+                        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                            raise BackupError('Složka skladeb není soukromá.')
+                        for item in artifacts:
+                            filename = item['id'] + '.wav'
+                            file_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+                            with os.fdopen(file_fd, 'rb') as src:
+                                before = os.fstat(src.fileno())
+                                if not stat.S_ISREG(before.st_mode) or before.st_size != item['size']:
+                                    raise BackupError('Zvukový soubor chybí nebo neodpovídá záznamu.')
+                                with output.open(_entry('music-artifacts/' + filename), 'w', force_zip64=True) as dst:
+                                    digest = _copy_and_hash(src, dst, item['size'])
+                                if digest != item['sha256'] or _signature(before) != _signature(os.fstat(src.fileno())):
+                                    raise BackupError('Zvukový soubor se změnil nebo neprošel kontrolou.')
+                    finally:
+                        os.close(dir_fd)
+                manifest = {'format': 'newsrs-backup-v1', 'schema': SCHEMA,
+                    'created_at': datetime.now(timezone.utc).isoformat(), 'database': {'size': db_size, 'sha256': db_hash},
+                    'artifacts': artifacts, 'excluded': ['system-keyring', 'models', 'runtimes', 'working-files']}
+                raw = json.dumps(manifest, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+                if len(raw) > MAX_MANIFEST:
+                    raise BackupError('Soupis zálohy je příliš velký.')
+                output.writestr(_entry('manifest.json'), raw)
+            with archive.open('rb') as stored:
+                os.fsync(stored.fileno())
+            try:
+                os.link(archive, destination)
+            except FileExistsError:
+                raise BackupError('Cílový soubor již existuje; nebyl přepsán.') from None
+            _fsync_directory(destination.parent)
+            return {'artifacts': len(artifacts), 'bytes': destination.stat().st_size}
+        except (OSError, sqlite3.Error, zipfile.BadZipFile) as error:
+            raise BackupError('Zálohu nelze vytvořit nebo některý soubor chybí.') from error
+
+
+def _validate_manifest(raw: bytes):
+    try:
+        def unique_pairs(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError('duplicate key')
+                result[key] = value
+            return result
+        manifest = json.loads(raw, object_pairs_hook=unique_pairs)
+        if not isinstance(manifest, dict) or manifest.get('format') != 'newsrs-backup-v1' or manifest.get('schema') != SCHEMA:
+            raise ValueError
+        db = manifest['database']; artifacts = manifest['artifacts']
+        if not isinstance(db, dict) or type(db.get('size')) is not int or not 0 < db['size'] <= MAX_DB:
+            raise ValueError
+        if not isinstance(db.get('sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', db['sha256']):
+            raise ValueError
+        if not isinstance(artifacts, list) or len(artifacts) > MAX_ASSETS:
+            raise ValueError
+        seen = set(); total = db['size']
+        for item in artifacts:
+            if (not isinstance(item, dict) or not _uuid(item.get('id')) or item['id'] in seen
+                or type(item.get('size')) is not int or not 0 < item['size'] <= MAX_ASSET
+                or not isinstance(item.get('sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', item['sha256'])):
+                raise ValueError
+            seen.add(item['id']); total += item['size']
+        if total > MAX_TOTAL: raise ValueError
+        return manifest
+    except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+        raise BackupError('Soupis zálohy je neplatný nebo nepodporovaný.') from None
+
+
+def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, expected_size: int, expected_hash: str):
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as out, archive.open(name, 'r') as src:
+        digest = _copy_and_hash(src, out, expected_size)
+        out.flush(); os.fsync(out.fileno())
+    if digest != expected_hash:
+        raise BackupError('Kontrolní součet souboru v záloze nesouhlasí.')
+
+
+def _interrupt_restored_work(path: Path):
+    now = datetime.now(timezone.utc).isoformat()
+    with closing(sqlite3.connect(path)) as db:
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('PRAGMA trusted_schema=OFF')
+        db.execute('BEGIN IMMEDIATE')
+        jobs = db.execute("SELECT id, status, attempt FROM generation_jobs WHERE status IN ('queued','running','cancel_requested')").fetchall()
+        for job_id, old_status, attempt in jobs:
+            code = 'cancel_unconfirmed' if old_status == 'cancel_requested' else 'restore_interrupted'
+            db.execute("UPDATE generation_jobs SET status='interrupted', lease_token=NULL, lease_until=NULL, failure_code=?, updated_at=? WHERE id=?", (code, now, job_id))
+            sequence = db.execute('SELECT COALESCE(MAX(sequence), 0) + 1 FROM generation_job_events WHERE job_id=?', (job_id,)).fetchone()[0]
+            db.execute('INSERT INTO generation_job_events (id, job_id, sequence, event, attempt, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+                       (str(uuid4()), job_id, sequence, 'restored_interrupted', attempt, now))
+        lyric_requests = db.execute("UPDATE lyric_generations SET status='interrupted', failure_code='restore_interrupted', updated_at=? WHERE status='running'", (now,)).rowcount
+        db.execute('UPDATE feeds SET refresh_lease_token=NULL, refresh_lease_until=NULL WHERE refresh_lease_token IS NOT NULL OR refresh_lease_until IS NOT NULL')
+        db.commit()
+    with path.open('rb') as file:
+        os.fsync(file.fileno())
+    return {'music_jobs_interrupted': len(jobs), 'lyric_requests_interrupted': lyric_requests}
+
+
+def _rename_noreplace(source: Path, destination: Path):
+    if not sys.platform.startswith('linux'):
+        raise BackupError('Bezpečná obnova do nové složky je zatím podporována pouze na Linuxu.')
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        rename = libc.renameat2
+        rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+    except (AttributeError, OSError):
+        raise BackupError('Tento systém nepodporuje bezpečné vytvoření cílové složky.') from None
+    if rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1) != 0:
+        code = ctypes.get_errno()
+        if code in (errno.EEXIST, errno.ENOTEMPTY):
+            raise BackupError('Cílová složka již existuje; nebyla změněna.')
+        raise BackupError('Obnovenou složku nelze bezpečně zveřejnit.')
+
+
+def restore_backup(archive_path: Path, destination: Path):
+    destination = destination.expanduser().absolute()
+    if destination.exists() or destination.is_symlink():
+        raise BackupError('Cílová složka již existuje; nebyla změněna.')
+    if not destination.parent.is_dir():
+        raise BackupError('Nadřazená složka pro obnovu neexistuje.')
+    try:
+        fd = os.open(archive_path.expanduser(), os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, 'rb') as input_file:
+            before = os.fstat(input_file.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_TOTAL + MAX_MANIFEST + 128 * 1024**2:
+                raise BackupError('Soubor zálohy není podporovaný.')
+            with zipfile.ZipFile(input_file, 'r') as archive:
+                entries = archive.infolist()
+                names = [entry.filename for entry in entries]
+                if (len(names) != len(set(names)) or len(names) > MAX_ASSETS + 2 or 'manifest.json' not in names
+                    or any(entry.is_dir() or entry.flag_bits & 1 or entry.compress_type != zipfile.ZIP_STORED
+                           or entry.file_size != entry.compress_size for entry in entries)):
+                    raise BackupError('Záloha obsahuje nepovolené nebo duplicitní položky.')
+                info = archive.getinfo('manifest.json')
+                if info.file_size > MAX_MANIFEST:
+                    raise BackupError('Soupis zálohy je příliš velký.')
+                manifest = _validate_manifest(archive.read(info))
+                expected = {'manifest.json', 'newsrs.sqlite3'} | {'music-artifacts/' + row['id'] + '.wav' for row in manifest['artifacts']}
+                if set(names) != expected:
+                    raise BackupError('Soubory v záloze neodpovídají soupisu.')
+                if archive.getinfo('newsrs.sqlite3').file_size != manifest['database']['size']:
+                    raise BackupError('Velikost databáze v záloze nesouhlasí.')
+                for item in manifest['artifacts']:
+                    if archive.getinfo('music-artifacts/' + item['id'] + '.wav').file_size != item['size']:
+                        raise BackupError('Velikost skladby v záloze nesouhlasí.')
+                _require_space(destination.parent, manifest['database']['size'] + sum(item['size'] for item in manifest['artifacts']))
+                with tempfile.TemporaryDirectory(prefix='.newsrs-restore-', dir=destination.parent) as temporary:
+                    payload = Path(temporary) / 'restored'; payload.mkdir(mode=0o700)
+                    database = payload / 'newsrs.sqlite3'
+                    _read_archive_file(archive, 'newsrs.sqlite3', database, manifest['database']['size'], manifest['database']['sha256'])
+                    if _db_info(database) != sorted(manifest['artifacts'], key=lambda item: item['id']):
+                        raise BackupError('Soupis skladeb neodpovídá databázi.')
+                    assets = payload / 'music-artifacts'; assets.mkdir(mode=0o700)
+                    for item in manifest['artifacts']:
+                        name = item['id'] + '.wav'
+                        _read_archive_file(archive, 'music-artifacts/' + name, assets / name, item['size'], item['sha256'])
+                    if _signature(before) != _signature(os.fstat(input_file.fileno())):
+                        raise BackupError('Soubor zálohy se během obnovy změnil.')
+                    outcome = _interrupt_restored_work(database)
+                    _db_info(database)
+                    _fsync_directory(assets); _fsync_directory(payload)
+                    _rename_noreplace(payload, destination)
+                    _fsync_directory(destination.parent)
+                    return {'artifacts': len(manifest['artifacts']), **outcome}
+    except (OSError, sqlite3.Error, zipfile.BadZipFile, RuntimeError, KeyError) as error:
+        raise BackupError('Zálohu nelze bezpečně obnovit.') from error
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Lokální záloha nebo oddělená obnova NewsRS')
+    subparsers = parser.add_subparsers(dest='action', required=True)
+    create = subparsers.add_parser('create', help='vytvořit nový soubor zálohy')
+    create.add_argument('archive', type=Path)
+    restore = subparsers.add_parser('restore', help='obnovit do dosud neexistující složky')
+    restore.add_argument('archive', type=Path); restore.add_argument('destination', type=Path)
+    args = parser.parse_args()
+    try:
+        if args.action == 'create':
+            result = create_backup(default_database_path().parent, args.archive)
+            print(f"Záloha vytvořena. Skladby: {result['artifacts']}; velikost: {result['bytes']} B.")
+        else:
+            result = restore_backup(args.archive, args.destination)
+            print(f"Obnoveno mimo původní data. Skladby: {result['artifacts']}; přerušené hudební úlohy: {result['music_jobs_interrupted']}; přerušené textové požadavky: {result['lyric_requests_interrupted']}.")
+    except BackupError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
