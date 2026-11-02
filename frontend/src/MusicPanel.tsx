@@ -30,6 +30,8 @@ export function MusicPanel() {
   const [lastKey, setLastKey] = useState(lastRequest)
   const [jobsPage, setJobsPage] = useState(0)
   const [tracksPage, setTracksPage] = useState(0)
+  const [lyricsPage, setLyricsPage] = useState(0)
+  const [hasMoreLyrics, setHasMoreLyrics] = useState(false)
   const inFlight = useRef(false)
   const loadSequence = useRef(0)
   const pageSize = 20
@@ -39,19 +41,19 @@ export function MusicPanel() {
     if (!quiet) setLoading(true)
     try {
       const responses = await Promise.all([
-        apiRequest('/api/v1/lyrics?limit=200', { signal }), apiRequest('/api/v1/music/runtime', { signal }),
+        apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal }), apiRequest('/api/v1/music/runtime', { signal }),
         apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}`, { signal }),
         apiRequest(`/api/v1/tracks?limit=${pageSize + 1}&offset=${tracksPage * pageSize}`, { signal }),
       ])
       const [texts, engine, pending, library] = await Promise.all(responses.map(response => response.json())) as [Lyric[], Runtime, Job[], Track[]]
       if (!Array.isArray(texts) || !Array.isArray(pending) || !Array.isArray(library)) throw new Error('Odpověď serveru není platná.')
       if (signal?.aborted || sequence !== loadSequence.current) return
-      setLyrics(texts); setRuntime(engine); setJobs(pending); setTracks(library)
-      setSelected(value => texts.some(item => item.id === value && item.current.status === 'approved' && item.source.confirmed_current) ? value : '')
+      setLyrics(texts.slice(0, 100)); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library)
+      setSelected(value => texts.slice(0, 100).some(item => item.id === value && item.current.status === 'approved' && item.source.confirmed_current) ? value : '')
       if (!quiet) setError('')
     } catch (err) { if (!signal?.aborted && !quiet && sequence === loadSequence.current) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Data nelze načíst.') }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
-  }, [jobsPage, tracksPage])
+  }, [jobsPage, tracksPage, lyricsPage])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -122,8 +124,8 @@ export function MusicPanel() {
       <form className="feed-form" onSubmit={event => void create(event)}>
         {loading ? <p>Ověřuji dostupnost místní instalace…</p> : runtime?.detected ? <p>Byla nalezena místní instalace YuE2 z Local Recording Studio. Přesné soubory se ověří při spuštění. Tento postup je zatím vyzkoušen na Linuxu s NVIDIA RTX 3070. Původ a licence vah nejsou ověřené; před veřejným použitím je prověřte.</p> : <p>Ověřovaná místní instalace YuE2 zatím nebyla nalezena. Další modely a jejich instalace se připravují.</p>}
         <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => setSelected(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
-        <small>Výběr zatím prochází pouze 200 nejnovějších textů; starší texty nemusí být v nabídce.</small>
-        {!approved.length && <p>Nejprve v části Texty schvalte návrh s aktuálním zdrojem.</p>}
+        <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { setSelected(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { setSelected(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
+        {!approved.length && <p>Na této stránce není schválený text s aktuálním zdrojem. Vyberte jinou stránku nebo schvalte návrh v části Texty.</p>}
         <label htmlFor="music-style">Hudební styl</label><input id="music-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
         <label htmlFor="music-duration">Délka v sekundách</label><input id="music-duration" type="number" min={5} max={120} step={1} required value={duration} onChange={event => setDuration(event.target.value)} />
         <label htmlFor="music-steps">Počet kroků</label><input id="music-steps" type="number" min={1} max={64} step={1} required value={steps} onChange={event => setSteps(event.target.value)} />
