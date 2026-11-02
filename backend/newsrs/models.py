@@ -83,14 +83,40 @@ class Article(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
 
 
+class ArticleRevision(Base):
+    __tablename__ = "article_revisions"
+    __table_args__ = (
+        CheckConstraint("inferred IN (0, 1)", name="ck_article_revisions_inferred"),
+        CheckConstraint("sequence > 0", name="ck_article_revisions_sequence"),
+        UniqueConstraint("article_id", "sequence", name="uq_article_revisions_sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    article_id: Mapped[str] = mapped_column(ForeignKey("articles.id", ondelete="RESTRICT"), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(2048))
+    url: Mapped[str | None] = mapped_column(String(2048))
+    title: Mapped[str] = mapped_column(String(1000), nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    captured_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    # Existing records migrated without past versions cannot establish history.
+    inferred: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
 class ArticleDecision(Base):
     __tablename__ = "article_decisions"
     __table_args__ = (
         CheckConstraint("decision IN ('selected', 'rejected', 'deferred')", name="ck_article_decisions_decision"),
         Index("ix_article_decisions_article_created", "article_id", "created_at"),
+        Index("uq_article_decisions_sequence", "article_id", "sequence", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     article_id: Mapped[str] = mapped_column(ForeignKey("articles.id", ondelete="RESTRICT"), nullable=False)
+    # SQLite ADD COLUMN cannot add a non-null column before backfilling; a
+    # trigger enforces positive values on all subsequent writes.
+    sequence: Mapped[int | None] = mapped_column(Integer)
+    revision_id: Mapped[str | None] = mapped_column(ForeignKey("article_revisions.id"))
     decision: Mapped[str] = mapped_column(String(16), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)

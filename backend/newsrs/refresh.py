@@ -8,6 +8,7 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import get_feed, session_for_request
+from newsrs.article_revisions import ensure_current_revision
 from newsrs.models import Article, Feed, utc_now
 from newsrs.rss_fetch import FetchError, fetch_feed
 from newsrs.rss_parse import FeedParseError, parse_feed
@@ -61,6 +62,7 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             continue
         if matches:
             article = matches[0]
+            ensure_current_revision(session, article)
             article.external_id = entry.external_id or article.external_id
             article.url = entry.url or article.url
             article.title = entry.title
@@ -68,12 +70,14 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             article.published_at = entry.published_at
             updated += 1
         else:
-            session.add(Article(feed_id=feed_id, identity_key=entry.identity_key,
-                                external_id=entry.external_id, url=entry.url,
-                                title=entry.title, summary=entry.summary, published_at=entry.published_at))
+            article = Article(feed_id=feed_id, identity_key=entry.identity_key,
+                              external_id=entry.external_id, url=entry.url,
+                              title=entry.title, summary=entry.summary, published_at=entry.published_at)
+            session.add(article)
             added += 1
         # Make each result visible to subsequent duplicate checks in this transaction.
         session.flush()
+        ensure_current_revision(session, article)
     # Validators from a redirected host must not be sent to the original host.
     if _origin(url) == _origin(response.final_url):
         if response.status == 200:

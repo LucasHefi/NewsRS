@@ -32,7 +32,7 @@ def test_migration_is_repeatable_and_enforces_provenance(tmp_path):
             article.published_at = datetime(2026, 11, 2, 12, 0, tzinfo=timezone(timedelta(hours=1)))
             session.add(article)
             session.flush()
-            session.add(ArticleDecision(article_id=article.id, decision="selected"))
+            session.add(ArticleDecision(article_id=article.id, sequence=1, decision="selected"))
             session.commit()
             session.refresh(article)
             assert article.published_at == datetime(2026, 11, 2, 11, 0, tzinfo=timezone.utc)

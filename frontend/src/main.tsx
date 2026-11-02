@@ -7,7 +7,8 @@ type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 type BackendState = 'loading' | 'connected' | 'unavailable'
 type Feed = { id: string; title: string; url: string; enabled: boolean; last_fetched_at: string | null; refresh_interval_minutes: number | null; next_refresh_at: string | null; last_refresh_error: string | null }
 type Decision = 'selected' | 'rejected' | 'deferred'
-type Article = { id: string; feed_title: string; title: string; url: string | null; summary: string | null; published_at: string | null; decision: Decision | null }
+type Article = { id: string; feed_title: string; title: string; url: string | null; summary: string | null; published_at: string | null; decision: Decision | null; decision_stale: boolean }
+type ArticleHistoryData = { revisions: { id: string; sequence: number; title: string; summary: string | null; url: string | null; captured_at: string; inferred: boolean }[]; decisions: { sequence: number; revision_id: string | null; decision: Decision; created_at: string }[] }
 
 const navigation: { label: string; icon: Icon }[] = [
   { label: 'Přehled', icon: Home }, { label: 'Zprávy', icon: Newspaper },
@@ -29,6 +30,14 @@ function readTheme(): 'dark' | 'light' {
   try { return localStorage.getItem('newsrs-theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
 }
 
+function safeArticleUrl(value: string | null): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : null
+  } catch { return null }
+}
+
 async function feedRequest(path: string, options?: RequestInit): Promise<Response> {
   const response = await fetch(path, options)
   if (!response.ok) {
@@ -37,6 +46,28 @@ async function feedRequest(path: string, options?: RequestInit): Promise<Respons
     throw new Error(detail)
   }
   return response
+}
+
+function ArticleHistory({ articleId }: { articleId: string }) {
+  const [open, setOpen] = useState(false)
+  const [history, setHistory] = useState<ArticleHistoryData | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    setHistory(null); setError('')
+    feedRequest(`/api/v1/articles/${encodeURIComponent(articleId)}/history`, { signal: controller.signal })
+      .then(response => response.json()).then((data: ArticleHistoryData) => setHistory(data))
+      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Historii nelze načíst.') })
+    return () => controller.abort()
+  }, [open, articleId])
+  const labels: Record<Decision, string> = { selected: 'Vybráno', deferred: 'Odloženo', rejected: 'Zamítnuto' }
+  return <div className="article-history"><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{open ? 'Skrýt historii' : 'Historie znění a rozhodnutí'}</button>
+    {open && (error ? <p role="alert" className="error-message">{error}</p> : !history ? <p role="status">Načítání historie…</p> : <div className="history-content">
+      <h4>Uložená znění</h4><ol>{history.revisions.map(revision => <li key={revision.id}><strong>Znění {revision.sequence}: {revision.title}</strong><br /><time dateTime={revision.captured_at}>{new Date(revision.captured_at).toLocaleString('cs-CZ')}</time>{revision.inferred && <span> · záznam vytvořený při migraci, starší historii nelze určit</span>}{safeArticleUrl(revision.url) && <span> · <a href={safeArticleUrl(revision.url)!} target="_blank" rel="noopener noreferrer">Původní odkaz</a></span>}{revision.summary && <p>{revision.summary}</p>}</li>)}</ol>
+      <h4>Rozhodnutí</h4>{history.decisions.length === 0 ? <p>Zatím bez rozhodnutí.</p> : <ol>{history.decisions.map(item => { const revision = history.revisions.find(value => value.id === item.revision_id); return <li key={item.sequence}>{labels[item.decision]} · {revision ? `znění ${revision.sequence}` : 'původní znění neznámé'} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('cs-CZ')}</time></li> })}</ol>}
+    </div>)}
+  </div>
 }
 
 function ArticleList({ version, selectedOnly = false, feeds = [] }: { version: number; selectedOnly?: boolean; feeds?: Feed[] }) {
@@ -59,7 +90,7 @@ function ArticleList({ version, selectedOnly = false, feeds = [] }: { version: n
     setLoading(true)
     setArticles([])
     setChecked([])
-    const params = new URLSearchParams(selectedOnly ? { decision: 'selected', limit: '5' } : { limit: String(pageSize + 1), offset: String(page * pageSize) })
+    const params = new URLSearchParams(selectedOnly ? { decision: 'selected', current_only: 'true', limit: '5' } : { limit: String(pageSize + 1), offset: String(page * pageSize) })
     if (!selectedOnly && filter) params.set('decision', filter)
     if (!selectedOnly && feedId) params.set('feed_id', feedId)
     if (!selectedOnly && query) params.set('q', query)
@@ -111,14 +142,16 @@ function ArticleList({ version, selectedOnly = false, feeds = [] }: { version: n
       {([['selected', 'Vybrat označené'], ['deferred', 'Odložit označené'], ['rejected', 'Zamítnout označené']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy || checked.length === 0} onClick={() => void decideMany(value)}>{label}</button>)}
     </div></>}
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}
-    {loading ? <p role="status">Načítání zpráv…</p> : visible.length === 0 ? !error && <p>{selectedOnly ? 'Zatím jste nevybrali žádnou zprávu.' : 'Žádné zprávy neodpovídají výběru.'}</p> : <ul className="article-list">{visible.map(article => <li key={article.id}>
+    {loading ? <p role="status">Načítání zpráv…</p> : visible.length === 0 ? !error && <p>{selectedOnly ? 'Žádná vybraná zpráva nemá potvrzené aktuální znění.' : 'Žádné zprávy neodpovídají výběru.'}</p> : <ul className="article-list">{visible.map(article => <li key={article.id}>
     {!selectedOnly && <label className="article-check"><input type="checkbox" checked={checked.includes(article.id)} disabled={busy} onChange={event => setChecked(current => event.target.checked ? [...current, article.id] : current.filter(id => id !== article.id))} /> <span>Označit pro hromadnou akci<span className="sr-only">: {article.title}</span></span></label>}
     <div className="article-meta"><span>{article.feed_title}</span>{article.published_at && <time dateTime={article.published_at}>{new Date(article.published_at).toLocaleString('cs-CZ')}</time>}</div>
-    <h3>{article.url ? <a href={article.url} target="_blank" rel="noopener noreferrer">{article.title}</a> : article.title}</h3>
+    <h3>{safeArticleUrl(article.url) ? <a href={safeArticleUrl(article.url)!} target="_blank" rel="noopener noreferrer">{article.title}</a> : article.title}</h3>
     {!selectedOnly && article.summary && <p>{article.summary}</p>}
+    {!selectedOnly && article.decision_stale && <p className="revision-warning">Znění zprávy se změnilo nebo není známé znění původního rozhodnutí. Před dalším zpracováním rozhodnutí potvrďte znovu.</p>}
     {!selectedOnly && <div className="feed-actions" aria-label={`Rozhodnutí pro zprávu ${article.title}`}>
-      {([['selected', 'Vybrat'], ['deferred', 'Odložit'], ['rejected', 'Zamítnout']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy} aria-pressed={article.decision === value} onClick={() => void decide(article, value)}>{label}</button>)}
+      {([['selected', 'Vybrat'], ['deferred', 'Odložit'], ['rejected', 'Zamítnout']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy} aria-pressed={article.decision === value && !article.decision_stale} onClick={() => void decide(article, value)}>{label}</button>)}
     </div>}
+    {!selectedOnly && <ArticleHistory key={`${article.id}-${article.decision}-${article.decision_stale}`} articleId={article.id} />}
   </li>)}</ul>}
     {!selectedOnly && <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={loading || busy || page === 0} onClick={() => setPage(current => current - 1)}>Předchozí</button><span>Strana {page + 1}</span><button className="subtle-button enabled-button" type="button" disabled={loading || busy || articles.length <= pageSize} onClick={() => setPage(current => current + 1)}>Další</button></div>}
   </>

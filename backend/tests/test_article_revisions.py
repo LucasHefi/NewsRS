@@ -1,0 +1,93 @@
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from newsrs.db import create_sqlite_engine
+from newsrs.main import app
+from newsrs.migrate import upgrade_database
+from newsrs.models import Article, ArticleDecision, ArticleRevision
+from newsrs.rss_fetch import FeedResponse
+
+
+def test_changed_feed_requires_explicit_reconfirmation(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
+    path = tmp_path / "newsrs.sqlite3"
+    upgrade_database(path)
+    client = TestClient(app)
+    feed_id = client.post("/api/v1/feeds", json={"title": "Zdroj", "url": "https://example.org/feed"}).json()["id"]
+    xml = b"<rss><channel><item><guid>1</guid><title>Prvni</title></item></channel></rss>"
+    monkeypatch.setattr("newsrs.refresh.fetch_feed", lambda url, **kw: FeedResponse(200, xml, None, None, url))
+    assert client.post(f"/api/v1/feeds/{feed_id}/refresh").status_code == 200
+    article_id = client.get("/api/v1/articles").json()[0]["id"]
+    assert client.post(f"/api/v1/articles/{article_id}/decision", json={"decision": "selected"}).json()["decision_stale"] is False
+    assert len(client.get("/api/v1/articles?decision=selected&current_only=true").json()) == 1
+    xml = b"<rss><channel><item><guid>1</guid><title>Zmenena</title></item></channel></rss>"
+    assert client.post(f"/api/v1/feeds/{feed_id}/refresh").status_code == 200
+    item, = client.get("/api/v1/articles").json()
+    assert item["title"] == "Zmenena"
+    assert item["decision"] == "selected" and item["decision_stale"] is True
+    assert client.get("/api/v1/articles?decision=selected&current_only=true").json() == []
+    assert client.post(f"/api/v1/articles/{article_id}/decision", json={"decision": "selected"}).json()["decision_stale"] is False
+    assert len(client.get("/api/v1/articles?decision=selected&current_only=true").json()) == 1
+    assert client.post(f"/api/v1/feeds/{feed_id}/refresh").status_code == 200
+    history = client.get(f"/api/v1/articles/{article_id}/history").json()
+    assert [item["title"] for item in history["revisions"]] == ["Prvni", "Zmenena"]
+    assert [item["revision_id"] for item in history["decisions"]] == [item["id"] for item in history["revisions"]]
+    assert client.get("/api/v1/articles/missing/history").status_code == 404
+    engine = create_sqlite_engine(path)
+    try:
+        with Session(engine) as session:
+            revisions = list(session.scalars(select(ArticleRevision).where(ArticleRevision.article_id == article_id)
+                                             .order_by(ArticleRevision.captured_at)))
+            decisions = list(session.scalars(select(ArticleDecision).where(ArticleDecision.article_id == article_id)
+                                             .order_by(ArticleDecision.created_at)))
+            assert [version.title for version in revisions] == ["Prvni", "Zmenena"]
+            assert [item.revision_id for item in decisions] == [revision.id for revision in revisions]
+            assert [item.sequence for item in decisions] == [1, 2]
+            other = Article(feed_id=feed_id, identity_key="b" * 64, title="Other")
+            session.add(other)
+            session.flush()
+            session.add(ArticleDecision(article_id=other.id, sequence=1, revision_id=revisions[0].id, decision="selected"))
+            with pytest.raises(IntegrityError):
+                session.commit()
+            session.rollback()
+        with engine.connect() as connection:
+            connection.exec_driver_sql("VACUUM")
+        assert client.get("/api/v1/articles?decision=selected&current_only=true").json()[0]["id"] == article_id
+    finally:
+        engine.dispose()
+
+
+def test_migration_marks_unknown_historical_decisions_as_unconfirmed(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
+    path = tmp_path / "newsrs.sqlite3"
+    engine = create_sqlite_engine(path)
+    try:
+        config = Config()
+        config.set_main_option("script_location", str(Path(__file__).parents[1] / "newsrs" / "migrations"))
+        with engine.begin() as connection:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            config.attributes["connection"] = connection
+            command.upgrade(config, "0003_feed_schedule")
+            now = "2026-11-02T12:00:00.000000Z"
+            connection.execute(text("INSERT INTO feeds (id,url,title,enabled,created_at,updated_at) VALUES ('f','https://example.org/','Source',1,:now,:now)"), {"now": now})
+            connection.execute(text("INSERT INTO articles (id,feed_id,identity_key,title,created_at,updated_at) VALUES ('a','f','a','Old',:now,:now)"), {"now": now})
+            connection.execute(text("INSERT INTO article_decisions (id,article_id,decision,created_at) VALUES ('d','a','selected',:now)"), {"now": now})
+        upgrade_database(path)
+        with Session(engine) as session:
+            assert session.scalar(select(ArticleRevision)).inferred is True
+            assert session.scalar(select(ArticleDecision)).revision_id is None
+        client = TestClient(app)
+        assert client.get("/api/v1/articles").json()[0]["decision_stale"] is True
+        assert client.get("/api/v1/articles?decision=selected&current_only=true").json() == []
+        history = client.get("/api/v1/articles/a/history").json()
+        assert history["revisions"][0]["inferred"] is True
+        assert history["decisions"][0]["revision_id"] is None
+    finally:
+        engine.dispose()
