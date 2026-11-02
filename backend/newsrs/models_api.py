@@ -1,0 +1,169 @@
+"""Explicit management of the one pinned and locally tested music model."""
+from datetime import datetime, timezone
+from pathlib import Path
+import os
+import shutil
+import stat
+from threading import Lock
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from newsrs.db import default_database_path
+from newsrs.feeds import session_for_request
+from newsrs.model_catalog import (ALTERNATIVES, ENGINE_REVISION, ENGINE_URL, FILES, LICENSE_URL, MODEL_URL,
+                                  PUBLISHER, REPOSITORY, REVISION, UPSTREAM_URL, license_acknowledged)
+from newsrs.model_downloads import DownloadError, discard_partials, manager
+from newsrs.models import ModelLicenseAcknowledgment, MusicModelPreference
+from newsrs.music_runtime import runtime_for_source
+from newsrs.yue_worker import WorkerError, verified_files, verify_unchanged
+
+router = APIRouter(prefix='/api/v1/models', tags=['models'])
+_verify_lock = Lock()
+
+
+class Acknowledgment(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    acknowledge: Literal[True]
+
+
+class SourceSelection(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    source: Literal['local_studio', 'managed']
+    expected_revision: int = Field(ge=0)
+
+
+class ResetPartials(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    confirm: Literal[True]
+
+
+def _ack(session: Session) -> bool:
+    return license_acknowledged(session)
+
+
+def _preference(session: Session) -> MusicModelPreference:
+    preference = session.get(MusicModelPreference, 'main')
+    if preference is None:
+        raise HTTPException(503, 'Nastavení modelů není připravené. Spusťte databázové migrace.')
+    return preference
+
+
+def _file_status(directory: Path, name: str, expected: int):
+    def inspect(path: Path):
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            return info.st_size
+        except OSError:
+            return None
+    full = inspect(directory / name)
+    partial = inspect(directory / (name + '.part'))
+    return {'present': full is not None, 'size_bytes': full, 'partial_bytes': partial,
+            'expected_size_bytes': expected, 'integrity': 'not_checked'}
+
+
+@router.get('')
+def catalog(session: Session = Depends(session_for_request)):
+    session.execute(text('BEGIN'))
+    preference = _preference(session)
+    base = default_database_path().parent
+    managed = base / 'models' / 'yue2-gguf' / REVISION
+    studio = Path.home() / '.local/share/localhost-recording-studio/models/yue2-3b/gguf'
+    try:
+        free = shutil.disk_usage(base).free
+    except OSError:
+        free = None
+    return {
+        'repository': REPOSITORY, 'publisher': PUBLISHER, 'revision': REVISION, 'model_url': MODEL_URL,
+        'upstream_url': UPSTREAM_URL, 'license_id': 'CC BY-NC 4.0', 'license_url': LICENSE_URL,
+        'engine_url': ENGINE_URL, 'engine_revision': ENGINE_REVISION,
+        'license_acknowledged': _ack(session), 'selected_source': preference.source, 'preference_revision': preference.revision,
+        'disk_free_bytes': free, 'download': manager.status(),
+        'sources': [{'id': source, 'detected': runtime_for_source(source) is not None,
+                     'files': [{'name': f.name, 'sha256': f.sha256, 'variant': f.variant,
+                                **_file_status(path, f.name, f.size)} for f in FILES]}
+                    for source, path in [('local_studio', studio), ('managed', managed)]],
+        'alternatives': [{'name': f.name, 'variant': f.variant, 'size_bytes': f.size,
+                          'sha256': f.sha256, 'available': False} for f in ALTERNATIVES],
+    }
+
+
+@router.post('/acknowledgment')
+def acknowledge(data: Acknowledgment, session: Session = Depends(session_for_request)):
+    session.execute(text('BEGIN IMMEDIATE'))
+    if not _ack(session):
+        session.add(ModelLicenseAcknowledgment(repository=REPOSITORY, revision=REVISION,
+            license_id='cc-by-nc-4.0', license_url=LICENSE_URL))
+    session.commit()
+    return {'acknowledged': True, 'revision': REVISION}
+
+
+@router.post('/verify/{source}')
+def verify(source: Literal['local_studio', 'managed']):
+    runtime = runtime_for_source(source)
+    if runtime is None:
+        raise HTTPException(409, 'Požadované soubory nebo engine nebyly nalezeny.')
+    if not _verify_lock.acquire(blocking=False):
+        raise HTTPException(409, 'Jiná kontrola souborů již probíhá.')
+    try:
+        with verified_files(runtime) as files:
+            verify_unchanged(files)
+    except (WorkerError, OSError):
+        raise HTTPException(409, 'Soubory nejsou dostupné, změnily se nebo neodpovídají očekávaným kontrolním součtům.') from None
+    finally:
+        _verify_lock.release()
+    return {'source': source, 'verified_at': datetime.now(timezone.utc).isoformat(), 'revision': REVISION,
+            'message': 'Součty odpovídají zaznamenaným souborům; původ místní kopie tím není prokázán.'}
+
+
+@router.post('/select')
+def select_source(data: SourceSelection, session: Session = Depends(session_for_request)):
+    if not _ack(session):
+        raise HTTPException(409, 'Nejprve potvrďte seznámení s podmínkami této verze modelu.')
+    if _preference(session).revision != data.expected_revision:
+        raise HTTPException(409, 'Nastavení mezitím někdo změnil; obnovte je.')
+    verify(data.source)
+    session.rollback()
+    session.execute(text('BEGIN IMMEDIATE'))
+    preference = _preference(session)
+    if preference.revision != data.expected_revision:
+        raise HTTPException(409, 'Nastavení mezitím někdo změnil; obnovte je.')
+    if preference.source != data.source:
+        preference.source = data.source
+        preference.revision += 1
+    revision = preference.revision
+    session.commit()
+    return {'source': data.source, 'preference_revision': revision}
+
+
+@router.post('/download', status_code=202)
+def download(session: Session = Depends(session_for_request)):
+    if not _ack(session):
+        raise HTTPException(409, 'Nejprve potvrďte seznámení s podmínkami této verze modelu.')
+    try:
+        manager.start()
+    except (DownloadError, OSError) as error:
+        raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
+    return {'started': True}
+
+
+@router.post('/download/cancel')
+def cancel_download():
+    if not manager.cancel():
+        raise HTTPException(409, 'Stahování v této instanci právě neběží.')
+    return {'cancel_requested': True}
+
+
+@router.post('/download/reset')
+def reset_download(data: ResetPartials):
+    try:
+        removed = discard_partials()
+    except (DownloadError, OSError) as error:
+        raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
+    manager.clear_failure()
+    return {'removed_bytes': removed}

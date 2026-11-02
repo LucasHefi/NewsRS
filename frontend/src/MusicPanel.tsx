@@ -3,7 +3,7 @@ import { AudioLines, ListMusic, Music2 } from 'lucide-react'
 import { apiRequest } from './api'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; source: { confirmed_current: boolean } }
-type Runtime = { detected: boolean; model: string; message: string }
+type Runtime = { detected: boolean; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean }
 type Job = { id: string; title: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; steps: number; progress: number | null; failure_code: string | null; result_id: string | null }
 type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type TrackDecision = { sequence: number; decision: Track['status']; created_at: string }
@@ -122,7 +122,8 @@ export function MusicPanel() {
     <div className="page-heading"><p className="eyebrow">TVORBA HUDBY</p><h1>Generování a skladby</h1><p>Vytvořte hudební návrh ze schváleného textu a poslechněte si výsledek.</p></div>
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><Music2 size={20} aria-hidden /><h2>Nová hudební úloha</h2></div><button className="subtle-button enabled-button" type="button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
       <form className="feed-form" onSubmit={event => void create(event)}>
-        {loading ? <p>Ověřuji dostupnost místní instalace…</p> : runtime?.detected ? <p>Byla nalezena místní instalace YuE2 z Local Recording Studio. Přesné soubory se ověří při spuštění. Tento postup je zatím vyzkoušen na Linuxu s NVIDIA RTX 3070. Původ a licence vah nejsou ověřené; před veřejným použitím je prověřte.</p> : <p>Ověřovaná místní instalace YuE2 zatím nebyla nalezena. Další modely a jejich instalace se připravují.</p>}
+        {loading ? <p>Ověřuji dostupnost místní instalace…</p> : runtime?.detected ? <p>Byl nalezen engine YuE2 a {runtime.source === 'managed' ? 'soubory spravované NewsRS' : 'soubory z Local Recording Studio'}. Přesné soubory se ověří při spuštění. Tento postup je zatím vyzkoušen na Linuxu s NVIDIA RTX 3070. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Vybraný engine nebo modelové soubory zatím nebyly nalezeny. Zkontrolujte obrazovku Modely.</p>}
+        {runtime && !runtime.license_acknowledged && <p>Před generováním potvrďte seznámení s podmínkami modelu v části Modely.</p>}
         <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => setSelected(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
         <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { setSelected(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { setSelected(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
         {!approved.length && <p>Na této stránce není schválený text s aktuálním zdrojem. Vyberte jinou stránku nebo schvalte návrh v části Texty.</p>}
@@ -131,7 +132,7 @@ export function MusicPanel() {
         <label htmlFor="music-steps">Počet kroků</label><input id="music-steps" type="number" min={1} max={64} step={1} required value={steps} onChange={event => setSteps(event.target.value)} />
         <label htmlFor="music-seed">Seed</label><input id="music-seed" type="number" min={0} max={2147483647} step={1} required value={seed} onChange={event => setSeed(event.target.value)} />
         <p>Proces běží odděleně a může zatížit grafickou kartu. Při ověřování souborů a generování může operace chvíli trvat. Po zavření aplikace může pracovní proces dokončit již zahájenou úlohu.</p>
-        <button className="primary-button" type="submit" disabled={busy || loading || !selected || !runtime?.detected}>Zařadit generování</button>
+        <button className="primary-button" type="submit" disabled={busy || loading || !selected || !runtime?.detected || !runtime.license_acknowledged}>Zařadit generování</button>
         {busy && <p role="status">Probíhá ověření nebo ukládání…</p>}{notice && <p role="status">{notice}</p>}{error && <p className="error-message" role="alert">{error}</p>}
         {lastKey && <div><p>Identifikátor posledního pokusu: {lastKey}</p><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkLast()}>Zjistit stav posledního pokusu</button></div>}
       </form>

@@ -5,6 +5,7 @@ import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
 import { PlaylistPanel } from './PlaylistPanel'
+import { ModelsPanel } from './ModelsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
 import { OverviewGeneration, OverviewPlaylist } from './OverviewStatus'
 import './styles.css'
@@ -285,7 +286,7 @@ function SourcesPanel() {
 function App() {
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
-  const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist'>('overview')
+  const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'models'>('overview')
   const player = usePlaylistPlayback()
 
   useEffect(() => {
@@ -331,7 +332,7 @@ function App() {
 
     <aside className="sidebar" aria-label="Hlavní navigace">
       <nav><ul>{navigation.map(({ label, icon: ItemIcon }, index) => <li key={label}>
-        {index < 5 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : 'playlist') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : 'playlist') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : 'playlist')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
+        {index < 5 || index === 6 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : 'models') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : 'models') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : 'models')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
           <button className="nav-item" type="button" disabled title="Připravujeme"><ItemIcon size={20} aria-hidden /><span>{label}</span><span className="sr-only"> – zatím nedostupné</span></button>}
       </li>)}</ul></nav>
       <div className="sidebar-note"><span className="eyebrow">VÝVOJOVÁ VERZE</span><p>Další funkce postupně doplňujeme.</p></div>
@@ -367,7 +368,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} open={() => setPage('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : <PlaylistPanel player={player} />}
+      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : <ModelsPanel />}
     </main>
   </div>
 }

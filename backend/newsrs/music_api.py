@@ -16,8 +16,9 @@ from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _source_is_confirmed
-from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision
-from newsrs.music_runtime import local_recording_studio_runtime
+from newsrs.model_catalog import license_acknowledged
+from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicModelPreference
+from newsrs.music_runtime import selected_runtime
 from newsrs.yue_worker import WorkerError, verified_files
 
 router = APIRouter(prefix="/api/v1/music", tags=["music"])
@@ -85,9 +86,12 @@ def launch_worker() -> None:
 
 
 @router.get("/runtime")
-def runtime_status():
-    return {"detected": local_recording_studio_runtime() is not None,
+def runtime_status(session: Session = Depends(session_for_request)):
+    preference = session.get(MusicModelPreference, 'main')
+    return {"detected": selected_runtime() is not None,
             "model": "yue2-3b-q8_0", "engine": "yue2",
+            "source": preference.source if preference else None,
+            "license_acknowledged": license_acknowledged(session),
             "message": "Před spuštěním se ověří přesné soubory; původ a licence vah zůstávají k posouzení."}
 
 
@@ -129,11 +133,13 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
         if existing.request_hash != spec.fingerprint():
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
         return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False}
+    if not license_acknowledged(session):
+        raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     source = session.get(ArticleRevision, document.article_revision_id)
     if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
             or not _source_is_confirmed(session, source)):
         raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
-    runtime = local_recording_studio_runtime()
+    runtime = selected_runtime()
     if runtime is None:
         raise HTTPException(status_code=409, detail="Ověřovaný lokální engine a model nebyly nalezeny.")
     try:
@@ -163,12 +169,14 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
 
 @router.post("/worker/start")
 def start_worker(session: Session = Depends(session_for_request)):
-    runtime = local_recording_studio_runtime()
+    runtime = selected_runtime()
     if runtime is None:
         raise HTTPException(status_code=409, detail="Lokální engine a model nebyly nalezeny.")
     has_work = session.scalar(select(GenerationJob.id).where(GenerationJob.status == "queued").limit(1))
     if has_work is None:
         return {"started": False}
+    if not license_acknowledged(session):
+        raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     try:
         with verified_files(runtime):
             pass

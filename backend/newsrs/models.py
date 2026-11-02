@@ -313,3 +313,22 @@ class PlaylistEvent(Base):
     artifact_id: Mapped[str | None] = mapped_column(ForeignKey("music_artifacts.id", ondelete="RESTRICT"))
     order_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class MusicModelPreference(Base):
+    __tablename__ = 'music_model_preferences'
+    __table_args__ = (CheckConstraint("id = 'main' AND source IN ('local_studio', 'managed') AND revision >= 0", name='ck_music_model_preferences'),)
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ModelLicenseAcknowledgment(Base):
+    __tablename__ = 'model_license_acknowledgments'
+    __table_args__ = (UniqueConstraint('repository', 'revision', 'license_id', name='uq_model_license_ack'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    repository: Mapped[str] = mapped_column(String(120), nullable=False)
+    revision: Mapped[str] = mapped_column(String(40), nullable=False)
+    license_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    license_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)

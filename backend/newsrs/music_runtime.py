@@ -4,8 +4,14 @@ No binary is downloaded or executed by detection. Other builds need an
 explicit future installation and verification workflow.
 """
 from pathlib import Path
+import os
+import stat
 import sys
 
+from sqlalchemy.orm import Session
+from newsrs.db import create_sqlite_engine, default_database_path
+from newsrs.model_catalog import REVISION
+from newsrs.models import MusicModelPreference
 from newsrs.yue_worker import YueRuntime
 
 LOCAL_HASHES = {
@@ -19,13 +25,46 @@ LOCAL_HASHES = {
 }
 
 
-def local_recording_studio_runtime() -> YueRuntime | None:
+def runtime_for_source(source: str) -> YueRuntime | None:
     if not sys.platform.startswith("linux"):
         return None
     root = Path.home() / ".local/share/localhost-recording-studio"
     engine_dir = root / "engines/yue2.cpp/build"
-    model_dir = root / "models/yue2-3b/gguf"
+    if source == 'local_studio':
+        model_dir = root / "models/yue2-3b/gguf"
+    elif source == 'managed':
+        model_dir = default_database_path().parent / 'models' / 'yue2-gguf' / REVISION
+        try:
+            for path in (model_dir.parent.parent.parent, model_dir.parent.parent, model_dir.parent, model_dir):
+                info = path.lstat()
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    return None
+            for name in ('YuE2-3B-Q8_0.gguf', 'YuE2-Vae-F32.gguf'):
+                info = (model_dir / name).lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+                    return None
+        except OSError:
+            return None
+    else:
+        return None
     runtime = YueRuntime(engine_dir, model_dir / "YuE2-3B-Q8_0.gguf", model_dir / "YuE2-Vae-F32.gguf", LOCAL_HASHES.copy())
     if not (engine_dir / "yue-synth").is_file() or not runtime.model.is_file() or not runtime.vae.is_file():
         return None
     return runtime
+
+
+def local_recording_studio_runtime() -> YueRuntime | None:
+    return runtime_for_source('local_studio')
+
+
+def selected_runtime() -> YueRuntime | None:
+    database = default_database_path()
+    if not database.is_file():
+        return None
+    engine = create_sqlite_engine(database)
+    try:
+        with Session(engine) as session:
+            preference = session.get(MusicModelPreference, 'main')
+            return runtime_for_source(preference.source) if preference else None
+    finally:
+        engine.dispose()

@@ -18,6 +18,8 @@ from newsrs.prompt_transfer import router as prompt_transfer_router
 from newsrs.lyric_generation import router as lyric_generation_router
 from newsrs.music_api import router as music_router
 from newsrs.music_recovery import start_recovery
+from newsrs.model_downloads import manager as model_download_manager
+from newsrs.models_api import router as models_router
 from newsrs.tracks import router as tracks_router
 from newsrs.playlist import router as playlist_router
 
@@ -31,6 +33,7 @@ async def lifespan(_app):
     finally:
         stop.set()
         music_stop.set()
+        await asyncio.to_thread(model_download_manager.close)
         await asyncio.to_thread(thread.join, 20)
         await asyncio.to_thread(music_thread.join, 10)
 
@@ -45,6 +48,7 @@ app.include_router(prompts_router)
 app.include_router(prompt_transfer_router)
 app.include_router(lyric_generation_router)
 app.include_router(music_router)
+app.include_router(models_router)
 app.include_router(tracks_router)
 app.include_router(playlist_router)
 app.include_router(lyrics_router)

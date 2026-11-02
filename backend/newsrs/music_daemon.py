@@ -7,8 +7,10 @@ import sys
 
 from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.job_queue import JobQueue
-from newsrs.music_runtime import local_recording_studio_runtime
+from newsrs.model_catalog import license_acknowledged
+from newsrs.music_runtime import selected_runtime
 from newsrs.music_supervisor import run_one
+from sqlalchemy.orm import Session
 
 
 def main() -> int:
@@ -16,7 +18,7 @@ def main() -> int:
     if not database.is_file():
         return 2
     root = database.parent.resolve(strict=True)
-    runtime = local_recording_studio_runtime()
+    runtime = selected_runtime()
     if runtime is None:
         return 2
     fd = os.open(root / '.music-worker.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -27,6 +29,9 @@ def main() -> int:
         fcntl.flock(fd, fcntl.LOCK_EX)
         engine = create_sqlite_engine(database)
         try:
+            with Session(engine) as session:
+                if not license_acknowledged(session):
+                    return 2
             queue = JobQueue(engine)
             queue.recover_expired()
             outcome = run_one(queue, runtime, root)

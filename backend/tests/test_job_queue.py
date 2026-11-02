@@ -329,12 +329,14 @@ def test_music_api_enqueues_once_and_can_cancel(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from uuid import uuid4
     _, _, queue, spec, client, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
-    monkeypatch.setattr("newsrs.music_api.local_recording_studio_runtime", lambda: SimpleNamespace(model_id="yue2-3b-q8_0"))
+    monkeypatch.setattr("newsrs.music_api.selected_runtime", lambda: SimpleNamespace(model_id="yue2-3b-q8_0"))
     monkeypatch.setattr("newsrs.music_api.verified_files", lambda _: nullcontext({}))
     launches = []
     monkeypatch.setattr("newsrs.music_api.launch_worker", lambda: launches.append(True))
     payload = {"request_key": str(uuid4()), "lyric_document_id": lyric["id"], "lyric_revision_id": spec.lyric_revision_id,
                "style": "klidný pop", "duration_seconds": 10, "steps": 8, "seed": 42}
+    assert client.post("/api/v1/music/jobs", json=payload).status_code == 409
+    assert client.post('/api/v1/models/acknowledgment', json={'acknowledge': True}).status_code == 200
     response = client.post("/api/v1/music/jobs", json=payload)
     assert response.status_code == 200 and response.json()["worker_started"]
     job_id = response.json()["job_id"]

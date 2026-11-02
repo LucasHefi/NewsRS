@@ -1,0 +1,183 @@
+import hashlib
+import os
+from threading import Event
+
+import httpx
+import pytest
+
+from newsrs.model_catalog import ModelFile
+from newsrs.model_downloads import DownloadCancelled, DownloadError, download_one
+
+
+def item(data):
+    return ModelFile('model.gguf', len(data), hashlib.sha256(data).hexdigest(), 'test')
+
+
+def test_resume_follows_allowed_redirect_and_verifies(tmp_path):
+    data = b'0123456789' * 100
+    spec = item(data)
+    partial = tmp_path / 'model.gguf.part'
+    partial.write_bytes(data[:120]); partial.chmod(0o600)
+    calls = []
+    def handle(request):
+        calls.append((request.url.host, request.headers.get('range')))
+        if request.url.host == 'huggingface.co':
+            return httpx.Response(302, headers={'location': 'https://us.aws.cdn.hf.co/object'})
+        return httpx.Response(206, headers={'content-range': f'bytes 120-{len(data)-1}/{len(data)}'}, content=data[120:])
+    progress = []
+    with httpx.Client(transport=httpx.MockTransport(handle), follow_redirects=False) as client:
+        download_one(client, tmp_path, spec, Event(), lambda *args: progress.append(args))
+    assert calls == [('huggingface.co', 'bytes=120-'), ('us.aws.cdn.hf.co', 'bytes=120-')]
+    assert (tmp_path / 'model.gguf').read_bytes() == data and not partial.exists()
+    assert progress[-1][1] == 'verifying'
+
+
+def test_range_ignored_restarts_and_invalid_remote_never_publishes(tmp_path):
+    data = b'good payload'
+    spec = item(data)
+    partial = tmp_path / 'model.gguf.part'; partial.write_bytes(data[:3]); partial.chmod(0o600)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=data))) as client:
+        download_one(client, tmp_path, spec, Event(), lambda *_: None)
+    assert (tmp_path / 'model.gguf').read_bytes() == data
+    (tmp_path / 'model.gguf').unlink()
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(302, headers={'location': 'http://127.0.0.1/private'}))) as client:
+        with pytest.raises(DownloadError): download_one(client, tmp_path, spec, Event(), lambda *_: None)
+    assert not (tmp_path / 'model.gguf').exists()
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=b'bad payload!'))) as client:
+        with pytest.raises(DownloadError): download_one(client, tmp_path, spec, Event(), lambda *_: None)
+    assert not (tmp_path / 'model.gguf').exists() and partial.exists()
+
+
+def test_partial_symlink_and_existing_file_are_never_overwritten(tmp_path):
+    data = b'valid bytes'; spec = item(data)
+    outside = tmp_path / 'outside'; outside.write_bytes(b'untouched')
+    (tmp_path / 'model.gguf.part').symlink_to(outside)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail('unexpected network'))) as client:
+        with pytest.raises(DownloadError): download_one(client, tmp_path, spec, Event(), lambda *_: None)
+    assert outside.read_bytes() == b'untouched'
+    (tmp_path / 'model.gguf.part').unlink()
+    target = tmp_path / 'model.gguf'; target.write_bytes(b'wrong'); target.chmod(0o600)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail('unexpected network'))) as client:
+        with pytest.raises(DownloadError): download_one(client, tmp_path, spec, Event(), lambda *_: None)
+    assert target.read_bytes() == b'wrong'
+
+
+def test_cancellation_leaves_partial_resumable(tmp_path):
+    data = b'abcdef'; spec = item(data); stop = Event(); stop.set()
+    with httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail('unexpected network'))) as client:
+        with pytest.raises(DownloadCancelled): download_one(client, tmp_path, spec, stop, lambda *_: None)
+    assert not (tmp_path / 'model.gguf').exists()
+    assert (tmp_path / 'model.gguf.part').exists()
+
+
+def test_catalog_license_gate_and_source_revision(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from test_job_queue import fixture_queue
+    from newsrs.models_api import manager
+
+    _, _, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    catalog = client.get('/api/v1/models').json()
+    assert catalog['selected_source'] == 'local_studio' and catalog['preference_revision'] == 0
+    assert catalog['license_acknowledged'] is False and catalog['sources'][1]['files'][0]['integrity'] == 'not_checked'
+    assert client.post('/api/v1/models/download').status_code == 409
+    assert client.post('/api/v1/models/acknowledgment', json={'acknowledge': False}).status_code == 422
+    assert client.post('/api/v1/models/acknowledgment', json={'acknowledge': True}).status_code == 200
+    assert client.get('/api/v1/models').json()['license_acknowledged'] is True
+    monkeypatch.setattr('newsrs.models_api.runtime_for_source', lambda source: object())
+    monkeypatch.setattr('newsrs.models_api.verified_files', lambda runtime: nullcontext(object()))
+    monkeypatch.setattr('newsrs.models_api.verify_unchanged', lambda files: None)
+    assert client.post('/api/v1/models/select', json={'source': 'managed', 'expected_revision': 1}).status_code == 409
+    selected = client.post('/api/v1/models/select', json={'source': 'managed', 'expected_revision': 0})
+    assert selected.status_code == 200 and selected.json()['preference_revision'] == 1
+    assert client.post('/api/v1/models/select', json={'source': 'local_studio', 'expected_revision': 0}).status_code == 409
+    monkeypatch.setattr(manager, 'start', lambda: None)
+    assert client.post('/api/v1/models/download').status_code == 202
+
+
+def test_private_directory_refuses_symlink_and_partial_hardlink(tmp_path, monkeypatch):
+    from newsrs.model_downloads import managed_directory_fd
+    base = tmp_path / 'data'; base.mkdir(mode=0o700)
+    outside = tmp_path / 'outside'; outside.mkdir(mode=0o700)
+    (base / 'models').symlink_to(outside, target_is_directory=True)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(base))
+    with pytest.raises(DownloadError): managed_directory_fd()
+    assert not list(outside.iterdir())
+    (base / 'models').unlink()
+    root_fd = managed_directory_fd(); os.close(root_fd)
+    secret = tmp_path / 'secret'; secret.write_bytes(b'untouched'); secret.chmod(0o600)
+    partial = tmp_path / 'model.gguf.part'; os.link(secret, partial)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail('unexpected network'))) as client:
+        with pytest.raises(DownloadError): download_one(client, tmp_path, item(b'new bytes'), Event(), lambda *_: None)
+    assert secret.read_bytes() == b'untouched'
+
+
+def test_one_download_manager_holds_cross_instance_lock(tmp_path, monkeypatch):
+    from newsrs.model_downloads import DownloadManager
+    base = tmp_path / 'data'; base.mkdir(mode=0o700)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(base))
+    monkeypatch.setattr('newsrs.model_downloads.FILES', (item(b'content'),))
+    entered, release = Event(), Event()
+    def hold(_client, _directory, _file, _cancel, _report):
+        entered.set()
+        assert release.wait(5)
+    monkeypatch.setattr('newsrs.model_downloads.download_one', hold)
+    first, second = DownloadManager(), DownloadManager()
+    first.start()
+    try:
+        assert entered.wait(5)
+        assert second.status()['external'] is True and second.status()['running'] is True
+        with pytest.raises(DownloadError, match='jiné instanci'):
+            second.start()
+    finally:
+        release.set()
+        first._thread.join(5)
+    assert first.status()['state'] == 'complete'
+
+
+def test_reset_discards_only_private_partial_files(tmp_path, monkeypatch):
+    from newsrs.model_downloads import discard_partials, managed_directory_fd
+    base = tmp_path / 'data'; base.mkdir(mode=0o700)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(base))
+    monkeypatch.setattr('newsrs.model_downloads.FILES', (item(b'content'),))
+    fd = managed_directory_fd()
+    try:
+        for name, content in [('model.gguf', b'finished'), ('model.gguf.part', b'partial')]:
+            file_fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+            os.write(file_fd, content); os.close(file_fd)
+        assert discard_partials() == 7
+        assert os.stat('model.gguf', dir_fd=fd).st_size == 8
+        with pytest.raises(FileNotFoundError): os.stat('model.gguf.part', dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def test_catalog_hashes_match_the_runtime_manifest():
+    from newsrs.model_catalog import FILES
+    from newsrs.music_runtime import LOCAL_HASHES
+    assert FILES[0].sha256 == LOCAL_HASHES['model']
+    assert FILES[1].sha256 == LOCAL_HASHES['vae']
+
+
+def test_rejects_invalid_range_and_filename(tmp_path):
+    data = b'0123456789'; spec = item(data)
+    partial = tmp_path / 'model.gguf.part'; partial.write_bytes(data[:4]); partial.chmod(0o600)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(206, headers={'content-range': 'bytes 3-9/10'}, content=data[4:]))) as client:
+        with pytest.raises(DownloadError): download_one(client, tmp_path, spec, Event(), lambda *_: None)
+    assert partial.read_bytes() == data[:4] and not (tmp_path / 'model.gguf').exists()
+    bad = ModelFile('../outside.gguf', len(data), hashlib.sha256(data).hexdigest(), 'test')
+    with httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail('unexpected network'))) as client:
+        with pytest.raises(DownloadError): download_one(client, tmp_path, bad, Event(), lambda *_: None)
+
+
+def test_insufficient_disk_fails_before_network(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from newsrs.model_downloads import DownloadManager
+    base = tmp_path / 'data'; base.mkdir(mode=0o700)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(base))
+    monkeypatch.setattr('newsrs.model_downloads.FILES', (item(b'content'),))
+    monkeypatch.setattr('newsrs.model_downloads.os.fstatvfs', lambda _fd: SimpleNamespace(f_bavail=0, f_frsize=4096))
+    monkeypatch.setattr('newsrs.model_downloads.download_one', lambda *_: pytest.fail('unexpected download'))
+    manager = DownloadManager()
+    with pytest.raises(DownloadError, match='není dost místa'):
+        manager.start()
+    assert not manager.status()['running']
