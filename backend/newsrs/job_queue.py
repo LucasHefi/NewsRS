@@ -1,0 +1,244 @@
+"""Internal durable job ledger; no audio worker or public job API is connected.
+
+A lease fences database state, not an OS process or filesystem. Expired jobs
+are interrupted, never automatically retried. A future supervisor must first
+prove the old process is gone and publish artifacts atomically.
+"""
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from hashlib import sha256
+import json
+import math
+import re
+from typing import Callable
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.models import (ArticleRevision, GenerationJob, GenerationJobEvent,
+                           LyricDocument, LyricRevision, utc_now)
+
+
+class JobConflict(Exception):
+    pass
+
+
+class JobNotFound(Exception):
+    pass
+
+
+class LeaseLost(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    lyric_revision_id: str
+    engine: str
+    model: str
+    duration_seconds: int
+    seed: int
+    max_attempts: int = 1
+
+    def __post_init__(self):
+        if (not isinstance(self.lyric_revision_id, str) or not 1 <= len(self.lyric_revision_id) <= 36
+                or not isinstance(self.engine, str) or self.engine not in {"acestep", "yue2"}
+                or not isinstance(self.model, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", self.model)
+                or type(self.duration_seconds) is not int or not 1 <= self.duration_seconds <= 600
+                or type(self.seed) is not int or not 0 <= self.seed <= 2**31 - 1
+                or type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 10):
+            raise ValueError("Neplatné parametry úlohy.")
+
+    def fingerprint(self) -> str:
+        values = {"lyric_revision_id": self.lyric_revision_id, "engine": self.engine, "model": self.model,
+                  "duration_seconds": self.duration_seconds, "seed": self.seed, "max_attempts": self.max_attempts}
+        return sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class JobSnapshot:
+    id: str
+    lyric_revision_id: str
+    engine: str
+    model: str
+    duration_seconds: int
+    seed: int
+    status: str
+    attempt: int
+    max_attempts: int
+    progress: float | None
+    result_id: str | None
+    failure_code: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class Lease:
+    job: JobSnapshot
+    token: str = field(repr=False)
+    until: datetime
+
+
+def _snapshot(job: GenerationJob) -> JobSnapshot:
+    return JobSnapshot(**{name: getattr(job, name) for name in JobSnapshot.__dataclass_fields__})
+
+
+def _event(session: Session, job: GenerationJob, event: str, now: datetime) -> None:
+    last = session.scalar(select(func.max(GenerationJobEvent.sequence)).where(GenerationJobEvent.job_id == job.id)) or 0
+    session.add(GenerationJobEvent(job_id=job.id, sequence=last + 1, event=event, attempt=job.attempt, created_at=now))
+
+
+def _load(session: Session, job_id: str) -> GenerationJob:
+    job = session.get(GenerationJob, job_id)
+    if job is None:
+        raise JobNotFound("Úloha nebyla nalezena.")
+    return job
+
+
+def _owned(job: GenerationJob, token: str, now: datetime) -> None:
+    if (job.status not in {"running", "cancel_requested"} or not isinstance(token, str)
+            or job.lease_token != token or job.lease_until is None or job.lease_until <= now):
+        raise LeaseLost("Platnost pověření úlohy skončila.")
+
+
+def _lyric_currently_approved(session: Session, lyric: LyricRevision) -> bool:
+    document = session.get(LyricDocument, lyric.document_id)
+    return bool(lyric.status == "approved" and _current(session, document.id).id == lyric.id
+                and _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id)))
+
+
+class JobQueue:
+    def __init__(self, engine: Engine, clock: Callable[[], datetime] = utc_now):
+        self.engine = engine
+        self.clock = clock
+
+    def enqueue(self, key: str, spec: JobSpec) -> tuple[JobSnapshot, bool]:
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
+            raise ValueError("Neplatný identifikátor požadavku.")
+        fingerprint = spec.fingerprint()
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE"))
+            existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == key))
+            if existing:
+                if existing.request_hash != fingerprint:
+                    raise JobConflict("Identifikátor již patří jinému požadavku.")
+                return _snapshot(existing), False
+            lyric = session.get(LyricRevision, spec.lyric_revision_id)
+            if lyric is None:
+                raise JobConflict("Schválený text nebyl nalezen.")
+            if not _lyric_currently_approved(session, lyric):
+                raise JobConflict("Text nebo jeho zdroj již není aktuálně schválený.")
+            now = self.clock()
+            job = GenerationJob(idempotency_key=key, request_hash=fingerprint,
+                lyric_revision_id=lyric.id, engine=spec.engine, model=spec.model,
+                duration_seconds=spec.duration_seconds, seed=spec.seed, status="queued", attempt=0,
+                max_attempts=spec.max_attempts, created_at=now, updated_at=now)
+            session.add(job); session.flush(); _event(session, job, "queued", now)
+            result = _snapshot(job); session.commit()
+            return result, True
+
+    def get(self, job_id: str) -> JobSnapshot:
+        with Session(self.engine) as session:
+            return _snapshot(_load(session, job_id))
+
+    def claim(self, lease_seconds: int = 30) -> Lease | None:
+        if type(lease_seconds) is not int or not 5 <= lease_seconds <= 300:
+            raise ValueError("Neplatná délka pověření.")
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE"))
+            now = self.clock()
+            while True:
+                job = session.scalar(select(GenerationJob).where(GenerationJob.status == "queued")
+                                     .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+                if job is None:
+                    session.commit(); return None
+                if _lyric_currently_approved(session, session.get(LyricRevision, job.lyric_revision_id)):
+                    break
+                job.status = "failed"; job.failure_code = "source_changed"; job.updated_at = now
+                _event(session, job, "source_changed", now); session.flush()
+            job.status = "running"; job.attempt += 1; job.lease_token = str(uuid4())
+            job.lease_until = now + timedelta(seconds=lease_seconds); job.updated_at = now
+            _event(session, job, "started", now)
+            result = Lease(_snapshot(job), job.lease_token, job.lease_until)
+            session.commit(); return result
+
+    def heartbeat(self, job_id: str, token: str, lease_seconds: int = 30, progress: float | None = None) -> bool:
+        if (type(lease_seconds) is not int or not 5 <= lease_seconds <= 300
+                or (progress is not None and (type(progress) not in (float, int) or not math.isfinite(progress) or not 0 <= progress <= 1))):
+            raise ValueError("Neplatný stav úlohy.")
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
+            if progress is not None and job.status == "running":
+                if job.progress is not None and progress < job.progress:
+                    raise JobConflict("Průběh úlohy nelze vrátit zpět.")
+                job.progress = float(progress)
+            job.lease_until = now + timedelta(seconds=lease_seconds); job.updated_at = now
+            cancelled = job.status == "cancel_requested"
+            session.commit(); return cancelled
+
+    def cancel(self, job_id: str) -> JobSnapshot:
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock()
+            if job.status in {"succeeded", "failed"}:
+                raise JobConflict("Ukončenou úlohu nelze stornovat.")
+            if job.status == "interrupted":
+                raise JobConflict("U přerušené úlohy není potvrzeno ukončení procesu.")
+            if job.status == "running":
+                job.status = "cancel_requested"; job.updated_at = now; _event(session, job, "cancel_requested", now)
+            elif job.status == "queued":
+                job.status = "cancelled"; job.updated_at = now; _event(session, job, "cancelled", now)
+            result = _snapshot(job); session.commit(); return result
+
+    def acknowledge_cancel(self, job_id: str, token: str) -> JobSnapshot:
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
+            if job.status != "cancel_requested":
+                raise JobConflict("Storno nebylo požadováno.")
+            job.status = "cancelled"; job.lease_token = None; job.lease_until = None; job.updated_at = now
+            _event(session, job, "cancelled", now); result = _snapshot(job); session.commit(); return result
+
+    def finish(self, job_id: str, token: str, result_id: str) -> JobSnapshot:
+        try:
+            if not isinstance(result_id, str) or str(UUID(result_id)) != result_id:
+                raise ValueError
+        except (ValueError, AttributeError):
+            raise ValueError("Neplatný identifikátor výsledku.") from None
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
+            if job.status != "running":
+                raise JobConflict("Stornovanou úlohu nelze dokončit.")
+            if not _lyric_currently_approved(session, session.get(LyricRevision, job.lyric_revision_id)):
+                job.status = "failed"; job.lease_token = None; job.lease_until = None
+                job.failure_code = "source_changed"; job.updated_at = now
+                _event(session, job, "source_changed", now); session.commit()
+                raise JobConflict("Text nebo jeho zdroj se během generování změnil.")
+            job.status = "succeeded"; job.lease_token = None; job.lease_until = None
+            job.result_id = result_id; job.progress = 1.0; job.updated_at = now
+            _event(session, job, "succeeded", now); result = _snapshot(job); session.commit(); return result
+
+    def fail(self, job_id: str, token: str, code: str) -> JobSnapshot:
+        if code not in {"worker_error", "model_error", "invalid_output"}:
+            raise ValueError("Neplatná kategorie chyby.")
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
+            if job.status != "running":
+                raise JobConflict("Úloha čeká na storno.")
+            job.status = "failed"; job.lease_token = None; job.lease_until = None; job.failure_code = code; job.updated_at = now
+            _event(session, job, "failed", now); result = _snapshot(job); session.commit(); return result
+
+    def recover_expired(self) -> int:
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN IMMEDIATE")); now = self.clock()
+            jobs = list(session.scalars(select(GenerationJob).where(GenerationJob.status.in_(["running", "cancel_requested"]),
+                                                                     GenerationJob.lease_until <= now)))
+            for job in jobs:
+                cancel_unconfirmed = job.status == "cancel_requested"
+                job.status = "interrupted"
+                job.failure_code = "cancel_unconfirmed" if cancel_unconfirmed else None
+                job.lease_token = None; job.lease_until = None; job.updated_at = now
+                _event(session, job, "cancel_unconfirmed" if cancel_unconfirmed else "interrupted", now)
+            session.commit(); return len(jobs)

@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -173,4 +173,51 @@ class LyricRevision(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class GenerationJob(Base):
+    __tablename__ = "generation_jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'cancel_requested', 'interrupted', 'failed', 'cancelled', 'succeeded')", name="ck_jobs_status"),
+        CheckConstraint("attempt >= 0 AND max_attempts BETWEEN 1 AND 10 AND attempt <= max_attempts", name="ck_jobs_attempts"),
+        CheckConstraint("duration_seconds BETWEEN 1 AND 600", name="ck_jobs_duration"),
+        CheckConstraint("progress IS NULL OR (progress >= 0 AND progress <= 1)", name="ck_jobs_progress"),
+        CheckConstraint("(status IN ('running', 'cancel_requested') AND lease_token IS NOT NULL AND lease_until IS NOT NULL) OR (status NOT IN ('running', 'cancel_requested') AND lease_token IS NULL AND lease_until IS NULL)", name="ck_jobs_lease"),
+        CheckConstraint("(status = 'succeeded' AND result_id IS NOT NULL) OR (status != 'succeeded' AND result_id IS NULL)", name="ck_jobs_result"),
+        Index("ix_jobs_status_created", "status", "created_at", "id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    lyric_revision_id: Mapped[str] = mapped_column(ForeignKey("lyric_revisions.id", ondelete="RESTRICT"), nullable=False)
+    engine: Mapped[str] = mapped_column(String(16), nullable=False)
+    model: Mapped[str] = mapped_column(String(200), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    seed: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    lease_token: Mapped[str | None] = mapped_column(String(36))
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    progress: Mapped[float | None] = mapped_column(Float())
+    result_id: Mapped[str | None] = mapped_column(String(36), unique=True)
+    failure_code: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class GenerationJobEvent(Base):
+    __tablename__ = "generation_job_events"
+    __table_args__ = (
+        CheckConstraint("sequence > 0 AND attempt >= 0", name="ck_job_events_sequence"),
+        UniqueConstraint("job_id", "sequence", name="uq_job_events_sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    job_id: Mapped[str] = mapped_column(ForeignKey("generation_jobs.id", ondelete="RESTRICT"), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    event: Mapped[str] = mapped_column(String(32), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
