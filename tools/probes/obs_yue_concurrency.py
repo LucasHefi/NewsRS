@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Run a supplied YuE measurement while disposable Flatpak OBS records silent video.
-
-The measurement script is local evidence and must write result.json, metrics.csv,
-engine.log and song.wav beside itself. The OBS profile and recording are temporary.
-"""
+"""Historical OBS/YuE probe. Execution is disabled pending proven isolation."""
 import json
 import os
 from pathlib import Path
@@ -54,6 +50,11 @@ def read_line(stream, timeout):
 
 
 def main():
+    print('OBS probe disabled: profile and portal isolation must be proven before running.', file=sys.stderr)
+    return 2
+
+
+def _historical_unsafe_main():
     if len(sys.argv) != 2:
         print("Usage: obs_yue_concurrency.py /path/to/measure.py", file=sys.stderr)
         return 2

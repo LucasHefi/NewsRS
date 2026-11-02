@@ -56,7 +56,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
   const localAddress = window.location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
     ? `${window.location.origin}/api/v1/playlist/local.m3u` : null
   return <>
-    <div className="page-heading"><p className="eyebrow">HUDEBNÍ VÝBĚR</p><h1>Playlist</h1><p>Ručně sestavte a přehrajte pořadí schválených skladeb. Automatická pravidla se připravují.</p></div>
+    <div className="page-heading"><p className="eyebrow">HUDEBNÍ VÝBĚR</p><h1>Playlist</h1><p>Sestavte a přehrajte pořadí schválených skladeb. Opakování a přeskakování můžete zapnout v přehrávači.</p></div>
     <section className="panel player-panel" aria-label="Přehrávač playlistu"><PlaybackControls player={player} /></section>
     <section className="panel articles-panel"><div className="panel-heading"><h2>Experimentální místní adresa playlistu</h2></div><div className="article-content">
       <p>Adresu lze vyzkoušet v místním přehrávači podporujícím M3U. Přehrávač si při načtení vezme aktuální pořadí; pozdější změny je třeba načíst znovu. Před každým stažením skladby aplikace znovu kontroluje její schválení a soubor.</p>

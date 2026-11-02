@@ -62,11 +62,11 @@ export function OverviewGeneration({ open }: { open: () => void }) {
   </div>
 }
 
-export function OverviewPlaylist({ open, currentId }: { open: () => void; currentId: string | null }) {
+export function OverviewPlaylist({ open, currentId, repeat }: { open: () => void; currentId: string | null; repeat: boolean }) {
   const url = `/api/v1/playlist/preview?limit=3${currentId ? `&after=${encodeURIComponent(currentId)}` : ''}`
   const { value, loading, error } = useStatus<PlaylistPreview>(url, isPlaylistPreview)
   return <>
-    {loading ? <p role="status">Načítání playlistu…</p> : error || !value ? <p><CircleAlert size={15} aria-hidden /> Playlist nelze načíst.</p> : !value.current_found ? <p>Aktuální skladba byla z playlistu odebrána.</p> : value.entries.length === 0 ? <p>{currentId ? 'Žádné další skladby.' : 'Playlist je prázdný.'}</p> : <><ol>{value.entries.map(item => <li key={item.id}>{item.title} · {Math.round(item.duration_seconds)} s{(!item.approved || !item.file_present || !item.source_current || !item.lyric_current) && ' · vyžaduje kontrolu'}</li>)}</ol>{value.total > value.entries.length && <p>Dalších skladeb: {value.total - value.entries.length}</p>}</>}
+    {loading ? <p role="status">Načítání playlistu…</p> : error || !value ? <p><CircleAlert size={15} aria-hidden /> Playlist nelze načíst.</p> : !value.current_found ? <p>Aktuální skladba byla z playlistu odebrána.</p> : value.entries.length === 0 ? <p>{currentId ? repeat ? 'Na konci se přehrávač pokusí začít znovu.' : 'Žádné další skladby.' : 'Playlist je prázdný.'}</p> : <><ol>{value.entries.map(item => <li key={item.id}>{item.title} · {Math.round(item.duration_seconds)} s{(!item.approved || !item.file_present || !item.source_current || !item.lyric_current) && ' · vyžaduje kontrolu'}</li>)}</ol>{value.total > value.entries.length && <p>Dalších skladeb: {value.total - value.entries.length}</p>}{currentId && repeat && <p>Na konci se přehrávač pokusí začít znovu.</p>}</>}
     <button className="subtle-button enabled-button" type="button" onClick={open}>Otevřít playlist</button>
   </>
 }

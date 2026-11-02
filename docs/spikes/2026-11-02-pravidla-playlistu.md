@@ -1,0 +1,13 @@
+# Pravidla playlistu a ochrana pokusů s OBS
+
+NEWSRS-023 je dále **OPEN**. Přehrávač v prohlížeči má dvě volitelná pravidla: opakování playlistu a přeskočení položky, která při kontrole již nemá platné schválení, text, zdroj nebo soubor. Obě volby jsou při novém otevření aplikace vypnuté, při přechodu mezi obrazovkami stejné karty zůstávají zachovány a ovlivní další výběr. Zkouší se vždy jen aktuální pořadí a nejvýše jeden průchod, včetně současné skladby při opakování. Pokud jsou všechny uvažované položky neplatné, přehrávání se zastaví s vysvětlením; prázdný playlist se zastaví také.
+
+Před použitím každé další položky zůstává kontrola schválení a souboru na serveru. Přeskočí se jen známá neplatnost z načteného seznamu nebo odpovědi 404/409 při kontrole. Síťová chyba, jiná chyba serveru či chyba samotného přehrávání způsobí zastavení; po úspěšné kontrole se stav může ještě změnit a audio přehrávač může část obsahu přednačíst. Odebrání právě přehrávané položky zastaví výběr další. Pokud prohlížeč zakáže automatické spuštění, vyžádá se přehrání tlačítkem. Opakování lze také kdykoli vypnout. Při prázdném playlistu a chybě se zatím nehraje náhradní zvuk ani ticho pro vysílání.
+
+Stejně jako dříve se playlist nesynchronizuje s externím M3U přehrávačem ani s OBS a Web Locks brání souběhu pouze mezi kartami stejného prohlížečového profilu; ostatní profily, prohlížeče a externí klienti mohou hrát současně. Pravidla nejsou po restartu trvale uložená. Automatické rozvrhování, celosystémový zámek a úplná obnova po restartu zůstávají otevřené.
+
+## Kontroly
+
+Na oddělené testovací databázi a dvou umělých tichých WAV se v prohlížeči s hlasitostí nastavenou na nulu ověřilo výchozí zastavení u neschválené položky, zapnuté přeskočení na platnou skladbu, její opakované načítání i ruční zastavení. Další zkouška změnila jediný bajt první schválené testovací skladby bez změny velikosti; kontrola integrity ji odmítla a zapnuté pravidlo přešlo na druhou. Pět automatických testů pravidel kontroluje pořadí, vypnuté a zapnuté přeskočení, omezený průchod, chybu spojení, zastavení a prohlížečem pozastavené spuštění. Backendová sada má 179 úspěšných testů; sestavení rozhraní i šest dosavadních testů sledování OBS prošly.
+
+Po dříve zaznamenaném nedostatečně izolovaném OBS testu se navíc zastavily přímé vstupní body tří starších spouštěcích sond; stará websocketová sonda odmítá požadavky na změnu scén, filtrů nebo záznam. Dva automatické testy potvrzují odmítnutí dříve, než sondy spustí proces nebo navážou spojení. Historický kód zůstává jako reference, nejde o ověření bezpečné izolace OBS. Viz `2026-11-02-integrace.md`. Skutečné OBS, stream, Flatpak a Windows se v této zkoušce nespouštěly.

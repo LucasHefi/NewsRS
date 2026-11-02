@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Launch a disposable host OBS and query it from host and an installed Flatpak.
-
-No user OBS configuration, stream credentials, sources, or output are modified.
-Requires OBS, Xvfb, Flatpak and the existing com.obsproject.Studio installation.
-"""
+"""Historical OBS probe. Execution is disabled pending proven isolation."""
 import json
 import os
 from pathlib import Path
@@ -17,6 +13,11 @@ import time
 
 
 def main():
+    print('OBS probe disabled: profile and portal isolation must be proven before running.', file=sys.stderr)
+    return 2
+
+
+def _historical_unsafe_main():
     directory = Path(__file__).resolve().parent
     client = directory / "obs_websocket_probe.py"
     with tempfile.TemporaryDirectory(prefix="newsrs-obs-") as tmp:

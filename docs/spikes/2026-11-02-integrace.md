@@ -2,6 +2,8 @@
 
 Toto je evidence experimentu, nikoli potvrzení dokončení milníku M0 nebo aplikace.
 
+**Pozdější bezpečnostní úprava:** spustitelné vstupy starších sond `obs_integration_smoke.py`, `obs_flatpak_smoke.py` a `obs_yue_concurrency.py` jsou nyní zablokované, dokud se neprokáže oddělení profilu a portálů. Sonda `obs_websocket_probe.py` odmítá požadavky na úpravy scén, filtrů nebo záznam. Níže uvedené příkazy proto aktuálně neslouží jako návod k opakování; popisují již provedené historické pokusy.
+
 ## Prostředí
 
 - Ubuntu 26.04.1 LTS x86_64, kernel 7.0.0-42-generic; 60 GiB RAM, v okamžiku měření 31 GiB dostupných; pracovní disk 549 GB volných. Hodnoty jsou momentální.

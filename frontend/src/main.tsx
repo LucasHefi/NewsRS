@@ -377,7 +377,7 @@ function App() {
           <dl className="metrics"><div><dt>Platforma</dt><dd>Nezjištěna</dd></div><div><dt>Nastavené rozlišení OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.width} × ${obsSnapshot.height}` : 'Nedostupné'}</dd></div><div><dt>Nastavená frekvence OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.fps_numerator}/${obsSnapshot.fps_denominator}` : 'Nedostupné'}</dd></div><div><dt>Celkový tok · odhad</dt><dd>{obs.state.bitrateKbps === null ? 'Nedostupný' : `${obs.state.bitrateKbps.toLocaleString('cs-CZ')} kb/s`}</dd></div></dl>
           <HardwareStatus />
         </aside>
-        <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} open={() => navigate('playlist')} /></div></section>
+        <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
       </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}

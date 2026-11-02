@@ -44,6 +44,9 @@ def send(sock, message):
 
 def main():
     config = json.loads(sys.stdin.readline())
+    if 'test_vst_path' in config or 'test_record_directory' in config:
+        print('OBS mutation probes disabled: profile and portal isolation must be proven first.', file=sys.stderr)
+        return 2
     with socket.create_connection(("127.0.0.1", int(config["port"])), timeout=5) as sock:
         key = base64.b64encode(os.urandom(16)).decode()
         sock.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{config['port']}\r\n"
@@ -143,7 +146,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main() or 0)
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         sys.exit(1)

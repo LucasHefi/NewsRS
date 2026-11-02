@@ -1,0 +1,26 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+PROBES = Path(__file__).resolve().parents[2] / 'tools' / 'probes'
+
+
+def test_historical_obs_launchers_refuse_to_run(tmp_path):
+    for script in ('obs_integration_smoke.py', 'obs_flatpak_smoke.py', 'obs_yue_concurrency.py'):
+        result = subprocess.run([sys.executable, str(PROBES / script), str(tmp_path / 'not-used')],
+                                cwd=tmp_path, capture_output=True, text=True, timeout=5)
+        assert result.returncode == 2
+        assert 'isolation must be proven' in result.stderr
+        assert list(tmp_path.iterdir()) == []
+
+
+def test_websocket_probe_rejects_mutations_before_connection(tmp_path):
+    for unsafe in ({'test_vst_path': '/tmp/fake'}, {'test_record_directory': '/tmp/fake'}, {'test_record_directory': None}):
+        data = {'port': 0, 'password': 'not-a-real-secret', **unsafe}
+        result = subprocess.run([sys.executable, str(PROBES / 'obs_websocket_probe.py')], input=json.dumps(data),
+                                cwd=tmp_path, capture_output=True, text=True, timeout=5)
+        assert result.returncode == 2
+        assert 'mutation probes disabled' in result.stderr and 'not-a-real-secret' not in result.stderr
+        assert list(tmp_path.iterdir()) == []

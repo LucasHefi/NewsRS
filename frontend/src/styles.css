@@ -31,6 +31,9 @@ button:disabled { cursor: not-allowed; }
 .alerts-list { list-style: none; padding: 0; margin: 0 0 12px; }
 .alerts-list li { border-top: 1px solid var(--line); padding: 10px 0; }
 .alerts-list li p { margin: 4px 0 0; }
+.playback-rules { display: grid; gap: 6px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+.playback-rules label { display: flex; align-items: center; gap: 7px; }
+.playback-rules p { margin: 0; }
 .sidebar { background: var(--side); padding: 20px 10px; display: flex; flex-direction: column; gap: 25px; }
 .sidebar ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .nav-item { display: flex; gap: 13px; align-items: center; text-decoration: none; width: 100%; min-height: 46px; border: 0; padding: 10px 14px; border-radius: 8px; color: var(--text); text-align: left; background: transparent; font-size: 14px; }

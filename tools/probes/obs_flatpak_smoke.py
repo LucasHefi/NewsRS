@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Query a disposable OBS Flatpak instance with an isolated configuration."""
+"""Historical OBS Flatpak probe. Execution is disabled pending proven isolation."""
 import json
 import os
 from pathlib import Path
@@ -14,6 +14,11 @@ import time
 
 
 def main():
+    print('OBS probe disabled: profile and portal isolation must be proven before running.', file=sys.stderr)
+    return 2
+
+
+def _historical_unsafe_main():
     workspace = Path(__file__).resolve().parents[2]
     client = Path(__file__).with_name("obs_websocket_probe.py")
     with tempfile.TemporaryDirectory(prefix="newsrs-obs-flatpak-", dir=workspace) as temporary:
