@@ -49,6 +49,8 @@ Lze také vytvářet, upravovat, duplikovat a pozastavovat prompty a prohlížet
 
 **Stav počítače:** Přehled na Linuxu průběžně zobrazuje dostupné údaje CPU a RAM, na podporované NVIDIA kartě také GPU, VRAM a teplotu. Síťové rychlosti jsou rozdělené podle jednotlivých rozhraní a nepředstavují bitrate streamu. Zdroje, čas měření a další čidla jsou v rozbalitelném detailu. Při ztrátě přístupu k údajům se zobrazí nedostupnost; Windows, jiné GPU a výsledný Flatpak zatím nebyly ověřeny.
 
+**Upozornění:** zvonek v horní liště otevírá místní přehled chyb poslední automatické obnovy zapnutých zdrojů, selhaných nebo přerušených hudebních úloh za posledních 24 hodin a volného místa pro data aplikace. Pod 1 GiB místa zobrazí varování, pod 256 MiB kritický stav; tyto pevné hranice nezaručují dostatek místa pro konkrétní operaci. Stav se při otevřené aplikaci obnovuje přibližně po 30 sekundách, při nedostupnosti se označí jako neznámý. Počet označuje druhy upozornění, nikoli počet jednotlivých chyb. Centrum zatím není historií, neposílá systémové notifikace a nesleduje OBS ani GPU. [Podrobnosti](docs/spikes/2026-11-02-upozorneni.md).
+
 
 
 

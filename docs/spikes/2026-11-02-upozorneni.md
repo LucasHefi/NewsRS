@@ -1,0 +1,11 @@
+# Centrum upozornění – dílčí výsledek, 2. 11. 2026
+
+NEWSRS-033 zůstává **OPEN**. Zvonek v horní liště otevírá místní přehled tří sledovaných stavů. Počítají se zapnuté RSS zdroje s chybou poslední automatické obnovy a hudební úlohy, které jsou nyní selhané nebo přerušené a byly aktualizovány během posledních 24 hodin. Bezpečně dostupné volné místo na úložišti dat aplikace pod 1 GiB znamená varování, pod 256 MiB kritický stav. Jsou to pevné předběžné prahy, nikoli záruka, že je místa dost na požadovaný model, zálohu nebo jinou operaci.
+
+Každá sledovaná oblast vytváří nejvýše jedno upozornění s počtem zasažených záznamů; číslo u zvonku proto označuje počet druhů. Stav vychází z posledního kontrolovaného snímku, který se v otevřené aplikaci obnovuje přibližně každých 30 sekund. Úspěšná obnova zdroje, pozastavení zdroje či zvýšení volného místa odpovídající upozornění odstraní. U hudebních úloh se starší záznam po uplynutí 24 hodin přestane počítat, což samo o sobě neznamená opravu. Při nedostupnosti backendu nebo zjišťování místa se stav uvádí jako neznámý, nikoli jako bezchybný. Přehled nezobrazuje texty chyb, názvy, adresy zdrojů, prompty ani jiné vstupy.
+
+Tato část nezahrnuje samostatně ukládanou historii, potvrzování či ztlumení upozornění, nastavení prahů, doručení systémových notifikací nebo hlídání na pozadí po zavření aplikace. Nesleduje stav OBS ani GPU, náhlý výpadek mezi kontrolami nemusí zachytit a časové okno závisí na správných systémových hodinách. Windows, Flatpak a dlouhodobý provoz zatím nejsou ověřeny. Počet upozornění ani prázdný přehled nejsou celkovým hodnocením zdraví počítače či streamu.
+
+## Ověření
+
+Automatické testy používají oddělenou databázi a simulují chyby několika zdrojů včetně pozastaveného, selhanou úlohu, změnu stavu, příliš starý a budoucí čas, hranice volného místa, nedostupné měření a nepřítomnost testovacího tajného řetězce či URL ve výsledku. V místním prohlížeči se simulovaným kriticky nízkým místem a chybou zdroje prošlo otevření panelu, označení závažnosti a zavření klávesou Escape s návratem fokusu. Po ukončení testovacího backendu se zobrazil neznámý stav. Tyto hodnoty nepopisovaly skutečný stav disku uživatele. Systémové notifikace, GPU a OBS se v této zkoušce netestovaly.

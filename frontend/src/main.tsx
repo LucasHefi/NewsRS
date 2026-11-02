@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
+import { AudioLines, BarChart3, Box, ChevronRight, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
@@ -12,6 +12,7 @@ import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
 import { OverviewGeneration, OverviewPlaylist } from './OverviewStatus'
+import { AlertCenter } from './AlertCenter'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
@@ -336,7 +337,7 @@ function App() {
         <button className="icon-button" type="button" aria-label={theme === 'dark' ? 'Zapnout světlý motiv' : 'Zapnout tmavý motiv'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={20} aria-hidden /> : <Moon size={20} aria-hidden />}
         </button>
-        <button className="icon-button" type="button" disabled aria-label="Upozornění zatím nejsou dostupná"><Bell size={20} aria-hidden /></button>
+        <AlertCenter />
       </div>
     </header>
 

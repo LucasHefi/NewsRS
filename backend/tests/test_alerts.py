@@ -1,0 +1,66 @@
+from datetime import datetime, timedelta, timezone
+import sqlite3
+
+from test_job_queue import fixture_queue
+
+from newsrs import alerts
+from newsrs.job_queue import JobQueue
+from newsrs.models import utc_now
+
+
+def test_alert_snapshot_deduplicates_categories_and_recovers_without_exposing_secrets(tmp_path, monkeypatch):
+    database, engine, queue, spec, client, feed, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setattr(alerts, 'disk_available', lambda: 5 * alerts.GIB)
+    second = client.post('/api/v1/feeds', json={'title': 'Další', 'url': 'https://example.org/second'}).json()
+    disabled = client.post('/api/v1/feeds', json={'title': 'Vypnutý', 'url': 'https://example.org/disabled'}).json()
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE feeds SET last_refresh_error='private-token-here' WHERE id IN (?, ?, ?)", (feed['id'], second['id'], disabled['id']))
+        db.execute('UPDATE feeds SET enabled=0 WHERE id=?', (disabled['id'],))
+    job, _ = queue.enqueue('alert-test', spec)
+    lease = queue.claim()
+    queue.fail(job.id, lease.token, 'worker_error')
+    interrupted, _ = queue.enqueue('interrupted-test', spec)
+    queue.claim(lease_seconds=5)
+    recovery = JobQueue(engine, clock=lambda: utc_now() + timedelta(seconds=6))
+    assert recovery.recover_expired() == 1
+    cancelled, _ = queue.enqueue('cancelled-test', spec)
+    queue.cancel(cancelled.id)
+    with sqlite3.connect(database) as db:
+        actual = datetime.now(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z')
+        db.execute('UPDATE generation_jobs SET updated_at=? WHERE id=?', (actual, interrupted.id))
+    response = client.get('/api/v1/alerts')
+    assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
+    assert 'private-token-here' not in response.text and 'example.org' not in response.text
+    by_key = {item['key']: item for item in response.json()['issues']}
+    assert by_key['feeds']['count'] == 2 and by_key['jobs']['count'] == 2 and len(by_key) == 2
+    assert response.json()['checks']['gpu'] == 'not_monitored' and response.json()['checks']['obs'] == 'not_monitored'
+    with sqlite3.connect(database) as db:
+        db.execute('UPDATE feeds SET last_refresh_error=NULL WHERE id IN (?, ?)', (feed['id'], second['id']))
+        old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat(timespec='microseconds').replace('+00:00', 'Z')
+        db.execute('UPDATE generation_jobs SET updated_at=? WHERE id IN (?, ?)', (old, job.id, interrupted.id))
+    assert client.get('/api/v1/alerts').json()['issues'] == []
+    # A future timestamp is not claimed to have happened within the last day.
+    with sqlite3.connect(database) as db:
+        future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(timespec='microseconds').replace('+00:00', 'Z')
+        db.execute('UPDATE generation_jobs SET updated_at=? WHERE id=?', (future, job.id))
+    assert client.get('/api/v1/alerts').json()['issues'] == []
+    engine.dispose()
+
+
+def test_disk_thresholds_and_unknown_are_distinct(tmp_path, monkeypatch):
+    _, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    for available, expected in [(alerts.GIB, None), (alerts.GIB - 1, 'warning'), (256 * alerts.MIB, 'warning'), (256 * alerts.MIB - 1, 'critical')]:
+        monkeypatch.setattr(alerts, 'disk_available', lambda: available)
+        issue = next((row for row in client.get('/api/v1/alerts').json()['issues'] if row['key'] == 'disk'), None)
+        assert (issue['severity'] if issue else None) == expected
+    monkeypatch.setattr(alerts, 'disk_available', lambda: None)
+    snapshot = client.get('/api/v1/alerts').json()
+    assert snapshot['checks']['disk'] == 'unknown' and not any(issue['key'] == 'disk' for issue in snapshot['issues'])
+    engine.dispose()
+
+
+def test_disk_unavailable_does_not_fabricate_zero(monkeypatch):
+    def fail(_):
+        raise OSError('device unavailable')
+    monkeypatch.setattr(alerts.os, 'statvfs', fail)
+    assert alerts.disk_available() is None
