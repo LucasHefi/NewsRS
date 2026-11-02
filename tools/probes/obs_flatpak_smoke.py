@@ -18,8 +18,9 @@ def main():
     client = Path(__file__).with_name("obs_websocket_probe.py")
     with tempfile.TemporaryDirectory(prefix="newsrs-obs-flatpak-", dir=workspace) as temporary:
         root = Path(temporary)
-        for folder in ("config/obs-studio/plugin_config/obs-websocket", "data", "cache"):
+        for folder in ("config/obs-studio/plugin_config/obs-websocket", "data", "cache", "runtime"):
             (root / folder).mkdir(parents=True, exist_ok=True)
+        (root / "runtime").chmod(0o700)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -37,9 +38,12 @@ def main():
             "auth_required": True, "server_password": password, "alerts_enabled": False,
         }))
         script = ('export HOME="$1" XDG_CONFIG_HOME="$1/config" XDG_DATA_HOME="$1/data" '
-                  'XDG_CACHE_HOME="$1/cache" VST_PATH="$1/plugins" LIBGL_ALWAYS_SOFTWARE=1; '
+                  'XDG_CACHE_HOME="$1/cache" XDG_RUNTIME_DIR="$1/runtime" PULSE_SERVER="unix:$1/runtime/no-pulse" '
+                  'ALSA_CONFIG_PATH=/dev/null VST_PATH="$1/plugins" QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11 LIBGL_ALWAYS_SOFTWARE=1; '
                   'exec obs --multi --disable-updater --only-bundled-plugins --disable-missing-files-check')
-        command = ["xvfb-run", "-a", "flatpak", "run", "--nofilesystem=host",
+        command = ["xvfb-run", "-a", "flatpak", "run", "--nofilesystem=host", "--nosocket=pulseaudio",
+                   "--nosocket=wayland", "--socket=x11",
+                   "--nofilesystem=xdg-run/pipewire-0", "--nodevice=all", "--device=dri",
                    f"--filesystem={root}", "--command=sh", "com.obsproject.Studio",
                    "-c", script, "newsrs-test", str(root)]
         log = root / "obs.log"
@@ -70,6 +74,10 @@ def main():
                 print(result.stdout.strip())
                 if result.stderr:
                     print(result.stderr.strip(), file=sys.stderr)
+                output.flush()
+                if "Started recording from" in log.read_text(errors="replace"):
+                    print("Unexpected audio capture in isolated OBS", file=sys.stderr)
+                    return 1
                 if test_plugin and result.returncode == 0:
                     processes = subprocess.check_output(["ps", "-eo", "pid=,pgid="], text=True)
                     mapped = False
@@ -98,6 +106,19 @@ def main():
                     except ProcessLookupError:
                         pass
                     process.wait()
+                # xvfb-run can exit before OBS and its children finish flushing files.
+                for _ in range(50):
+                    try:
+                        os.killpg(process.pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(0.1)
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    time.sleep(0.2)
 
 
 if __name__ == "__main__":

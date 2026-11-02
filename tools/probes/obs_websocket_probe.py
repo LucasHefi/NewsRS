@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only obs-websocket v5 smoke test. Credentials are read from stdin."""
+"""OBS probe. Optional scene/record tests are only for disposable OBS instances."""
 import base64
 import hashlib
 import json
@@ -7,6 +7,7 @@ import os
 import socket
 import struct
 import sys
+import time
 
 
 def read_exact(sock, count):
@@ -42,7 +43,7 @@ def send(sock, message):
 
 
 def main():
-    config = json.load(sys.stdin)
+    config = json.loads(sys.stdin.readline())
     with socket.create_connection(("127.0.0.1", int(config["port"])), timeout=5) as sock:
         key = base64.b64encode(os.urandom(16)).decode()
         sock.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{config['port']}\r\n"
@@ -96,7 +97,48 @@ def main():
                                                    "plugin_path": config["test_vst_path"]}})
             settings = request_obs("GetSourceFilter", {"sourceName": "NewsRS test source", "filterName": "NewsRS VST test"})
             summary["filter_path_matches"] = settings["filterSettings"]["plugin_path"] == config["test_vst_path"]
-        print(json.dumps(summary))
+        if config.get("test_record_directory"):
+            kinds = request_obs("GetInputKindList")["inputKinds"]
+            color_kind = next((kind for kind in ("color_source_v3", "color_source_v2", "color_source") if kind in kinds), None)
+            if not color_kind:
+                raise RuntimeError("OBS has no synthetic color source")
+            request_obs("CreateScene", {"sceneName": "NewsRS recording test"})
+            request_obs("CreateInput", {"sceneName": "NewsRS recording test", "inputName": "NewsRS color test",
+                                        "inputKind": color_kind, "inputSettings": {"width": 640, "height": 360}})
+            request_obs("SetCurrentProgramScene", {"sceneName": "NewsRS recording test"})
+            for category, name, value in (("Output", "Mode", "Simple"),
+                                          ("SimpleOutput", "RecQuality", "Small"),
+                                          ("SimpleOutput", "RecEncoder", "nvenc"),
+                                          ("SimpleOutput", "RecFormat2", "mkv")):
+                request_obs("SetProfileParameter", {"parameterCategory": category, "parameterName": name,
+                                                    "parameterValue": value})
+            request_obs("SetRecordDirectory", {"recordDirectory": config["test_record_directory"]})
+            request_obs("StartRecord")
+            is_active = False
+            try:
+                for _ in range(50):
+                    recording = request_obs("GetRecordStatus")
+                    if recording.get("outputActive"):
+                        is_active = True
+                        break
+                    time.sleep(0.2)
+                if not is_active:
+                    raise RuntimeError("Test recording did not become active")
+                summary["test_recording_active"] = True
+                print(json.dumps(summary), flush=True)
+                sys.stdin.readline()
+            finally:
+                if is_active:
+                    stopped = request_obs("StopRecord")
+                    for _ in range(50):
+                        if not request_obs("GetRecordStatus").get("outputActive"):
+                            break
+                        time.sleep(0.2)
+                    else:
+                        raise RuntimeError("OBS test recording did not stop")
+                    print(json.dumps({"recording_stopped": True, "outputPath": stopped.get("outputPath")}), flush=True)
+        else:
+            print(json.dumps(summary))
 
 
 if __name__ == "__main__":

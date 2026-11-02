@@ -31,9 +31,14 @@ def main():
             "first_load": False, "server_enabled": True, "server_port": port,
             "auth_required": True, "server_password": password, "alerts_enabled": False,
         }))
+        runtime = root / "runtime"
+        runtime.mkdir(mode=0o700)
         env = os.environ.copy()
+        env.pop("WAYLAND_DISPLAY", None)
         env.update(HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
                    XDG_CACHE_HOME=str(root / "cache"), XDG_DATA_HOME=str(root / "data"),
+                   XDG_RUNTIME_DIR=str(runtime), PULSE_SERVER=f"unix:{runtime / 'no-pulse'}",
+                   ALSA_CONFIG_PATH="/dev/null", QT_QPA_PLATFORM="xcb", XDG_SESSION_TYPE="x11",
                    LIBGL_ALWAYS_SOFTWARE="1")
         log = root / "obs.log"
         with log.open("w+") as output:
@@ -69,6 +74,10 @@ def main():
                     print(json.dumps({"environment": label, "exit_code": result.returncode,
                                       "stdout": result.stdout.strip(), "stderr": result.stderr.strip()}))
                     failed |= result.returncode != 0
+                output.flush()
+                if "Started recording from" in log.read_text(errors="replace"):
+                    print("Unexpected audio capture in isolated OBS", file=sys.stderr)
+                    failed = True
                 return int(failed)
             finally:
                 try:
@@ -83,6 +92,19 @@ def main():
                     except ProcessLookupError:
                         pass
                     process.wait()
+                # xvfb-run can exit before OBS and its children finish flushing files.
+                for _ in range(50):
+                    try:
+                        os.killpg(process.pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(0.1)
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    time.sleep(0.2)
 
 
 if __name__ == "__main__":
