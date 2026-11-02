@@ -98,10 +98,10 @@ def test_local_authenticated_snapshot_is_strictly_read_only_and_filtered(tmp_pat
 def test_no_auth_and_incorrect_password_stop_before_any_obs_request():
     with FakeObs(auth=False) as obs:
         response = TestClient(app).post('/api/v1/obs/check', json={'port': obs.port, 'password': 'test-password'})
-        assert response.status_code == 409 and obs.requests == []
+        assert response.status_code == 409 and response.headers['x-newsrs-obs-error'] == 'authentication_required' and obs.requests == []
     with FakeObs() as obs:
         response = TestClient(app).post('/api/v1/obs/check', json={'port': obs.port, 'password': 'wrong'})
-        assert response.status_code == 502 and 'wrong' not in response.text
+        assert response.status_code == 502 and response.headers['x-newsrs-obs-error'] == 'authentication' and 'wrong' not in response.text
         assert 'untrusted error' not in response.text and obs.requests == []
 
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Radio } from 'lucide-react'
 import { apiRequest } from './api'
-import { ObsStatus, type ObsSnapshot } from './ObsStatus'
+import { ObsStatus, type useObsMonitor } from './ObsStatus'
 import { VisualScenes } from './VisualScenes'
 
 type Draft = {
@@ -26,7 +26,7 @@ function datetimeLocal(value: string | null) {
   return local.toISOString().slice(0, 16)
 }
 
-export function StreamPanel({ onDirtyChange, obsSnapshot, onObsSnapshot }: { onDirtyChange: (dirty: boolean) => void; obsSnapshot: ObsSnapshot | null; onObsSnapshot: (snapshot: ObsSnapshot | null) => void }) {
+export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boolean) => void; obs: ReturnType<typeof useObsMonitor> }) {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [draft, setDraft] = useState<Draft>({ ...empty })
   const [baseline, setBaseline] = useState<Draft>({ ...empty })
@@ -102,8 +102,8 @@ export function StreamPanel({ onDirtyChange, obsSnapshot, onObsSnapshot }: { onD
 
   return <>
     <div className="page-heading"><p className="eyebrow">VYSÍLÁNÍ</p><h1>Stream a kvalita</h1><p>Připravte si návrhy kvality pro jednotlivé cíle.</p></div>
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Jednorázové čtení stavu OBS je experimentální. Spuštění vysílání zatím není dostupné. Profily níže jsou pouze místní návrhy; neověřují účet, enkodér ani skutečný přenos a nic nemění v OBS.</p><button type="button" disabled>Použít v OBS – zatím nedostupné</button></div></section>
-    <ObsStatus snapshot={obsSnapshot} onSnapshot={onObsSnapshot} />
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Čtení stavu OBS je experimentální. Spuštění vysílání zatím není dostupné. Profily níže jsou pouze místní návrhy; neověřují účet, enkodér ani skutečný přenos a nic nemění v OBS.</p><button type="button" disabled>Použít v OBS – zatím nedostupné</button></div></section>
+    <ObsStatus {...obs} />
     <VisualScenes onDirtyChange={setVisualDirty} />
     <section className="panel articles-panel"><div className="panel-heading"><h2>Uložené návrhy</h2><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div><div className="article-content">
       <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => switchTo(null)}>Nový návrh</button>

@@ -6,7 +6,7 @@ import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
 import { PlaylistPanel } from './PlaylistPanel'
 import { StreamPanel } from './StreamPanel'
-import type { ObsSnapshot } from './ObsStatus'
+import { useObsMonitor } from './ObsStatus'
 import { HardwareStatus } from './HardwareStatus'
 import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
@@ -293,7 +293,8 @@ function App() {
   const [theme, setTheme] = useState(readTheme)
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
   const [streamDirty, setStreamDirty] = useState(false)
-  const [obsSnapshot, setObsSnapshot] = useState<ObsSnapshot | null>(null)
+  const obs = useObsMonitor()
+  const obsSnapshot = obs.state.snapshot
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return
@@ -372,14 +373,14 @@ function App() {
           </div>
         </div>
         <aside className="panel stream-panel" aria-labelledby="stream-title"><div className="panel-heading"><div className="heading-icon"><Radio size={21} aria-hidden /><h2 id="stream-title">Stav streamu</h2></div></div>
-          <div className="stream-status"><span className="status-icon"><CircleAlert size={20} aria-hidden /></span><div><strong>{obsSnapshot ? obsSnapshot.active ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo' : 'Stav není dostupný'}</strong><p>{obsSnapshot ? `Kontrola ${new Date(obsSnapshot.checked_at).toLocaleString('cs-CZ')}; stav se sám neaktualizuje.` : 'Stav lze jednorázově načíst v části Stream.'}</p></div></div>
-          <dl className="metrics"><div><dt>Platforma</dt><dd>Nezjištěna</dd></div><div><dt>Nastavené rozlišení OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.width} × ${obsSnapshot.height}` : 'Nedostupné'}</dd></div><div><dt>Nastavená frekvence OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.fps_numerator}/${obsSnapshot.fps_denominator}` : 'Nedostupné'}</dd></div><div><dt>Datový tok</dt><dd>Nedostupný</dd></div></dl>
+          <div className="stream-status"><span className="status-icon"><CircleAlert size={20} aria-hidden /></span><div><strong>{obsSnapshot ? obsSnapshot.active ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo' : 'Stav není dostupný'}</strong><p>{obsSnapshot ? `Kontrola ${new Date(obsSnapshot.checked_at).toLocaleString('cs-CZ')}; ${obs.state.phase === 'watching' ? 'sledování je zapnuté.' : 'stav se sám neaktualizuje.'}` : obs.state.phase === 'retrying' ? 'Spojení se nezdařilo, další kontrola se připravuje.' : 'Sledování lze zapnout v části Stream.'}</p></div></div>
+          <dl className="metrics"><div><dt>Platforma</dt><dd>Nezjištěna</dd></div><div><dt>Nastavené rozlišení OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.width} × ${obsSnapshot.height}` : 'Nedostupné'}</dd></div><div><dt>Nastavená frekvence OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.fps_numerator}/${obsSnapshot.fps_denominator}` : 'Nedostupné'}</dd></div><div><dt>Celkový tok · odhad</dt><dd>{obs.state.bitrateKbps === null ? 'Nedostupný' : `${obs.state.bitrateKbps.toLocaleString('cs-CZ')} kb/s`}</dd></div></dl>
           <HardwareStatus />
         </aside>
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obsSnapshot={obsSnapshot} onObsSnapshot={setObsSnapshot} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
     </main>
   </div>
 }

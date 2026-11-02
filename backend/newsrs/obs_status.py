@@ -188,4 +188,4 @@ async def check_obs(data: CheckInput, response: Response):
         return await get_snapshot(data.port, data.password.get_secret_value())
     except ObsProblem as error:
         raise HTTPException(status_code=409 if error.code == 'authentication_required' else 502,
-                            detail=MESSAGES[error.code], headers={'Cache-Control': 'no-store'}) from None
+                            detail=MESSAGES[error.code], headers={'Cache-Control': 'no-store', 'X-NewsRS-Obs-Error': error.code}) from None

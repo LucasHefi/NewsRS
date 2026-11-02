@@ -1,0 +1,95 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { ObsMonitor } from '../src/obsMonitor.ts'
+
+const tick = async () => { for (let n = 0; n < 4; n++) await new Promise(resolve => setImmediate(resolve)) }
+const snapshot = { port: 4455, obs_version: '33', websocket_version: '5', active: true, reconnecting: false, duration_ms: 1,
+  output_bytes: 10, skipped_frames: 0, total_frames: 30, current_scene: 'Studio', scenes: ['Studio'], scenes_truncated: false,
+  width: 1920, height: 1080, fps_numerator: 30, fps_denominator: 1, checked_at: '2026-11-02T12:00:00Z' }
+const success = () => new Response(JSON.stringify(snapshot), { status: 200, headers: { 'Content-Type': 'application/json' } })
+
+function harness(answers) {
+  const changes = [], calls = [], timers = []
+  let now = 0
+  const deps = {
+    request: (...args) => { calls.push(args); const answer = answers.shift(); return typeof answer === 'function' ? answer(...args) : Promise.resolve(answer) },
+    schedule: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer },
+    cancel: timer => { const at = timers.indexOf(timer); if (at >= 0) timers.splice(at, 1) },
+    now: () => now,
+  }
+  const monitor = new ObsMonitor(value => changes.push(value), deps)
+  return { monitor, changes, calls, timers, current: () => changes.at(-1), run: () => { const timer = timers.shift(); now += timer.ms; timer.fn() }, advance: ms => { now += ms } }
+}
+
+test('explicit monitoring reconnects with backoff, clears stale data, and stops', async () => {
+  const h = harness([success(), () => Promise.reject(new TypeError('offline')), () => Promise.reject(new TypeError('offline')), success()])
+  assert.equal(h.calls.length, 0)
+  h.monitor.start(4455, 'test-password', true)
+  await tick()
+  assert.equal(h.current().phase, 'watching'); assert.equal(h.current().snapshot.active, true)
+  assert.equal(h.timers[0].ms, 5000)
+  h.run(); await tick()
+  assert.equal(h.current().phase, 'retrying'); assert.equal(h.current().snapshot, null); assert.equal(h.timers[0].ms, 5000)
+  h.run(); await tick(); assert.equal(h.timers[0].ms, 10000)
+  h.run(); await tick(); assert.equal(h.current().phase, 'watching'); assert.equal(h.timers[0].ms, 5000)
+  h.monitor.stop(); assert.equal(h.current().phase, 'idle'); assert.equal(h.timers.length, 0)
+  assert.ok(!JSON.stringify(h.changes).includes('test-password'))
+  assert.ok(h.calls.every(([url, options]) => url === '/api/v1/obs/check' && options.method === 'POST'))
+})
+
+test('authentication and protocol failures stop without retrying credentials', async () => {
+  for (const code of ['authentication', 'authentication_required', 'invalid_response']) {
+    const h = harness([new Response('{}', { status: 502, headers: { 'X-NewsRS-Obs-Error': code } })])
+    h.monitor.start(4455, 'secret', true); await tick()
+    assert.equal(h.current().phase, 'error'); assert.equal(h.current().snapshot, null); assert.equal(h.current().repeat, false)
+    assert.equal(h.timers.length, 0); assert.ok(!JSON.stringify(h.changes).includes('secret'))
+  }
+})
+
+test('stop cancels a pending request and ignores its late result', async () => {
+  let finish
+  const h = harness([() => new Promise(resolve => { finish = resolve })])
+  h.monitor.start(4455, 'secret', true)
+  const signal = h.calls[0][1].signal
+  h.monitor.stop(); assert.equal(signal.aborted, true)
+  finish(success()); await tick()
+  assert.equal(h.current().phase, 'idle'); assert.equal(h.current().snapshot, null); assert.equal(h.timers.length, 0)
+})
+
+test('one-shot check does not schedule retries or automatic polling', async () => {
+  const h = harness([success()])
+  h.monitor.start(4455, 'secret', false); await tick()
+  assert.equal(h.current().phase, 'snapshot'); assert.equal(h.current().snapshot.current_scene, 'Studio'); assert.equal(h.timers.length, 0)
+  const bad = harness([new Response('{bad', { status: 200 })])
+  bad.monitor.start(4455, 'secret', true); await tick()
+  assert.equal(bad.current().phase, 'error'); assert.equal(bad.timers.length, 0)
+})
+
+test('temporary backend or proxy failure can recover', async () => {
+  const h = harness([new Response('backend offline', { status: 500 }), success()])
+  h.monitor.start(4455, 'secret', true); await tick()
+  assert.equal(h.current().phase, 'retrying'); assert.equal(h.current().snapshot, null); assert.equal(h.timers[0].ms, 5000)
+  h.run(); await tick(); assert.equal(h.current().phase, 'watching')
+  h.monitor.stop()
+})
+
+test('total bitrate uses monotonic sample time and rejects resets, reconnects and long gaps', async () => {
+  const answer = overrides => new Response(JSON.stringify({ ...snapshot, ...overrides }), { status: 200 })
+  const h = harness([
+    answer({ duration_ms: 1000, output_bytes: 10, total_frames: 30 }),
+    answer({ duration_ms: 6000, output_bytes: 500010, total_frames: 180 }),
+    answer({ duration_ms: 10, output_bytes: 1, total_frames: 1 }),
+    answer({ duration_ms: 5010, output_bytes: 500001, total_frames: 151 }),
+    answer({ duration_ms: 10010, output_bytes: 1000001, total_frames: 301, reconnecting: true }),
+    answer({ duration_ms: 15010, output_bytes: 1500001, total_frames: 451 }),
+    answer({ duration_ms: 40010, output_bytes: 4000001, total_frames: 1201 }),
+  ])
+  h.monitor.start(4455, 'secret', true); await tick(); assert.equal(h.current().bitrateKbps, null)
+  h.run(); await tick(); assert.equal(h.current().bitrateKbps, 800)
+  h.run(); await tick(); assert.equal(h.current().bitrateKbps, null)
+  h.run(); await tick(); assert.equal(h.current().bitrateKbps, 800)
+  h.run(); await tick(); assert.equal(h.current().bitrateKbps, null)
+  h.run(); await tick(); assert.equal(h.current().bitrateKbps, null)
+  h.advance(20000); h.run(); await tick(); assert.equal(h.current().bitrateKbps, null)
+  h.monitor.stop()
+})
