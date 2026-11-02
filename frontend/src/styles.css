@@ -102,6 +102,14 @@ h3 { font-size: 14px; margin: 0; }
 .feed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .articles-panel { margin-top: 18px; }
 .article-content { padding: 18px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.article-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 16px; }
+.article-filters label { display: flex; flex-direction: column; gap: 4px; min-width: 145px; flex: 1; font-weight: 700; }
+.article-filters input, .article-filters select { width: 100%; min-height: 34px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.article-filters button { min-height: 34px; }
+.bulk-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.bulk-actions label, .article-check { display: inline-flex; gap: 6px; align-items: center; }
+.article-check { margin-bottom: 6px; }
+.article-pagination { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
 .article-list { padding: 0; margin: 0; list-style: none; }
 .article-list li { border-bottom: 1px solid var(--line); padding: 14px 0; overflow-wrap: anywhere; }
 .article-list li:first-child { padding-top: 0; }

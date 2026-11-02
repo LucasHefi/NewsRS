@@ -19,6 +19,7 @@ def create_sqlite_engine(path: Path) -> Engine:
 
     @event.listens_for(engine, "connect")
     def configure_sqlite(connection, _record):
+        connection.create_function("newsrs_casefold", 1, lambda value: value.casefold() if value else "", deterministic=True)
         cursor = connection.cursor()
         try:
             cursor.execute("PRAGMA foreign_keys=ON")

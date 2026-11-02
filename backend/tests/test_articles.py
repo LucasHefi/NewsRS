@@ -42,3 +42,38 @@ def test_manual_selection_is_persistent_and_keeps_history(tmp_path, monkeypatch)
             assert [item.decision for item in history] == ["selected", "deferred"]
     finally:
         engine.dispose()
+
+
+def test_search_filters_paging_and_atomic_bulk_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
+    path = tmp_path / "newsrs.sqlite3"
+    upgrade_database(path)
+    engine = create_sqlite_engine(path)
+    try:
+        with Session(engine) as session:
+            feed = Feed(title="Český zdroj", url="https://example.org/rss")
+            session.add(feed)
+            session.flush()
+            articles = [Article(feed_id=feed.id, identity_key=str(n) * 64, title=title)
+                        for n, title in enumerate(("ŽLUTÝ déšť", "Test 100%", "Test jiný"), 1)]
+            session.add_all(articles)
+            session.commit()
+            ids = [article.id for article in articles]
+        client = TestClient(app)
+        assert [item["id"] for item in client.get("/api/v1/articles", params={"q": "žlutý"}).json()] == [ids[0]]
+        assert [item["id"] for item in client.get("/api/v1/articles", params={"q": "100%"}).json()] == [ids[1]]
+        assert len(client.get("/api/v1/articles", params={"q": "český"}).json()) == 3
+        assert len(client.get("/api/v1/articles", params={"decision": "unreviewed"}).json()) == 3
+        assert len(client.get("/api/v1/articles", params={"limit": 1, "offset": 2}).json()) == 1
+        invalid = client.post("/api/v1/articles/decisions", json={"article_ids": [ids[0], "missing"], "decision": "selected"})
+        assert invalid.status_code == 404
+        assert client.get("/api/v1/articles?decision=selected").json() == []
+        result = client.post("/api/v1/articles/decisions", json={"article_ids": [ids[0], ids[1], ids[1]], "decision": "selected"})
+        assert result.json() == {"changed": 2}
+        assert len(client.get("/api/v1/articles?decision=selected").json()) == 2
+        assert len(client.get("/api/v1/articles?decision=unreviewed").json()) == 1
+        assert client.post("/api/v1/articles/decisions", json={"article_ids": ids[:2], "decision": "selected"}).json() == {"changed": 0}
+        with Session(engine) as session:
+            assert len(list(session.scalars(select(ArticleDecision)))) == 2
+    finally:
+        engine.dispose()

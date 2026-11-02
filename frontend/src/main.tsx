@@ -39,16 +39,31 @@ async function feedRequest(path: string, options?: RequestInit): Promise<Respons
   return response
 }
 
-function ArticleList({ version, selectedOnly = false }: { version: number; selectedOnly?: boolean }) {
+function ArticleList({ version, selectedOnly = false, feeds = [] }: { version: number; selectedOnly?: boolean; feeds?: Feed[] }) {
   const [articles, setArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [draft, setDraft] = useState('')
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('')
+  const [feedId, setFeedId] = useState('')
+  const [page, setPage] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const [checked, setChecked] = useState<string[]>([])
+  const pageSize = 25
 
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    feedRequest(selectedOnly ? '/api/v1/articles?decision=selected&limit=5' : '/api/v1/articles', { signal: controller.signal })
+    setArticles([])
+    setChecked([])
+    const params = new URLSearchParams(selectedOnly ? { decision: 'selected', limit: '5' } : { limit: String(pageSize + 1), offset: String(page * pageSize) })
+    if (!selectedOnly && filter) params.set('decision', filter)
+    if (!selectedOnly && feedId) params.set('feed_id', feedId)
+    if (!selectedOnly && query) params.set('q', query)
+    feedRequest(`/api/v1/articles?${params}`, { signal: controller.signal })
       .then(response => response.json())
       .then((result: unknown) => {
         if (!Array.isArray(result)) throw new Error('Odpověď serveru není platná.')
@@ -57,7 +72,7 @@ function ArticleList({ version, selectedOnly = false }: { version: number; selec
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [version, selectedOnly])
+  }, [version, selectedOnly, query, filter, feedId, page, revision])
 
   async function decide(article: Article, decision: Decision) {
     setBusy(true); setError('')
@@ -67,22 +82,46 @@ function ArticleList({ version, selectedOnly = false }: { version: number; selec
       })
       const changed: Article = await response.json()
       setArticles(current => current.map(item => item.id === changed.id ? changed : item))
+      if (filter) setRevision(current => current + 1)
     } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Výběr se nepodařilo uložit.') }
     finally { setBusy(false) }
   }
 
-  const visible = selectedOnly ? articles.filter(article => article.decision === 'selected').slice(0, 5) : articles
-  if (loading) return <p role="status">Načítání zpráv…</p>
-  if (error && articles.length === 0) return <p role="alert" className="error-message">{error}</p>
-  if (visible.length === 0) return <p>{selectedOnly ? 'Zatím jste nevybrali žádnou zprávu.' : 'Zatím nejsou načtené žádné zprávy. Přidejte zdroj a načtěte jej.'}</p>
-  return <>{error && <p role="alert" className="error-message">{error}</p>}<ul className="article-list">{visible.map(article => <li key={article.id}>
+  async function decideMany(decision: Decision) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const response = await feedRequest('/api/v1/articles/decisions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ article_ids: checked, decision }) })
+      const result: { changed: number } = await response.json()
+      setNotice(`Uloženo rozhodnutí u ${result.changed} ${result.changed === 1 ? 'zprávy' : 'zpráv'}.`)
+      setRevision(current => current + 1)
+    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Hromadné rozhodnutí se nepodařilo uložit.') }
+    finally { setBusy(false) }
+  }
+
+  const visible = selectedOnly ? articles.slice(0, 5) : articles.slice(0, pageSize)
+  const allChecked = visible.length > 0 && visible.every(article => checked.includes(article.id))
+  return <>
+    {!selectedOnly && <><form className="article-filters" onSubmit={event => { event.preventDefault(); setPage(0); setQuery(draft.trim()) }}>
+      <label>Hledat ve zprávách<input type="search" value={draft} maxLength={200} onChange={event => setDraft(event.target.value)} /></label>
+      <button className="subtle-button enabled-button" type="submit" disabled={busy}>Hledat</button>
+      <label>Stav<select value={filter} onChange={event => { setPage(0); setFilter(event.target.value) }}><option value="">Všechny</option><option value="unreviewed">Nerozhodnuté</option><option value="selected">Vybrané</option><option value="deferred">Odložené</option><option value="rejected">Zamítnuté</option></select></label>
+      <label>Zdroj<select value={feedId} onChange={event => { setPage(0); setFeedId(event.target.value) }}><option value="">Všechny zdroje</option>{feeds.map(feed => <option key={feed.id} value={feed.id}>{feed.title}</option>)}</select></label>
+    </form>
+    <div className="bulk-actions"><label><input type="checkbox" checked={allChecked} disabled={loading || busy || visible.length === 0} onChange={event => setChecked(event.target.checked ? visible.map(article => article.id) : [])} /> Označit vše na stránce</label><span>Označeno: {checked.length}</span>
+      {([['selected', 'Vybrat označené'], ['deferred', 'Odložit označené'], ['rejected', 'Zamítnout označené']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy || checked.length === 0} onClick={() => void decideMany(value)}>{label}</button>)}
+    </div></>}
+    {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}
+    {loading ? <p role="status">Načítání zpráv…</p> : visible.length === 0 ? !error && <p>{selectedOnly ? 'Zatím jste nevybrali žádnou zprávu.' : 'Žádné zprávy neodpovídají výběru.'}</p> : <ul className="article-list">{visible.map(article => <li key={article.id}>
+    {!selectedOnly && <label className="article-check"><input type="checkbox" checked={checked.includes(article.id)} disabled={busy} onChange={event => setChecked(current => event.target.checked ? [...current, article.id] : current.filter(id => id !== article.id))} /> <span>Označit pro hromadnou akci<span className="sr-only">: {article.title}</span></span></label>}
     <div className="article-meta"><span>{article.feed_title}</span>{article.published_at && <time dateTime={article.published_at}>{new Date(article.published_at).toLocaleString('cs-CZ')}</time>}</div>
     <h3>{article.url ? <a href={article.url} target="_blank" rel="noopener noreferrer">{article.title}</a> : article.title}</h3>
     {!selectedOnly && article.summary && <p>{article.summary}</p>}
     {!selectedOnly && <div className="feed-actions" aria-label={`Rozhodnutí pro zprávu ${article.title}`}>
       {([['selected', 'Vybrat'], ['deferred', 'Odložit'], ['rejected', 'Zamítnout']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy} aria-pressed={article.decision === value} onClick={() => void decide(article, value)}>{label}</button>)}
     </div>}
-  </li>)}</ul>{!selectedOnly && <p className="list-note">Zobrazeno nejvýše 100 nejnovějších zpráv.</p>}</>
+  </li>)}</ul>}
+    {!selectedOnly && <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={loading || busy || page === 0} onClick={() => setPage(current => current - 1)}>Předchozí</button><span>Strana {page + 1}</span><button className="subtle-button enabled-button" type="button" disabled={loading || busy || articles.length <= pageSize} onClick={() => setPage(current => current + 1)}>Další</button></div>}
+  </>
 }
 
 function SourcesPanel() {
@@ -181,7 +220,7 @@ function SourcesPanel() {
         </div>
       </section>
     </div>
-    <section className="panel articles-panel" aria-labelledby="articles-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="articles-title">Načtené zprávy</h2></div></div><div className="article-content"><ArticleList version={articleVersion} /></div></section>
+    <section className="panel articles-panel" aria-labelledby="articles-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="articles-title">Načtené zprávy</h2></div></div><div className="article-content"><ArticleList version={articleVersion} feeds={feeds} /></div></section>
     <p className="footer-note">Výběr se ukládá místně. Tvorba textů a hudby se připravuje.</p>
   </>
 }
