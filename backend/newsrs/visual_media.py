@@ -56,6 +56,7 @@ class SceneInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     name: str = Field(min_length=1, max_length=200)
     items: list[Item] = Field(default_factory=list, max_length=MAX_SCENE_ITEMS)
+    transition: Literal['cut', 'fade'] = 'cut'
     _name = field_validator('name')(clean_text)
 
 
@@ -288,21 +289,21 @@ def asset_content(asset_id: str, request: Request, session: Session = Depends(se
 
 def _scene(session: Session, scene_id: str):
     if not _canonical(scene_id): raise HTTPException(404, 'Scéna nebyla nalezena.')
-    head = session.execute(text('''SELECT s.id,s.created_at,s.updated_at,r.sequence,r.name FROM visual_scenes s
+    head = session.execute(text('''SELECT s.id,s.created_at,s.updated_at,r.sequence,r.name,r.transition FROM visual_scenes s
         JOIN visual_scene_revisions r ON r.scene_id=s.id AND r.sequence=s.current_revision WHERE s.id=:id'''), {'id': scene_id}).mappings().first()
     if head is None: raise HTTPException(404, 'Scéna nebyla nalezena.')
     items = session.execute(text('''SELECT i.asset_id,i.duration_seconds,i.fit,i.caption,a.title,a.media_type FROM visual_scene_items i
         JOIN visual_assets a ON a.id=i.asset_id WHERE i.scene_id=:id AND i.sequence=:sequence ORDER BY i.position'''), {'id': scene_id, 'sequence': head['sequence']}).mappings()
     return {'id': head['id'], 'revision': head['sequence'], 'name': head['name'], 'created_at': head['created_at'],
-            'updated_at': head['updated_at'], 'items': [dict(item) for item in items]}
+            'updated_at': head['updated_at'], 'transition': head['transition'], 'items': [dict(item) for item in items]}
 
 
 def _record_scene(session: Session, scene_id: str, version: int, data: SceneInput, now: str):
     for item in data.items:
         if session.execute(text('SELECT 1 FROM visual_assets WHERE id=:id'), {'id': item.asset_id}).first() is None:
             raise HTTPException(409, 'Některý soubor v návrhu již není dostupný.')
-    session.execute(text('INSERT INTO visual_scene_revisions (scene_id,sequence,name,created_at) VALUES (:id,:version,:name,:now)'),
-                    {'id': scene_id, 'version': version, 'name': data.name, 'now': now})
+    session.execute(text('INSERT INTO visual_scene_revisions (scene_id,sequence,name,transition,created_at) VALUES (:id,:version,:name,:transition,:now)'),
+                    {'id': scene_id, 'version': version, 'name': data.name, 'transition': data.transition, 'now': now})
     for position, item in enumerate(data.items):
         session.execute(text('''INSERT INTO visual_scene_items (scene_id,sequence,position,asset_id,duration_seconds,fit,caption)
             VALUES (:id,:version,:position,:asset,:duration,:fit,:caption)'''),

@@ -388,6 +388,7 @@ class VisualSceneRevision(Base):
     sequence: Mapped[int] = mapped_column(Integer, CheckConstraint('sequence > 0'), primary_key=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    transition: Mapped[str] = mapped_column(String(8), CheckConstraint("transition IN ('cut', 'fade')"), nullable=False, server_default=text("'cut'"))
 
 
 class VisualSceneItem(Base):

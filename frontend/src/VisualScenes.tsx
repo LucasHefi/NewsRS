@@ -1,35 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ImagePlus } from 'lucide-react'
 import { apiRequest } from './api'
+import { SceneSlideshow, type SceneItem as Item, type SceneTransition } from './SceneSlideshow'
 
 type Asset = { id: string; title: string; media_type: string; size_bytes: number; created_at: string }
-type Item = { asset_id: string; title: string; media_type: string; duration_seconds: number; fit: 'contain' | 'cover'; caption: string }
-type Scene = { id: string; revision: number; name: string; items: Item[]; created_at: string; updated_at: string }
+type Scene = { id: string; revision: number; name: string; transition: SceneTransition; items: Item[]; created_at: string; updated_at: string }
 type History = { sequence: number; name: string; created_at: string }
 const maxFile = 1024 ** 3
 const payloadItems = (items: Item[]) => items.map(({ asset_id, duration_seconds, fit, caption }) => ({ asset_id, duration_seconds, fit, caption }))
-
-function Slideshow({ items, onStop }: { items: Item[]; onStop: () => void }) {
-  const [index, setIndex] = useState(0)
-  const [failed, setFailed] = useState(false)
-  const item = items[index]
-  useEffect(() => {
-    if (!item) return
-    setFailed(false)
-    const timer = window.setTimeout(() => setIndex(current => (current + 1) % items.length), item.duration_seconds * 1000)
-    return () => window.clearTimeout(timer)
-  }, [index, item, items.length])
-  if (!item) return <p role="status">Scéna neobsahuje žádné médium.</p>
-  const url = `/api/v1/visual/assets/${encodeURIComponent(item.asset_id)}/content`
-  return <div><p role="status">Místní náhled · {index + 1} z {items.length}. Video je v náhledu ztlumené; scéna se nikam nevysílá.</p>
-    <div className="visual-preview" aria-label={`Náhled: ${item.title}`}>
-      {failed ? <div className="visual-fallback" role="status">Médium nelze načíst nebo jej prohlížeč nepodporuje.</div> : item.media_type.startsWith('image/')
-        ? <img src={url} alt={item.title} style={{ objectFit: item.fit }} onError={() => setFailed(true)} />
-        : <video key={url} src={url} muted autoPlay loop playsInline style={{ objectFit: item.fit }} onError={() => setFailed(true)} />}
-      {!failed && item.caption && <div className="visual-caption">{item.caption}</div>}
-    </div><button type="button" className="subtle-button enabled-button" onClick={onStop}>Ukončit náhled</button>
-  </div>
-}
 
 export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const [assets, setAssets] = useState<Asset[]>([])
@@ -42,7 +20,8 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [fileKey, setFileKey] = useState(0)
   const [name, setName] = useState('')
   const [items, setItems] = useState<Item[]>([])
-  const [baseline, setBaseline] = useState('{"name":"","items":[]}')
+  const [transition, setTransition] = useState<SceneTransition>('cut')
+  const [baseline, setBaseline] = useState('{"name":"","items":[],"transition":"cut"}')
   const [selected, setSelected] = useState<Scene | null>(null)
   const [history, setHistory] = useState<History[] | null>(null)
   const [preview, setPreview] = useState(false)
@@ -53,7 +32,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [message, setMessage] = useState('')
   const active = useRef(false)
   const requestNumber = useRef(0)
-  const fingerprint = useMemo(() => JSON.stringify({ name, items: payloadItems(items) }), [name, items])
+  const fingerprint = useMemo(() => JSON.stringify({ name, items: payloadItems(items), transition }), [name, items, transition])
   const dirty = fingerprint !== baseline || file !== null
   useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])
   useEffect(() => {
@@ -94,7 +73,8 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   function switchScene(scene: Scene | null) {
     if (dirty && !window.confirm('Máte neuložené změny scény nebo vybraný soubor. Chcete je zahodit?')) return
     const nextName = scene?.name ?? ''; const nextItems = scene?.items.map(item => ({ ...item })) ?? []
-    setSelected(scene); setName(nextName); setItems(nextItems); setBaseline(JSON.stringify({ name: nextName, items: payloadItems(nextItems) }))
+    const nextTransition = scene?.transition ?? 'cut'
+    setSelected(scene); setName(nextName); setItems(nextItems); setTransition(nextTransition); setBaseline(JSON.stringify({ name: nextName, items: payloadItems(nextItems), transition: nextTransition }))
     setFile(null); setTitle(''); setFileKey(current => current + 1); setPreview(false); setHistory(null); setError(''); setMessage('')
   }
   function editItem(index: number, patch: Partial<Item>) { setPreview(false); setItems(current => current.map((item, position) => position === index ? { ...item, ...patch } : item)); setMessage('') }
@@ -111,10 +91,10 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     if (active.current) return
     active.current = true; setBusy(true); setError(''); setMessage('')
     try {
-      const body = { name, items: payloadItems(items), ...(selected ? { expected_revision: selected.revision } : {}) }
+      const body = { name, items: payloadItems(items), transition, ...(selected ? { expected_revision: selected.revision } : {}) }
       const response = await apiRequest(selected ? `/api/v1/visual/scenes/${encodeURIComponent(selected.id)}` : '/api/v1/visual/scenes', { method: selected ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const saved = await response.json() as Scene
-      setSelected(saved); setName(saved.name); setItems(saved.items); setBaseline(JSON.stringify({ name: saved.name, items: payloadItems(saved.items) })); setHistory(null)
+      setSelected(saved); setName(saved.name); setItems(saved.items); setTransition(saved.transition); setBaseline(JSON.stringify({ name: saved.name, items: payloadItems(saved.items), transition: saved.transition })); setHistory(null)
       setMessage('Scéna je uložená v aplikaci. Do OBS se nic nezapsalo.')
       if (scenePage !== 0) setScenePage(0); else await load(assetPage, 0)
     } catch (err) { setError(err instanceof TypeError ? 'Spojení se přerušilo. Před opakováním obnovte seznam; uložení mohlo proběhnout.' : err instanceof Error ? err.message : 'Scénu nelze uložit.') }
@@ -129,7 +109,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   }
 
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ImagePlus size={20} aria-hidden /><h2>Obrázky, videa a návrhy scén</h2></div></div>
-    <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Automatické přidání do OBS, další vrstvy a přechody se připravují; použití výstupu v OBS dosud nebylo ověřeno. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
+    <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Automatické přidání do OBS a další vrstvy se připravují; použití výstupu v OBS dosud nebylo ověřeno. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
       <p>PNG, JPEG, WebP, MP4 a WebM do 1 GiB. Prohlížeč nemusí podporovat všechny kodeky; video se v náhledu přehrává bez zvuku. Při chybě souboru se zobrazí náhradní obrazovka.</p>
       {error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}{busy && <p role="status">Pracuji s médii…</p>}
     </div>
@@ -152,7 +132,8 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
         <label htmlFor={`visual-caption-${index}`}>Text přes médium (volitelně)</label><input id={`visual-caption-${index}`} maxLength={300} value={item.caption} disabled={busy} onChange={event => editItem(index, { caption: event.target.value })} />
         <div className="feed-actions"><button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)}>Posunout výše</button><button type="button" disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>Posunout níže</button><button type="button" disabled={busy} onClick={() => { setPreview(false); setItems(current => current.filter((_, position) => position !== index)) }}>Odebrat ze scény</button></div>
       </li>)}</ol>}
-      <p>Změny včetně odebrání se uloží jako nová verze scény; původní soubor zůstane v knihovně. Přechod je zatím jednoduchý střih.</p>
+      <label htmlFor="visual-transition">Přechod mezi médii</label><select id="visual-transition" value={transition} disabled={busy} onChange={event => { setTransition(event.target.value as SceneTransition); setPreview(false); setMessage('') }}><option value="cut">Střih</option><option value="fade">Postupné rozjasnění z tmavé (0,5 s)</option></select>
+      <p>Změny včetně odebrání se uloží jako nová verze scény; původní soubor zůstane v knihovně. Délka zobrazení zahrnuje přechod.</p>
       {selected && <div><h3>Obrazový výstup uložené scény</h3><p>Adresa zobrazuje poslední uloženou verzi bez ovládacích prvků. Neuložené změny neuvidíte; video je ztlumené. Výstup vyžaduje běžící místní aplikaci a není zatím ověřený v OBS.</p>
         <label className="visual-output-option"><input type="checkbox" checked={showCurrent} onChange={event => setShowCurrent(event.target.checked)} /> Zobrazit skladbu hlášenou přehrávačem NewsRS</label>
         <p>Údaj se může zobrazit nebo zmizet se zpožděním; nezahrnuje externí přehrávače.</p>
@@ -161,7 +142,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       </div>}
       <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy}>Uložit scénu</button><button type="button" className="subtle-button enabled-button" disabled={busy || !items.length || preview || items.some(item => !Number.isInteger(item.duration_seconds) || item.duration_seconds < 2 || item.duration_seconds > 600)} onClick={() => setPreview(true)}>Spustit místní náhled</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie scény</button>}</div>
       {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí.</p></div>}
-      {preview && <Slideshow items={items} onStop={() => setPreview(false)} />}
+      {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény"><SceneSlideshow items={items} transition={transition} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
     </form>
   </section>
 }

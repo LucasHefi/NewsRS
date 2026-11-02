@@ -77,6 +77,7 @@ def test_restore_0016_backup_keeps_visual_media_and_adds_empty_lease(player, tmp
     scene = player.post('/api/v1/visual/scenes', json={'name': 'Scéna', 'items': [{'asset_id': asset['id']}]}).json()
     with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
         db.execute('DROP TABLE playlist_playback_lease')
+        db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
         db.execute("UPDATE alembic_version SET version_num='0016_visual_media'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0016_visual_media')
@@ -94,6 +95,7 @@ def test_normal_upgrade_from_0016_keeps_existing_scenes(player, tmp_path):
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
         db.execute('DROP TABLE playlist_playback_lease')
+        db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
         db.execute("UPDATE alembic_version SET version_num='0016_visual_media'")
     upgrade_database(database)
     with sqlite3.connect(database) as db:
@@ -103,6 +105,7 @@ def test_normal_upgrade_from_0016_keeps_existing_scenes(player, tmp_path):
 
 def test_restore_0017_backup_adds_report_columns(player, tmp_path, monkeypatch):
     with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
         db.execute('ALTER TABLE playlist_playback_lease DROP COLUMN reported_at')
         db.execute('ALTER TABLE playlist_playback_lease DROP COLUMN reported_entry_id')
         db.execute("UPDATE alembic_version SET version_num='0017_playback_lease'")

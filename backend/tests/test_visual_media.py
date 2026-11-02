@@ -150,7 +150,7 @@ def test_concurrent_scene_updates_preserve_winner(visual_client):
 
 def test_backup_and_restore_include_visual_files_and_scene(visual_client, tmp_path, monkeypatch):
     client = visual_client; asset = upload(client).json()
-    scene = client.post('/api/v1/visual/scenes', json={'name': 'Záloha scény', 'items': [{'asset_id': asset['id']}]}).json()
+    scene = client.post('/api/v1/visual/scenes', json={'name': 'Záloha scény', 'transition': 'fade', 'items': [{'asset_id': asset['id']}]}).json()
     archive = tmp_path / 'visual.zip'; summary = backup_bundle.create_backup(tmp_path, archive)
     assert summary['visual_assets'] == 1
     with zipfile.ZipFile(archive) as zip_file:
@@ -158,7 +158,8 @@ def test_backup_and_restore_include_visual_files_and_scene(visual_client, tmp_pa
     restored = tmp_path / 'restored-visual'; outcome = backup_bundle.restore_backup(archive, restored)
     assert outcome['visual_assets'] == 1
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
-    assert client.get('/api/v1/visual/scenes').json()[0]['id'] == scene['id']
+    restored_scene = client.get('/api/v1/visual/scenes').json()[0]
+    assert restored_scene['id'] == scene['id'] and restored_scene['transition'] == 'fade'
     assert client.get(f"/api/v1/visual/assets/{asset['id']}/content").content == PNG
 
 
@@ -210,3 +211,40 @@ def test_0015_backup_is_upgraded_without_visual_files(visual_client, tmp_path, m
     with sqlite3.connect(destination / 'newsrs.sqlite3') as db:
         assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (latest,)
         assert db.execute('SELECT COUNT(*) FROM visual_assets').fetchone() == (0,)
+
+
+def test_transitions_are_versioned_and_validated(visual_client, tmp_path):
+    asset = upload(visual_client).json()
+    scene = visual_client.post('/api/v1/visual/scenes', json={'name': 'Scéna', 'items': [{'asset_id': asset['id']}]}).json()
+    assert scene['transition'] == 'cut'
+    body = {'name': 'Scéna', 'items': [{'asset_id': asset['id']}], 'transition': 'fade', 'expected_revision': 1}
+    updated = visual_client.put(f"/api/v1/visual/scenes/{scene['id']}", json=body)
+    assert updated.status_code == 200 and updated.json()['transition'] == 'fade'
+    assert visual_client.put(f"/api/v1/visual/scenes/{scene['id']}", json=body).status_code == 409
+    assert visual_client.post('/api/v1/visual/scenes', json={'name': 'X', 'transition': 'invalid'}).status_code == 422
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        assert db.execute('SELECT transition FROM visual_scene_revisions WHERE scene_id=? ORDER BY sequence', (scene['id'],)).fetchall() == [('cut',), ('fade',)]
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE visual_scene_revisions SET transition='fade' WHERE scene_id=? AND sequence=1", (scene['id'],))
+
+
+def test_previous_scene_database_and_backup_upgrade_to_cut(visual_client, tmp_path, monkeypatch):
+    asset = upload(visual_client).json()
+    scene = visual_client.post('/api/v1/visual/scenes', json={'name': 'Stará scéna', 'items': [{'asset_id': asset['id']}]}).json()
+    database = tmp_path / 'newsrs.sqlite3'
+    with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
+        db.execute("UPDATE alembic_version SET version_num='0018_playback_report'")
+    latest = backup_bundle.SCHEMA
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', '0018_playback_report')
+    archive = tmp_path / 'old18.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', latest)
+    upgrade_database(database)
+    assert visual_client.get(f"/api/v1/visual/scenes/{scene['id']}").json()['transition'] == 'cut'
+    restored = tmp_path / 'old18-restored'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    result = visual_client.get(f"/api/v1/visual/scenes/{scene['id']}")
+    assert result.status_code == 200 and result.json()['transition'] == 'cut'
+    assert result.json()['items'][0]['asset_id'] == asset['id']
