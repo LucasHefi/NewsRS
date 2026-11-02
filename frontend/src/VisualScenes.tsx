@@ -46,6 +46,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [selected, setSelected] = useState<Scene | null>(null)
   const [history, setHistory] = useState<History[] | null>(null)
   const [preview, setPreview] = useState(false)
+  const [showCurrent, setShowCurrent] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -153,8 +154,10 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       </li>)}</ol>}
       <p>Změny včetně odebrání se uloží jako nová verze scény; původní soubor zůstane v knihovně. Přechod je zatím jednoduchý střih.</p>
       {selected && <div><h3>Obrazový výstup uložené scény</h3><p>Adresa zobrazuje poslední uloženou verzi bez ovládacích prvků. Neuložené změny neuvidíte; video je ztlumené. Výstup vyžaduje běžící místní aplikaci a není zatím ověřený v OBS.</p>
-        <label htmlFor="visual-output-url">Místní adresa výstupu</label><input id="visual-output-url" readOnly value={`${window.location.origin}/?newsrs_visual_scene=${encodeURIComponent(selected.id)}`} onFocus={event => event.currentTarget.select()} />
-        <a href={`/?newsrs_visual_scene=${encodeURIComponent(selected.id)}`} target="_blank" rel="noopener noreferrer">Otevřít obrazový výstup</a>
+        <label className="visual-output-option"><input type="checkbox" checked={showCurrent} onChange={event => setShowCurrent(event.target.checked)} /> Zobrazit skladbu hlášenou přehrávačem NewsRS</label>
+        <p>Údaj se může zobrazit nebo zmizet se zpožděním; nezahrnuje externí přehrávače.</p>
+        <label htmlFor="visual-output-url">Místní adresa výstupu</label><input id="visual-output-url" readOnly value={`${window.location.origin}/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} onFocus={event => event.currentTarget.select()} />
+        <a href={`/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} target="_blank" rel="noopener noreferrer">Otevřít obrazový výstup</a>
       </div>}
       <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy}>Uložit scénu</button><button type="button" className="subtle-button enabled-button" disabled={busy || !items.length || preview || items.some(item => !Number.isInteger(item.duration_seconds) || item.duration_seconds < 2 || item.duration_seconds > 600)} onClick={() => setPreview(true)}>Spustit místní náhled</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie scény</button>}</div>
       {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí.</p></div>}

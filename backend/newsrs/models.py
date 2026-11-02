@@ -299,10 +299,14 @@ class PlaylistState(Base):
 class PlaylistPlaybackLease(Base):
     __tablename__ = 'playlist_playback_lease'
     __table_args__ = (CheckConstraint('id = 1'), CheckConstraint('length(token_hash) = 64'),
-                      CheckConstraint('expires_unix > 0'))
+                      CheckConstraint('expires_unix > 0'),
+                      CheckConstraint('reported_entry_id IS NULL OR length(reported_entry_id) = 36'),
+                      CheckConstraint('reported_at IS NULL OR reported_at > 0'))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     expires_unix: Mapped[float] = mapped_column(Float, nullable=False)
+    reported_entry_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reported_at: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class PlaylistEntry(Base):

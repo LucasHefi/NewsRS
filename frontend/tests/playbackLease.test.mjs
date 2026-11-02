@@ -64,3 +64,18 @@ test('unusable lease duration is released and rejected', async () => {
   await assert.rejects(h.lease.acquire(), /nelze ověřit/); await tick()
   assert.equal(h.calls[1][0], '/api/v1/playback/lease/release'); assert.equal(h.timers.length, 0)
 })
+
+test('a pause during an in-flight playback report sends the latest state next', async () => {
+  let finish
+  const h = harness([ok({ token, valid_for_seconds: 20 }), () => new Promise(resolve => { finish = resolve }), ok({ valid_for_seconds: 20 }), ok({ released: true })])
+  await h.lease.acquire()
+  const entry = '01234567-89ab-cdef-0123-456789abcdef'
+  h.lease.reportPlaying(entry)
+  assert.equal(JSON.parse(h.calls[1][1].body).entry_id, entry)
+  h.lease.reportPlaying(null)
+  assert.equal(h.calls.length, 2)
+  finish(ok({ valid_for_seconds: 20 })); await tick()
+  assert.equal(h.timers[0].ms, 0); h.run(); await tick()
+  assert.equal(JSON.parse(h.calls[2][1].body).entry_id, null)
+  h.lease.close()
+})

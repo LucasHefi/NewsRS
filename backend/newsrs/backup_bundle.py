@@ -25,9 +25,10 @@ from newsrs.db import default_database_path
 from newsrs.stream_schema import STATEMENTS as STREAM_SCHEMA
 from newsrs.visual_schema import STATEMENTS as VISUAL_SCHEMA
 from newsrs.playback_schema import STATEMENTS as PLAYBACK_SCHEMA
+from newsrs.playback_report_schema import STATEMENTS as PLAYBACK_REPORT_SCHEMA
 
-SCHEMA = '0017_playback_lease'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease'}
+SCHEMA = '0018_playback_report'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -171,7 +172,7 @@ def create_backup(data_dir: Path, destination: Path):
         db_snapshot = work / 'newsrs.sqlite3'
         try:
             backup_database(database, db_snapshot)
-            if SCHEMA == '0017_playback_lease':
+            if SCHEMA in {'0017_playback_lease', '0018_playback_report'}:
                 # Playback is a live, process-owned state and must never be
                 # resurrected when an archive is restored elsewhere.
                 with closing(sqlite3.connect(db_snapshot)) as db:
@@ -272,7 +273,7 @@ def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, e
 def _upgrade_restored_database(path: Path, source_schema: str):
     if source_schema == SCHEMA:
         return
-    if source_schema not in {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', '0016_visual_media'}:
+    if source_schema not in {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', '0016_visual_media', '0017_playback_lease'}:
         raise BackupError('Verze zálohy není podporovaná.')
     # Restore migrations run on an isolated, verified copy, with untrusted
     # schema disabled. The 0015 DDL is shared with the normal migration.
@@ -289,9 +290,11 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         if source_schema in {'0013_model_settings', '0014_lyric_providers'}:
             for statement in STREAM_SCHEMA:
                 db.execute(statement)
-        for statement in VISUAL_SCHEMA if source_schema != '0016_visual_media' else ():
+        for statement in VISUAL_SCHEMA if source_schema not in {'0016_visual_media', '0017_playback_lease'} else ():
             db.execute(statement)
-        for statement in PLAYBACK_SCHEMA:
+        for statement in PLAYBACK_SCHEMA if source_schema != '0017_playback_lease' else ():
+            db.execute(statement)
+        for statement in PLAYBACK_REPORT_SCHEMA:
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

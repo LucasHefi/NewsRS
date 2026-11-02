@@ -6,14 +6,18 @@ import secrets
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
+from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.models import ArticleRevision, LyricDocument, LyricRevision, PlaylistEntry
+from newsrs.tracks import _canonical, _latest_decision, _track
 
 router = APIRouter(prefix='/api/v1/playback/lease', tags=['playback'])
 TTL_SECONDS = 20
+REPORT_VALID_SECONDS = 9
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 
 
@@ -22,8 +26,19 @@ class LeaseRequest(BaseModel):
     token: str = Field(min_length=43, max_length=43)
 
 
+class PlaybackReport(LeaseRequest):
+    entry_id: str | None = None
+
+    @field_validator('entry_id')
+    @classmethod
+    def valid_entry(cls, value):
+        if value is not None and not _canonical(value):
+            raise ValueError('Neplatná položka playlistu.')
+        return value
+
+
 def _lease(session):
-    return session.execute(text('SELECT token_hash, expires_unix FROM playlist_playback_lease WHERE id=1')).mappings().first()
+    return session.execute(text('SELECT token_hash, expires_unix, reported_entry_id, reported_at FROM playlist_playback_lease WHERE id=1')).mappings().first()
 
 
 def _digest(value: str) -> str:
@@ -50,13 +65,15 @@ def acquire(response: Response, session: Session = Depends(session_for_request))
 
 
 @router.post('/heartbeat')
-def heartbeat(data: LeaseRequest, response: Response, session: Session = Depends(session_for_request)):
+def heartbeat(data: PlaybackReport, response: Response, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN IMMEDIATE'))
     row = _lease(session); now = time.time()
     if not _matches(row, data.token) or row['expires_unix'] <= now:
         raise HTTPException(409, 'Oprávnění k přehrávání vypršelo.', headers={'Cache-Control': 'no-store'})
-    session.execute(text('UPDATE playlist_playback_lease SET expires_unix=:expires WHERE id=1'), {'expires': now + TTL_SECONDS})
+    entry = session.get(PlaylistEntry, data.entry_id) if data.entry_id else None
+    session.execute(text('UPDATE playlist_playback_lease SET expires_unix=:expires, reported_entry_id=:entry, reported_at=:reported_at WHERE id=1'),
+                    {'expires': now + TTL_SECONDS, 'entry': entry.id if entry else None, 'reported_at': now if entry else None})
     session.commit()
     return {'valid_for_seconds': TTL_SECONDS}
 
@@ -71,3 +88,27 @@ def release(data: LeaseRequest, response: Response, session: Session = Depends(s
         session.execute(text('DELETE FROM playlist_playback_lease WHERE id=1'))
     session.commit()
     return {'released': matched}
+
+
+@router.get('/current')
+def current_report(response: Response, session: Session = Depends(session_for_request)):
+    """A recent player report, not independent proof that audio is audible."""
+    response.headers['Cache-Control'] = 'no-store'
+    session.execute(text('BEGIN'))
+    row = _lease(session); now = time.time()
+    if (not row or not row['reported_entry_id'] or row['reported_at'] is None or row['expires_unix'] <= now
+            or not 0 <= now - row['reported_at'] <= REPORT_VALID_SECONDS):
+        return {'reported': None}
+    entry = session.get(PlaylistEntry, row['reported_entry_id'])
+    if entry is None:
+        return {'reported': None}
+    artifact, job = _track(session, entry.artifact_id)
+    lyric = session.get(LyricRevision, job.lyric_revision_id)
+    document = session.get(LyricDocument, lyric.document_id)
+    article = session.get(ArticleRevision, document.article_revision_id)
+    decision = _latest_decision(session, artifact.id)
+    if (not decision or decision.decision != 'approved' or lyric.status != 'approved'
+            or _current(session, document.id).id != lyric.id or not _source_is_confirmed(session, article)):
+        return {'reported': None}
+    return {'reported': {'entry_id': entry.id, 'title': lyric.title,
+                         'source_title': document.source_title, 'reported_at': row['reported_at']}}

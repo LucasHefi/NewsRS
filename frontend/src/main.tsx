@@ -352,7 +352,7 @@ function App() {
     </aside>
 
     <main id="main" tabIndex={-1}>
-      <audio ref={player.audioRef} hidden preload="none" onEnded={player.ended} onTimeUpdate={player.updated} onLoadedMetadata={player.updated} onError={player.failed} />
+      <audio ref={player.audioRef} hidden preload="none" onEnded={player.ended} onPause={player.paused} onTimeUpdate={player.updated} onLoadedMetadata={player.updated} onError={player.failed} />
       {page === 'overview' ? <>
       <div className="page-heading"><div><p className="eyebrow">VAŠE ZPRÁVY V HUDBĚ</p><h1>Přehled</h1><p>Od vybrané zprávy až k živému vysílání.</p></div></div>
       <div className="dashboard">
@@ -386,5 +386,7 @@ function App() {
   </div>
 }
 
-const outputIds = new URLSearchParams(window.location.search).getAll('newsrs_visual_scene')
-createRoot(document.getElementById('root')!).render(outputIds.length ? <SceneOutput id={outputIds.length === 1 ? outputIds[0] : ''} /> : <App />)
+const outputParams = new URLSearchParams(window.location.search)
+const outputIds = outputParams.getAll('newsrs_visual_scene')
+const currentFlags = outputParams.getAll('now_playing')
+createRoot(document.getElementById('root')!).render(outputIds.length ? <SceneOutput id={outputIds.length === 1 ? outputIds[0] : ''} showCurrent={currentFlags.length === 1 && currentFlags[0] === '1'} /> : <App />)

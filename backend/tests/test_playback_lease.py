@@ -10,6 +10,8 @@ from newsrs import backup_bundle
 from newsrs.main import app
 from newsrs.migrate import upgrade_database
 from test_visual_media import PNG
+from test_job_queue import fixture_queue
+from test_playlist import make_track
 
 
 @pytest.fixture
@@ -97,3 +99,48 @@ def test_normal_upgrade_from_0016_keeps_existing_scenes(player, tmp_path):
     with sqlite3.connect(database) as db:
         assert db.execute('SELECT count(*) FROM playlist_playback_lease').fetchone() == (0,)
         assert db.execute('SELECT id FROM visual_scenes').fetchone() == (scene['id'],)
+
+
+def test_restore_0017_backup_adds_report_columns(player, tmp_path, monkeypatch):
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.execute('ALTER TABLE playlist_playback_lease DROP COLUMN reported_at')
+        db.execute('ALTER TABLE playlist_playback_lease DROP COLUMN reported_entry_id')
+        db.execute("UPDATE alembic_version SET version_num='0017_playback_lease'")
+    latest = backup_bundle.SCHEMA
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', '0017_playback_lease')
+    archive = tmp_path / 'legacy17.zip'; backup_bundle.create_backup(tmp_path, archive)
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', latest)
+    restored = tmp_path / 'restored17'; backup_bundle.restore_backup(archive, restored)
+    with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
+        columns = {row[1] for row in db.execute('PRAGMA table_info(playlist_playback_lease)')}
+        assert {'reported_entry_id', 'reported_at'}.issubset(columns)
+        assert db.execute('SELECT count(*) FROM playlist_playback_lease').fetchone() == (0,)
+
+
+def test_current_report_is_fresh_fenced_and_respects_approval(tmp_path, monkeypatch):
+    _db, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        track = make_track(tmp_path, queue, spec, 'reported')
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        playlist = client.post('/api/v1/playlist/entries', json={'artifact_id': track, 'expected_revision': 0}).json()
+        entry = playlist['entries'][0]['id']
+        clock = [1000.0]
+        monkeypatch.setattr('newsrs.playback_lease.time', SimpleNamespace(time=lambda: clock[0]))
+        token = client.post('/api/v1/playback/lease/acquire').json()['token']
+        assert client.get('/api/v1/playback/lease/current').json() == {'reported': None}
+        assert client.post('/api/v1/playback/lease/heartbeat', json={'token': 'b' * 43, 'entry_id': entry}).status_code == 409
+        assert client.post('/api/v1/playback/lease/heartbeat', json={'token': token, 'entry_id': entry}).status_code == 200
+        response = client.get('/api/v1/playback/lease/current')
+        assert response.headers['cache-control'] == 'no-store'
+        assert response.json()['reported'] == {'entry_id': entry, 'title': 'Píseň', 'source_title': 'Zdroj', 'reported_at': 1000.0}
+        assert token not in response.text
+        clock[0] += 10
+        assert client.get('/api/v1/playback/lease/current').json() == {'reported': None}
+        assert client.post('/api/v1/playback/lease/heartbeat', json={'token': token, 'entry_id': entry}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+        assert client.get('/api/v1/playback/lease/current').json() == {'reported': None}
+        assert client.post('/api/v1/playback/lease/heartbeat', json={'token': token, 'entry_id': None}).status_code == 200
+        assert client.post('/api/v1/playback/lease/heartbeat', json={'token': token, 'entry_id': '../../etc'}).status_code == 422
+        assert client.get('/api/v1/playback/lease/current').json() == {'reported': None}
+    finally:
+        engine.dispose()

@@ -12,7 +12,7 @@ export type PlaylistPlayer = {
   volume: number; setVolume: (value: number) => void
   repeat: boolean; setRepeat: (value: boolean) => void; skipInvalid: boolean; setSkipInvalid: (value: boolean) => void
   message: string; error: string; start: () => void; toggle: () => void; stop: () => void; next: () => void
-  ended: () => void; updated: () => void; failed: () => void
+  ended: () => void; updated: () => void; paused: () => void; failed: () => void
 }
 const LOCK_NAME = 'newsrs-playlist-playback-v1'
 
@@ -76,7 +76,9 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     audio.src = path
     try {
       await audio.play()
-      if (generation.current === token) setPhase('playing')
+      if (generation.current !== token) return 'cancelled' as const
+      if (audio.paused) { setPhase('paused'); setMessage('Přehrávání je pozastavené.'); return 'paused' as const }
+      setPhase('playing'); serverLease.current?.reportPlaying(entry.id)
       return 'playing' as const
     } catch (err) {
       if (generation.current !== token) return 'cancelled' as const
@@ -130,10 +132,11 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   function toggle() {
     const audio = audioRef.current
     if (!audio || !active.current) return
-    if (!audio.paused) { audio.pause(); setPhase('paused') }
+    if (!audio.paused) { serverLease.current?.reportPlaying(null); audio.pause(); setPhase('paused') }
     else {
       const token = generation.current
-      void audio.play().then(() => { if (generation.current === token) setPhase('playing') })
+      const entryId = active.current.id
+      void audio.play().then(() => { if (generation.current === token && !audio.paused && active.current?.id === entryId) { setPhase('playing'); serverLease.current?.reportPlaying(entryId) } })
         .catch(() => { if (generation.current === token) setError('Přehrávání se nepodařilo spustit.') })
     }
   }
@@ -142,6 +145,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     advancing.current = true
     const token = generation.current
     const previous = active.current.id
+    serverLease.current?.reportPlaying(null)
     audioRef.current?.pause(); setPhase('starting'); setError(''); setMessage('')
     try {
       const entries = await playlist()
@@ -157,6 +161,12 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     const audio = audioRef.current
     if (audio && active.current) { setTime(audio.currentTime); setDuration(Number.isFinite(audio.duration) ? audio.duration : null) }
   }
+  function paused() {
+    const audio = audioRef.current
+    if (audio?.paused && active.current && !advancing.current) {
+      serverLease.current?.reportPlaying(null); setPhase('paused')
+    }
+  }
   function failed() { if (active.current) finish('Zvukový soubor se nepodařilo načíst. Zkontrolujte skladbu a její zdroj.', true) }
   function setVolume(value: number) {
     const bounded = Math.max(0, Math.min(100, value))
@@ -165,7 +175,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   }
   function setRepeat(value: boolean) { rule.current.repeat = value; setRepeatState(value) }
   function setSkipInvalid(value: boolean) { rule.current.skipInvalid = value; setSkipInvalidState(value) }
-  return { audioRef, phase, current, time, duration, volume, setVolume, repeat, setRepeat, skipInvalid, setSkipInvalid, message, error, start, toggle, stop: () => finish('Přehrávání zastaveno.'), next: () => void advance(), ended: () => void advance(), updated, failed }
+  return { audioRef, phase, current, time, duration, volume, setVolume, repeat, setRepeat, skipInvalid, setSkipInvalid, message, error, start, toggle, stop: () => finish('Přehrávání zastaveno.'), next: () => void advance(), ended: () => void advance(), updated, paused, failed }
 }
 
 function formatTime(value: number) {

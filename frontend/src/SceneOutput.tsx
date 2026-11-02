@@ -47,8 +47,9 @@ function Slide({ scene }: { scene: Scene }) {
 }
 
 /** A presentation-only view; no editor or OBS control is loaded into this view. */
-export function SceneOutput({ id }: { id: string }) {
+export function SceneOutput({ id, showCurrent = false }: { id: string; showCurrent?: boolean }) {
   const [scene, setScene] = useState<Scene | null>(null)
+  const [currentTrack, setCurrentTrack] = useState<{ title: string; source: string } | null>(null)
   useEffect(() => {
     const originalTitle = document.title
     document.title = 'NewsRS — Obrazová scéna'
@@ -79,7 +80,38 @@ export function SceneOutput({ id }: { id: string }) {
     void refresh()
     return () => { stopped = true; active?.abort(); if (timer !== undefined) window.clearTimeout(timer) }
   }, [id])
+  useEffect(() => {
+    setCurrentTrack(null)
+    if (!showCurrent) return
+    let stopped = false
+    let timer: number | undefined
+    let active: AbortController | undefined
+    async function refresh() {
+      const controller = new AbortController(); active = controller
+      const timeout = window.setTimeout(() => controller.abort(), 3000)
+      try {
+        const response = await fetch('/api/v1/playback/lease/current', { cache: 'no-store', signal: controller.signal })
+        if (!response.ok) throw new Error('unavailable')
+        const value: unknown = await response.json()
+        if (!value || typeof value !== 'object' || !('reported' in value)) throw new Error('invalid')
+        const report = value.reported
+        if (report === null) { if (!stopped) setCurrentTrack(null) }
+        else if (report && typeof report === 'object' && 'title' in report && 'source_title' in report &&
+                 typeof report.title === 'string' && report.title.length > 0 && report.title.length <= 200 &&
+                 typeof report.source_title === 'string' && report.source_title.length <= 300) {
+          if (!stopped) setCurrentTrack({ title: report.title, source: report.source_title })
+        } else throw new Error('invalid')
+      } catch { if (!stopped) setCurrentTrack(null) }
+      finally {
+        window.clearTimeout(timeout)
+        if (!stopped) timer = window.setTimeout(refresh, 2000)
+      }
+    }
+    void refresh()
+    return () => { stopped = true; active?.abort(); if (timer !== undefined) window.clearTimeout(timer) }
+  }, [showCurrent])
   return <main className="scene-output" aria-label="Obrazová scéna">
     {scene ? <Slide key={`${scene.id}-${scene.revision}`} scene={scene} /> : <div className="scene-output-fallback" role="status">Obraz není k dispozici.</div>}
+    {scene && currentTrack && <div className="scene-output-current">{currentTrack.title}{currentTrack.source && ` · ${currentTrack.source}`}</div>}
   </main>
 }
