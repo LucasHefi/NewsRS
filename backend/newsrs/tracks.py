@@ -1,11 +1,13 @@
 """Verified WAV artifacts and explicit, versioned editorial decisions."""
 from hashlib import sha256
+from collections import OrderedDict
 import os
 from pathlib import Path
 import re
 import stat
 from uuid import UUID
 from typing import Literal
+from threading import Lock
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
@@ -19,6 +21,8 @@ from newsrs.lyrics import _current, _source_is_confirmed
 from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, TrackDecision
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
+_verified_files: OrderedDict[tuple, None] = OrderedDict()
+_verified_lock = Lock()
 
 
 class DecisionInput(BaseModel):
@@ -70,13 +74,21 @@ def _open_artifact(artifact: MusicArtifact) -> int:
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode) or before.st_size != artifact.size_bytes:
             raise HTTPException(status_code=409, detail="Zvukový soubor neodpovídá uloženému záznamu.")
-        digest = sha256()
-        while chunk := os.read(fd, 1024 * 1024):
-            digest.update(chunk)
-        after = os.fstat(fd)
-        if (digest.hexdigest() != artifact.sha256 or
-            (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
-            raise HTTPException(status_code=409, detail="Zvukový soubor se změnil nebo je poškozený.")
+        signature = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns, artifact.sha256)
+        with _verified_lock:
+            cached = signature in _verified_files
+            if cached: _verified_files.move_to_end(signature)
+        if not cached:
+            digest = sha256()
+            while chunk := os.read(fd, 1024 * 1024):
+                digest.update(chunk)
+            after = os.fstat(fd)
+            if (digest.hexdigest() != artifact.sha256 or signature[:5] !=
+                (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+                raise HTTPException(status_code=409, detail="Zvukový soubor se změnil nebo je poškozený.")
+            with _verified_lock:
+                _verified_files[signature] = None; _verified_files.move_to_end(signature)
+                while len(_verified_files) > 128: _verified_files.popitem(last=False)
         return fd
     except Exception:
         os.close(fd)
