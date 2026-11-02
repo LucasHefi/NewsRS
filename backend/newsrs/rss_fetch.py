@@ -1,7 +1,4 @@
-"""Bounded, public-network-only HTTP retrieval for future RSS ingestion.
-
-This module is not wired to an endpoint until parsing and persistence are ready.
-"""
+"""Bounded, public-network-only HTTP retrieval for RSS ingestion."""
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
@@ -10,11 +7,13 @@ import socket
 import ssl
 import threading
 import time
+import zlib
 from urllib.parse import quote, urljoin, urlsplit
 
 from newsrs.feeds import validate_feed_url
 
 MAX_BYTES = 2 * 1024 * 1024
+MAX_GZIP_MEMBERS = 128
 MAX_REDIRECTS = 3
 TOTAL_TIMEOUT = 15.0
 _dns_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="newsrs-dns")
@@ -93,6 +92,36 @@ def _safe_header(value: str | None, limit: int) -> str | None:
     return value
 
 
+def _decompress_gzip(data: bytes, deadline: float) -> bytes:
+    """Verify gzip members and bound both expansion and processing time."""
+    output = bytearray()
+    remaining = data
+    members = 0
+    try:
+        while remaining:
+            members += 1
+            if members > MAX_GZIP_MEMBERS:
+                raise FetchError("Komprimovaná odpověď obsahuje příliš mnoho částí.")
+            decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            while True:
+                if time.monotonic() >= deadline:
+                    raise FetchError("Načítání zdroje trvalo příliš dlouho.")
+                output.extend(decoder.decompress(remaining, MAX_BYTES + 1 - len(output)))
+                if len(output) > MAX_BYTES:
+                    raise FetchError("Rozbalená odpověď zdroje je příliš velká.")
+                if decoder.eof:
+                    remaining = decoder.unused_data
+                    break
+                remaining = decoder.unconsumed_tail
+                if not remaining:
+                    raise FetchError("Komprimovaná odpověď zdroje je neúplná.")
+    except zlib.error as exc:
+        raise FetchError("Komprimovaná odpověď zdroje není platná.") from exc
+    if not members:
+        raise FetchError("Komprimovaná odpověď zdroje je neúplná.")
+    return bytes(output)
+
+
 def fetch_feed(url: str, *, etag: str | None = None, last_modified: str | None = None,
                resolver=_resolve, connector=_connect) -> FeedResponse:
     deadline = time.monotonic() + TOTAL_TIMEOUT
@@ -120,7 +149,7 @@ def fetch_feed(url: str, *, etag: str | None = None, last_modified: str | None =
         if not addresses:
             raise FetchError("Překlad adresy nevrátil žádný použitelný výsledek.")
         headers = {"User-Agent": "NewsRS/0.x", "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.2",
-                   "Accept-Encoding": "identity", "Connection": "close"}
+                   "Accept-Encoding": "gzip, identity", "Connection": "close"}
         if origin == initial_origin:
             if clean := _safe_header(etag, 1024):
                 headers["If-None-Match"] = clean
@@ -166,9 +195,9 @@ def fetch_feed(url: str, *, etag: str | None = None, last_modified: str | None =
                                         _safe_header(response.getheader("Last-Modified"), 256), current)
                 if response.status != 200:
                     raise FetchError(f"Zdroj odpověděl stavem HTTP {response.status}.")
-                encoding = response.getheader("Content-Encoding")
-                if encoding and encoding.lower().strip() != "identity":
-                    raise FetchError("Komprimovaná odpověď zdroje není podporována.")
+                encoding = (response.getheader("Content-Encoding") or "identity").lower().strip()
+                if encoding not in {"identity", "gzip"}:
+                    raise FetchError("Kódování odpovědi zdroje není podporováno.")
                 declared = response.getheader("Content-Length")
                 if declared:
                     try:
@@ -188,7 +217,8 @@ def fetch_feed(url: str, *, etag: str | None = None, last_modified: str | None =
                     body.extend(chunk)
                     if len(body) > MAX_BYTES:
                         raise FetchError("Odpověď zdroje je příliš velká.")
-                return FeedResponse(200, bytes(body), _safe_header(response.getheader("ETag"), 1024),
+                decoded = _decompress_gzip(bytes(body), deadline) if encoding == "gzip" else bytes(body)
+                return FeedResponse(200, decoded, _safe_header(response.getheader("ETag"), 1024),
                                     _safe_header(response.getheader("Last-Modified"), 256), current)
             except FetchError:
                 raise

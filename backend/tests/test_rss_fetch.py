@@ -1,4 +1,6 @@
 import socket
+import gzip
+import random
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +20,7 @@ def feed_server():
             pass
 
         def do_GET(self):
-            seen.append((self.path, self.headers.get("If-None-Match")))
+            seen.append((self.path, self.headers.get("If-None-Match"), self.headers.get("Accept-Encoding")))
             if self.path == "/cross":
                 self.send_response(302)
                 self.send_header("Location", "http://other.example/good")
@@ -31,16 +33,43 @@ def feed_server():
                 return
             if self.path == "/slow":
                 time.sleep(0.7)
+            if self.path == "/gzip-article" and self.headers.get("If-None-Match") == '"test"':
+                self.send_response(304)
+                self.send_header("ETag", '"test"')
+                self.end_headers()
+                return
             body = b"<rss><channel><title>Test</title></channel></rss>"
+            if self.path == "/gzip-article":
+                body = gzip.compress(b"<rss><channel><item><guid>1</guid><title>Zprava</title></item></channel></rss>")
+            elif self.path == "/gzip":
+                body = gzip.compress(body)
+            elif self.path == "/gzip-multi":
+                body = gzip.compress(b"<rss>") + gzip.compress(b"<channel><title>Test</title></channel></rss>")
+            elif self.path == "/gzip-bomb":
+                body = gzip.compress(b"x" * (fetch_module.MAX_BYTES + 1))
+            elif self.path == "/gzip-limit":
+                body = gzip.compress(b"x" * fetch_module.MAX_BYTES)
+            elif self.path == "/gzip-truncated":
+                body = gzip.compress(body)[:-4]
+            elif self.path == "/gzip-crc":
+                body = gzip.compress(body)[:-8] + b"\x00" * 8
+            elif self.path == "/gzip-junk":
+                body = gzip.compress(body) + b"junk"
+            elif self.path == "/gzip-many":
+                body = gzip.compress(b"") * (fetch_module.MAX_GZIP_MEMBERS + 1)
+            elif self.path == "/gzip-wire-large":
+                body = gzip.compress(random.Random(13).randbytes(fetch_module.MAX_BYTES + 1))
             self.send_response(200)
             if self.path == "/large":
                 self.send_header("Content-Length", str(fetch_module.MAX_BYTES + 1))
             elif self.path == "/truncated":
                 self.send_header("Content-Length", str(len(body) + 10))
-            else:
+            elif self.path != "/gzip-wire-large":
                 self.send_header("Content-Length", str(len(body)))
-            if self.path == "/compressed":
+            if self.path.startswith("/gzip") or self.path == "/compressed":
                 self.send_header("Content-Encoding", "gzip")
+            elif self.path == "/unsupported":
+                self.send_header("Content-Encoding", "br")
             self.send_header("ETag", '"test"')
             self.end_headers()
             try:
@@ -78,9 +107,9 @@ def test_fetch_pins_validated_destination_and_strips_conditionals_on_cross_origi
     assert response.status == 200
     assert response.etag == '"test"'
     assert response.body.startswith(b"<rss>")
-    assert seen[-1] == ("/good", '"old"')
+    assert seen[-1] == ("/good", '"old"', "gzip, identity")
     fetch_feed("http://feed.example/cross", etag='"old"', resolver=resolver, connector=connector)
-    assert seen[-2:] == [("/cross", '"old"'), ("/good", None)]
+    assert seen[-2:] == [("/cross", '"old"', "gzip, identity"), ("/good", None, "gzip, identity")]
 
 
 def test_rejects_private_addresses_and_redirects_before_connection(feed_server):
@@ -97,6 +126,53 @@ def test_rejects_private_addresses_and_redirects_before_connection(feed_server):
 
 @pytest.mark.parametrize("endpoint", ["large", "compressed", "truncated"])
 def test_rejects_oversized_compressed_and_truncated_data(feed_server, endpoint):
+    _seen, resolver, connector = feed_server
+    with pytest.raises(FetchError):
+        fetch_feed(f"http://feed.example/{endpoint}", resolver=resolver, connector=connector)
+
+
+@pytest.mark.parametrize("endpoint", ["gzip", "gzip-multi"])
+def test_gzip_is_decoded_and_parsed(feed_server, endpoint):
+    from newsrs.rss_parse import parse_feed
+    _seen, resolver, connector = feed_server
+    result = fetch_feed(f"http://feed.example/{endpoint}", resolver=resolver, connector=connector)
+    assert result.body == b"<rss><channel><title>Test</title></channel></rss>"
+    assert parse_feed(result.body, result.final_url) == []
+    assert result.etag == '"test"'
+
+
+def test_gzip_allows_exact_uncompressed_limit(feed_server):
+    _seen, resolver, connector = feed_server
+    result = fetch_feed("http://feed.example/gzip-limit", resolver=resolver, connector=connector)
+    assert len(result.body) == fetch_module.MAX_BYTES
+
+
+def test_gzip_refresh_saves_article_and_reuses_validator(feed_server, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from newsrs.main import app
+    from newsrs.migrate import upgrade_database
+
+    seen, resolver, connector = feed_server
+    monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
+    upgrade_database(tmp_path / "newsrs.sqlite3")
+    monkeypatch.setattr("newsrs.refresh.fetch_feed", lambda url, **kw:
+                        fetch_feed(url, resolver=resolver, connector=connector, **kw))
+    with TestClient(app) as client:
+        feed = client.post("/api/v1/feeds", json={"title": "Zdroj", "url": "http://feed.example/gzip-article"}).json()
+        first = client.post(f"/api/v1/feeds/{feed['id']}/refresh")
+        assert first.status_code == 200
+        assert first.json()["added"] == 1
+        second = client.post(f"/api/v1/feeds/{feed['id']}/refresh")
+        assert second.status_code == 200
+        assert second.json()["unchanged"] is True
+        assert seen[-1] == ("/gzip-article", '"test"', "gzip, identity")
+        bad = client.post("/api/v1/feeds", json={"title": "Špatný zdroj", "url": "http://feed.example/gzip-bomb"}).json()
+        assert client.post(f"/api/v1/feeds/{bad['id']}/refresh").status_code == 502
+        assert next(item for item in client.get("/api/v1/feeds").json() if item['id'] == bad['id'])["last_fetched_at"] is None
+
+
+@pytest.mark.parametrize("endpoint", ["gzip-bomb", "gzip-wire-large", "gzip-truncated", "gzip-crc", "gzip-junk", "gzip-many", "unsupported"])
+def test_gzip_rejects_unsafe_or_invalid_data(feed_server, endpoint):
     _seen, resolver, connector = feed_server
     with pytest.raises(FetchError):
         fetch_feed(f"http://feed.example/{endpoint}", resolver=resolver, connector=connector)
