@@ -7,10 +7,11 @@ type Template = { id: string; name: string; enabled: boolean; current: { id: str
 type Generation = { id: string; status: 'running' | 'uncertain' | 'completed' | 'failed' | 'interrupted'; failure_code: string | null; document_id: string | null }
 const storageKey = 'newsrs-last-local-text-request'
 const failures: Record<string, string> = {
-  configuration: 'Zkontrolujte adresu, model a limity.', network: 'K místní službě se nelze připojit.',
-  timeout: 'Místní služba neodpověděla v časovém limitu. Její vlastní výpočet může pokračovat.',
-  authentication: 'Místní služba odmítla přístup.', rate_limit: 'Místní služba je momentálně vytížená.',
-  remote: 'Místní služba nevrátila úplný platný text.', source_changed: 'Zdrojová zpráva se změnila nebo již není vybraná; výsledek se neuložil.',
+  configuration: 'Zkontrolujte adresu, model a limity.', network: 'Ke službě se nelze připojit.',
+  timeout: 'Služba neodpověděla v časovém limitu. Její vlastní výpočet může pokračovat.',
+  authentication: 'Služba odmítla přístup. Zkontrolujte klíč a oprávnění.', rate_limit: 'Služba je momentálně vytížená.',
+  credential_missing: 'Nejprve uložte klíč poskytovatele v Nastavení.', credential_unavailable: 'Systémovou klíčenku nelze otevřít.',
+  remote: 'Služba nevrátila úplný platný text.', source_changed: 'Zdrojová zpráva se změnila nebo již není vybraná; výsledek se neuložil.',
   invalid_output: 'Vygenerovaný text je pro editor příliš dlouhý.',
   incomplete: 'Model nedokončil odpověď v nastaveném limitu. Zkuste vyšší limit nebo kratší zadání.',
   refused: 'Model odmítl odpovědět na toto zadání.',
@@ -25,6 +26,8 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
   const [templateId, setTemplateId] = useState('')
   const [title, setTitle] = useState('')
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:11434')
+  const [provider, setProvider] = useState<'local' | 'openai' | 'anthropic'>('local')
+  const [confirmExternal, setConfirmExternal] = useState(false)
   const [model, setModel] = useState('')
   const [style, setStyle] = useState('')
   const [limit, setLimit] = useState('1024')
@@ -48,11 +51,13 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
     if (!article || !template) return
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže bezpečně vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID()
-    inFlight.current = true; setBusy(true); setResult(null); setError(''); remember(key)
+    if (provider !== 'local' && !confirmExternal) return
+    inFlight.current = true; setBusy(true); setResult(null); setError(''); remember(key); setConfirmExternal(false)
     try {
-      const response = await apiRequest('/api/v1/lyric-generations', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const response = await apiRequest(provider === 'local' ? '/api/v1/lyric-generations' : '/api/v1/lyric-generations/cloud', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ request_key: key, article_id: article.id, article_revision_id: article.current_revision_id,
-          prompt_id: template.id, prompt_revision_id: template.current.id, title, endpoint, model, style,
+          prompt_id: template.id, prompt_revision_id: template.current.id, title, model, style,
+          ...(provider === 'local' ? { endpoint } : { provider, confirm_external: true }),
           output_limit: Number(limit), timeout_seconds: 120 }) })
       const data = await response.json() as Generation
       setResult(data)
@@ -73,18 +78,20 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
     finally { inFlight.current = false; setBusy(false) }
   }
 
-  return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Navrhnout text místním modelem</h2></div></div>
+  return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Navrhnout text pomocí AI</h2></div></div>
     <form className="feed-form" onSubmit={event => void generate(event)}>
-      <p>Experimentální funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p>
+      <label htmlFor="text-gen-provider">Poskytovatel</label><select id="text-gen-provider" value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setConfirmExternal(false) }}><option value="local">Místní služba</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select>
+      {provider === 'local' ? <p>Funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p> : <p>Experimentální propojení zatím nebylo ověřeno se skutečným účtem. Generování odešle službě {provider === 'openai' ? 'OpenAI' : 'Anthropic'} vybraný prompt, styl, titulek a souhrn zprávy a odkazy na zprávu a zdroj. Zpracování se řídí podmínkami poskytovatele a může být zpoplatněno. Klíč nastavíte v Nastavení.</p>}
       <label htmlFor="local-gen-article">Potvrzená zdrojová zpráva</label><select id="local-gen-article" required value={articleId} onChange={event => setArticleId(event.target.value)}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
       <label htmlFor="local-gen-prompt">Prompt</label><select id="local-gen-prompt" required value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
       <label htmlFor="local-gen-title">Název návrhu</label><input id="local-gen-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
-      <label htmlFor="local-gen-endpoint">Adresa místní služby</label><input id="local-gen-endpoint" required maxLength={128} value={endpoint} onChange={event => setEndpoint(event.target.value)} />
+      {provider === 'local' && <><label htmlFor="local-gen-endpoint">Adresa místní služby</label><input id="local-gen-endpoint" required maxLength={128} value={endpoint} onChange={event => setEndpoint(event.target.value)} /></>}
       <label htmlFor="local-gen-model">Název modelu ve službě</label><input id="local-gen-model" required maxLength={200} value={model} onChange={event => setModel(event.target.value)} />
       <label htmlFor="local-gen-style">Styl (volitelně)</label><input id="local-gen-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
-      <label htmlFor="local-gen-limit">Nejvýše výstupních tokenů</label><input id="local-gen-limit" type="number" required min={1} max={8192} step={1} value={limit} onChange={event => setLimit(event.target.value)} />
+      <label htmlFor="local-gen-limit">Nejvýše výstupních tokenů</label><input id="local-gen-limit" type="number" required min={provider === 'local' ? 1 : 16} max={8192} step={1} value={limit} onChange={event => setLimit(event.target.value)} />
       <p>Výsledek se uloží jako neschválený návrh. Model může doplnit neověřené údaje; před schválením text porovnejte se zdrojem.</p>
-      <button className="primary-button" type="submit" disabled={busy || !articleId || !templateId}>Vytvořit návrh místním modelem</button>
+      {provider !== 'local' && <p><label><input type="checkbox" required checked={confirmExternal} onChange={event => setConfirmExternal(event.target.checked)} /> Chci předat uvedené údaje vybranému poskytovateli pro tento návrh.</label></p>}
+      <button className="primary-button" type="submit" disabled={busy || !articleId || !templateId || (provider !== 'local' && !confirmExternal)}>Vytvořit návrh</button>
       {busy && <p role="status">Čekám na odpověď…</p>}
       {error && <p role="alert" className="error-message">{error}</p>}
       {result?.status === 'completed' && <p role="status">Návrh je uložený mezi texty písní.</p>}

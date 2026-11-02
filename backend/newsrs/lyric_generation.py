@@ -1,4 +1,4 @@
-"""Explicit local-only text generation with idempotency and source provenance."""
+"""Explicit text generation with idempotency and source provenance."""
 import asyncio
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -12,8 +12,9 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
+from newsrs.credential_store import CredentialError, CredentialStore
 from newsrs.llm_contract import (ProviderError, ProviderRequest, SourceContext, execute_provider, prepare_input)
-from newsrs.llm_providers import LocalOpenAICompatibleProvider, _local_endpoint
+from newsrs.llm_providers import AnthropicProvider, LocalOpenAICompatibleProvider, OpenAIProvider, _local_endpoint
 from newsrs.lyrics import _source_is_confirmed
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument, LyricGeneration,
                            LyricRevision, PromptRevision, PromptTemplate, utc_now)
@@ -22,7 +23,7 @@ from newsrs.prompts import clean_text, current_revision
 router = APIRouter(prefix="/api/v1/lyric-generations", tags=["lyric-generations"])
 
 
-class LocalGenerationInput(BaseModel):
+class GenerationInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     request_key: str = Field(min_length=36, max_length=36)
     article_id: str = Field(min_length=36, max_length=36)
@@ -30,7 +31,6 @@ class LocalGenerationInput(BaseModel):
     prompt_id: str = Field(min_length=36, max_length=36)
     prompt_revision_id: str = Field(min_length=36, max_length=36)
     title: str = Field(min_length=1, max_length=200)
-    endpoint: str = Field(min_length=1, max_length=128)
     model: str = Field(min_length=1, max_length=200)
     style: str = Field(default="", max_length=500)
     output_limit: int = Field(default=1024, ge=1, le=8192)
@@ -55,11 +55,28 @@ class LocalGenerationInput(BaseModel):
         return value.strip()
 
 
+class LocalGenerationInput(GenerationInput):
+    endpoint: str = Field(min_length=1, max_length=128)
+
+
+class CloudGenerationInput(GenerationInput):
+    provider: Literal["openai", "anthropic"]
+    confirm_external: bool
+    output_limit: int = Field(default=1024, ge=16, le=8192)
+
+    @field_validator("confirm_external")
+    @classmethod
+    def confirm_sending(cls, value):
+        if value is not True:
+            raise ValueError("Předání poskytovateli musí být potvrzeno.")
+        return value
+
+
 def make_provider(endpoint: str):
     return LocalOpenAICompatibleProvider(endpoint)
 
 
-def _hash(data: LocalGenerationInput) -> str:
+def _hash(data: GenerationInput) -> str:
     serialized = json.dumps(data.model_dump(exclude={"request_key"}), ensure_ascii=False,
                             sort_keys=True, separators=(",", ":"))
     return sha256(serialized.encode("utf-8")).hexdigest()
@@ -120,6 +137,17 @@ async def generate_local(data: LocalGenerationInput, session: Session = Depends(
         _local_endpoint(data.endpoint)
     except ProviderError:
         raise HTTPException(status_code=422, detail="Zadejte místní adresu 127.0.0.1 nebo [::1] bez přihlašovacích údajů.") from None
+    return await _generate(data, session, "local", data.endpoint)
+
+
+@router.post("/cloud", response_model=GenerationStatus)
+async def generate_cloud(data: CloudGenerationInput, session: Session = Depends(session_for_request)):
+    endpoint = {"openai": "https://api.openai.com/v1/responses",
+                "anthropic": "https://api.anthropic.com/v1/messages"}[data.provider]
+    return await _generate(data, session, data.provider, endpoint)
+
+
+async def _generate(data: GenerationInput, session: Session, provider_name: str, endpoint: str):
     fingerprint = _hash(data)
     session.execute(text("BEGIN IMMEDIATE"))
     existing = session.scalar(select(LyricGeneration).where(LyricGeneration.request_key == data.request_key))
@@ -144,7 +172,7 @@ async def generate_local(data: LocalGenerationInput, session: Session = Depends(
                                                                source.title, source.summary, source.url), data.style)
     generation = LyricGeneration(request_key=data.request_key, request_hash=fingerprint,
         article_revision_id=source.id, selection_decision_id=decision.id, prompt_revision_id=prompt.id,
-        prompt_name=template.name, status="running", model_requested=data.model, endpoint=data.endpoint,
+        prompt_name=template.name, status="running", provider=provider_name, model_requested=data.model, endpoint=endpoint,
         system_instruction=prepared.system_instruction, source_message=prepared.source_message,
         output_limit=data.output_limit, timeout_seconds=data.timeout_seconds)
     session.add(generation); session.flush()
@@ -155,7 +183,17 @@ async def generate_local(data: LocalGenerationInput, session: Session = Depends(
     request = ProviderRequest(model=data.model, input=prepared, max_output_tokens=data.output_limit,
                               timeout_seconds=data.timeout_seconds)
     try:
-        result = await execute_provider(make_provider(data.endpoint), request)
+        if provider_name == "local":
+            provider = make_provider(endpoint)
+        else:
+            try:
+                key = await asyncio.to_thread(lambda: CredentialStore.system().get(provider_name))
+            except CredentialError:
+                return _fail(session, generation_id, "credential_unavailable")
+            if not key:
+                return _fail(session, generation_id, "credential_missing")
+            provider = OpenAIProvider(key) if provider_name == "openai" else AnthropicProvider(key)
+        result = await execute_provider(provider, request)
     except ProviderError as exc:
         return _fail(session, generation_id, exc.category.value)
     except asyncio.CancelledError:
@@ -175,6 +213,8 @@ async def generate_local(data: LocalGenerationInput, session: Session = Depends(
     if not _source_is_confirmed(session, source):
         generation.status = "failed"; generation.failure_code = "source_changed"; generation.updated_at = utc_now()
         status = _status(generation); session.commit(); return status
+    # The database's historical `local_ai` value means AI-generated for legacy
+    # rows; the API derives the precise cloud/local origin from provider.
     document = LyricDocument(article_revision_id=generation.article_revision_id,
         selection_decision_id=generation.selection_decision_id, source_title=source_title,
         source_url=source_url, origin="local_ai")

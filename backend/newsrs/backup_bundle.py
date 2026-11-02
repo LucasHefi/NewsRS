@@ -23,7 +23,8 @@ import zipfile
 from newsrs.backup import backup_database
 from newsrs.db import default_database_path
 
-SCHEMA = '0013_model_settings'
+SCHEMA = '0014_lyric_providers'
+RESTORE_SCHEMAS = {'0013_model_settings', SCHEMA}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
 MAX_ASSET = 512 * 1024**2
@@ -44,7 +45,8 @@ def _uuid(value):
         return False
 
 
-def _db_info(path: Path):
+def _db_info(path: Path, expected_schema: str | None = None):
+    expected_schema = expected_schema or SCHEMA
     try:
         with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
             db.execute('PRAGMA trusted_schema=OFF')
@@ -54,7 +56,7 @@ def _db_info(path: Path):
                 raise BackupError('Kontrola integrity databáze neprošla.')
             if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
                 raise BackupError('Databáze obsahuje neplatné vazby.')
-            if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(SCHEMA,)]:
+            if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
             rows = db.execute('''SELECT a.id, a.size_bytes, a.sha256, j.status, j.result_id
                 FROM music_artifacts AS a LEFT JOIN generation_jobs AS j ON j.id=a.job_id ORDER BY a.id LIMIT ?''', (MAX_ASSETS + 1,)).fetchall()
@@ -186,7 +188,7 @@ def _validate_manifest(raw: bytes):
                 result[key] = value
             return result
         manifest = json.loads(raw, object_pairs_hook=unique_pairs)
-        if not isinstance(manifest, dict) or manifest.get('format') != 'newsrs-backup-v1' or manifest.get('schema') != SCHEMA:
+        if not isinstance(manifest, dict) or manifest.get('format') != 'newsrs-backup-v1' or manifest.get('schema') not in RESTORE_SCHEMAS:
             raise ValueError
         db = manifest['database']; artifacts = manifest['artifacts']
         if not isinstance(db, dict) or type(db.get('size')) is not int or not 0 < db['size'] <= MAX_DB:
@@ -215,6 +217,26 @@ def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, e
         out.flush(); os.fsync(out.fileno())
     if digest != expected_hash:
         raise BackupError('Kontrolní součet souboru v záloze nesouhlasí.')
+
+
+def _upgrade_restored_database(path: Path, source_schema: str):
+    if source_schema == SCHEMA:
+        return
+    if source_schema != '0013_model_settings':
+        raise BackupError('Verze zálohy není podporovaná.')
+    # Restore migrations run on an isolated, verified copy, with untrusted
+    # schema disabled. Keep this equivalent to migration 0014.
+    with closing(sqlite3.connect(path)) as db:
+        db.create_function('newsrs_casefold', 1, lambda value: value.casefold() if value else '', deterministic=True)
+        db.execute('PRAGMA trusted_schema=OFF')
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('BEGIN IMMEDIATE')
+        if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(source_schema,)]:
+            raise BackupError('Verze databáze neodpovídá soupisu zálohy.')
+        db.execute("ALTER TABLE lyric_generations ADD COLUMN provider VARCHAR(16) NOT NULL DEFAULT 'local' "
+                   "CONSTRAINT ck_lyric_generations_provider CHECK (provider IN ('local', 'openai', 'anthropic'))")
+        db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
+        db.commit()
 
 
 def _interrupt_restored_work(path: Path):
@@ -291,7 +313,7 @@ def restore_backup(archive_path: Path, destination: Path):
                     payload = Path(temporary) / 'restored'; payload.mkdir(mode=0o700)
                     database = payload / 'newsrs.sqlite3'
                     _read_archive_file(archive, 'newsrs.sqlite3', database, manifest['database']['size'], manifest['database']['sha256'])
-                    if _db_info(database) != sorted(manifest['artifacts'], key=lambda item: item['id']):
+                    if _db_info(database, manifest['schema']) != sorted(manifest['artifacts'], key=lambda item: item['id']):
                         raise BackupError('Soupis skladeb neodpovídá databázi.')
                     assets = payload / 'music-artifacts'; assets.mkdir(mode=0o700)
                     for item in manifest['artifacts']:
@@ -299,6 +321,7 @@ def restore_backup(archive_path: Path, destination: Path):
                         _read_archive_file(archive, 'music-artifacts/' + name, assets / name, item['size'], item['sha256'])
                     if _signature(before) != _signature(os.fstat(input_file.fileno())):
                         raise BackupError('Soubor zálohy se během obnovy změnil.')
+                    _upgrade_restored_database(database, manifest['schema'])
                     outcome = _interrupt_restored_work(database)
                     _db_info(database)
                     _fsync_directory(assets); _fsync_directory(payload)

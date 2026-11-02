@@ -1,4 +1,4 @@
-"""Bounded, single-attempt text adapters; not yet exposed by the application API."""
+"""Bounded, single-attempt text adapters with sanitized failures."""
 from dataclasses import dataclass, field
 import json
 from urllib.parse import urlsplit

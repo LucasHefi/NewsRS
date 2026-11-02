@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Archive } from 'lucide-react'
 import { apiRequest } from './api'
+import { ProviderCredentials } from './ProviderCredentials'
 
 type Backup = { id: string; size: number; modified: number }
 type BackupList = { backups: Backup[]; restores: { id: string; directory: string; modified: number }[]; status: { state: string; backup_id: string | null; error: string | null; running: boolean } }
@@ -56,7 +57,8 @@ export function SettingsPanel() {
     finally { active.current = false; setBusy(false) }
   }
   return <>
-    <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Vytvořte zálohu a ověřte její obnovu do oddělené složky.</p></div>
+    <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Spravujte přístup ke službám a zálohy dat.</p></div>
+    <ProviderCredentials />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div>
       <div className="article-content"><p>Záloha obsahuje databázi, texty a v ní zaznamenané skladby. Neobsahuje systémovou klíčenku, stažené modely, engine ani rozpracované soubory. Není šifrovaná a může obsahovat soukromý obsah; uložte ji na vhodné místo.</p>
         <p>Záloha se nejdříve uloží do místní datové složky aplikace. Odtud si ji můžete stáhnout jinam; aplikace je zatím automaticky nemaže. Obnovení vytvoří novou složku a nepřepíše běžící data.</p>

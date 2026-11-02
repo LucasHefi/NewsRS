@@ -64,6 +64,7 @@ class SourceView(BaseModel):
 
 
 class GenerationProvenance(BaseModel):
+    provider: Literal["local", "openai", "anthropic"]
     prompt_revision_id: str
     prompt_name: str
     prompt_sequence: int
@@ -76,7 +77,7 @@ class GenerationProvenance(BaseModel):
 
 class LyricView(BaseModel):
     id: str
-    origin: Literal["manual", "local_ai"]
+    origin: Literal["manual", "local_ai", "cloud_ai"]
     created_at: datetime
     source: SourceView
     current: LyricRevisionView
@@ -112,11 +113,12 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
     provenance = None
     if generation:
         prompt = session.get(PromptRevision, generation.prompt_revision_id)
-        provenance = GenerationProvenance(prompt_revision_id=prompt.id, prompt_name=generation.prompt_name,
+        provenance = GenerationProvenance(provider=generation.provider, prompt_revision_id=prompt.id, prompt_name=generation.prompt_name,
             prompt_sequence=prompt.sequence, model_requested=generation.model_requested,
             model_returned=generation.model_returned, created_at=generation.created_at,
             input_tokens=generation.input_tokens, output_tokens=generation.output_tokens)
-    return LyricView(id=document.id, origin=document.origin, created_at=document.created_at, generation=provenance,
+    origin = "cloud_ai" if generation and generation.provider != "local" else document.origin
+    return LyricView(id=document.id, origin=origin, created_at=document.created_at, generation=provenance,
         source=SourceView(article_id=source.article_id, article_revision_id=source.id,
             selection_decision_id=document.selection_decision_id,
             revision_sequence=source.sequence, title=source.title, summary=source.summary, url=source.url,

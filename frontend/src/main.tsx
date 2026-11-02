@@ -28,7 +28,7 @@ const navigation: { label: string; icon: Icon }[] = [
 
 const stages: { label: string; icon: Icon; description: string }[] = [
   { label: 'Zpráva', icon: Rss, description: 'Ruční výběr dostupný' },
-  { label: 'Text', icon: FileText, description: 'Ruční texty a místní AI' },
+  { label: 'Text', icon: FileText, description: 'Ruční texty a návrhy pomocí AI' },
   { label: 'Píseň', icon: Music2, description: 'Místní YuE2 a poslech návrhů' },
   { label: 'Playlist', icon: ListMusic, description: 'Ruční pořadí a přehrávání' },
   { label: 'Stream', icon: Radio, description: 'Zatím nedostupné' },

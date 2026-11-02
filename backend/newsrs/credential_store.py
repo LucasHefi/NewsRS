@@ -1,4 +1,4 @@
-"""Explicit OS-backed storage for AI credentials; no API or UI is wired yet.
+"""Explicit OS-backed storage for AI credentials.
 
 We select known system backends directly, never keyring autodiscovery or a
 plaintext fallback. Calls can trigger an OS unlock prompt and may block.

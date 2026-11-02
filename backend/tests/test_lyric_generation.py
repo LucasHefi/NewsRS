@@ -201,3 +201,87 @@ def test_local_generation_over_real_loopback_to_a_test_service(setup_generation)
     assert received[0][0] == "/v1/chat/completions" and received[0][1] is None
     assert "Testovaci zprava" in received[0][2]["messages"][1]["content"]
     assert client.get("/api/v1/lyrics").json()[0]["current"]["body"] == "Text z místní testovací služby"
+
+
+@pytest.mark.parametrize('provider_name,provider_class', [('openai', 'OpenAIProvider'), ('anthropic', 'AnthropicProvider')])
+def test_cloud_generation_requires_confirmation_saves_provenance_and_is_idempotent(setup_generation, monkeypatch, provider_name, provider_class):
+    client, original, database, *_ = setup_generation
+    secret = 'test-secret-do-not-persist-927'
+    calls = []
+    class MemoryStore:
+        def get(self, provider):
+            assert provider == provider_name
+            return secret
+    class FakeCloud:
+        def __init__(self, key):
+            assert key == secret
+        async def generate(self, request):
+            calls.append(request)
+            assert 'Testovaci zprava' in request.input.source_message
+            return ProviderResult('Ověřený testovací návrh', 'cloud-model', 12, 7)
+    monkeypatch.setattr('newsrs.lyric_generation.CredentialStore.system', lambda: MemoryStore())
+    monkeypatch.setattr('newsrs.lyric_generation.' + provider_class, FakeCloud)
+    payload = {key: value for key, value in original.items() if key != 'endpoint'}
+    payload.update(provider=provider_name, confirm_external=False)
+    assert client.post('/api/v1/lyric-generations/cloud', json=payload).status_code == 422
+    payload['confirm_external'] = True
+    assert client.post('/api/v1/lyric-generations/cloud', json={**payload, 'endpoint': 'https://attacker.invalid'}).status_code == 422
+    response = client.post('/api/v1/lyric-generations/cloud', json=payload)
+    assert response.status_code == 200 and response.json()['status'] == 'completed'
+    assert secret not in response.text
+    lyric = client.get('/api/v1/lyrics').json()[0]
+    assert lyric['origin'] == 'cloud_ai' and lyric['generation']['provider'] == provider_name
+    assert lyric['current']['body'] == 'Ověřený testovací návrh'
+    assert lyric['generation']['prompt_revision_id'] == payload['prompt_revision_id']
+    assert client.post('/api/v1/lyric-generations/cloud', json=payload).json()['document_id'] == lyric['id']
+    assert client.post('/api/v1/lyric-generations/cloud', json={**payload, 'model': 'different'}).status_code == 409
+    assert len(calls) == 1
+    with Session(create_sqlite_engine(database)) as session:
+        record = session.get(LyricGeneration, response.json()['id'])
+        assert record.provider == provider_name
+        assert secret not in repr(record.__dict__)
+        assert record.endpoint.startswith('https://api.openai.com/' if provider_name == 'openai' else 'https://api.anthropic.com/')
+    assert secret.encode() not in database.read_bytes()
+
+
+def test_cloud_missing_key_does_not_contact_provider_or_retry(setup_generation, monkeypatch):
+    client, original, *_ = setup_generation
+    class EmptyStore:
+        def get(self, provider): return None
+    monkeypatch.setattr('newsrs.lyric_generation.CredentialStore.system', lambda: EmptyStore())
+    monkeypatch.setattr('newsrs.lyric_generation.OpenAIProvider', lambda key: pytest.fail('network provider used'))
+    payload = {key: value for key, value in original.items() if key != 'endpoint'}
+    payload.update(provider='openai', confirm_external=True)
+    first = client.post('/api/v1/lyric-generations/cloud', json=payload).json()
+    assert first['status'] == 'failed' and first['failure_code'] == 'credential_missing'
+    assert client.post('/api/v1/lyric-generations/cloud', json=payload).json() == first
+    assert client.get('/api/v1/lyrics').json() == []
+
+
+def test_old_backup_restore_upgrades_generation_provenance(setup_generation, monkeypatch, tmp_path):
+    import sqlite3
+    from newsrs import backup_bundle
+    client, payload, database, *_ = setup_generation
+    class FakeLocal:
+        async def generate(self, request):
+            return ProviderResult('Starší místní text', 'model')
+    monkeypatch.setattr('newsrs.lyric_generation.make_provider', lambda endpoint: FakeLocal())
+    result = client.post('/api/v1/lyric-generations', json=payload).json()
+    assert result['status'] == 'completed'
+    with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE lyric_generations DROP COLUMN provider')
+        db.execute("UPDATE alembic_version SET version_num='0013_model_settings'")
+    archive = tmp_path / 'older.zip'
+    current_schema = backup_bundle.SCHEMA
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', '0013_model_settings')
+    backup_bundle.create_backup(tmp_path, archive)
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', current_schema)
+    restored = tmp_path / 'old-restored'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    lyric = client.get('/api/v1/lyrics').json()[0]
+    assert lyric['id'] == result['document_id']
+    assert lyric['origin'] == 'local_ai' and lyric['generation']['provider'] == 'local'
+    with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (current_schema,)
+        assert db.execute('PRAGMA foreign_key_check').fetchall() == []

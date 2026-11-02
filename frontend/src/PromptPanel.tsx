@@ -150,7 +150,7 @@ export function PromptPanel() {
   }
 
   return <>
-    <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám a připravujte pokyny pro budoucí generování.</p></div>
+    <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám, spravujte pokyny a vytvářejte návrhy.</p></div>
     <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} />
       <LocalTextGeneration articles={articles} templates={templates} onCreated={() => setLyricsVersion(value => value + 1)} />
     </div>
@@ -196,6 +196,6 @@ export function PromptPanel() {
         {transferPreview && <div className="prompt-preview"><h3>Kontrola před importem</h3><p>{transferPreview.count} promptů · {transferPreview.total_revisions} verzí</p><ul>{transferPreview.prompts.map((item, index) => <li key={index}><strong>{item.name}</strong> · {item.enabled ? 'Zapnutý' : 'Pozastavený'} · {item.revisions} verzí<pre>{item.current_instruction}</pre></li>)}</ul><button type="button" className="primary-button" disabled={busy || !transferPreview.count} onClick={() => void importPrompts()}>Importovat zkontrolované prompty</button></div>}
       </div>
     </section>
-    <p className="footer-note">Cloudoví poskytovatelé a nastavení jejich klíčů zatím nejsou dostupné.</p>
+    <p className="footer-note">Cloudové generování je experimentální a zatím nebylo ověřeno se skutečnými účty.</p>
   </>
 }

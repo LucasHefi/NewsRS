@@ -244,6 +244,7 @@ class LyricGeneration(Base):
     prompt_name: Mapped[str] = mapped_column(String(160), nullable=False)
     document_id: Mapped[str | None] = mapped_column(ForeignKey("lyric_documents.id", ondelete="RESTRICT"), unique=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider: Mapped[str] = mapped_column(String(16), CheckConstraint("provider IN ('local', 'openai', 'anthropic')", name="ck_lyric_generations_provider"), nullable=False, default="local", server_default="local")
     model_requested: Mapped[str] = mapped_column(String(200), nullable=False)
     model_returned: Mapped[str | None] = mapped_column(String(200))
     endpoint: Mapped[str] = mapped_column(String(128), nullable=False)
