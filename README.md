@@ -20,6 +20,7 @@ V prvním terminálu spusťte backend a ve druhém rozhraní:
 
 ```sh
 cd backend
+../.venv/bin/python -m newsrs.migrate
 ../.venv/bin/python -m uvicorn newsrs.main:app --host 127.0.0.1 --port 18765
 ```
 
@@ -28,6 +29,6 @@ cd frontend
 npm run dev
 ```
 
-Otevřete adresu vypsanou Vite, obvykle `http://127.0.0.1:5173/`. Pokud je port backendu obsazen, uvolněte jej nebo pro vývoj změňte port backendu i proxy ve `frontend/vite.config.ts`. Endpoint `/api/v1/health` potvrzuje pouze dostupnost tohoto backendu, nikoli stav OBS či dalších systémů. Vývojové servery používejte pouze lokálně; vzdálený přístup a autentizace zatím nejsou implementovány.
+Otevřete adresu vypsanou Vite, obvykle `http://127.0.0.1:5173/`. Migrace vytvoří počáteční SQLite databázi ve `~/.local/share/newsrs/`; umístění lze změnit proměnnou `NEWSRS_DATA_DIR` a migrace se spouští výslovně. Správa RSS zdrojů zatím k databázi připojena není. Pokud je port backendu obsazen, uvolněte jej nebo pro vývoj změňte port backendu i proxy ve `frontend/vite.config.ts`. Endpoint `/api/v1/health` potvrzuje pouze dostupnost tohoto backendu, nikoli stav OBS či dalších systémů. Vývojové servery používejte pouze lokálně; vzdálený přístup a autentizace zatím nejsou implementovány.
 
 Kontrola backendu: `cd backend && ../.venv/bin/python -m pytest -q`. Kontrola sestavení rozhraní: `npm --prefix frontend run build`. Lock soubory Pythonu byly sestaveny pro Linux a Python 3.14; podporu dalších platforem je nutné ověřit a případně vytvořit odpovídající lock.
