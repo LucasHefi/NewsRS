@@ -2,7 +2,7 @@
 
 Interní projekt aplikace, která převádí vybrané RSS zprávy do písní, playlistu a audiovizuálního streamu. Plán zahrnuje Linux (DEB a Flatpak), Windows, vzdálenou webovou správu, API a MCP.
 
-Projekt je ve vývoji. Místní vývojový základ obsahuje backend se stavovým endpointem a český Přehled podle schválené reference. RSS a ostatní části řetězce zatím nejsou implementovány a rozhraní je označuje jako nedostupné. Kanonické požadavky, roadmapa, rešerše a úkoly jsou v Obsidianu v `Projects/NEWSRS-NewsRS/Project.md`. Technické pokusy a jejich hranice jsou v [evidenci integrací](docs/spikes/2026-11-02-integrace.md).
+Projekt je ve vývoji. Místní základ obsahuje backend, počáteční databázi, český Přehled a ukládání, přejmenování, pozastavení a odstranění RSS zdrojů. Načítání článků a další části řetězce zatím nejsou implementovány a rozhraní je označuje jako nedostupné. Kanonické požadavky, roadmapa, rešerše a úkoly jsou v Obsidianu v `Projects/NEWSRS-NewsRS/Project.md`. Technické pokusy a jejich hranice jsou v [evidenci integrací](docs/spikes/2026-11-02-integrace.md).
 
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 
@@ -29,6 +29,6 @@ cd frontend
 npm run dev
 ```
 
-Otevřete adresu vypsanou Vite, obvykle `http://127.0.0.1:5173/`. Migrace vytvoří počáteční SQLite databázi ve `~/.local/share/newsrs/`; umístění lze změnit proměnnou `NEWSRS_DATA_DIR` a migrace se spouští výslovně. Správa RSS zdrojů zatím k databázi připojena není. Pokud je port backendu obsazen, uvolněte jej nebo pro vývoj změňte port backendu i proxy ve `frontend/vite.config.ts`. Endpoint `/api/v1/health` potvrzuje pouze dostupnost tohoto backendu, nikoli stav OBS či dalších systémů. Vývojové servery používejte pouze lokálně; vzdálený přístup a autentizace zatím nejsou implementovány.
+Otevřete adresu `http://127.0.0.1:5173/`. Migrace vytvoří počáteční SQLite databázi ve `~/.local/share/newsrs/` nebo podle `XDG_DATA_HOME`; umístění lze změnit proměnnou `NEWSRS_DATA_DIR` a migrace se spouští výslovně. Správa zdrojů údaje pouze ukládá, nepřipojuje se k adresám a nestahuje články. Pokud je port backendu obsazen, uvolněte jej nebo pro vývoj změňte port backendu i proxy ve `frontend/vite.config.ts`. Endpoint `/api/v1/health` potvrzuje pouze dostupnost tohoto backendu, nikoli stav OBS či dalších systémů. Vývojové servery používejte pouze lokálně; vzdálený přístup a autentizace zatím nejsou implementovány.
 
 Kontrola backendu: `cd backend && ../.venv/bin/python -m pytest -q`. Kontrola sestavení rozhraní: `npm --prefix frontend run build`. Lock soubory Pythonu byly sestaveny pro Linux a Python 3.14; podporu dalších platforem je nutné ověřit a případně vytvořit odpovídající lock.

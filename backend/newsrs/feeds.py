@@ -1,0 +1,138 @@
+"""Local feed configuration. Fetching remote content is not implemented yet."""
+from collections.abc import Generator
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from newsrs.db import create_sqlite_engine, default_database_path
+from newsrs.models import Feed
+
+router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
+
+
+def validate_feed_url(value: str) -> str:
+    value = value.strip()
+    if len(value) > 2048 or any(ord(ch) < 33 or ord(ch) == 127 for ch in value):
+        raise ValueError("Adresa zdroje obsahuje nepovolené znaky")
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("Zadejte úplnou adresu HTTP nebo HTTPS")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("Adresa nesmí obsahovat přihlašovací údaje")
+        # Accessing port detects malformed and out-of-range ports.
+        port = parsed.port
+        hostname = parsed.hostname.encode("idna").decode("ascii").lower()
+        if ":" in hostname:
+            hostname = f"[{hostname}]"
+        netloc = hostname + (f":{port}" if port is not None else "")
+        return urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", parsed.query, ""))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError(str(exc)) from exc
+
+
+class FeedCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=300)
+    url: str = Field(min_length=1, max_length=2048)
+
+    @field_validator("title")
+    @classmethod
+    def clean_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Zadejte název zdroje")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def clean_url(cls, value: str) -> str:
+        return validate_feed_url(value)
+
+
+class FeedUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    enabled: bool | None = None
+
+    @field_validator("title")
+    @classmethod
+    def clean_title(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Zadejte název zdroje")
+        return value
+
+
+class FeedView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    title: str
+    url: str
+    enabled: bool
+
+
+def session_for_request() -> Generator[Session, None, None]:
+    path: Path = default_database_path()
+    if not path.is_file():
+        raise HTTPException(status_code=503, detail="Databáze není připravena. Spusťte migrace.")
+    engine = create_sqlite_engine(path)
+    try:
+        with Session(engine) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+def get_feed(session: Session, feed_id: str) -> Feed:
+    feed = session.get(Feed, feed_id)
+    if feed is None:
+        raise HTTPException(status_code=404, detail="Zdroj nebyl nalezen")
+    return feed
+
+
+@router.get("", response_model=list[FeedView])
+def list_feeds(session: Session = Depends(session_for_request)):
+    return list(session.scalars(select(Feed).order_by(Feed.title, Feed.id)))
+
+
+@router.post("", response_model=FeedView, status_code=status.HTTP_201_CREATED)
+def add_feed(data: FeedCreate, session: Session = Depends(session_for_request)):
+    feed = Feed(title=data.title, url=data.url, enabled=True)
+    session.add(feed)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Zdroj s touto adresou již existuje") from exc
+    session.refresh(feed)
+    return feed
+
+
+@router.patch("/{feed_id}", response_model=FeedView)
+def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(session_for_request)):
+    feed = get_feed(session, feed_id)
+    if data.title is not None:
+        feed.title = data.title
+    if data.enabled is not None:
+        feed.enabled = data.enabled
+    session.commit()
+    session.refresh(feed)
+    return feed
+
+
+@router.delete("/{feed_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_feed(feed_id: str, session: Session = Depends(session_for_request)):
+    feed = get_feed(session, feed_id)
+    session.delete(feed)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Zdroj obsahuje zprávy a nelze jej smazat") from exc

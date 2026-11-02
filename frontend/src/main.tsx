@@ -1,10 +1,11 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, FileText, Headphones, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 type BackendState = 'loading' | 'connected' | 'unavailable'
+type Feed = { id: string; title: string; url: string; enabled: boolean }
 
 const navigation: { label: string; icon: Icon }[] = [
   { label: 'Přehled', icon: Home }, { label: 'Zprávy', icon: Newspaper },
@@ -26,9 +27,105 @@ function readTheme(): 'dark' | 'light' {
   try { return localStorage.getItem('newsrs-theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
 }
 
+async function feedRequest(path: string, options?: RequestInit): Promise<Response> {
+  const response = await fetch(path, options)
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null)
+    const detail = typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string' ? body.detail : 'Požadavek se nepodařilo dokončit.'
+    throw new Error(detail)
+  }
+  return response
+}
+
+function SourcesPanel() {
+  const [feeds, setFeeds] = useState<Feed[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [title, setTitle] = useState('')
+  const [url, setUrl] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+
+  async function refresh(signal?: AbortSignal) {
+    setLoading(true)
+    try {
+      const response = await feedRequest('/api/v1/feeds', { signal })
+      const result: unknown = await response.json()
+      if (!Array.isArray(result) || !result.every(item => typeof item === 'object' && item !== null && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.url === 'string' && typeof item.enabled === 'boolean')) throw new Error('Odpověď serveru není platná.')
+      setFeeds(result as Feed[])
+      setError('')
+    } catch (err) {
+      if (!signal?.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Backend není dostupný.')
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void refresh(controller.signal)
+    return () => controller.abort()
+  }, [])
+
+  async function mutate(path: string, options: RequestInit) {
+    setBusy(true)
+    setError('')
+    try {
+      await feedRequest(path, options)
+      await refresh()
+      return true
+    } catch (err) {
+      setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Backend není dostupný.')
+      return false
+    } finally { setBusy(false) }
+  }
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (await mutate('/api/v1/feeds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, url }) })) {
+      setTitle(''); setUrl('')
+    }
+  }
+
+  async function setFeed(feed: Feed, values: { title?: string; enabled?: boolean }) {
+    if (await mutate(`/api/v1/feeds/${encodeURIComponent(feed.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })) setEditing(null)
+  }
+
+  async function remove(feed: Feed) {
+    if (await mutate(`/api/v1/feeds/${encodeURIComponent(feed.id)}`, { method: 'DELETE' })) setConfirmDelete(null)
+  }
+
+  return <>
+    <div className="page-heading"><p className="eyebrow">SPRÁVA OBSAHU</p><h1>Zprávy</h1><p>Připravte si zdroje pro pozdější načítání zpráv.</p></div>
+    <div className="sources-grid">
+      <section className="panel" aria-labelledby="add-feed-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="add-feed-title">Přidat RSS nebo Atom zdroj</h2></div></div>
+        <form className="feed-form" onSubmit={add}>
+          <label htmlFor="feed-title">Název zdroje</label><input id="feed-title" value={title} onChange={event => setTitle(event.target.value)} required maxLength={300} placeholder="Například Zpravodajství" />
+          <label htmlFor="feed-url">Adresa zdroje</label><input id="feed-url" type="url" value={url} onChange={event => setUrl(event.target.value)} required maxLength={2048} placeholder="https://example.org/rss" />
+          <p>Zdroj se zatím pouze uloží. Stahování zpráv a ověření adresy při připojení připravujeme.</p>
+          <button className="primary-button" type="submit" disabled={busy || loading}>Přidat zdroj</button>
+        </form>
+      </section>
+      <section className="panel" aria-labelledby="feeds-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="feeds-title">Uložené zdroje</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void refresh()}>Obnovit seznam</button></div>
+        <div className="feed-list">
+          {error && <p role="alert" className="error-message">{error}</p>}
+          {loading ? <p role="status">Načítání zdrojů…</p> : !error && feeds.length === 0 ? <p>Žádné zdroje zatím nejsou uložené.</p> : null}
+          <ul>{!loading && !error && feeds.map(feed => <li key={feed.id}>
+            {editing === feed.id ? <form onSubmit={event => { event.preventDefault(); void setFeed(feed, { title: editTitle }) }} className="edit-feed"><label htmlFor={`edit-${feed.id}`}>Název zdroje</label><input id={`edit-${feed.id}`} value={editTitle} onChange={event => setEditTitle(event.target.value)} required maxLength={300} /><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit</button><button type="button" className="subtle-button enabled-button" onClick={() => setEditing(null)} disabled={busy}>Zrušit</button></div></form> : <><div className="feed-row-title"><strong>{feed.title}</strong><span className="tag">{feed.enabled ? 'Zapnutý' : 'Pozastavený'}</span></div><p className="feed-url">{feed.url}</p>{confirmDelete === feed.id ? <div className="delete-confirm" role="group" aria-label={`Potvrzení odstranění zdroje ${feed.title}`}><p>Opravdu odstranit tento zdroj? Zdroj s uloženými zprávami nelze smazat.</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(null)} ref={node => node?.focus()}>Zrušit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void remove(feed)}>Potvrdit odstranění</button></div></div> : <div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setEditing(feed.id); setEditTitle(feed.title) }} aria-label={`Upravit název zdroje ${feed.title}`}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void setFeed(feed, { enabled: !feed.enabled })} aria-label={`${feed.enabled ? 'Pozastavit' : 'Zapnout'} zdroj ${feed.title}`}>{feed.enabled ? 'Pozastavit' : 'Zapnout'}</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(feed.id)} aria-label={`Odstranit zdroj ${feed.title}`}>Odstranit</button></div>}</>}
+          </li>)}</ul>
+        </div>
+      </section>
+    </div>
+    <p className="footer-note">Načítání, seznam a výběr článků zatím nejsou dostupné.</p>
+  </>
+}
+
 function App() {
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
+  const [page, setPage] = useState<'overview' | 'sources'>('overview')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -73,26 +170,27 @@ function App() {
 
     <aside className="sidebar" aria-label="Hlavní navigace">
       <nav><ul>{navigation.map(({ label, icon: ItemIcon }, index) => <li key={label}>
-        {index === 0 ? <a className="nav-item active" href="#main" aria-current="page"><ItemIcon size={20} aria-hidden /><span>{label}</span></a> :
+        {index < 2 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : 'sources') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : 'sources') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : 'sources')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
           <button className="nav-item" type="button" disabled title="Připravujeme"><ItemIcon size={20} aria-hidden /><span>{label}</span><span className="sr-only"> – zatím nedostupné</span></button>}
       </li>)}</ul></nav>
       <div className="sidebar-note"><span className="eyebrow">VÝVOJOVÁ VERZE</span><p>Další funkce postupně doplňujeme.</p></div>
     </aside>
 
     <main id="main" tabIndex={-1}>
+      {page === 'overview' ? <>
       <div className="page-heading"><div><p className="eyebrow">VAŠE ZPRÁVY V HUDBĚ</p><h1>Přehled</h1><p>Od vybrané zprávy až k živému vysílání.</p></div></div>
       <div className="dashboard">
         <div className="primary-column">
           <section aria-labelledby="workflow-title">
             <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>Jednotlivé kroky zpřístupníme postupně.</p></div></div>
             <div className="workflow">{stages.map(({ label, icon: StageIcon, description }, index) => <div className="stage-wrap" key={label}>
-              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" disabled>Brzy k dispozici</button></div>
+              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index === 0 ? <button type="button" className="stage-action" onClick={() => setPage('sources')}>Spravovat zdroje</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
               {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
             </div>)}</div>
           </section>
           <div className="content-grid">
-            <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button" disabled>+ Přidat zdroj</button></div>
-              <div className="empty-state"><div className="empty-icon"><Newspaper size={25} aria-hidden /></div><h3>Zprávy se připravují</h3><p>Správu zdrojů a ruční výběr zpráv teprve doplníme.</p><span className="tag">Zatím nedostupné</span></div>
+            <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button enabled-button" onClick={() => setPage('sources')}>+ Přidat zdroj</button></div>
+              <div className="empty-state"><div className="empty-icon"><Newspaper size={25} aria-hidden /></div><h3>Zprávy se připravují</h3><p>Zdroje můžete uložit, načítání a výběr zpráv teprve doplníme.</p><span className="tag">Zatím nedostupné</span></div>
             </section>
             <section className="panel generation-panel" aria-labelledby="generation-title"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2 id="generation-title">Aktuální generování</h2></div></div>
               <div className="empty-state"><div className="empty-icon purple"><Sparkles size={25} aria-hidden /></div><h3>Generování se připravuje</h3><p>Stav úlohy, model a průběh se zde zobrazí po zprovoznění.</p><span className="tag">Zatím nedostupné</span></div>
@@ -107,6 +205,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><div className="player-empty"><div className="album-placeholder"><Headphones size={36} aria-hidden /></div><div><p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">Zatím nic nehraje</h2><p>Přehrávání a knihovna skladeb se připravují.</p><button className="subtle-button" type="button" disabled>Přehrát</button></div></div><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><p>Playlist zatím není dostupný.</p></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
+      </> : <SourcesPanel />}
     </main>
   </div>
 }

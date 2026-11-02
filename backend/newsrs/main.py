@@ -1,9 +1,25 @@
 """Local-only application entry point for the first development slice."""
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from newsrs.feeds import router as feeds_router
 
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
+app.include_router(feeds_router)
+
+
+@app.middleware("http")
+async def protect_browser_mutations(request, call_next):
+    # The development UI is local; do not allow a different website to mutate it.
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        allowed = {"http://127.0.0.1:5173", "http://localhost:5173",
+                   "http://127.0.0.1:18765", "http://localhost:18765"}
+        if origin is not None and origin not in allowed:
+            return JSONResponse(status_code=403, content={"detail": "Nepovolený původ požadavku"})
+    return await call_next(request)
 
 
 @app.get("/api/v1/health")
