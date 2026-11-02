@@ -5,6 +5,7 @@ import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
 import { PlaylistPanel } from './PlaylistPanel'
+import { StreamPanel } from './StreamPanel'
 import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
@@ -31,7 +32,7 @@ const stages: { label: string; icon: Icon; description: string }[] = [
   { label: 'Text', icon: FileText, description: 'Ruční texty a návrhy pomocí AI' },
   { label: 'Píseň', icon: Music2, description: 'Místní YuE2 a poslech návrhů' },
   { label: 'Playlist', icon: ListMusic, description: 'Ruční pořadí a přehrávání' },
-  { label: 'Stream', icon: Radio, description: 'Zatím nedostupné' },
+  { label: 'Stream', icon: Radio, description: 'Návrhy kvality · OBS zatím nedostupné' },
 ]
 
 function readTheme(): 'dark' | 'light' {
@@ -287,8 +288,13 @@ function SourcesPanel() {
 function App() {
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
-  const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'models' | 'settings'>('overview')
+  const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
+  const [streamDirty, setStreamDirty] = useState(false)
   const player = usePlaylistPlayback()
+  function navigate(next: typeof page) {
+    if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return
+    setPage(next)
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -333,7 +339,7 @@ function App() {
 
     <aside className="sidebar" aria-label="Hlavní navigace">
       <nav><ul>{navigation.map(({ label, icon: ItemIcon }, index) => <li key={label}>
-        {index < 5 || index === 6 || index === 8 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 6 ? 'models' : 'settings') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 6 ? 'models' : 'settings') ? 'page' : undefined} onClick={() => setPage(index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 6 ? 'models' : 'settings')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
+        {index < 7 || index === 8 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 5 ? 'stream' : index === 6 ? 'models' : 'settings') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 5 ? 'stream' : index === 6 ? 'models' : 'settings') ? 'page' : undefined} onClick={() => navigate(index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 5 ? 'stream' : index === 6 ? 'models' : 'settings')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
           <button className="nav-item" type="button" disabled title="Připravujeme"><ItemIcon size={20} aria-hidden /><span>{label}</span><span className="sr-only"> – zatím nedostupné</span></button>}
       </li>)}</ul></nav>
       <div className="sidebar-note"><span className="eyebrow">VÝVOJOVÁ VERZE</span><p>Další funkce postupně doplňujeme.</p></div>
@@ -348,16 +354,16 @@ function App() {
           <section aria-labelledby="workflow-title">
             <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>Jednotlivé kroky zpřístupníme postupně.</p></div></div>
             <div className="workflow">{stages.map(({ label, icon: StageIcon, description }, index) => <div className="stage-wrap" key={label}>
-              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p>{index < 4 ? <button type="button" className="stage-action" onClick={() => setPage(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : 'playlist')}>{index === 0 ? 'Spravovat zdroje' : index === 1 ? 'Spravovat texty' : index === 2 ? 'Spravovat hudbu' : 'Spravovat playlist'}</button> : <button type="button" disabled>Brzy k dispozici</button>}</div>
+              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" className="stage-action" onClick={() => navigate(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : index === 3 ? 'playlist' : 'stream')}>{index === 0 ? 'Spravovat zdroje' : index === 1 ? 'Spravovat texty' : index === 2 ? 'Spravovat hudbu' : index === 3 ? 'Spravovat playlist' : 'Navrhnout kvalitu'}</button></div>
               {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
             </div>)}</div>
           </section>
           <div className="content-grid">
-            <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button enabled-button" onClick={() => setPage('sources')}>+ Přidat zdroj</button></div>
+            <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button enabled-button" onClick={() => navigate('sources')}>+ Přidat zdroj</button></div>
               <div className="article-content"><ArticleList version={0} selectedOnly /></div>
             </section>
             <section className="panel generation-panel" aria-labelledby="generation-title"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2 id="generation-title">Aktuální generování</h2></div></div>
-              <OverviewGeneration open={() => setPage('music')} />
+              <OverviewGeneration open={() => navigate('music')} />
             </section>
           </div>
         </div>
@@ -366,10 +372,10 @@ function App() {
           <dl className="metrics">{['Platforma', 'Rozlišení', 'Snímková frekvence', 'Datový tok'].map(label => <div key={label}><dt>{label}</dt><dd>Nedostupné</dd></div>)}</dl>
           <div className="hardware"><div className="heading-icon"><Activity size={18} aria-hidden /><h3>Stav počítače</h3></div><p>Údaje o CPU, GPU a paměti budou dostupné po připojení monitorování.</p></div>
         </aside>
-        <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} open={() => setPage('playlist')} /></div></section>
+        <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
     </main>
   </div>
 }

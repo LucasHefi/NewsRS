@@ -333,3 +333,19 @@ class ModelLicenseAcknowledgment(Base):
     license_id: Mapped[str] = mapped_column(String(32), nullable=False)
     license_url: Mapped[str] = mapped_column(String(500), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class StreamProfile(Base):
+    __tablename__ = 'stream_profiles'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    current_revision: Mapped[int] = mapped_column(Integer, CheckConstraint('current_revision > 0'), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class StreamProfileRevision(Base):
+    __tablename__ = 'stream_profile_revisions'
+    profile_id: Mapped[str] = mapped_column(String(36), ForeignKey('stream_profiles.id', ondelete='RESTRICT'), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, CheckConstraint('sequence > 0'), primary_key=True)
+    config_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(String(32), nullable=False)

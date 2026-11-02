@@ -22,9 +22,10 @@ import zipfile
 
 from newsrs.backup import backup_database
 from newsrs.db import default_database_path
+from newsrs.stream_schema import STATEMENTS as STREAM_SCHEMA
 
-SCHEMA = '0014_lyric_providers'
-RESTORE_SCHEMAS = {'0013_model_settings', SCHEMA}
+SCHEMA = '0015_stream_profiles'
+RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', SCHEMA}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
 MAX_ASSET = 512 * 1024**2
@@ -222,10 +223,10 @@ def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, e
 def _upgrade_restored_database(path: Path, source_schema: str):
     if source_schema == SCHEMA:
         return
-    if source_schema != '0013_model_settings':
+    if source_schema not in {'0013_model_settings', '0014_lyric_providers'}:
         raise BackupError('Verze zálohy není podporovaná.')
     # Restore migrations run on an isolated, verified copy, with untrusted
-    # schema disabled. Keep this equivalent to migration 0014.
+    # schema disabled. The 0015 DDL is shared with the normal migration.
     with closing(sqlite3.connect(path)) as db:
         db.create_function('newsrs_casefold', 1, lambda value: value.casefold() if value else '', deterministic=True)
         db.execute('PRAGMA trusted_schema=OFF')
@@ -233,8 +234,11 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         db.execute('BEGIN IMMEDIATE')
         if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(source_schema,)]:
             raise BackupError('Verze databáze neodpovídá soupisu zálohy.')
-        db.execute("ALTER TABLE lyric_generations ADD COLUMN provider VARCHAR(16) NOT NULL DEFAULT 'local' "
-                   "CONSTRAINT ck_lyric_generations_provider CHECK (provider IN ('local', 'openai', 'anthropic'))")
+        if source_schema == '0013_model_settings':
+            db.execute("ALTER TABLE lyric_generations ADD COLUMN provider VARCHAR(16) NOT NULL DEFAULT 'local' "
+                       "CONSTRAINT ck_lyric_generations_provider CHECK (provider IN ('local', 'openai', 'anthropic'))")
+        for statement in STREAM_SCHEMA:
+            db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 

@@ -269,6 +269,8 @@ def test_old_backup_restore_upgrades_generation_provenance(setup_generation, mon
     result = client.post('/api/v1/lyric-generations', json=payload).json()
     assert result['status'] == 'completed'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE stream_profile_revisions')
+        db.execute('DROP TABLE stream_profiles')
         db.execute('ALTER TABLE lyric_generations DROP COLUMN provider')
         db.execute("UPDATE alembic_version SET version_num='0013_model_settings'")
     archive = tmp_path / 'older.zip'
