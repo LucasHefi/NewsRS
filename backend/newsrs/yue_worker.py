@@ -1,0 +1,199 @@
+"""Experimental Linux-only YuE2 subprocess runner, not wired to the app yet.
+
+Runs only operator-provided, checksum-pinned files in a fresh bubblewrap
+namespace. The output is private staging data, not a published library item.
+"""
+from dataclasses import dataclass
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import wave
+
+
+LIBRARIES = ("libggml.so.0", "libggml-base.so.0", "libggml-cpu.so.0", "libggml-vulkan.so.0")
+MAX_WAV_BYTES = 512 * 1024 * 1024
+
+
+class WorkerError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class YueRuntime:
+    engine_dir: Path
+    model: Path
+    vae: Path
+    # Hashes describe the exact local files; they do not prove origin or licence.
+    hashes: dict[str, str]
+    model_id: str = "yue2-3b-q8_0"
+
+
+@dataclass(frozen=True)
+class YueRequest:
+    lyrics: str
+    style: str
+    duration_seconds: int
+    seed: int = 42
+    steps: int = 8
+    max_sequence: int = 4096
+
+    def __post_init__(self):
+        if (not isinstance(self.lyrics, str) or not self.lyrics.strip() or len(self.lyrics) > 20000
+                or not isinstance(self.style, str) or len(self.style) > 500
+                or any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in self.lyrics + self.style)
+                or type(self.duration_seconds) is not int or not 5 <= self.duration_seconds <= 120
+                or type(self.seed) is not int or not 0 <= self.seed <= 2**31 - 1
+                or type(self.steps) is not int or not 1 <= self.steps <= 64
+                or type(self.max_sequence) is not int or not 1024 <= self.max_sequence <= 8192):
+            raise ValueError("Neplatné parametry hudební úlohy.")
+
+
+def _hash_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verified_files(runtime: YueRuntime) -> dict[str, Path]:
+    if sys.platform != "linux":
+        raise WorkerError("Izolovaný YuE2 worker je zatím dostupný pouze pro Linux.")
+    root = runtime.engine_dir.resolve(strict=True)
+    if not root.is_dir():
+        raise WorkerError("Složka enginu není dostupná.")
+    keys = ("yue-synth", *LIBRARIES, "model", "vae")
+    if set(runtime.hashes) != set(keys) or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value) for value in runtime.hashes.values()):
+        raise WorkerError("Chybí přesné kontrolní součty souborů enginu a modelu.")
+    files = {name: (root / name).resolve(strict=True) for name in ("yue-synth", *LIBRARIES)}
+    if any(not path.is_relative_to(root) for path in files.values()):
+        raise WorkerError("Soubor enginu je mimo jeho schválenou složku.")
+    files.update(model=runtime.model.resolve(strict=True), vae=runtime.vae.resolve(strict=True))
+    for name, path in files.items():
+        if not path.is_file() or _hash_file(path) != runtime.hashes[name]:
+            raise WorkerError("Kontrolní součet souboru enginu nebo modelu nesouhlasí.")
+    if not os.access(files["yue-synth"], os.X_OK):
+        raise WorkerError("Soubor enginu není spustitelný.")
+    return files
+
+
+def _write_request(work: Path, request: YueRequest) -> None:
+    data = {"style": request.style, "lyrics": request.lyrics, "cot": "off", "duration": request.duration_seconds,
+            "lm_seed": request.seed, "seed": request.seed, "steps": request.steps, "output_format": "wav16"}
+    path = work / "request.json"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        json.dump(data, out, ensure_ascii=False)
+
+
+def build_command(files: dict[str, Path], work: Path, request: YueRequest) -> list[str]:
+    command = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
+               "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64",
+               "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache", "--proc", "/proc", "--dev", "/dev",
+               "--dev-bind", "/dev/dri", "/dev/dri", "--dev-bind", "/dev/nvidia0", "/dev/nvidia0",
+               "--dev-bind", "/dev/nvidiactl", "/dev/nvidiactl", "--dev-bind", "/dev/nvidia-uvm", "/dev/nvidia-uvm",
+               "--dir", "/engine", "--dir", "/models", "--tmpfs", "/tmp"]
+    for name in ("yue-synth", *LIBRARIES):
+        command += ["--ro-bind", str(files[name]), f"/engine/{name}"]
+    command += ["--ro-bind", str(files["model"]), "/models/model.gguf", "--ro-bind", str(files["vae"]), "/models/vae.gguf",
+                "--bind", str(work), "/work", "--chdir", "/work", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
+                "--setenv", "LD_LIBRARY_PATH", "/engine", "--setenv", "XDG_CACHE_HOME", "/tmp/cache",
+                "/engine/yue-synth", "--model", "/models/model.gguf", "--vae", "/models/vae.gguf",
+                "--request", "/work/request.json", "--out", "/work/song.wav", "--max-seq", str(request.max_sequence),
+                "--device", "Vulkan0", "--duration", str(request.duration_seconds), "--lm-seed", str(request.seed),
+                "--seed", str(request.seed), "--steps", str(request.steps)]
+    return command
+
+
+class RunningYue:
+    def __init__(self, process: subprocess.Popen, log):
+        self.process = process
+        self._log = log
+
+    def wait(self, timeout_seconds: float = 600) -> int:
+        if not isinstance(timeout_seconds, (int, float)) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("Neplatný časový limit.")
+        try:
+            return self.process.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            self.stop()
+            raise WorkerError("Hudební proces překročil časový limit.") from None
+        finally:
+            if self.process.poll() is not None:
+                self._log.close()
+
+    def stop(self) -> None:
+        if self.process.poll() is None:
+            try:
+                os.killpg(self.process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                self.process.wait(timeout=5)
+        self._log.close()
+
+
+def start(runtime: YueRuntime, request: YueRequest, work_dir: Path) -> RunningYue:
+    return start_verified(verified_files(runtime), request, work_dir)
+
+
+def start_verified(files: dict[str, Path], request: YueRequest, work_dir: Path) -> RunningYue:
+    """Start files just validated by this process; internal supervisor use only."""
+    work = work_dir.resolve(strict=True)
+    if not work.is_dir() or any(work.iterdir()):
+        raise WorkerError("Pracovní složka musí být prázdná.")
+    if any(path.is_relative_to(work) for path in files.values()):
+        raise WorkerError("Složka výstupu nesmí obsahovat engine ani model.")
+    work.chmod(0o700)
+    _write_request(work, request)
+    log_fd = os.open(work / "worker.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    log = os.fdopen(log_fd, "wb")
+    try:
+        process = subprocess.Popen(build_command(files, work, request), stdin=subprocess.DEVNULL,
+                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    except Exception:
+        log.close()
+        raise
+    return RunningYue(process, log)
+
+
+def inspect_wav_fd(fd: int) -> dict[str, int]:
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or not 44 <= info.st_size <= MAX_WAV_BYTES:
+            raise WorkerError("Výstup není platný WAV v povolené velikosti.")
+        with os.fdopen(os.dup(fd), "rb") as stream, wave.open(stream, "rb") as audio:
+            channels, rate, width, frames = audio.getnchannels(), audio.getframerate(), audio.getsampwidth(), audio.getnframes()
+            if channels != 2 or rate != 48000 or width != 2 or frames <= 0 or audio.getcomptype() != "NONE":
+                raise WorkerError("Výstup WAV má nepodporovaný formát.")
+            expected_bytes = frames * channels * width
+            total = 0
+            while chunk := audio.readframes(65536):
+                total += len(chunk)
+            if total != expected_bytes:
+                raise WorkerError("Výstup WAV je neúplný.")
+        return {"channels": channels, "sample_rate": rate, "sample_width": width, "frames": frames, "bytes": info.st_size}
+    except (wave.Error, EOFError):
+        raise WorkerError("Výstup není platný WAV.") from None
+
+
+def inspect_wav(path: Path) -> dict[str, int]:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        return inspect_wav_fd(fd)
+    finally:
+        os.close(fd)

@@ -11,7 +11,7 @@ import json
 import math
 import re
 from typing import Callable
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.lyrics import _current, _source_is_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, GenerationJobEvent,
-                           LyricDocument, LyricRevision, utc_now)
+                           LyricDocument, LyricRevision, MusicArtifact, utc_now)
 
 
 class JobConflict(Exception):
@@ -42,6 +42,8 @@ class JobSpec:
     duration_seconds: int
     seed: int
     max_attempts: int = 1
+    style: str = ""
+    steps: int = 8
 
     def __post_init__(self):
         if (not isinstance(self.lyric_revision_id, str) or not 1 <= len(self.lyric_revision_id) <= 36
@@ -49,12 +51,20 @@ class JobSpec:
                 or not isinstance(self.model, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", self.model)
                 or type(self.duration_seconds) is not int or not 1 <= self.duration_seconds <= 600
                 or type(self.seed) is not int or not 0 <= self.seed <= 2**31 - 1
-                or type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 10):
+                or type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 10
+                or not isinstance(self.style, str) or len(self.style) > 500
+                or any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in self.style)
+                or type(self.steps) is not int or not 1 <= self.steps <= 64
+                or (self.engine == "yue2" and not 5 <= self.duration_seconds <= 120)):
             raise ValueError("Neplatné parametry úlohy.")
 
     def fingerprint(self) -> str:
         values = {"lyric_revision_id": self.lyric_revision_id, "engine": self.engine, "model": self.model,
                   "duration_seconds": self.duration_seconds, "seed": self.seed, "max_attempts": self.max_attempts}
+        # Preserve the fingerprint of requests written before these optional
+        # parameters existed, so migration does not break idempotency.
+        if self.style or self.steps != 8:
+            values.update(style=self.style, steps=self.steps)
         return sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -64,6 +74,8 @@ class JobSnapshot:
     lyric_revision_id: str
     engine: str
     model: str
+    style: str
+    steps: int
     duration_seconds: int
     seed: int
     status: str
@@ -135,6 +147,7 @@ class JobQueue:
             now = self.clock()
             job = GenerationJob(idempotency_key=key, request_hash=fingerprint,
                 lyric_revision_id=lyric.id, engine=spec.engine, model=spec.model,
+                style=spec.style, steps=spec.steps,
                 duration_seconds=spec.duration_seconds, seed=spec.seed, status="queued", attempt=0,
                 max_attempts=spec.max_attempts, created_at=now, updated_at=now)
             session.add(job); session.flush(); _event(session, job, "queued", now)
@@ -145,15 +158,19 @@ class JobQueue:
         with Session(self.engine) as session:
             return _snapshot(_load(session, job_id))
 
-    def claim(self, lease_seconds: int = 30) -> Lease | None:
+    def claim(self, lease_seconds: int = 30, *, engine: str | None = None, model: str | None = None) -> Lease | None:
         if type(lease_seconds) is not int or not 5 <= lease_seconds <= 300:
             raise ValueError("Neplatná délka pověření.")
         with Session(self.engine) as session:
             session.execute(text("BEGIN IMMEDIATE"))
             now = self.clock()
             while True:
-                job = session.scalar(select(GenerationJob).where(GenerationJob.status == "queued")
-                                     .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+                query = select(GenerationJob).where(GenerationJob.status == "queued")
+                if engine is not None:
+                    query = query.where(GenerationJob.engine == engine)
+                if model is not None:
+                    query = query.where(GenerationJob.model == model)
+                job = session.scalar(query.order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
                 if job is None:
                     session.commit(); return None
                 if _lyric_currently_approved(session, session.get(LyricRevision, job.lyric_revision_id)):
@@ -180,6 +197,14 @@ class JobQueue:
             cancelled = job.status == "cancel_requested"
             session.commit(); return cancelled
 
+    def lyric_for_worker(self, job_id: str, token: str) -> str:
+        with Session(self.engine) as session:
+            session.execute(text("BEGIN")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
+            lyric = session.get(LyricRevision, job.lyric_revision_id)
+            if job.status != "running" or not _lyric_currently_approved(session, lyric):
+                raise JobConflict("Text nebo jeho zdroj již není aktuálně schválený.")
+            return lyric.body
+
     def cancel(self, job_id: str) -> JobSnapshot:
         with Session(self.engine) as session:
             session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock()
@@ -201,12 +226,14 @@ class JobQueue:
             job.status = "cancelled"; job.lease_token = None; job.lease_until = None; job.updated_at = now
             _event(session, job, "cancelled", now); result = _snapshot(job); session.commit(); return result
 
-    def finish(self, job_id: str, token: str, result_id: str) -> JobSnapshot:
-        try:
-            if not isinstance(result_id, str) or str(UUID(result_id)) != result_id:
-                raise ValueError
-        except (ValueError, AttributeError):
-            raise ValueError("Neplatný identifikátor výsledku.") from None
+    def finish_artifact(self, job_id: str, token: str, digest: str, metadata: dict[str, int]) -> JobSnapshot:
+        fields = {"bytes", "frames", "sample_rate", "channels", "sample_width"}
+        if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                or not isinstance(metadata, dict) or set(metadata) != fields
+                or any(type(value) is not int for value in metadata.values())
+                or metadata["bytes"] <= 0 or metadata["frames"] <= 0
+                or (metadata["sample_rate"], metadata["channels"], metadata["sample_width"]) != (48000, 2, 2)):
+            raise ValueError("Neplatná metadata výsledku.")
         with Session(self.engine) as session:
             session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
             if job.status != "running":
@@ -216,12 +243,15 @@ class JobQueue:
                 job.failure_code = "source_changed"; job.updated_at = now
                 _event(session, job, "source_changed", now); session.commit()
                 raise JobConflict("Text nebo jeho zdroj se během generování změnil.")
+            session.add(MusicArtifact(id=job.id, job_id=job.id, sha256=digest, size_bytes=metadata["bytes"],
+                                      frames=metadata["frames"], sample_rate=metadata["sample_rate"],
+                                      channels=metadata["channels"], sample_width=metadata["sample_width"], created_at=now))
             job.status = "succeeded"; job.lease_token = None; job.lease_until = None
-            job.result_id = result_id; job.progress = 1.0; job.updated_at = now
+            job.result_id = job.id; job.progress = 1.0; job.updated_at = now
             _event(session, job, "succeeded", now); result = _snapshot(job); session.commit(); return result
 
     def fail(self, job_id: str, token: str, code: str) -> JobSnapshot:
-        if code not in {"worker_error", "model_error", "invalid_output"}:
+        if code not in {"worker_error", "model_error", "invalid_output", "source_changed", "low_memory"}:
             raise ValueError("Neplatná kategorie chyby.")
         with Session(self.engine) as session:
             session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)

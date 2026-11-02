@@ -1,0 +1,137 @@
+from hashlib import sha256
+import os
+from pathlib import Path
+import selectors
+import signal
+import subprocess
+import sys
+import time
+from uuid import uuid4
+import wave
+
+import pytest
+
+from newsrs.yue_worker import (LIBRARIES, WorkerError, YueRequest, YueRuntime,
+                               build_command, inspect_wav, start, verified_files)
+
+
+def runtime_fixture(tmp_path):
+    engine = tmp_path / "engine"; engine.mkdir()
+    hashes = {}
+    for name in ("yue-synth", *LIBRARIES):
+        file = engine / name; file.write_bytes(f"test:{name}".encode()); file.chmod(0o700)
+        hashes[name] = sha256(file.read_bytes()).hexdigest()
+    model = tmp_path / "model.gguf"; model.write_bytes(b"model")
+    vae = tmp_path / "vae.gguf"; vae.write_bytes(b"vae")
+    hashes["model"] = sha256(b"model").hexdigest(); hashes["vae"] = sha256(b"vae").hexdigest()
+    return YueRuntime(engine, model, vae, hashes)
+
+
+def test_pin_checks_and_sandbox_command_do_not_embed_lyrics(tmp_path):
+    runtime = runtime_fixture(tmp_path)
+    request = YueRequest("Soukromý text", "jemný pop", 10)
+    files = verified_files(runtime)
+    command = build_command(files, tmp_path, request)
+    assert "--unshare-all" in command and "--die-with-parent" in command and "--clearenv" in command
+    assert "Soukromý text" not in repr(command) and "jemný pop" not in repr(command)
+    assert "/work/request.json" in command and "/work/song.wav" in command
+    runtime.model.write_bytes(b"changed")
+    with pytest.raises(WorkerError):
+        verified_files(runtime)
+
+
+def test_engine_symlink_cannot_escape_approved_directory(tmp_path):
+    runtime = runtime_fixture(tmp_path)
+    path = runtime.engine_dir / LIBRARIES[0]
+    path.unlink(); path.symlink_to(runtime.model)
+    with pytest.raises(WorkerError):
+        verified_files(runtime)
+
+
+@pytest.mark.parametrize("kwargs", [{"duration_seconds": 4}, {"duration_seconds": 121}, {"steps": 0},
+                                    {"seed": -1}, {"max_sequence": 100}, {"lyrics": "bad\x00text"}])
+def test_request_validation(kwargs):
+    values = {"lyrics": "Text", "style": "pop", "duration_seconds": 10, **kwargs}
+    with pytest.raises(ValueError):
+        YueRequest(**values)
+
+
+def test_worker_runs_separately_and_can_be_stopped(tmp_path, monkeypatch):
+    runtime = runtime_fixture(tmp_path)
+    work = tmp_path / "staging"; work.mkdir()
+    monkeypatch.setattr("newsrs.yue_worker.build_command", lambda files, directory, request:
+                        [sys.executable, "-c", "import time; time.sleep(60)"])
+    process = start(runtime, YueRequest("Text", "", 10), work)
+    assert process.process.pid != os.getpid() and process.process.poll() is None
+    assert (work / "request.json").stat().st_mode & 0o777 == 0o600
+    process.stop()
+    assert process.process.poll() is not None
+
+
+def test_wav_validation_rejects_truncation_and_symlinks(tmp_path):
+    good = tmp_path / "good.wav"
+    with wave.open(str(good), "wb") as out:
+        out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b"\x00\x00\x00\x00" * 100)
+    assert inspect_wav(good)["frames"] == 100
+    bad = tmp_path / "bad.wav"; bad.write_bytes(good.read_bytes()[:-4])
+    with pytest.raises(WorkerError):
+        inspect_wav(bad)
+    link = tmp_path / "link.wav"; link.symlink_to(good)
+    with pytest.raises(OSError):
+        inspect_wav(link)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux bubblewrap test")
+def test_sandbox_exits_if_its_supervisor_is_killed():
+    marker = "newsrs-parent-death-" + uuid4().hex
+    bootstrap = r'''import subprocess, sys, time
+args = ['/usr/bin/bwrap','--unshare-all','--die-with-parent','--ro-bind','/usr','/usr',
+        '--ro-bind','/lib','/lib','--ro-bind','/lib64','/lib64','--proc','/proc','--dev','/dev',
+        '/usr/bin/bash','-c','exec -a "$1" /usr/bin/sleep 30','newsrs-test',sys.argv[1]]
+p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+time.sleep(0.5)
+print(p.pid if p.poll() is None else 'unavailable', flush=True)
+time.sleep(30)
+'''
+    parent = subprocess.Popen([sys.executable, "-c", bootstrap, marker], stdout=subprocess.PIPE, text=True)
+    worker_pid = None
+    found = False
+    def marked_process_exists():
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                if (entry / "cmdline").read_bytes().split(b"\0", 1)[0] == marker.encode():
+                    return True
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                pass
+        return False
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(parent.stdout, selectors.EVENT_READ)
+            if not selector.select(5):
+                pytest.fail("Sandbox parent did not start")
+            value = parent.stdout.readline().strip()
+        if value == "unavailable":
+            pytest.skip("V tomto prostředí nelze vytvořit izolovaný namespace.")
+        worker_pid = int(value)
+        ready_deadline = time.monotonic() + 5
+        while time.monotonic() < ready_deadline and not marked_process_exists():
+            time.sleep(0.1)
+        assert marked_process_exists(), "Sandbox child did not start"
+        parent.kill(); parent.wait(timeout=5)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            found = marked_process_exists()
+            if not found:
+                break
+            time.sleep(0.1)
+        assert not found, "Sandbox or child remained alive after supervisor death"
+    finally:
+        if parent.poll() is None:
+            parent.kill(); parent.wait(timeout=5)
+        if worker_pid is not None and found:
+            try:
+                os.killpg(worker_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass

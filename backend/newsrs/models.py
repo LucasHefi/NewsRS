@@ -196,6 +196,8 @@ class GenerationJob(Base):
     lyric_revision_id: Mapped[str] = mapped_column(ForeignKey("lyric_revisions.id", ondelete="RESTRICT"), nullable=False)
     engine: Mapped[str] = mapped_column(String(16), nullable=False)
     model: Mapped[str] = mapped_column(String(200), nullable=False)
+    style: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")
+    steps: Mapped[int] = mapped_column(Integer, nullable=False, default=8, server_default="8")
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     seed: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -254,3 +256,18 @@ class LyricGeneration(Base):
     failure_code: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class MusicArtifact(Base):
+    __tablename__ = "music_artifacts"
+    __table_args__ = (CheckConstraint("size_bytes > 0 AND frames > 0 AND sample_rate = 48000 AND channels = 2 AND sample_width = 2", name="ck_music_artifacts_format"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("generation_jobs.id", ondelete="RESTRICT"), nullable=False, unique=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    frames: Mapped[int] = mapped_column(Integer, nullable=False)
+    sample_rate: Mapped[int] = mapped_column(Integer, nullable=False)
+    channels: Mapped[int] = mapped_column(Integer, nullable=False)
+    sample_width: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)

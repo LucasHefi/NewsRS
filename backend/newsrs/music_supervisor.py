@@ -1,0 +1,191 @@
+"""One-shot YuE2 supervisor; internal only, not connected to the UI.
+
+A completed result is published once under its job UUID after WAV validation.
+Crashes between file publication and SQLite commit can leave an orphan; this
+module never overwrites it or silently retries. Recovery requires reconciliation.
+"""
+from dataclasses import dataclass
+from hashlib import sha256
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+import time
+
+from newsrs.job_queue import JobConflict, JobQueue, LeaseLost
+from newsrs.yue_worker import (MAX_WAV_BYTES, WorkerError, YueRequest, YueRuntime, inspect_wav_fd,
+                               start_verified, verified_files)
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    status: str
+    job_id: str | None
+    staging_retained: bool = False
+
+
+def _private_dir(parent: Path, name: str) -> Path:
+    path = parent / name
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise WorkerError("Soukromá pracovní složka není bezpečně dostupná.")
+    return path
+
+
+def _gpu_free_mib() -> int:
+    result = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                            capture_output=True, text=True, timeout=5, check=True)
+    values = result.stdout.splitlines()
+    if not values:
+        raise WorkerError("Nelze zjistit volnou paměť GPU.")
+    return int(values[0].strip())
+
+
+def _remove_own_final(path: Path, inode: tuple[int, int]) -> None:
+    try:
+        info = path.lstat()
+        if (info.st_dev, info.st_ino) == inode and stat.S_ISREG(info.st_mode):
+            path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: Path) -> tuple[Path, tuple[int, int]]:
+    source_fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+    partial = artifacts / f".{job_id}.{token}.partial"
+    final = artifacts / f"{job_id}.wav"
+    partial_created = False
+    try:
+        before = os.fstat(source_fd)
+        metadata = inspect_wav_fd(source_fd)
+        os.lseek(source_fd, 0, os.SEEK_SET)
+        out_fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        partial_created = True
+        digest = sha256(); copied = 0; last_beat = time.monotonic()
+        with os.fdopen(out_fd, "wb") as output:
+            while chunk := os.read(source_fd, 1024 * 1024):
+                copied += len(chunk)
+                if copied > MAX_WAV_BYTES:
+                    raise WorkerError("Výstup je příliš velký.")
+                output.write(chunk); digest.update(chunk)
+                if time.monotonic() - last_beat >= 5:
+                    if queue.heartbeat(job_id, token):
+                        raise JobConflict("Storno bylo požadováno.")
+                    last_beat = time.monotonic()
+            output.flush(); os.fsync(output.fileno())
+        after = os.fstat(source_fd)
+        if ((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) !=
+                (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) or copied != metadata["bytes"]):
+            raise WorkerError("Výstup se během ověřování změnil.")
+        if queue.heartbeat(job_id, token):
+            raise JobConflict("Storno bylo požadováno.")
+        # Hard link publishes the complete file atomically and fails if it exists.
+        os.link(partial, final, follow_symlinks=False)
+        info = final.lstat(); identity = (info.st_dev, info.st_ino)
+        directory_fd = os.open(artifacts, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        try:
+            queue.finish_artifact(job_id, token, digest.hexdigest(), metadata)
+        except Exception:
+            # Never remove a result when the commit outcome cannot be read.
+            try:
+                current = queue.get(job_id)
+            except Exception:
+                raise
+            if current.status != "succeeded" or current.result_id != job_id:
+                _remove_own_final(final, identity)
+            raise
+        return final, identity
+    finally:
+        os.close(source_fd)
+        if partial_created:
+            partial.unlink(missing_ok=True)
+
+
+def run_one(queue: JobQueue, runtime: YueRuntime, data_dir: Path, *, timeout_seconds: int = 600) -> RunOutcome:
+    if type(timeout_seconds) is not int or not 10 <= timeout_seconds <= 1800:
+        raise ValueError("Neplatný časový limit procesu.")
+    files = verified_files(runtime)  # Do not claim work until runtime is ready.
+    root = data_dir.resolve(strict=True)
+    if not root.is_dir():
+        raise WorkerError("Datová složka není dostupná.")
+    staging_root = _private_dir(root, "music-staging")
+    artifacts = _private_dir(root, "music-artifacts")
+    lease = queue.claim(engine="yue2", model=runtime.model_id)
+    if lease is None:
+        return RunOutcome("idle", None)
+    job = lease.job
+    staging = Path(tempfile.mkdtemp(prefix=f"{job.id}-", dir=staging_root))
+    running = None
+    started = time.monotonic(); low_count = 0
+    try:
+        lyric = queue.lyric_for_worker(job.id, lease.token)
+        if queue.heartbeat(job.id, lease.token):
+            return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
+        if _gpu_free_mib() < 350:
+            return RunOutcome(queue.fail(job.id, lease.token, "low_memory").status, job.id, True)
+        request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps)
+        running = start_verified(files, request, staging)
+        next_beat = time.monotonic()
+        while running.process.poll() is None:
+            if time.monotonic() >= next_beat:
+                if queue.heartbeat(job.id, lease.token):
+                    running.stop()
+                    return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
+                low_count = low_count + 1 if _gpu_free_mib() < 350 else 0
+                if low_count >= 3:
+                    running.stop()
+                    return RunOutcome(queue.fail(job.id, lease.token, "low_memory").status, job.id, True)
+                next_beat = time.monotonic() + 3
+            if time.monotonic() - started > timeout_seconds:
+                running.stop()
+                return RunOutcome(queue.fail(job.id, lease.token, "worker_error").status, job.id, True)
+            time.sleep(0.5)
+        if running.wait(5) != 0:
+            return RunOutcome(queue.fail(job.id, lease.token, "worker_error").status, job.id, True)
+        if queue.heartbeat(job.id, lease.token):
+            return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
+        _publish(queue, job.id, lease.token, staging / "song.wav", artifacts)
+        shutil.rmtree(staging)
+        return RunOutcome("succeeded", job.id)
+    except LeaseLost:
+        if running:
+            running.stop()
+        return RunOutcome("lease_lost", job.id, True)
+    except JobConflict:
+        if running:
+            running.stop()
+        try:
+            current = queue.get(job.id)
+            if current.status == "cancel_requested":
+                current = queue.acknowledge_cancel(job.id, lease.token)
+            elif current.status == "running":
+                current = queue.fail(job.id, lease.token, "source_changed")
+            return RunOutcome(current.status, job.id, True)
+        except LeaseLost:
+            return RunOutcome("lease_lost", job.id, True)
+        except Exception:
+            return RunOutcome("unknown", job.id, True)
+    except Exception:
+        if running:
+            running.stop()
+        try:
+            current = queue.get(job.id)
+            if current.status == "cancel_requested":
+                current = queue.acknowledge_cancel(job.id, lease.token)
+            elif current.status == "running":
+                current = queue.fail(job.id, lease.token, "worker_error")
+            return RunOutcome(current.status, job.id, True)
+        except LeaseLost:
+            return RunOutcome("lease_lost", job.id, True)
+        except Exception:
+            return RunOutcome("unknown", job.id, True)
