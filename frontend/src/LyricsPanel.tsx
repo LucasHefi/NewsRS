@@ -1,0 +1,118 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { FileText } from 'lucide-react'
+import { apiRequest } from './api'
+
+type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
+type Revision = { id: string; sequence: number; title: string; body: string; status: 'draft' | 'approved'; created_at: string }
+type Lyric = { id: string; origin: 'manual'; created_at: string; current: Revision; source: {
+  article_id: string; article_revision_id: string; revision_sequence: number; title: string; summary: string | null
+  url: string | null; feed_title: string; feed_url: string; confirmed_current: boolean; inferred: boolean; captured_at: string
+} }
+const headers = { 'Content-Type': 'application/json' }
+
+function safeUrl(value: string | null): string | null {
+  if (!value) return null
+  try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null }
+  catch { return null }
+}
+
+function LyricHistory({ lyric }: { lyric: Lyric }) {
+  const [open, setOpen] = useState(false)
+  const [versions, setVersions] = useState<Revision[] | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController(); setVersions(null); setError('')
+    apiRequest(`/api/v1/lyrics/${encodeURIComponent(lyric.id)}/revisions`, { signal: controller.signal })
+      .then(response => response.json()).then((data: Revision[]) => setVersions(data))
+      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Historii nelze načíst.') })
+    return () => controller.abort()
+  }, [open, lyric.id, lyric.current.id])
+  return <div className="article-history"><button className="subtle-button enabled-button" type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt historii textu' : 'Historie textu'}</button>
+    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(item => <li key={item.id}><strong>Verze {item.sequence} · {item.status === 'approved' ? 'Schváleno' : 'Návrh'} · {item.title}</strong> · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('cs-CZ')}</time><p className="prompt-instruction">{item.body}</p></li>)}</ol>)}
+  </div>
+}
+
+export function LyricsPanel() {
+  const [articles, setArticles] = useState<Article[]>([])
+  const [lyrics, setLyrics] = useState<Lyric[]>([])
+  const [articleId, setArticleId] = useState('')
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editBody, setEditBody] = useState('')
+  const [expected, setExpected] = useState('')
+  const [page, setPage] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const pageSize = 20
+
+  async function load(signal?: AbortSignal) {
+    setLoading(true)
+    try {
+      const [articleResponse, lyricsResponse] = await Promise.all([
+        apiRequest('/api/v1/articles?decision=selected&current_only=true&limit=200', { signal }),
+        apiRequest(`/api/v1/lyrics?limit=${pageSize + 1}&offset=${page * pageSize}`, { signal }),
+      ])
+      const [selected, documents]: [Article[], Lyric[]] = await Promise.all([articleResponse.json(), lyricsResponse.json()])
+      if (!Array.isArray(selected) || !Array.isArray(documents)) throw new Error('Odpověď serveru není platná.')
+      setArticles(selected); setLyrics(documents); setError('')
+      setArticleId(value => selected.some(item => item.id === value) ? value : '')
+    } catch (err) { if (!signal?.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Texty nelze načíst.') }
+    finally { if (!signal?.aborted) setLoading(false) }
+  }
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [page])
+
+  async function mutate(path: string, payload: object, message: string) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await apiRequest(path, { method: 'POST', headers, body: JSON.stringify(payload) })
+      setNotice(message)
+      await load()
+      return true
+    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Změnu nelze uložit.'); return false }
+    finally { setBusy(false) }
+  }
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const source = articles.find(article => article.id === articleId)
+    if (!source) return
+    if (await mutate('/api/v1/lyrics', { article_id: source.id, article_revision_id: source.current_revision_id, title, body }, 'Návrh je uložený.')) {
+      setTitle(''); setBody(''); if (page !== 0) setPage(0)
+    }
+  }
+  async function save(event: FormEvent<HTMLFormElement>, lyric: Lyric) {
+    event.preventDefault()
+    if (await mutate(`/api/v1/lyrics/${encodeURIComponent(lyric.id)}/revisions`, { expected_revision_id: expected, title: editTitle, body: editBody }, 'Text je uložený.')) setEditing(null)
+  }
+  async function approve(lyric: Lyric) {
+    await mutate(`/api/v1/lyrics/${encodeURIComponent(lyric.id)}/approval`, { expected_revision_id: lyric.current.id }, 'Text je schválený.')
+  }
+
+  return <>
+    <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Ručně napsat text</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
+      <form className="feed-form" onSubmit={event => void create(event)}>
+        <label htmlFor="lyric-article">Potvrzená zdrojová zpráva</label><select id="lyric-article" required value={articleId} onChange={event => setArticleId(event.target.value)}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
+        {!articles.length && <p>Nejprve ve Zprávách vyberte aktuální znění zprávy.</p>}
+        <label htmlFor="lyric-title">Název textu</label><input id="lyric-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
+        <label htmlFor="lyric-body">Text písně</label><textarea id="lyric-body" required rows={8} maxLength={20000} value={body} onChange={event => setBody(event.target.value)} />
+        <p>Text se uloží jako ruční návrh společně s původním zněním zdroje.</p>
+        <button className="primary-button" type="submit" disabled={busy || loading || !articleId}>Uložit návrh</button>
+      </form>
+    </section>
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Texty písní</h2></div></div><div className="article-content">
+      {error && <p className="error-message" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+      {loading ? <p role="status">Načítání textů…</p> : lyrics.length === 0 ? <p>Zatím zde nejsou žádné texty.</p> : <ul className="article-list">{lyrics.slice(0, pageSize).map(lyric => <li key={lyric.id}>
+        <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · ručně · verze {lyric.current.sequence}</span></div>
+        {!lyric.source.confirmed_current && <p className="error-message">Zdroj se změnil nebo již není vybraný. {lyric.current.status === 'approved' ? 'Dřívější schválení se nevztahuje na aktuální zprávu.' : 'Pro schválení vytvořte nový návrh z aktuálně potvrzené zprávy.'}</p>}
+        <details><summary>Zdroj: {lyric.source.feed_title} · {lyric.source.title}</summary><p>Znění zprávy {lyric.source.revision_sequence} · zachyceno <time dateTime={lyric.source.captured_at}>{new Date(lyric.source.captured_at).toLocaleString('cs-CZ')}</time>{lyric.source.inferred && ' · záznam vytvořený při migraci'}</p>{lyric.source.summary && <p>{lyric.source.summary}</p>}{safeUrl(lyric.source.url) && <a href={safeUrl(lyric.source.url)!} target="_blank" rel="noopener noreferrer">Otevřít původní článek</a>}</details>
+        {editing === lyric.id ? <form className="edit-feed prompt-edit" onSubmit={event => void save(event, lyric)}><label htmlFor={`lyric-edit-title-${lyric.id}`}>Název textu</label><input id={`lyric-edit-title-${lyric.id}`} required maxLength={200} value={editTitle} onChange={event => setEditTitle(event.target.value)} /><label htmlFor={`lyric-edit-body-${lyric.id}`}>Text písně</label><textarea id={`lyric-edit-body-${lyric.id}`} rows={8} required maxLength={20000} value={editBody} onChange={event => setEditBody(event.target.value)} /><p>Změna schváleného textu vytvoří nový návrh.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit změny</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setEditing(null)}>Zrušit</button></div></form> : <><p className="prompt-instruction">{lyric.current.body}</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setEditing(lyric.id); setEditTitle(lyric.current.title); setEditBody(lyric.current.body); setExpected(lyric.current.id) }}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy || !lyric.source.confirmed_current || lyric.current.status === 'approved'} onClick={() => void approve(lyric)}>Schválit text</button></div></>}
+        <LyricHistory lyric={lyric} />
+      </li>)}</ul>}
+      <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || page === 0} onClick={() => setPage(value => value - 1)}>Předchozí</button><span>Strana {page + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || lyrics.length <= pageSize} onClick={() => setPage(value => value + 1)}>Další</button></div>
+    </div></section>
+  </>
+}

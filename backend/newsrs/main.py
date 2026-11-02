@@ -13,6 +13,7 @@ from newsrs.articles import router as articles_router
 from newsrs.opml_api import router as opml_router
 from newsrs.feed_scheduler import start_scheduler
 from newsrs.prompts import router as prompts_router
+from newsrs.lyrics import router as lyrics_router
 
 
 @asynccontextmanager
@@ -32,6 +33,7 @@ app.include_router(refresh_router)
 app.include_router(articles_router)
 app.include_router(opml_router)
 app.include_router(prompts_router)
+app.include_router(lyrics_router)
 
 
 @app.exception_handler(RequestValidationError)

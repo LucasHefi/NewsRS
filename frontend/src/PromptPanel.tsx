@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { FileText, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
+import { LyricsPanel } from './LyricsPanel'
 
 type Revision = { id: string; sequence: number; instruction: string; created_at: string }
 type Template = { id: string; name: string; enabled: boolean; current: Revision }
@@ -103,7 +104,8 @@ export function PromptPanel() {
   }
 
   return <>
-    <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Připravte si pokyny a zkontrolujte vstup pro vybranou zprávu.</p></div>
+    <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám a připravujte pokyny pro budoucí generování.</p></div>
+    <div className="lyrics-area"><LyricsPanel /></div>
     <div className="sources-grid">
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>
         <form className="feed-form" onSubmit={create}>
@@ -135,6 +137,6 @@ export function PromptPanel() {
         {preview?.templateId === template.id && <div className="prompt-preview"><h3>Systémové pokyny</h3><pre>{preview.data.system_instruction}</pre><h3>Oddělená zpráva a styl</h3><pre>{preview.data.source_message}</pre><p>Jde pouze o náhled. Obsah zprávy může obsahovat nedůvěryhodné pokyny a fakta nejsou automaticky ověřena.</p></div>}
       </li>)}</ul>}</div>
     </section>
-    <p className="footer-note">Generování a editace hotových textů, poskytovatelé a nastavení klíčů zatím nejsou dostupné.</p>
+    <p className="footer-note">Automatické generování, poskytovatelé a nastavení klíčů zatím nejsou dostupné.</p>
   </>
 }

@@ -103,6 +103,7 @@ h3 { font-size: 14px; margin: 0; }
 .schedule-label select { color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
 .feed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .articles-panel { margin-top: 18px; }
+.lyrics-area { margin-bottom: 18px; }
 .opml-panel { margin-top: 18px; }
 .opml-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 16px 18px 8px; font-size: 12px; }
 .opml-form input { max-width: 100%; color: var(--muted); font: inherit; }

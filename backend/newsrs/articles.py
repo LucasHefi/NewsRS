@@ -26,6 +26,7 @@ class ArticleView(BaseModel):
     published_at: datetime | None
     decision: Decision | None
     decision_stale: bool
+    current_revision_id: str | None
 
 
 class DecisionInput(BaseModel):
@@ -96,7 +97,8 @@ def list_articles(limit: int = Query(default=100, ge=1, le=200), offset: int = Q
                            .offset(offset).limit(limit))
     return [ArticleView(id=article.id, feed_id=article.feed_id, feed_title=title, title=article.title,
                         url=article.url, summary=article.summary, published_at=article.published_at,
-                        decision=decision, decision_stale=decision is not None and (decided is None or current is None or decided != current))
+                        decision=decision, decision_stale=decision is not None and (decided is None or current is None or decided != current),
+                        current_revision_id=current)
             for article, title, decision, decided, current in rows]
 
 
@@ -127,7 +129,8 @@ def decide(article_id: str, data: DecisionInput, session: Session = Depends(sess
     feed = session.get(Feed, article.feed_id)
     result = ArticleView(id=article.id, feed_id=article.feed_id, feed_title=feed.title,
                          title=article.title, url=article.url, summary=article.summary,
-                         published_at=article.published_at, decision=data.decision, decision_stale=False)
+                         published_at=article.published_at, decision=data.decision, decision_stale=False,
+                         current_revision_id=revision.id)
     session.commit()
     return result
 

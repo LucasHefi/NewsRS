@@ -145,3 +145,32 @@ class PromptRevision(Base):
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     instruction: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class LyricDocument(Base):
+    __tablename__ = "lyric_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    article_revision_id: Mapped[str] = mapped_column(ForeignKey("article_revisions.id", ondelete="RESTRICT"), nullable=False)
+    selection_decision_id: Mapped[str] = mapped_column(ForeignKey("article_decisions.id", ondelete="RESTRICT"), nullable=False)
+    # Keep the source label at the time of creation, even if the feed is renamed.
+    source_title: Mapped[str] = mapped_column(String(300), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class LyricRevision(Base):
+    __tablename__ = "lyric_revisions"
+    __table_args__ = (
+        CheckConstraint("sequence > 0", name="ck_lyric_revisions_sequence"),
+        CheckConstraint("status IN ('draft', 'approved')", name="ck_lyric_revisions_status"),
+        UniqueConstraint("document_id", "sequence", name="uq_lyric_revisions_sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(ForeignKey("lyric_documents.id", ondelete="RESTRICT"), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)

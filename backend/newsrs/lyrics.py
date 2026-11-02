@@ -1,0 +1,177 @@
+"""Manual lyrics, explicit approval, and immutable source-linked revisions."""
+from datetime import datetime
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from newsrs.article_revisions import latest_revision
+from newsrs.feeds import session_for_request
+from newsrs.models import Article, ArticleDecision, ArticleRevision, Feed, LyricDocument, LyricRevision
+from newsrs.prompts import clean_text
+
+router = APIRouter(prefix="/api/v1/lyrics", tags=["lyrics"])
+
+
+class LyricCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    article_id: str = Field(min_length=1, max_length=36)
+    article_revision_id: str = Field(min_length=1, max_length=36)
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=20000)
+    _clean = field_validator("title", "body")(clean_text)
+
+
+class LyricEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision_id: str = Field(min_length=1, max_length=36)
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=20000)
+    _clean = field_validator("title", "body")(clean_text)
+
+
+class ApproveInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision_id: str = Field(min_length=1, max_length=36)
+
+
+class LyricRevisionView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    sequence: int
+    title: str
+    body: str
+    status: Literal["draft", "approved"]
+    created_at: datetime
+
+
+class SourceView(BaseModel):
+    article_id: str
+    article_revision_id: str
+    selection_decision_id: str
+    revision_sequence: int
+    title: str
+    summary: str | None
+    url: str | None
+    captured_at: datetime
+    inferred: bool
+    feed_title: str
+    feed_url: str
+    confirmed_current: bool
+
+
+class LyricView(BaseModel):
+    id: str
+    origin: Literal["manual"] = "manual"
+    created_at: datetime
+    source: SourceView
+    current: LyricRevisionView
+
+
+def _document(session: Session, document_id: str) -> LyricDocument:
+    document = session.get(LyricDocument, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Text nebyl nalezen.")
+    return document
+
+
+def _current(session: Session, document_id: str) -> LyricRevision:
+    current = session.scalar(select(LyricRevision).where(LyricRevision.document_id == document_id)
+                             .order_by(LyricRevision.sequence.desc()).limit(1))
+    if current is None:
+        raise HTTPException(status_code=409, detail="Text nemá žádné znění.")
+    return current
+
+
+def _source_is_confirmed(session: Session, revision: ArticleRevision) -> bool:
+    current = latest_revision(session, revision.article_id)
+    decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == revision.article_id)
+                              .order_by(ArticleDecision.sequence.desc()).limit(1))
+    return bool(current and current.id == revision.id and decision and decision.decision == "selected"
+                and decision.revision_id == revision.id)
+
+
+def _view(session: Session, document: LyricDocument) -> LyricView:
+    source = session.get(ArticleRevision, document.article_revision_id)
+    return LyricView(id=document.id, created_at=document.created_at,
+        source=SourceView(article_id=source.article_id, article_revision_id=source.id,
+            selection_decision_id=document.selection_decision_id,
+            revision_sequence=source.sequence, title=source.title, summary=source.summary, url=source.url,
+            captured_at=source.captured_at, inferred=source.inferred, feed_title=document.source_title,
+            feed_url=document.source_url, confirmed_current=_source_is_confirmed(session, source)),
+        current=LyricRevisionView.model_validate(_current(session, document.id)))
+
+
+@router.get("", response_model=list[LyricView])
+def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
+                session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN"))
+    documents = list(session.scalars(select(LyricDocument).order_by(LyricDocument.created_at.desc(), LyricDocument.id)
+                                     .offset(offset).limit(limit)))
+    return [_view(session, document) for document in documents]
+
+
+@router.post("", response_model=LyricView, status_code=201)
+def create_lyric(data: LyricCreate, session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN IMMEDIATE"))
+    article = session.get(Article, data.article_id)
+    if article is None:
+        raise HTTPException(status_code=404, detail="Zpráva nebyla nalezena.")
+    source = session.get(ArticleRevision, data.article_revision_id)
+    if source is None or source.article_id != article.id or not _source_is_confirmed(session, source):
+        raise HTTPException(status_code=409, detail="Zpráva se změnila nebo již není vybraná. Obnovte seznam zpráv.")
+    decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article.id)
+                              .order_by(ArticleDecision.sequence.desc()).limit(1))
+    feed = session.get(Feed, article.feed_id)
+    document = LyricDocument(article_revision_id=source.id, selection_decision_id=decision.id,
+                             source_title=feed.title, source_url=feed.url)
+    session.add(document)
+    session.flush()
+    session.add(LyricRevision(document_id=document.id, sequence=1, title=data.title, body=data.body, status="draft"))
+    session.flush()
+    result = _view(session, document)
+    session.commit()
+    return result
+
+
+@router.get("/{document_id}/revisions", response_model=list[LyricRevisionView])
+def lyric_history(document_id: str, session: Session = Depends(session_for_request)):
+    _document(session, document_id)
+    return list(session.scalars(select(LyricRevision).where(LyricRevision.document_id == document_id)
+                                .order_by(LyricRevision.sequence.desc())))
+
+
+@router.post("/{document_id}/revisions", response_model=LyricView)
+def edit_lyric(document_id: str, data: LyricEdit, session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN IMMEDIATE"))
+    document = _document(session, document_id)
+    current = _current(session, document.id)
+    if current.id != data.expected_revision_id:
+        raise HTTPException(status_code=409, detail="Text mezitím někdo změnil. Načtěte jej znovu.")
+    if (data.title, data.body) != (current.title, current.body):
+        session.add(LyricRevision(document_id=document.id, sequence=current.sequence + 1,
+                                  title=data.title, body=data.body, status="draft"))
+        session.flush()
+    result = _view(session, document)
+    session.commit()
+    return result
+
+
+@router.post("/{document_id}/approval", response_model=LyricView)
+def approve_lyric(document_id: str, data: ApproveInput, session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN IMMEDIATE"))
+    document = _document(session, document_id)
+    current = _current(session, document.id)
+    if current.id != data.expected_revision_id:
+        raise HTTPException(status_code=409, detail="Text mezitím někdo změnil. Načtěte jej znovu.")
+    if not _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id)):
+        raise HTTPException(status_code=409, detail="Zdroj se změnil nebo již není vybraný. Vytvořte nový návrh z aktuálně potvrzené zprávy.")
+    if current.status != "approved":
+        session.add(LyricRevision(document_id=document.id, sequence=current.sequence + 1,
+                                  title=current.title, body=current.body, status="approved"))
+        session.flush()
+    result = _view(session, document)
+    session.commit()
+    return result

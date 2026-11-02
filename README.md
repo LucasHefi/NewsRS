@@ -2,7 +2,7 @@
 
 Interní projekt aplikace, která převádí vybrané RSS zprávy do písní, playlistu a audiovizuálního streamu. Plán zahrnuje Linux (DEB a Flatpak), Windows, vzdálenou webovou správu, API a MCP.
 
-Projekt je ve vývoji. Místní základ obsahuje backend, databázi, český Přehled, správu a načítání RSS/Atom zpráv, jejich výběr a správu verzovaných promptů s místním náhledem. Další části řetězce zatím nejsou implementovány a rozhraní je označuje jako nedostupné. Kanonické požadavky, roadmapa, rešerše a úkoly jsou v Obsidianu v `Projects/NEWSRS-NewsRS/Project.md`. Technické pokusy a jejich hranice jsou v [evidenci integrací](docs/spikes/2026-11-02-integrace.md).
+Projekt je ve vývoji. Místní základ obsahuje backend, databázi, český Přehled, správu a načítání RSS/Atom zpráv, jejich výběr, ruční texty a správu verzovaných promptů s místním náhledem. Automatické generování hudby či textů, playlist a stream zatím nejsou dostupné. Kanonické požadavky, roadmapa, rešerše a úkoly jsou v Obsidianu v `Projects/NEWSRS-NewsRS/Project.md`. Technické pokusy a jejich hranice jsou v [evidenci integrací](docs/spikes/2026-11-02-integrace.md).
 
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 
@@ -33,7 +33,9 @@ Otevřete adresu `http://127.0.0.1:5173/`. Migrace vytvoří SQLite databázi ve
 
 Zprávy si uchovávají jednotlivá uložená znění a historii rozhodnutí. Pokud se znění změní, je potřeba rozhodnutí znovu potvrdit; do Přehledu se dostanou jen výběry potvrzené pro aktuální znění. U databází vytvořených před zavedením verzování se předchozí rozhodnutí zachovají, ale původní schválené znění nelze zpětně určit, proto je aplikace označí k novému potvrzení. Historie je dostupná u každé zprávy.
 
-V části **Texty** lze vytvářet, upravovat, duplikovat a pozastavovat prompty a prohlížet jejich předchozí verze. Pro potvrzenou zprávu lze sestavit místní náhled, který ukazuje instrukce odděleně od obsahu zdroje. Žádný poskytovatel AI zatím není připojen, náhled se nikam neposílá a text písně se zatím negeneruje. Toto oddělení samo o sobě nezaručuje, že budoucí model odolá škodlivým instrukcím ve zdroji.
+V části **Texty** lze ručně napsat text k potvrzené zprávě, upravovat jej, schválit a prohlížet historii. Uloží se přesné znění zdroje i rozhodnutí o jeho výběru. Úprava schváleného textu vytváří nový návrh; pokud se zdroj změní nebo přestane být vybraný, starší text je označen a pro nové schválení je třeba vytvořit návrh k aktuálně potvrzenému znění. Vlastní schválení znamená redakční rozhodnutí uživatele, nikoli automatické ověření faktů či práv.
+
+Lze také vytvářet, upravovat, duplikovat a pozastavovat prompty a prohlížet jejich předchozí verze. Pro potvrzenou zprávu lze sestavit místní náhled, který ukazuje instrukce odděleně od obsahu zdroje. Žádný poskytovatel AI zatím není připojen, náhled se nikam neposílá a text písně se zatím negeneruje. Toto oddělení samo o sobě nezaručuje, že budoucí model odolá škodlivým instrukcím ve zdroji.
 
 U jednotlivých zdrojů lze zapnout pravidelnou obnovu; výchozí nastavení je ruční. Plánovač pracuje pouze za běhu backendu, který kontroluje splatné zdroje přibližně každých 30 sekund. Při opakovaných chybách prodlužuje odstup dalšího pokusu až na 24 hodin a ukládá poslední chybu; plán a odstup zůstanou zachovány po restartu. Pozastavení zdroje nebo návrat na ruční režim automatické pokusy zastaví. Čas příštího pokusu v seznamu není živě obnovován; pro aktuální stav použijte **Obnovit seznam**.
 

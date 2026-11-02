@@ -22,7 +22,7 @@ const navigation: { label: string; icon: Icon }[] = [
 
 const stages: { label: string; icon: Icon; description: string }[] = [
   { label: 'Zpráva', icon: Rss, description: 'Ruční výběr dostupný' },
-  { label: 'Text', icon: FileText, description: 'Správa promptů dostupná' },
+  { label: 'Text', icon: FileText, description: 'Ruční texty a prompty dostupné' },
   { label: 'Píseň', icon: Music2, description: 'Zatím nedostupné' },
   { label: 'Playlist', icon: ListMusic, description: 'Zatím nedostupné' },
   { label: 'Stream', icon: Radio, description: 'Zatím nedostupné' },
