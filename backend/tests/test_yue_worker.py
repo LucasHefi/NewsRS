@@ -247,3 +247,13 @@ p.wait()
                 while time.monotonic() < deadline and not acquire(lock_fd): time.sleep(.05)
                 assert acquire(lock_fd), 'Synthetic sandbox retained the lock after termination'
                 os.close(lock_fd)
+
+
+def test_real_gpu_probes_require_explicit_flag(tmp_path):
+    root = Path(__file__).resolve().parents[2] / 'tools' / 'probes'
+    for name in ('yue2_lock_real_smoke.py', 'yue2_lock_crash_smoke.py'):
+        for args in ([], ['--invalid']):
+            result = subprocess.run([sys.executable, str(root / name), *args], cwd=tmp_path,
+                                    capture_output=True, text=True, timeout=5)
+            assert result.returncode == 2 and '--run-synthetic-gpu' in result.stderr
+            assert list(tmp_path.iterdir()) == []
