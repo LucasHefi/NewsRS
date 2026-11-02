@@ -35,6 +35,13 @@ def test_feed_configuration_persists_and_preserves_provenance(tmp_path, monkeypa
     assert client.post("/api/v1/feeds", json={"title": "Nepovoleno", "url": "https://example.net"},
                        headers={"Host": "attacker.example"}).status_code == 400
 
+    changed = client.patch(f"/api/v1/feeds/{feed['id']}", json={"url": "https://example.org/another"})
+    assert changed.status_code == 200
+    assert changed.json()["url"] == "https://example.org/another"
+    other = client.post("/api/v1/feeds", json={"title": "Jiný", "url": "https://example.net/rss"}).json()
+    assert client.patch(f"/api/v1/feeds/{other['id']}", json={"url": "https://example.org/another"}).status_code == 409
+    assert client.delete(f"/api/v1/feeds/{other['id']}").status_code == 204
+
     updated = client.patch(f"/api/v1/feeds/{feed['id']}", json={"enabled": False},
                            headers={"Origin": "http://127.0.0.1:5173"})
     assert updated.status_code == 200
@@ -46,6 +53,7 @@ def test_feed_configuration_persists_and_preserves_provenance(tmp_path, monkeypa
             session.commit()
     finally:
         engine.dispose()
+    assert client.patch(f"/api/v1/feeds/{feed['id']}", json={"url": "https://elsewhere.example/rss"}).status_code == 409
     assert client.delete(f"/api/v1/feeds/{feed['id']}").status_code == 409
     assert len(client.get("/api/v1/feeds").json()) == 1
 

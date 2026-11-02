@@ -6,12 +6,12 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
-from newsrs.models import Feed, utc_now
+from newsrs.models import Article, Feed, utc_now
 
 router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 
@@ -68,6 +68,7 @@ class FeedCreate(BaseModel):
 class FeedUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(default=None, min_length=1, max_length=300)
+    url: str | None = Field(default=None, min_length=1, max_length=2048)
     enabled: bool | None = None
     refresh_interval_minutes: int | None = Field(default=None, ge=5, le=1440)
 
@@ -77,6 +78,11 @@ class FeedUpdate(BaseModel):
         if value is not None:
             value = validate_feed_title(value)
         return value
+
+    @field_validator("url")
+    @classmethod
+    def clean_url(cls, value: str | None) -> str | None:
+        return validate_feed_url(value) if value is not None else None
 
 
 class FeedView(BaseModel):
@@ -130,20 +136,32 @@ def add_feed(data: FeedCreate, session: Session = Depends(session_for_request)):
 
 @router.patch("/{feed_id}", response_model=FeedView)
 def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN IMMEDIATE"))
     feed = get_feed(session, feed_id)
+    url_changed = data.url is not None and data.url != feed.url
+    if url_changed:
+        if session.scalar(select(Article.id).where(Article.feed_id == feed_id).limit(1)) is not None:
+            raise HTTPException(status_code=409, detail="Zdroj už obsahuje zprávy. Pro jinou adresu přidejte nový zdroj.")
+        feed.url = data.url
+        feed.etag = feed.last_modified = None
+        feed.last_fetched_at = None
     if data.title is not None:
         feed.title = data.title
     if data.enabled is not None:
         feed.enabled = data.enabled
     if "refresh_interval_minutes" in data.model_fields_set:
         feed.refresh_interval_minutes = data.refresh_interval_minutes
-    if "refresh_interval_minutes" in data.model_fields_set or data.enabled is not None:
+    if url_changed or "refresh_interval_minutes" in data.model_fields_set or data.enabled is not None:
         feed.refresh_lease_until = feed.refresh_lease_token = None
         feed.refresh_failures = 0
         feed.last_refresh_error = None
         feed.next_refresh_at = (utc_now() + timedelta(minutes=feed.refresh_interval_minutes)
                                 if feed.enabled and feed.refresh_interval_minutes else None)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Zdroj s touto adresou již existuje") from exc
     session.refresh(feed)
     return feed
 
