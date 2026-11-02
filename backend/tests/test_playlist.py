@@ -1,5 +1,6 @@
 import hashlib
 import json
+import sqlite3
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
@@ -92,3 +93,42 @@ def test_concurrent_playlist_adds_have_one_winner(tmp_path, monkeypatch):
         statuses = list(pool.map(lambda artifact: client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': 0}).status_code, ids))
     assert sorted(statuses) == [201, 409]
     assert len(client.get('/api/v1/playlist').json()['entries']) == 1
+
+
+def test_local_m3u_uses_ordered_checked_audio_urls_and_revalidates(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, feed, _, xml, _ = fixture_queue(tmp_path, monkeypatch)
+    local = TestClient(app, base_url='http://127.0.0.1:18765', client=('127.0.0.1', 1234))
+    remote = TestClient(app, base_url='http://127.0.0.1:18765', client=('192.0.2.1', 1234))
+    assert remote.get('/api/v1/playlist/local.m3u').status_code == 403
+    assert local.get('/api/v1/playlist/local.m3u').status_code == 409
+    ids = [make_track(tmp_path, queue, spec, name) for name in ('one', 'two')]
+    for index, artifact in enumerate(ids):
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        added = client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': index}).json()
+    entry_ids = [entry['id'] for entry in added['entries']]
+    result = local.get('/api/v1/playlist/local.m3u')
+    assert result.status_code == 200 and result.headers['cache-control'] == 'no-store'
+    assert result.text.splitlines() == ['#EXTM3U', '#EXTINF:1,NewsRS 1', f'http://127.0.0.1:18765/api/v1/playlist/entries/{entry_ids[0]}/audio',
+                                         '#EXTINF:1,NewsRS 2', f'http://127.0.0.1:18765/api/v1/playlist/entries/{entry_ids[1]}/audio']
+    assert 'example.org' not in result.text and 'Píseň' not in result.text
+    audio_url = f'/api/v1/playlist/entries/{entry_ids[0]}/audio'
+    full = local.get(audio_url)
+    assert full.status_code == 200 and full.content == (tmp_path / 'music-artifacts' / f'{ids[0]}.wav').read_bytes()
+    assert local.get(audio_url, headers={'Range': 'bytes=2-5'}).content == full.content[2:6]
+    assert local.get(audio_url, headers={'Range': 'bytes=99999-'}).status_code == 416
+    assert local.get('/api/v1/playlist/entries/..%2f..%2fetc%2fpasswd/audio').status_code in (404, 422)
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.execute('UPDATE playlist_entries SET id=? WHERE id=?', ('bad\nhttp://example.org/', entry_ids[0]))
+    assert local.get('/api/v1/playlist/local.m3u').status_code == 409
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.execute('UPDATE playlist_entries SET id=? WHERE id=?', (entry_ids[0], 'bad\nhttp://example.org/'))
+    assert local.get('/api/v1/playlist/local.m3u').status_code == 200
+    assert client.post(f'/api/v1/tracks/{ids[0]}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+    assert local.get('/api/v1/playlist/local.m3u').status_code == 409
+    assert local.get(audio_url).status_code == 409
+    assert client.post(f'/api/v1/tracks/{ids[0]}/decisions', json={'decision': 'approved', 'expected_sequence': 2}).status_code == 201
+    xml[0] = b'<rss><channel><item><guid>1</guid><title>Changed</title></item></channel></rss>'
+    client.post(f'/api/v1/feeds/{feed["id"]}/refresh')
+    assert local.get('/api/v1/playlist/local.m3u').status_code == 409
+    assert local.get(audio_url).status_code == 409
+    engine.dispose()

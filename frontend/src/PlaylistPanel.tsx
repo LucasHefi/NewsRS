@@ -53,9 +53,16 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
   }
   const included = new Set(playlist?.entries.map(item => item.artifact_id) || [])
   const choices = tracks.filter(item => item.status === 'approved' && item.file_present && item.source_current && item.lyric_current && !included.has(item.id))
+  const localAddress = window.location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
+    ? `${window.location.origin}/api/v1/playlist/local.m3u` : null
   return <>
     <div className="page-heading"><p className="eyebrow">HUDEBNÍ VÝBĚR</p><h1>Playlist</h1><p>Ručně sestavte a přehrajte pořadí schválených skladeb. Automatická pravidla se připravují.</p></div>
     <section className="panel player-panel" aria-label="Přehrávač playlistu"><PlaybackControls player={player} /></section>
+    <section className="panel articles-panel"><div className="panel-heading"><h2>Experimentální místní adresa playlistu</h2></div><div className="article-content">
+      <p>Adresu lze vyzkoušet v místním přehrávači podporujícím M3U. Přehrávač si při načtení vezme aktuální pořadí; pozdější změny je třeba načíst znovu. Před každým stažením skladby aplikace znovu kontroluje její schválení a soubor.</p>
+      <p>Externí přehrávání je nezávislé na přehrávači NewsRS; nepouštějte je současně. Adresa používá místní API bez přihlášení, proto ji používejte jen na tomto počítači. Funkce zatím nebyla ověřena v OBS ani ve Flatpaku.</p>
+      {localAddress ? <label htmlFor="local-playlist-url">Adresa M3U<input id="local-playlist-url" readOnly value={localAddress} onFocus={event => event.currentTarget.select()} /></label> : <p>Místní adresu lze zobrazit pouze při přístupu přes místní HTTP rozhraní.</p>}
+    </div></section>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Pořadí skladeb</h2></div><button type="button" className="subtle-button enabled-button" disabled={loading || busy} onClick={() => void load()}>Obnovit</button></div>
       <div className="article-content">
         {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}

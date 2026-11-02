@@ -1,10 +1,12 @@
 """Revision-fenced playlist editing and checked access to playable entries."""
 import json
+import ipaddress
+import math
 import os
 import stat
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -106,6 +108,36 @@ def preview_playlist(limit: int = Query(default=3, ge=1, le=10), after: str | No
         raise HTTPException(422, "Neplatný identifikátor přehrávané položky.")
     session.execute(text("BEGIN"))
     return _view(session, _state(session), limit, after)
+
+
+@router.get('/local.m3u')
+def local_playlist(request: Request, session: Session = Depends(session_for_request)):
+    # This development-only bridge is not remote authentication. Force every
+    # generated URL to numeric IPv4 loopback and never trust a supplied host.
+    try:
+        peer = ipaddress.ip_address(request.client.host if request.client else '')
+        port = request.url.port or 80
+    except ValueError:
+        raise HTTPException(400, 'Místní adresu playlistu nelze určit.') from None
+    if not peer.is_loopback or request.url.scheme != 'http' or not 1 <= port <= 65535:
+        raise HTTPException(403, 'Tento playlist je dostupný pouze místně přes HTTP.')
+    session.execute(text('BEGIN'))
+    view = _view(session, _state(session))
+    if not view['entries']:
+        raise HTTPException(409, 'Playlist je prázdný.')
+    if any(not _canonical(entry['id']) or not math.isfinite(entry['duration_seconds']) or entry['duration_seconds'] <= 0
+           or not all(entry[key] for key in ('approved', 'source_current', 'lyric_current', 'file_present')) for entry in view['entries']):
+        raise HTTPException(409, 'Některá položka vyžaduje kontrolu. Ověřte celý playlist.')
+    lines = ['#EXTM3U']
+    for index, entry in enumerate(view['entries'], 1):
+        # Metadata and URLs from RSS or titles never enter the control file.
+        lines.extend((f"#EXTINF:{math.ceil(entry['duration_seconds'])},NewsRS {index}",
+                      f"http://127.0.0.1:{port}/api/v1/playlist/entries/{entry['id']}/audio"))
+    session.rollback()
+    return Response('\n'.join(lines) + '\n', media_type='audio/x-mpegurl', headers={
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'none'; sandbox",
+    })
 
 
 @router.api_route("/entries/{entry_id}/audio", methods=["GET", "HEAD"])
