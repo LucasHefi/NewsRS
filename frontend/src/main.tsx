@@ -1,12 +1,13 @@
 import { useEffect, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
+import { AudioLines, BarChart3, Bell, Box, ChevronRight, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
 import { PlaylistPanel } from './PlaylistPanel'
 import { StreamPanel } from './StreamPanel'
 import type { ObsSnapshot } from './ObsStatus'
+import { HardwareStatus } from './HardwareStatus'
 import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
@@ -372,7 +373,7 @@ function App() {
         <aside className="panel stream-panel" aria-labelledby="stream-title"><div className="panel-heading"><div className="heading-icon"><Radio size={21} aria-hidden /><h2 id="stream-title">Stav streamu</h2></div></div>
           <div className="stream-status"><span className="status-icon"><CircleAlert size={20} aria-hidden /></span><div><strong>{obsSnapshot ? obsSnapshot.active ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo' : 'Stav není dostupný'}</strong><p>{obsSnapshot ? `Kontrola ${new Date(obsSnapshot.checked_at).toLocaleString('cs-CZ')}; stav se sám neaktualizuje.` : 'Stav lze jednorázově načíst v části Stream.'}</p></div></div>
           <dl className="metrics"><div><dt>Platforma</dt><dd>Nezjištěna</dd></div><div><dt>Nastavené rozlišení OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.width} × ${obsSnapshot.height}` : 'Nedostupné'}</dd></div><div><dt>Nastavená frekvence OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.fps_numerator}/${obsSnapshot.fps_denominator}` : 'Nedostupné'}</dd></div><div><dt>Datový tok</dt><dd>Nedostupný</dd></div></dl>
-          <div className="hardware"><div className="heading-icon"><Activity size={18} aria-hidden /><h3>Stav počítače</h3></div><p>Údaje o CPU, GPU a paměti budou dostupné po připojení monitorování.</p></div>
+          <HardwareStatus />
         </aside>
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} open={() => navigate('playlist')} /></div></section>
       </div>

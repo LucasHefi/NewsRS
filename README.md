@@ -45,6 +45,9 @@ Lze také vytvářet, upravovat, duplikovat a pozastavovat prompty a prohlížet
 
 **Jednorázový stav OBS (experimentální):** spusťte OBS sami, zapněte jeho WebSocket s ověřováním a v části Stream vyplňte místní port a heslo. Tlačítko jednou načte stav, scény a nastavené video a spojení ukončí; údaje se neaktualizují samy a heslo se v aplikaci neukládá. Funkce byla zatím ověřena pouze simulací, nikoli s reálným OBS v této aplikaci. Na zadaném portu musí naslouchat vaše OBS: WebSocket nemá ověření totožnosti serveru a jiná místní služba se za něj může vydávat. Spuštění nebo zastavení streamu ani změny scén zatím nejsou dostupné.
 
+**Stav počítače:** Přehled na Linuxu průběžně zobrazuje dostupné údaje CPU a RAM, na podporované NVIDIA kartě také GPU, VRAM a teplotu. Síťové rychlosti jsou rozdělené podle jednotlivých rozhraní a nepředstavují bitrate streamu. Zdroje, čas měření a další čidla jsou v rozbalitelném detailu. Při ztrátě přístupu k údajům se zobrazí nedostupnost; Windows, jiné GPU a výsledný Flatpak zatím nebyly ověřeny.
+
+
 
 
 

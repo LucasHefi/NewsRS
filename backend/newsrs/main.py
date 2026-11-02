@@ -26,6 +26,7 @@ from newsrs.backup_api import router as backup_router
 from newsrs.provider_credentials import router as provider_credentials_router
 from newsrs.stream_profiles import router as stream_profiles_router
 from newsrs.obs_status import router as obs_status_router
+from newsrs.system_metrics import router as system_metrics_router
 
 
 @asynccontextmanager
@@ -59,6 +60,7 @@ app.include_router(backup_router)
 app.include_router(provider_credentials_router)
 app.include_router(stream_profiles_router)
 app.include_router(obs_status_router)
+app.include_router(system_metrics_router)
 app.include_router(lyrics_router)
 
 
