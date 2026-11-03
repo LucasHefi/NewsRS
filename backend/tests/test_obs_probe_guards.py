@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,7 +33,7 @@ def test_websocket_probe_rejects_mutations_before_connection(tmp_path):
 
 
 def test_vst3_internal_processes_refuse_default_jack(tmp_path, monkeypatch):
-    for key in ('JACK_DEFAULT_SERVER', 'JACK_NO_START_SERVER', 'NEWSRS_TEST_ROOT', 'NEWSRS_TEST_HOST_PIDFILE'):
+    for key in ('JACK_DEFAULT_SERVER', 'JACK_NO_START_SERVER', 'NEWSRS_TEST_ROOT', 'NEWSRS_TEST_HOST_PIDFILE', 'NEWSRS_VST_ISOLATED'):
         monkeypatch.delenv(key, raising=False)
     for command in ('host', 'measure'):
         result = subprocess.run([sys.executable, str(PROBES / 'vst3_dummy_recovery.py'), command],
@@ -40,6 +41,14 @@ def test_vst3_internal_processes_refuse_default_jack(tmp_path, monkeypatch):
         assert result.returncode == 2
         assert 'isolated named JACK server' in result.stderr
         assert list(tmp_path.iterdir()) == []
+
+
+def test_vst_probe_refuses_direct_start_outside_wrapper(tmp_path, monkeypatch):
+    monkeypatch.delenv('NEWSRS_VST_ISOLATED', raising=False)
+    result = subprocess.run([sys.executable, str(PROBES / 'vst3_dummy_recovery.py'), '--root', str(tmp_path), '--plugin', 'lsp-vst2-compressor'],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and 'Use vst_isolated_recovery.py' in result.stderr
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_vst3_test_server_timeout_rejects_out_of_range_before_start(tmp_path):
@@ -67,6 +76,64 @@ def test_vst3_automatic_switch_requires_explicit_isolated_scenario(tmp_path):
                                  *arguments], cwd=tmp_path, capture_output=True, text=True, timeout=5)
         assert result.returncode == 2
         assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize('identity', [
+    {'name': 'A.B Tester x2 Mono', 'type': 6, 'uniqueId': 1402510915},
+    {'name': 'Compressor Stereo', 'type': 6, 'uniqueId': 123},
+])
+def test_vst_host_rejects_wrong_plugin_before_activation(tmp_path, monkeypatch, capsys, identity):
+    spec = importlib.util.spec_from_file_location('vst_probe_identity', PROBES / 'vst3_dummy_recovery.py')
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    activated = []
+    class FakeHost:
+        def __init__(self, *_): pass
+        def set_engine_option(self, *_): pass
+        def engine_init(self, *_): return True
+        def add_plugin(self, *_): return True
+        def get_plugin_info(self, *_): return identity
+        def set_active(self, *_): activated.append(True)
+    fake = SimpleNamespace(CarlaHostDLL=FakeHost, BINARY_POSIX64=1, PLUGIN_VST2=5, PLUGIN_VST3=6,
+                           ENGINE_OPTION_PATH_BINARIES=1, ENGINE_OPTION_PATH_RESOURCES=2)
+    monkeypatch.setitem(sys.modules, 'carla_backend', fake)
+    monkeypatch.setattr(sys, 'path', list(sys.path))
+    monkeypatch.setattr(probe, 'require_virtual_display', lambda: None)
+    monkeypatch.setattr(probe, 'ROOT', tmp_path)
+    monkeypatch.setenv('NEWSRS_TEST_PLUGIN', 'lsp-vst3-compressor')
+    with pytest.raises(RuntimeError, match='Unexpected plugin'): probe.host()
+    assert not activated and capsys.readouterr().out == 'ERROR plugin_mismatch\n'
+
+
+def test_vst_wrapper_enforces_sandbox_and_fixed_command(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location('vst_probe_wrapper', PROBES / 'vst_isolated_recovery.py')
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    root = tmp_path / 'usr'; root.mkdir()
+    monkeypatch.setattr(sys, 'argv', [str(PROBES / 'vst_isolated_recovery.py'), '--root', str(root), '--plugin', 'lsp-vst2-compressor'])
+    calls = []
+    class FakeProcess:
+        def wait(self, timeout): assert timeout == 45; return 0
+    def fake_popen(command, **kwargs):
+        calls.append((command, kwargs)); return FakeProcess()
+    monkeypatch.setattr(probe.subprocess, 'Popen', fake_popen)
+    assert probe.main() == 0
+    command, kwargs = calls[0]
+    assert command[0] == 'bwrap' and '--unshare-all' in command and '--clearenv' in command
+    assert ['--dev', '/dev'] == command[command.index('--dev'):command.index('--dev')+2]
+    assert command[-7:] == ['/work/probe.py', '--root', '/work/deps', '--plugin', 'lsp-vst2-compressor', '--preconnected-dry', '--auto-dry']
+    assert '--bind' not in command and kwargs['stdin'] == subprocess.DEVNULL and kwargs['start_new_session'] is True
+
+
+def test_vst_wrapper_rejects_dependency_socket_and_escaping_symlink(tmp_path):
+    import socket
+    spec = importlib.util.spec_from_file_location('vst_probe_tree', PROBES / 'vst_isolated_recovery.py')
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    root = tmp_path / 'usr'; root.mkdir()
+    (root / 'escape').symlink_to(tmp_path)
+    with pytest.raises(ValueError, match='outside'): probe.checked_dependency_tree(root)
+    (root / 'escape').unlink()
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(root / 'socket'))
+        with pytest.raises(ValueError, match='unsafe'): probe.checked_dependency_tree(root)
 
 
 @pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')

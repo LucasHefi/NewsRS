@@ -1,0 +1,170 @@
+{
+  "date": "2026-11-03",
+  "kernel": "7.0.0-42-generic",
+  "environment": "bwrap: unshared namespaces, minimal /dev, isolated Xvfb without GLX, JACK dummy; no OBS",
+  "dependencies": {
+    "carla": "2.5.10-0ubuntu4",
+    "jackd2": "1.9.22~dfsg-5build1",
+    "lsp": "1.2.27-1",
+    "dpf": "1.7+ds-3build1"
+  },
+  "sha256": {
+    "carla": "428d6b17f1ec0fdfda75e052b661270ce2eca32b8d43d77e5d75f4734a0f807d",
+    "vst2_compressor": "95db3c8770ee71ab7bb568fc6c320da48320fadef995c3d2f14521bd855fc863",
+    "vst2_support": "36ee44f71d06b28e737c6f4dc882ec4a96f40c78689fff766800748d4ea68a17",
+    "vst3_eq": "db27f2d92ac063be31ad29bc0bf2e79862ed4f35415bc30af8c77deea87ee26f",
+    "vst3_lsp_bundle": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0"
+  },
+  "successful_runs": [
+    {
+      "measurement": {
+        "plugin": "lsp-vst2-compressor",
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 4.316,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 4.39,
+        "actual_delay_ms": 0.06,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.786,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 9,
+            "longest_bad_block_run": 9,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 9,
+            "longest_bad_block_run": 9,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack_log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      }
+    },
+    {
+      "measurement": {
+        "plugin": "dpf-vst3-eq",
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 2,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 3.269,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 3.34,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.734,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack_log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 2,
+        "jack_timeout_lines": []
+      }
+    }
+  ],
+  "lsp_vst3": {
+    "expected": "Compressor Stereo",
+    "discovery_unique_id": 1402510915,
+    "observed_name_in_diagnostic": "A.B Tester x2 Mono",
+    "result": "identity mismatch; aborted before activation and signal measurement",
+    "wrapper_exit_code": 1
+  },
+  "limitations": "Exploratory synthetic signal, one run per format; JACK xruns prevent claims about gap-free audio or precise latency. No OBS, platform, hardware audio, or Windows test."
+}

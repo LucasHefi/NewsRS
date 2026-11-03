@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated JACK dummy/VST3 crash experiment; no OBS or audio devices.
+"""JACK dummy VST crash experiment; no OBS or audio-device routing.
 
 Requires separately supplied Carla, JACK dummy and 3BandEQ files. Timing is
 exploratory, especially when JACK reports xruns. See the integration evidence.
@@ -8,17 +8,45 @@ import array, ctypes as c, json, math, os, random, re, secrets, select, signal, 
 from pathlib import Path
 
 ROOT=Path(os.environ.get('NEWSRS_TEST_ROOT', '/nonexistent'))
+PLUGINS = {
+    'dpf-vst3-eq': {'type': 'vst3', 'path': 'lib/vst3/3BandEQ.vst3', 'label': '3 Band EQ', 'unique_id': -829444581, 'name': '3 Band EQ'},
+    'lsp-vst2-compressor': {'type': 'vst2', 'path': 'lib/vst/lsp-plugins.vst/compressor-stereo.so',
+                            'label': 'LSP Compressor Stereo [VST]', 'unique_id': 1970172771, 'name': 'Compressor Stereo'},
+    'lsp-vst3-compressor': {'type': 'vst3', 'path': 'lib/vst3/lsp-plugins.vst3',
+                            'label': 'Compressor Stereo', 'unique_id': 1402510915, 'name': 'Compressor Stereo'},
+}
+
+
+def selected_plugin():
+    name = os.environ.get('NEWSRS_TEST_PLUGIN', 'dpf-vst3-eq')
+    if name not in PLUGINS: raise RuntimeError('Unsupported test plugin')
+    return name, PLUGINS[name]
+
+def require_virtual_display():
+    # xvfb-run can continue even if Xvfb has crashed. Fail before loading a
+    # plugin unless the freshly started virtual display actually accepts X11.
+    x11=c.CDLL('libX11.so.6');x11.XOpenDisplay.argtypes=[c.c_char_p];x11.XOpenDisplay.restype=c.c_void_p
+    x11.XCloseDisplay.argtypes=[c.c_void_p]
+    display=x11.XOpenDisplay(None)
+    if not display:raise RuntimeError('Test virtual display is unavailable')
+    x11.XCloseDisplay(display)
+
 
 def host():
+    require_virtual_display()
     sys.path.insert(0,str(ROOT/'share/carla'))
-    from carla_backend import CarlaHostDLL,BINARY_POSIX64,PLUGIN_VST3,ENGINE_OPTION_PATH_BINARIES,ENGINE_OPTION_PATH_RESOURCES
+    from carla_backend import CarlaHostDLL,BINARY_POSIX64,PLUGIN_VST2,PLUGIN_VST3,ENGINE_OPTION_PATH_BINARIES,ENGINE_OPTION_PATH_RESOURCES
+    _, plugin=selected_plugin()
     h=CarlaHostDLL(str(ROOT/'lib/carla/libcarla_standalone2.so'),False)
     h.set_engine_option(ENGINE_OPTION_PATH_BINARIES,0,str(ROOT/'lib/carla'))
     h.set_engine_option(ENGINE_OPTION_PATH_RESOURCES,0,str(ROOT/'share/carla/resources'))
     if not h.engine_init('JACK','NewsRS_VST_host'):raise RuntimeError(h.get_last_error())
-    if not h.add_plugin(BINARY_POSIX64,PLUGIN_VST3,str(ROOT/'lib/vst3/3BandEQ.vst3'),None,'3 Band EQ',-829444581,None,0):raise RuntimeError(h.get_last_error())
+    plugin_type = PLUGIN_VST2 if plugin['type']=='vst2' else PLUGIN_VST3
+    if not h.add_plugin(BINARY_POSIX64,plugin_type,str(ROOT/plugin['path']),None,plugin['label'],plugin['unique_id'],None,0):raise RuntimeError(h.get_last_error())
     info=h.get_plugin_info(0)
-    if info['name'] != '3 Band EQ' or info['type'] != PLUGIN_VST3: raise RuntimeError('Unexpected plugin')
+    if info['name'] != plugin['name'] or info['type'] != plugin_type or info['uniqueId'] != plugin['unique_id']:
+        print('ERROR plugin_mismatch',flush=True)
+        raise RuntimeError('Unexpected plugin')
     h.set_active(0,True)
     print(f'READY {os.getpid()}',flush=True)
     while True:
@@ -33,7 +61,7 @@ def watch_exit(pidfd, on_exit, stop):
             return
 
 def measure():
-    child=subprocess.Popen(['xvfb-run','-a',sys.executable,__file__,'host'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
+    child=subprocess.Popen(['xvfb-run','-a','-s','-screen 0 640x480x24 -nolisten tcp -extension GLX',sys.executable,__file__,'host'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
     Path(os.environ['NEWSRS_TEST_HOST_PIDFILE']).write_text(str(child.pid))
     j=c.CDLL('libjack.so.0');j.jack_client_open.restype=c.c_void_p;j.jack_client_open.argtypes=[c.c_char_p,c.c_int,c.POINTER(c.c_int)]
     j.jack_port_register.restype=c.c_void_p;j.jack_port_register.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p,c.c_ulong,c.c_ulong]
@@ -51,6 +79,7 @@ def measure():
             sel.register(child.stdout,selectors.EVENT_READ)
             if not sel.select(20):raise RuntimeError('host did not start')
             ready=child.stdout.readline().strip()
+            if ready == 'ERROR plugin_mismatch':raise RuntimeError('test host selected a different plugin')
             if not re.fullmatch(r'READY [1-9][0-9]*',ready):raise RuntimeError('host did not start')
             host_pid=int(ready.split()[1])
         status=c.c_int();client=j.jack_client_open(b'NewsRS_signal',1,c.byref(status))
@@ -88,7 +117,9 @@ def measure():
         @XC
         def xrun(_):state['xruns']+=1;return 0
         if j.jack_set_process_callback(client,c.cast(callback,c.c_void_p),None) or j.jack_set_xrun_callback(client,c.cast(xrun,c.c_void_p),None) or j.jack_activate(client):raise RuntimeError('activation failed')
-        wet_routes=[(b'NewsRS_signal:out_1',b'3 Band EQ:input_1'),(b'NewsRS_signal:out_2',b'3 Band EQ:input_2'),(b'3 Band EQ:output_1',b'NewsRS_signal:in_1'),(b'3 Band EQ:output_2',b'NewsRS_signal:in_2')]
+        plugin_name, plugin=selected_plugin()
+        wet_name=plugin['name'].encode('ascii')
+        wet_routes=[(b'NewsRS_signal:out_1',wet_name+b':input_1'),(b'NewsRS_signal:out_2',wet_name+b':input_2'),(wet_name+b':output_1',b'NewsRS_signal:in_1'),(wet_name+b':output_2',b'NewsRS_signal:in_2')]
         for a,b in wet_routes:
             if j.jack_connect(client,a,b):raise RuntimeError(f'wet routing failed {a} {b}')
         if preconnected:
@@ -142,7 +173,7 @@ def measure():
                'cycle_time_gap_us':int(b[2])-int(a[3]),'xruns_seen':b[4]}
               for a,b in zip(relevant,relevant[1:]) if ((b[1]-a[1]) & 0xffffffff)!=512 or b[2]>a[3]+1000]
         wall_gaps=[round((b[5]-a[5])/1e6,3) for a,b in zip(relevant,relevant[1:])]
-        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control else before,'event_frame':before,'reconnected_frame':None if preconnected else after,'switch_frame':state['switch_applied_frame'] if automatic else switch_frame,'observation_frame':after,'control_reconnect_ms':None if preconnected else round(control_ms,2),'xruns':state['xruns'],'host_exit':child.poll(),'live_host_control':live_control,'preconnected_dry_observed':preconnected,'automatic_host_exit_detection':automatic,'detection_ms':round((state['detected_ns']-start_ns)/1e6,3) if state['detected_ns'] is not None else None,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'max_callback_interval_ms':max(wall_gaps,default=None),'channels':[]}
+        result={'plugin':plugin_name,'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control else before,'event_frame':before,'reconnected_frame':None if preconnected else after,'switch_frame':state['switch_applied_frame'] if automatic else switch_frame,'observation_frame':after,'control_reconnect_ms':None if preconnected else round(control_ms,2),'xruns':state['xruns'],'host_exit':child.poll(),'live_host_control':live_control,'preconnected_dry_observed':preconnected,'automatic_host_exit_detection':automatic,'detection_ms':round((state['detected_ns']-start_ns)/1e6,3) if state['detected_ns'] is not None else None,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'max_callback_interval_ms':max(wall_gaps,default=None),'channels':[]}
         for data in (mix_captured if preconnected else captured):
             finite=all(math.isfinite(x) for x in data)
             best=(0,0);run=None
@@ -199,8 +230,9 @@ def measure():
 
 def main():
     import argparse
-    parser=argparse.ArgumentParser(description='Run a VST3 recovery experiment using only JACK dummy.')
+    parser=argparse.ArgumentParser(description='Run a fixed VST recovery experiment using only JACK dummy.')
     parser.add_argument('--root', required=True, type=Path, help='Extracted dependency root ending in usr')
+    parser.add_argument('--plugin', choices=sorted(PLUGINS), default='dpf-vst3-eq')
     parser.add_argument('--delay-ms', type=int, default=0, choices=range(301), metavar='0..300')
     parser.add_argument('--jack-timeout-ms', type=int, default=500, choices=range(100, 2001), metavar='100..2000',
                         help='Timeout for the disposable JACK server; not a production recommendation')
@@ -210,13 +242,16 @@ def main():
     args=parser.parse_args()
     if args.preconnected_dry and args.control_live_host:parser.error('Preconnected observation requires the crash experiment')
     if args.auto_dry and (not args.preconnected_dry or args.delay_ms or args.control_live_host):parser.error('Automatic observation requires --preconnected-dry, zero delay and no live control')
+    if os.environ.get('NEWSRS_VST_ISOLATED') != '1':parser.error('Use vst_isolated_recovery.py to start this probe.')
     global ROOT
     ROOT=args.root.resolve(strict=True)
-    for relative in ('bin/jackd','lib/x86_64-linux-gnu/jack/jack_dummy.so','lib/carla/libcarla_standalone2.so','share/carla/carla_backend.py','lib/vst3/3BandEQ.vst3'):
+    required=['bin/jackd','lib/x86_64-linux-gnu/jack/jack_dummy.so','lib/carla/libcarla_standalone2.so','share/carla/carla_backend.py', PLUGINS[args.plugin]['path']]
+    if args.plugin=='lsp-vst2-compressor': required.append('lib/vst/lsp-plugins.vst/liblsp-plugins-vst2.so')
+    for relative in required:
         if not (ROOT/relative).exists(): parser.error('Missing required dependency: '+relative)
     with tempfile.TemporaryDirectory(prefix='newsrs-jack-') as tmp:
         env=os.environ.copy(); name='newsrs_'+secrets.token_hex(6)
-        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0','NEWSRS_TEST_PRECONNECTED':'1' if args.preconnected_dry else '0','NEWSRS_TEST_AUTO_DRY':'1' if args.auto_dry else '0',
+        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_PLUGIN':args.plugin,'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0','NEWSRS_TEST_PRECONNECTED':'1' if args.preconnected_dry else '0','NEWSRS_TEST_AUTO_DRY':'1' if args.auto_dry else '0',
                     'JACK_DEFAULT_SERVER':name,'JACK_NO_START_SERVER':'1','JACK_DRIVER_DIR':str(ROOT/'lib/x86_64-linux-gnu/jack'),
                     'LD_LIBRARY_PATH':str(ROOT/'lib/x86_64-linux-gnu'), 'PULSE_SERVER':f'unix:{tmp}/no-pulse','ALSA_CONFIG_PATH':'/dev/null',
                     'XDG_CONFIG_HOME':f'{tmp}/config','XDG_DATA_HOME':f'{tmp}/data','XDG_CACHE_HOME':f'{tmp}/cache',
@@ -248,7 +283,7 @@ def main():
 if __name__=='__main__':
     if len(sys.argv)>1 and sys.argv[1] in {'host','measure'}:
         name=os.environ.get('JACK_DEFAULT_SERVER','')
-        if (not re.fullmatch(r'newsrs_[0-9a-f]{12}',name) or os.environ.get('JACK_NO_START_SERVER')!='1'
+        if (os.environ.get('NEWSRS_VST_ISOLATED')!='1' or not re.fullmatch(r'newsrs_[0-9a-f]{12}',name) or os.environ.get('JACK_NO_START_SERVER')!='1'
                 or not os.environ.get('NEWSRS_TEST_HOST_PIDFILE') or not ROOT.is_absolute() or not ROOT.exists()):
             print('Internal test process requires an isolated named JACK server.',file=sys.stderr)
             sys.exit(2)
