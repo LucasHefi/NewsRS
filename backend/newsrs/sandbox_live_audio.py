@@ -12,12 +12,14 @@ import threading
 import time
 import wave
 
+from sandbox_playback_lease import LeaseProblem
+
 
 FRAMES = 4800  # Write 100 ms at a time; encoder and client buffers add latency.
 CHECK_SECONDS = 1.0
 
 
-def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules, status_token, bridge_error):
+def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules, status_token, bridge_error, lease):
     server = handler.server
     command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
                '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
@@ -124,6 +126,19 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
                     played_any = True
                     # A slow file read must not make later audio race ahead.
                     deadline = max(deadline, time.monotonic())
+                if lease is not None:
+                    try:
+                        lease.report(identity[0] if identity is not None else None)
+                    except LeaseProblem as error:
+                        if error.kind != 'not_playable' or identity is None or not skip_invalid:
+                            raise
+                        refresh()
+                        if not skip_invalid:
+                            raise
+                        current.close(); current = None
+                        mark_skipped(identity[0]); identity = None
+                        index += 1; next_check = 0.0
+                        continue
                 if current is None:
                     waiting = 'waiting_invalid' if entries and skipped and not any(playable(row) for row in entries) else 'waiting'
                     if phase != waiting:
@@ -186,6 +201,8 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
         sent_headers = True
         last_output = time.monotonic()
         while True:
+            if server.stopping.is_set():
+                break
             ready, _, _ = select.select([process.stdout], [], [], 1)
             if ready:
                 chunk = os.read(process.stdout.fileno(), 16384)
@@ -219,7 +236,7 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
                 except ProcessLookupError:
                     pass
                 process.wait(timeout=2)
-        feeder.join(timeout=9)
+        feeder.join(timeout=2 if server.stopping.is_set() else 9)
         process.stdout.close()
         if not sent_headers:
             handler.close_connection = True

@@ -28,7 +28,7 @@ test('acquire, renew, and close release the same lease', async () => {
 
 test('competing player is rejected before heartbeat', async () => {
   const h = harness([new Response('{}', { status: 409 })])
-  await assert.rejects(h.lease.acquire(), /jiném okně/)
+  await assert.rejects(h.lease.acquire(), /jiný přehrávač/)
   assert.equal(h.timers.length, 0); assert.equal(h.calls.length, 1)
 })
 

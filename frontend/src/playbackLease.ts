@@ -27,7 +27,7 @@ export class PlaybackLease {
       const response = await this.deps.request('/api/v1/playback/lease/acquire', {
         method: 'POST', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
       })
-      if (response.status === 409) throw new Error('Playlist se již přehrává v jiném okně aplikace.')
+      if (response.status === 409) throw new Error('Playlist už používá jiný přehrávač NewsRS nebo průběžný zvukový tok.')
       if (!response.ok) throw new Error('Oprávnění k přehrávání nelze získat.')
       const body: unknown = await response.json()
       if (!body || typeof body !== 'object' || !('token' in body) || !validToken(body.token)) throw new Error('Oprávnění k přehrávání nelze ověřit.')

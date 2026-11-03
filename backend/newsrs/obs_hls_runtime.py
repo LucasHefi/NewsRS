@@ -112,7 +112,7 @@ def _inspect_live(port: int):
         if not isinstance(value, dict) or set(value) != {'phase', 'entry_id', 'skipped', 'last_skipped_entry_id'}:
             return {'state': 'unavailable'}
         phase, entry, skipped, last = value['phase'], value['entry_id'], value['skipped'], value['last_skipped_entry_id']
-        if phase not in ('idle', 'starting', 'sending', 'waiting', 'waiting_invalid', 'failed') or type(skipped) is not int or not 0 <= skipped <= 1000:
+        if phase not in ('idle', 'starting', 'sending', 'waiting', 'waiting_invalid', 'failed', 'busy') or type(skipped) is not int or not 0 <= skipped <= 1000:
             return {'state': 'unavailable'}
         if phase == 'sending':
             if not isinstance(entry, str) or str(UUID(entry)) != entry:
@@ -410,7 +410,7 @@ class HlsManager:
             try: process.terminate()
             except ProcessLookupError: pass
         try:
-            process.wait(timeout=8)
+            process.wait(timeout=12)
         except subprocess.TimeoutExpired:
             process.kill(); process.wait(timeout=4)
         if process.stdout:

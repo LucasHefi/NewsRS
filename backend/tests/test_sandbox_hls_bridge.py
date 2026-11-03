@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from test_agent_audio_api import AUDIO_TOKEN, OTHER_TOKEN, PLAYLIST_TOKEN
+from test_agent_audio_api import AUDIO_TOKEN, OTHER_TOKEN, PLAYLIST_TOKEN, PLAYBACK_TOKEN
 from test_sandbox_audio_bridge import bridge_request, prepared, start_process, stop_process
 from test_playlist import make_track
 from newsrs.db import create_sqlite_engine
@@ -44,8 +44,10 @@ def encoder(tmp_path):
     return path
 
 
-def start_hls(path, env, encoder, tokens=(AUDIO_TOKEN, PLAYLIST_TOKEN)):
+def start_hls(path, env, encoder, tokens=(AUDIO_TOKEN, PLAYLIST_TOKEN), coordinate=False):
     command = [sys.executable, '-I', '-S', str(HLS), '--socket', str(path), '--ffmpeg', str(encoder), '--allow-local-clients']
+    if coordinate:
+        command.append('--coordinate-playback'); tokens=(*tokens, PLAYBACK_TOKEN)
     process, line = start_process(command, env, '\n'.join(tokens) + '\n')
     info = json.loads(line)
     assert info['scope'] == 'approved-playlist-hls'

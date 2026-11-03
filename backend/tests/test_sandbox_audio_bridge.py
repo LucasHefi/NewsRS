@@ -14,7 +14,7 @@ import time
 import wave
 
 import pytest
-from test_agent_audio_api import AUDIO_TOKEN, PLAYLIST_TOKEN, OTHER_TOKEN, auth, unix_request
+from test_agent_audio_api import AUDIO_TOKEN, PLAYLIST_TOKEN, PLAYBACK_TOKEN, OTHER_TOKEN, auth, unix_request
 from test_job_queue import fixture_queue
 from test_playlist import make_track
 
@@ -50,7 +50,8 @@ def prepared(tmp_path, monkeypatch):
     assert ordinary.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
     entry = ordinary.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':0}).json()['entries'][0]['id']
     expected = (tmp_path / 'music-artifacts' / f'{track}.wav').read_bytes()
-    env = os.environ.copy(); env.update(NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN, NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN)
+    env = os.environ.copy(); env.update(NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN, NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN,
+                                        NEWSRS_AGENT_PLAYBACK_TOKEN=PLAYBACK_TOKEN)
     server, line = start_process([sys.executable, '-m', 'newsrs.agent_audio_api', '--unix'], env)
     path = Path(line)
     try:
@@ -66,7 +67,7 @@ def prepared(tmp_path, monkeypatch):
         stdout, stderr = stop_process(server)
         engine.dispose()
         assert not path.parent.exists()
-        assert AUDIO_TOKEN not in stdout + stderr and PLAYLIST_TOKEN not in stdout + stderr
+        assert all(token not in stdout + stderr for token in (AUDIO_TOKEN, PLAYLIST_TOKEN, PLAYBACK_TOKEN))
 
 
 def bridge_request(port, method, path, headers=None):

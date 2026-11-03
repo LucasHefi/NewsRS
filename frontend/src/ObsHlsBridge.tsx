@@ -4,7 +4,7 @@ import { apiRequest } from './api'
 type Status = { status: 'running' | 'stopped'; port: number | null }
 type PlaylistCheck = { state: 'ready'; revision: number; entries: number } |
   { state: 'stopped' | 'changed' | 'not_ready' | 'unavailable' }
-type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'waiting_invalid' | 'failed'
+type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'waiting_invalid' | 'busy' | 'failed'
 type LiveCheck = { state: 'ready'; phase: LivePhase; entry_id: string | null; skipped: number; last_skipped_entry_id: string | null; title?: string; lastSkippedTitle?: string } |
   { state: 'stopped' | 'changed' | 'unavailable' }
 
@@ -75,7 +75,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
         if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid status')
         const result = value as Record<string, unknown>
         if (result.state === 'ready') {
-          if (!['idle','starting','sending','waiting','waiting_invalid','failed'].includes(String(result.phase)) ||
+          if (!['idle','starting','sending','waiting','waiting_invalid','busy','failed'].includes(String(result.phase)) ||
               !Number.isInteger(result.skipped) || Number(result.skipped) < 0 || Number(result.skipped) > 1000 ||
               (result.phase === 'sending' ? typeof result.entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.entry_id) : result.entry_id !== null) ||
               (Number(result.skipped) ? typeof result.last_skipped_entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.last_skipped_entry_id) : result.last_skipped_entry_id !== null)) throw new Error('invalid status')
@@ -156,6 +156,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
       liveCheck.phase === 'waiting' ? 'Posluchač je připojen; most čeká na další skladbu a připravuje ticho.' :
       liveCheck.phase === 'waiting_invalid' ? 'Posluchač je připojen; žádnou dostupnou skladbu nelze přehrát, most připravuje ticho. Zkontrolujte playlist.' :
       liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
+      liveCheck.phase === 'busy' ? 'Playlist už používá jiný přehrávač NewsRS. Nejprve ho zastavte a pak zdroj v OBS znovu zapněte.' :
       'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
       {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Přeskočené různé skladby v tomto připojení: {liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
       <p>Stav pochází z mostu a může mít zpoždění. Nepotvrzuje, že posluchačem je OBS ani že je zvuk slyšet nebo vysílán.</p></div>}

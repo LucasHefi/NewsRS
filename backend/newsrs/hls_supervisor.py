@@ -28,7 +28,7 @@ def stop_child(process):
         except ProcessLookupError:
             pass
     try:
-        process.wait(timeout=4)
+        process.wait(timeout=7)
     except subprocess.TimeoutExpired:
         process.kill(); process.wait(timeout=4)
     for stream in (process.stdin, process.stdout, process.stderr):
@@ -72,9 +72,10 @@ def main():
         for key in tuple(os.environ):
             if key.startswith('NEWSRS_AGENT_'):
                 os.environ.pop(key)
-        audio_token = secrets.token_urlsafe(32); playlist_token = secrets.token_urlsafe(32)
+        audio_token = secrets.token_urlsafe(32); playlist_token = secrets.token_urlsafe(32); playback_token = secrets.token_urlsafe(32)
         os.environ['NEWSRS_AGENT_AUDIO_TOKEN'] = audio_token
         os.environ['NEWSRS_AGENT_PLAYLIST_TOKEN'] = playlist_token
+        os.environ['NEWSRS_AGENT_PLAYBACK_TOKEN'] = playback_token
         import uvicorn
         from newsrs.agent_audio_api import app
         app.state.unix_listener = True
@@ -94,9 +95,9 @@ def main():
                 script = Path(__file__).resolve().with_name('sandbox_hls_bridge.py')
                 bridge_env = {key: value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
                 bridge = subprocess.Popen([sys.executable, '-I', '-S', str(script), '--socket', str(socket_path),
-                    '--ffmpeg', str(args.ffmpeg), '--allow-local-clients', '--parent-pid', str(os.getpid())],
+                    '--ffmpeg', str(args.ffmpeg), '--allow-local-clients', '--coordinate-playback', '--parent-pid', str(os.getpid())],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=bridge_env, close_fds=True)
-                bridge.stdin.write((audio_token+'\n'+playlist_token+'\n').encode()); bridge.stdin.close()
+                bridge.stdin.write((audio_token+'\n'+playlist_token+'\n'+playback_token+'\n').encode()); bridge.stdin.close()
                 ready, _, _ = select.select([bridge.stdout], [], [], 10)
                 if not ready or stop.is_set():
                     return 2
@@ -112,6 +113,10 @@ def main():
                 while not stop.wait(.25):
                     if bridge.poll() is not None or not worker.is_alive():
                         break
+                # Stop the live bridge while its authenticated Unix agent is
+                # still listening; its handler releases the playback lease.
+                stop_child(bridge)
+                bridge = None
                 return 0
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
         return 2

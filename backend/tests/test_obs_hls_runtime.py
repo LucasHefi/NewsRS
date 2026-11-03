@@ -1,5 +1,6 @@
 """Lifecycle checks for the user-controlled local audio service."""
 import json
+import http.client
 import math
 import os
 from pathlib import Path
@@ -99,6 +100,59 @@ def test_playlist_check_reads_real_manifest_and_reflects_revocation(configured):
     assert remote.get('/api/v1/obs/hls-bridge/check-playlist').status_code == 403
     assert client.get('/api/v1/obs/hls-bridge/check-playlist', headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
     assert not marker.exists()
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
+@pytest.mark.parametrize('ending', ['disconnect', 'stop_bridge'])
+def test_managed_live_bridge_reports_current_track_and_releases_lease(configured, ending):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.job_queue import JobQueue
+    from newsrs.models import GenerationJob
+    from test_sandbox_live_audio import constant_track
+
+    client, encoder, tmp_path=configured
+    playlist=client.get('/api/v1/playlist').json()
+    first=playlist['entries'][0]
+    engine=create_sqlite_engine(tmp_path/'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id=session.get(GenerationJob,first['artifact_id']).lyric_revision_id
+        track=constant_track(tmp_path,JobQueue(engine),lyric_id,'managed-lease',2,seconds=3)
+        assert client.post(f"/api/v1/playlist/entries/{first['id']}/remove",json={'expected_revision':1}).status_code==200
+        assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code==201
+        added=client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':2})
+        assert added.status_code==201
+        entry=added.json()['entries'][0]['id']
+    finally:
+        engine.dispose()
+    encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+    started=client.post('/api/v1/obs/hls-bridge/start',json={'allow_local_clients':True,'ffmpeg_path':str(encoder)})
+    assert started.status_code==200
+    connection=http.client.HTTPConnection('127.0.0.1',started.json()['port'],timeout=5)
+    try:
+        connection.request('GET','/live/audio.ts');response=connection.getresponse()
+        assert response.status==200 and response.read(400)==b'\2\0\2\0'*100
+        assert client.get('/api/v1/playback/lease/current').json()['reported']['entry_id']==entry
+        assert client.post('/api/v1/playback/lease/acquire').status_code==409
+        observed=client.get('/api/v1/obs/hls-bridge/live-status').json()
+        assert observed['state']=='ready' and observed['phase']=='sending' and observed['entry_id']==entry
+        if ending=='disconnect':
+            response.close();connection.close()
+            deadline=time.monotonic()+6
+            while time.monotonic()<deadline:
+                if client.get('/api/v1/obs/hls-bridge/live-status').json().get('phase')=='idle': break
+                time.sleep(.1)
+            else: pytest.fail('managed live client did not release its lease')
+        else:
+            assert client.post('/api/v1/obs/hls-bridge/stop').json()=={'status':'stopped','port':None}
+        assert client.get('/api/v1/playback/lease/current').json()=={'reported':None}
+        renewed=client.post('/api/v1/playback/lease/acquire')
+        assert renewed.status_code==200
+        assert client.post('/api/v1/playback/lease/release',json={'token':renewed.json()['token']}).json()=={'released':True}
+    finally:
+        connection.close()
+        assert client.post('/api/v1/obs/hls-bridge/stop').status_code==200
 
 
 def test_manifest_summary_rejects_mixed_or_untrusted_content():
@@ -378,7 +432,7 @@ def test_bridge_child_crash_stops_supervisor_and_does_not_inherit_agent_tokens(c
     assert len(pids) == 1
     child_pid = int(pids[0])
     environment = Path(f'/proc/{child_pid}/environ').read_bytes()
-    assert b'NEWSRS_AGENT_AUDIO_TOKEN=' not in environment and b'NEWSRS_AGENT_PLAYLIST_TOKEN=' not in environment
+    assert b'NEWSRS_AGENT_AUDIO_TOKEN=' not in environment and b'NEWSRS_AGENT_PLAYLIST_TOKEN=' not in environment and b'NEWSRS_AGENT_PLAYBACK_TOKEN=' not in environment
     os.kill(child_pid, signal.SIGKILL)
     assert port_closed(started['port'])
     for _ in range(100):

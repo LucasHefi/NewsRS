@@ -30,7 +30,8 @@ from newsrs.models import Feed, GenerationJob, LyricDocument
 from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
 from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get_playlist, get_rules,
                              playlist_audio, remove_entry, reorder)
-from newsrs.playback_lease import current_report
+from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
+                                   heartbeat as heartbeat_playback, release as release_playback, current_report)
 from newsrs.visual_media import _scene, asset_content
 from newsrs import agent_obs_video, stream_profiles
 
@@ -41,6 +42,7 @@ TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
           'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
+          'playback': 'NEWSRS_AGENT_PLAYBACK_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
           'stream_settings_write': 'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN',
           'obs_video_preview': 'NEWSRS_AGENT_OBS_VIDEO_PREVIEW_TOKEN',
@@ -110,6 +112,10 @@ def playlist_write_permission(request: Request):
 
 def audio_permission(request: Request):
     _authorized(request, 'audio')
+
+
+def playback_permission(request: Request):
+    _authorized(request, 'playback')
 
 
 def news_permission(request: Request):
@@ -293,6 +299,23 @@ def read_playlist(session: Session = Depends(session_for_request)):
 @app.get('/api/v1/playlist/rules', dependencies=[Depends(playlist_permission)])
 def read_playlist_rules(response: Response, session: Session = Depends(session_for_request)):
     return get_rules(response, session)
+
+
+@app.post('/api/v1/playback/lease/acquire', dependencies=[Depends(playback_permission)])
+def agent_acquire_playback(response: Response, session: Session = Depends(session_for_request)):
+    return acquire_playback(response, session)
+
+
+@app.post('/api/v1/playback/lease/heartbeat', dependencies=[Depends(playback_permission)])
+def agent_heartbeat_playback(data: PlaybackReport, response: Response, session: Session = Depends(session_for_request)):
+    if data.play_id is not None:
+        raise HTTPException(422, 'Toto oprávnění nezapisuje historii přehrávání.')
+    return heartbeat_playback(data, response, session)
+
+
+@app.post('/api/v1/playback/lease/release', dependencies=[Depends(playback_permission)])
+def agent_release_playback(data: LeaseRequest, response: Response, session: Session = Depends(session_for_request)):
+    return release_playback(data, response, session)
 
 
 class PlaylistChangeResult(BaseModel):

@@ -29,6 +29,9 @@ def main():
     parser.add_argument('--expected-agent-obs-sha256')
     parser.add_argument('--expected-hls-sha256')
     parser.add_argument('--expected-live-sha256')
+    parser.add_argument('--expected-playback-bridge-sha256')
+    parser.add_argument('--expected-supervisor-sha256')
+    parser.add_argument('--expected-playback-lease-sha256')
     parser.add_argument('--expected-hls-runtime-sha256')
     parser.add_argument('--expected-obs-scene-sha256')
     parser.add_argument('--expected-obs-scene-control-sha256')
@@ -64,6 +67,9 @@ def main():
                                ('agent_obs_video.py', args.expected_agent_obs_sha256),
                                ('sandbox_hls_bridge.py', args.expected_hls_sha256),
                                ('sandbox_live_audio.py', args.expected_live_sha256),
+                               ('sandbox_playback_lease.py', args.expected_playback_bridge_sha256),
+                               ('hls_supervisor.py', args.expected_supervisor_sha256),
+                               ('playback_lease.py', args.expected_playback_lease_sha256),
                                ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
                                ('obs_scene.py', args.expected_obs_scene_sha256),
                                ('obs_scene_control.py', args.expected_obs_scene_control_sha256),
@@ -218,6 +224,9 @@ esac
                           'agent_obs_source_hash_checked': bool(args.expected_agent_obs_sha256),
                           'hls_source_hash_checked': bool(args.expected_hls_sha256),
                           'live_source_hash_checked': bool(args.expected_live_sha256),
+                          'playback_bridge_hash_checked': bool(args.expected_playback_bridge_sha256),
+                          'supervisor_hash_checked': bool(args.expected_supervisor_sha256),
+                          'playback_lease_hash_checked': bool(args.expected_playback_lease_sha256),
                           'hls_runtime_hash_checked': bool(args.expected_hls_runtime_sha256),
                           'obs_scene_hash_checked': bool(args.expected_obs_scene_sha256),
                           'obs_scene_control_hash_checked': bool(args.expected_obs_scene_control_sha256),

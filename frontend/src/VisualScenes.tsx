@@ -129,7 +129,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   }
 
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ImagePlus size={20} aria-hidden /><h2>Obrázky, videa a návrhy scén</h2></div></div>
-    <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Vytvoření scény v OBS je experimentální a dosud nebylo ověřeno se skutečným OBS. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
+    <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Vytvoření scény ve skutečném OBS bylo ověřeno pouze v izolovaném testovacím prostředí. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
       <p>PNG, JPEG, WebP, MP4 a WebM do 1 GiB. Prohlížeč nemusí podporovat všechny kodeky; video se v náhledu přehrává bez zvuku. Při chybě souboru se zobrazí náhradní obrazovka.</p>
       {error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}{busy && <p role="status">Pracuji s médii…</p>}
     </div>
@@ -161,8 +161,8 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       <label htmlFor="visual-transition">Přechod mezi médii</label><select id="visual-transition" value={transition} disabled={busy} onChange={event => { setTransition(event.target.value as SceneTransition); setPreview(false); setMessage('') }}><option value="cut">Střih</option><option value="fade">Postupné rozjasnění z tmavé (0,5 s)</option></select>
       <p>Změny včetně odebrání se uloží jako nová verze scény; původní soubor zůstane v knihovně. Délka zobrazení zahrnuje přechod.</p>
       {selected && <div><h3>Obrazový výstup uložené scény</h3><p>Adresa zobrazuje poslední uloženou verzi bez ovládacích prvků. Neuložené změny neuvidíte; video je ztlumené. Výstup vyžaduje běžící místní aplikaci; v OBS prošel zatím jen v oddělené testovací instanci.</p>
-        <label className="visual-output-option"><input type="checkbox" checked={showCurrent} onChange={event => setShowCurrent(event.target.checked)} /> Zobrazit skladbu hlášenou přehrávačem NewsRS</label>
-        <p>Údaj se může zobrazit nebo zmizet se zpožděním; nezahrnuje externí přehrávače.</p>
+        <label className="visual-output-option"><input type="checkbox" checked={showCurrent} onChange={event => setShowCurrent(event.target.checked)} /> Zobrazit skladbu hlášenou NewsRS</label>
+        <p>Údaj pochází z přehrávače v aplikaci nebo spravovaného průběžného toku. Může se zobrazit či zmizet se zpožděním a nemusí přesně odpovídat zvuku v OBS. Nezahrnuje VLC, HLS ani jiné externí přehrávače.</p>
         <label htmlFor="visual-output-url">Místní adresa výstupu</label><input id="visual-output-url" readOnly value={`${window.location.origin}/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} onFocus={event => event.currentTarget.select()} />
         <a href={`/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} target="_blank" rel="noopener noreferrer">Otevřít obrazový výstup</a>
       </div>}

@@ -57,10 +57,10 @@ try:
    out.setparams((2,2,48000,0,'NONE','not compressed'))
    pcm=b''.join(struct.pack('<hh',int(8192*math.sin(2*math.pi*440*i/48000)),
        int(8192*math.sin(2*math.pi*660*i/48000))) for i in range(48000))
-   out.writeframes(pcm)
+   out.writeframes(pcm*6)
   artifact.chmod(0o600);raw=artifact.read_bytes()
   queue.finish_artifact(job.id,lease.token,hashlib.sha256(raw).hexdigest(),
-     {'bytes':len(raw),'frames':48000,'sample_rate':48000,'channels':2,'sample_width':2})
+     {'bytes':len(raw),'frames':288000,'sample_rate':48000,'channels':2,'sample_width':2})
   check(client.post(f'/api/v1/tracks/{job.id}/decisions',json={'decision':'approved','expected_sequence':0}),201)
   playlist=check(client.post('/api/v1/playlist/entries',json={'artifact_id':job.id,'expected_revision':0}),201)
   if playlist['entries'][0]['artifact_id']!=job.id: raise RuntimeError('Wrong playlist item')
@@ -89,6 +89,20 @@ try:
      for chunk in live.iter_bytes(chunk_size=8192):
       live_data.extend(chunk)
       if len(live_data)>=49152:break
+     reported=check(client.get('/api/v1/playback/lease/current'))['reported']
+     if not reported or reported['entry_id']!=playlist['entries'][0]['id']:
+      raise RuntimeError('Packaged live stream did not report its current entry')
+     if client.post('/api/v1/playback/lease/acquire').status_code!=409:
+      raise RuntimeError('Browser playback was not excluded during the live stream')
+    for _ in range(80):
+     available=client.post('/api/v1/playback/lease/acquire')
+     if available.status_code==200:break
+     if available.status_code!=409:raise RuntimeError('Unexpected lease status after disconnect')
+     time.sleep(.1)
+    else:raise RuntimeError('Live stream did not release the playback lease')
+    check(client.post('/api/v1/playback/lease/release',json={'token':available.json()['token']}))
+    if check(client.get('/api/v1/playback/lease/current'))['reported'] is not None:
+     raise RuntimeError('Current entry was not cleared')
     live_decoded=subprocess.run([str(wrapper),'-nostdin','-v','error','-protocol_whitelist','pipe','-f','mpegts',
        '-i','pipe:0','-map','0:a:0','-ac','2','-ar','48000','-f','s16le','pipe:1'],input=bytes(live_data),
        stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=30).stdout
@@ -117,6 +131,8 @@ try:
     'synthetic_audio':True,'flatpak_runtime_ffmpeg':True,'manifest_ok':True,
     'segment_sha256':segment_digest,'segment_bytes':len(segment.content),'decoded_stereo_frames':len(decoded)//4,
     'live_mpegts_decoded_stereo_frames':len(live_decoded)//4,'live_stereo_tones_verified':True,
+    'live_current_entry_reported':True,'concurrent_browser_playback_blocked':True,
+    'live_disconnect_released_lease_and_cleared_report':True,
     'source_revocation_blocks_new_requests':True,'playlist_check_ready_and_revoked':True,
     'playlist_check_stopped':True,'temporary_launcher_removed':True,'listener_closed':True}))
 finally:

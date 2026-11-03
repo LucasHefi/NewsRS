@@ -29,6 +29,7 @@ OTHER_TOKEN = 'c' * 43
 NEWS_TOKEN = 'd' * 43
 LYRICS_TOKEN = 'e' * 43
 JOBS_TOKEN = 'f' * 43
+PLAYBACK_TOKEN = 'g' * 43
 
 
 def client(peer='127.0.0.1'):
@@ -58,6 +59,32 @@ def unix_request(path, method, target, headers=None):
         return result.status, result.read(), dict(result.getheaders())
     finally:
         connection.close()
+
+
+def test_agent_playback_scope_is_separate_and_coordinates_players(tmp_path, monkeypatch):
+    _, engine, queue, spec, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_AGENT_PLAYLIST_TOKEN', PLAYLIST_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_AUDIO_TOKEN', AUDIO_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_PLAYBACK_TOKEN', PLAYBACK_TOKEN)
+    track=make_track(tmp_path, queue, spec, 'agent-playback')
+    assert ordinary.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code==201
+    entry=ordinary.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':0}).json()['entries'][0]['id']
+    api=client(); url='/api/v1/playback/lease'
+    assert api.post(url+'/acquire').status_code==401
+    assert api.post(url+'/acquire',headers=auth(PLAYLIST_TOKEN)).status_code==403
+    assert api.post(url+'/acquire',headers=auth(AUDIO_TOKEN)).status_code==403
+    acquired=api.post(url+'/acquire',headers=auth(PLAYBACK_TOKEN))
+    assert acquired.status_code==200 and acquired.headers['cache-control']=='private, no-store'
+    token=acquired.json()['token']
+    assert ordinary.post(url+'/acquire').status_code==409
+    assert api.post(url+'/heartbeat',headers=auth(PLAYBACK_TOKEN),json={'token':token,'entry_id':entry}).status_code==200
+    assert ordinary.get(url+'/current').json()['reported']['entry_id']==entry
+    fake_play='00000000-0000-4000-8000-000000000001'
+    assert api.post(url+'/heartbeat',headers=auth(PLAYBACK_TOKEN),json={'token':token,'entry_id':entry,'play_id':fake_play}).status_code==422
+    assert api.post(url+'/release',headers=auth(PLAYBACK_TOKEN),json={'token':token}).json()=={'released':True}
+    assert ordinary.get(url+'/current').json()=={'reported':None}
+    assert ordinary.post(url+'/acquire').status_code==200
+    engine.dispose()
 
 
 def test_scoped_audio_full_range_and_revocation_of_approval(tmp_path, monkeypatch):

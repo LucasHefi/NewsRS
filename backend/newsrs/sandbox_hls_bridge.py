@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -31,6 +32,7 @@ from sandbox_audio_bridge import (BridgeServer, Handler, UnixConnection, TOKEN, 
 from parent_death import stop_when_parent_exits
 from ffmpeg_audio import hls_encode_command
 from sandbox_live_audio import stream_live
+from sandbox_playback_lease import LeaseProblem, PlaybackLease
 
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_OUTPUT_BYTES = 32 * 1024 * 1024
@@ -162,15 +164,19 @@ def encode(server, pcm, offset_frames):
 
 
 class HlsServer(BridgeServer):
-    def __init__(self, port, socket_path, audio_token, playlist_token, ffmpeg, trace=False):
+    def __init__(self, port, socket_path, audio_token, playlist_token, ffmpeg, trace=False, playback_token=None):
         self.playlist_token = playlist_token
         self.ffmpeg = ffmpeg
         self.trace = trace
+        self.playback_token = playback_token
         self.encoder_slot = threading.BoundedSemaphore(1)
         self.live_slot = threading.BoundedSemaphore(1)
         self.live_lock = threading.Lock()
         self.live_session = None
         self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
+        self.stopping = threading.Event()
+        self.live_done = threading.Event()
+        self.live_done.set()
         self.snapshot_lock = threading.Lock()
         self.manifests = OrderedDict()
         super().__init__(port, socket_path, audio_token)
@@ -195,8 +201,11 @@ class HlsServer(BridgeServer):
 
     def begin_live(self):
         with self.live_lock:
+            if self.stopping.is_set():
+                return None
             token = object()
             self.live_session = token
+            self.live_done.clear()
             self.live_status = {'phase': 'starting', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
             return token
 
@@ -210,9 +219,14 @@ class HlsServer(BridgeServer):
     def end_live(self, token):
         with self.live_lock:
             if self.live_session is token:
-                if self.live_status['phase'] != 'failed':
+                if self.live_status['phase'] not in ('failed', 'busy'):
                     self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
                 self.live_session = None
+                self.live_done.set()
+
+    def request_stop(self):
+        with self.live_lock:
+            self.stopping.set()
 
     def read_live(self):
         with self.live_lock:
@@ -262,16 +276,30 @@ class HlsHandler(Handler):
                 if not self.server.live_slot.acquire(blocking=False):
                     return self.error_response(503)
                 token = self.server.begin_live()
+                if token is None:
+                    self.server.live_slot.release()
+                    return self.error_response(503)
+                lease = None
                 try:
                     initial = snapshot(self.server, allow_empty=True, allow_invalid=True)
                     initial_rules = live_rules(self.server)
                     if not initial_rules[1] and any(not row[3] for row in initial[1]):
                         raise BridgeError(409)
-                    return stream_live(self, initial, snapshot, audio, live_append_compatible, live_rules, token, BridgeError)
+                    if self.server.playback_token is not None:
+                        lease = PlaybackLease(self.server.socket_path, self.server.playback_token)
+                        lease.acquire()
+                    if self.server.stopping.is_set():
+                        return self.error_response(503)
+                    return stream_live(self, initial, snapshot, audio, live_append_compatible, live_rules, token, BridgeError, lease)
+                except LeaseProblem as error:
+                    self.server.update_live(token, 'busy' if error.kind == 'busy' else 'failed')
+                    return self.error_response(409 if error.kind == 'busy' else 502)
                 except Exception:
                     self.server.update_live(token, 'failed')
                     raise
                 finally:
+                    if lease is not None:
+                        lease.close()
                     self.server.end_live(token)
                     self.server.live_slot.release()
             if self.server.trace:
@@ -349,6 +377,7 @@ def main():
     parser.add_argument('--ffmpeg', type=Path, default=Path('/usr/bin/ffmpeg'))
     parser.add_argument('--allow-local-clients', required=True, action='store_true')
     parser.add_argument('--trace', action='store_true', help='Zapsat anonymní diagnostiku načítání segmentů.')
+    parser.add_argument('--coordinate-playback', action='store_true', help='Použít oddělený token pro koordinaci přehrávačů.')
     parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not sys.platform.startswith('linux') or not 0 <= args.port <= 65535 or not args.ffmpeg.is_absolute():
@@ -358,19 +387,27 @@ def main():
             stop_when_parent_exits(args.parent_pid)
         audio_token = read_token('Audio token: ')
         playlist_token = read_token('Playlist token: ')
-        if audio_token == playlist_token or not args.ffmpeg.is_file() or not os.access(args.ffmpeg, os.X_OK):
+        playback_token = read_token('Playback token: ') if args.coordinate_playback else None
+        tokens = [value for value in (audio_token, playlist_token, playback_token) if value is not None]
+        if len(set(tokens)) != len(tokens) or not args.ffmpeg.is_file() or not os.access(args.ffmpeg, os.X_OK):
             raise ValueError('invalid settings')
         checked_socket(args.socket)
-        server = HlsServer(args.port, args.socket, audio_token, playlist_token, args.ffmpeg, args.trace)
+        server = HlsServer(args.port, args.socket, audio_token, playlist_token, args.ffmpeg, args.trace, playback_token)
     except (OSError, ValueError, RuntimeError, UnicodeError, EOFError, getpass.GetPassWarning):
         print('HLS most nelze bezpečně spustit.', file=sys.stderr)
         return 2
+    def terminate(_signum, _frame):
+        server.request_stop()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, terminate)
     print(json.dumps({'url': f'http://127.0.0.1:{server.server_port}/hls/index.m3u8', 'scope': 'approved-playlist-hls'}), flush=True)
     try:
         server.serve_forever(poll_interval=.2)
     except KeyboardInterrupt:
         pass
     finally:
+        server.request_stop()
+        server.live_done.wait(timeout=6)
         server.server_close()
     return 0
 

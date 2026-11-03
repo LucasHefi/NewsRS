@@ -2,6 +2,7 @@
 import http.client
 import hashlib
 import json
+import sqlite3
 import sys
 import time
 import wave
@@ -301,7 +302,8 @@ def test_invalid_playlist_is_rejected_before_stream_when_skipping_is_disabled(pr
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
 @pytest.mark.parametrize('failure', ['rejected', 'changed_file'])
-def test_invalid_current_track_skips_remainder_and_plays_next(prepared, tmp_path, pcm_encoder, failure):
+@pytest.mark.parametrize('coordinate', [False, True])
+def test_invalid_current_track_skips_remainder_and_plays_next(prepared, tmp_path, pcm_encoder, failure, coordinate):
     path, entry, _, initial, client, env = prepared
     engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
     try:
@@ -313,11 +315,13 @@ def test_invalid_current_track_skips_remainder_and_plays_next(prepared, tmp_path
         assert client.post(f'/api/v1/playlist/entries/{entry}/remove',json={'expected_revision':1}).status_code == 200
         for index, track in enumerate((first, second), 2):
             assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
-            assert client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':index}).status_code == 201
+            added=client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':index})
+            assert added.status_code == 201
+            if track == second: next_entry=added.json()['entries'][-1]['id']
         assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
     finally:
         engine.dispose()
-    process, port = start_hls(path, env, pcm_encoder)
+    process, port = start_hls(path, env, pcm_encoder, coordinate=coordinate)
     connection = None
     try:
         connection, response = open_live(port)
@@ -338,6 +342,8 @@ def test_invalid_current_track_skips_remainder_and_plays_next(prepared, tmp_path
             pytest.fail('next approved track did not start after the current track became invalid')
         status=json.loads(bridge_request(port, 'GET', '/live/status')[1])
         assert status['phase']=='sending' and status['skipped']==1
+        if coordinate:
+            assert client.get('/api/v1/playback/lease/current').json()['reported']['entry_id']==next_entry
     finally:
         if connection is not None: connection.close()
         stop_process(process)
@@ -363,6 +369,90 @@ def test_all_invalid_waits_in_silence_then_plays_restored_track(prepared, pcm_en
                 break
         else:
             pytest.fail('restored track was not resumed')
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_coordinated_live_reports_track_and_excludes_browser_until_disconnect(prepared, tmp_path, pcm_encoder):
+    from test_agent_audio_api import AUDIO_TOKEN, PLAYBACK_TOKEN, PLAYLIST_TOKEN
+    path, entry, _, first, client, env = prepared
+    engine=create_sqlite_engine(tmp_path/'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id=session.get(GenerationJob,first).lyric_revision_id
+        track=constant_track(tmp_path,JobQueue(engine),lyric_id,'coordinated-live',2,seconds=2)
+        assert client.post(f'/api/v1/playlist/entries/{entry}/remove',json={'expected_revision':1}).status_code==200
+        assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code==201
+        result=client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':2})
+        assert result.status_code==201
+        playing_entry=result.json()['entries'][0]['id']
+    finally:
+        engine.dispose()
+    browser=client.post('/api/v1/playback/lease/acquire').json()['token']
+    process, port=start_hls(path,env,pcm_encoder,coordinate=True)
+    connection=None
+    try:
+        connection, response=open_live(port)
+        assert response.status==409
+        connection.close(); connection=None
+        assert json.loads(bridge_request(port,'GET','/live/status')[1])['phase']=='busy'
+        assert client.post('/api/v1/playback/lease/release',json={'token':browser}).json()=={'released':True}
+        connection, response=open_live(port)
+        assert response.status==200 and response.read(400)==b'\2\0\2\0'*100
+        report=client.get('/api/v1/playback/lease/current').json()['reported']
+        assert report and report['entry_id']==playing_entry
+        assert client.post('/api/v1/playback/lease/acquire').status_code==409
+        # Once the track has ended, the live connection keeps the lease while
+        # the title is cleared during the silent wait.
+        response.read(2*192000-400)
+        assert response.read(19200)==bytes(19200)
+        assert client.get('/api/v1/playback/lease/current').json()=={'reported':None}
+        assert client.post('/api/v1/playback/lease/acquire').status_code==409
+        response.close(); connection.close(); connection=None
+        deadline=time.monotonic()+6
+        while time.monotonic()<deadline:
+            if json.loads(bridge_request(port,'GET','/live/status')[1])['phase']=='idle': break
+            time.sleep(.1)
+        else: pytest.fail('playback lease was not released after disconnect')
+        acquired=client.post('/api/v1/playback/lease/acquire')
+        assert acquired.status_code==200
+        assert client.post('/api/v1/playback/lease/release',json={'token':acquired.json()['token']}).json()=={'released':True}
+    finally:
+        if connection is not None: connection.close()
+        stdout,stderr=stop_process(process)
+        assert all(secret not in stdout+stderr for secret in (AUDIO_TOKEN,PLAYLIST_TOKEN,PLAYBACK_TOKEN,browser))
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_live_stops_after_losing_lease_without_releasing_new_owner(prepared, tmp_path, pcm_encoder):
+    path, entry, _, first, client, env=prepared
+    engine=create_sqlite_engine(tmp_path/'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id=session.get(GenerationJob,first).lyric_revision_id
+        track=constant_track(tmp_path,JobQueue(engine),lyric_id,'lease-takeover',2,seconds=8)
+        assert client.post(f'/api/v1/playlist/entries/{entry}/remove',json={'expected_revision':1}).status_code==200
+        assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code==201
+        assert client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':2}).status_code==201
+    finally:
+        engine.dispose()
+    process,port=start_hls(path,env,pcm_encoder,coordinate=True)
+    connection=None
+    try:
+        connection,response=open_live(port)
+        assert response.status==200 and response.read(400)==b'\2\0\2\0'*100
+        # Only this disposable test database is changed to simulate expiry.
+        with sqlite3.connect(tmp_path/'newsrs.sqlite3') as db:
+            db.execute('UPDATE playlist_playback_lease SET expires_unix = 1 WHERE id = 1')
+        replacement=client.post('/api/v1/playback/lease/acquire')
+        assert replacement.status_code==200
+        token=replacement.json()['token']
+        assert len(response.read())<1200000
+        assert json.loads(bridge_request(port,'GET','/live/status')[1])['phase']=='failed'
+        assert client.post('/api/v1/playback/lease/acquire').status_code==409
+        assert client.post('/api/v1/playback/lease/release',json={'token':token}).json()=={'released':True}
     finally:
         if connection is not None: connection.close()
         stop_process(process)

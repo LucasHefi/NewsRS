@@ -70,7 +70,7 @@ def acquire(response: Response, session: Session = Depends(session_for_request))
     session.execute(text('BEGIN IMMEDIATE'))
     row = _lease(session); now = time.time()
     if row and row['expires_unix'] > now:
-        raise HTTPException(409, 'Playlist se již přehrává v jiném okně aplikace.', headers={'Cache-Control': 'no-store'})
+        raise HTTPException(409, 'Playlist už používá jiný přehrávač NewsRS nebo průběžný zvukový tok.', headers={'Cache-Control': 'no-store'})
     token = secrets.token_urlsafe(32)
     session.execute(text('DELETE FROM playlist_playback_lease WHERE id=1'))
     session.execute(text('INSERT INTO playlist_playback_lease (id,token_hash,expires_unix) VALUES (1,:hash,:expires)'),
