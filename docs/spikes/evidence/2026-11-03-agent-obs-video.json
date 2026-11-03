@@ -1,0 +1,78 @@
+{
+  "date": "2026-11-03",
+  "experiment": "Scoped agent OBS video preview and single-use apply",
+  "source_sha256": {
+    "tools/probes/obs_runtime_isolation.py": "97f7911f4234fc544f6d050d1b91c51b816df60251a99e1d5c7e6c000ec90d70",
+    "backend/newsrs/agent_audio_api.py": "f493de84c49bc9ff9cfbebc19135ad6119e0284e50f7496a549607c5ab377192",
+    "backend/newsrs/agent_obs_video.py": "560859e4af90ab81483a647ffd287ae203418cb405d8a56bf087747438244754",
+    "backend/newsrs/obs_video_apply.py": "c3a1716b0a8f568d746e996fc8d534164d2b0b89aff421a382d6b2f1ab4a2504",
+    "backend/newsrs/mcp_audio_server.py": "a08e412caba8fdeb74c18695b199c87e95777def81ad315ddc396a13defa434a"
+  },
+  "isolated_obs": {
+    "version": "33.0.1",
+    "isolation_pass": true,
+    "stream_active": false,
+    "agent_video": {
+      "after": {
+        "base_height": 480,
+        "base_width": 640,
+        "fps_denominator": 1,
+        "fps_numerator": 15,
+        "height": 360,
+        "width": 640
+      },
+      "agent_api": true,
+      "before": {
+        "base_height": 480,
+        "base_width": 640,
+        "fps_denominator": 1,
+        "fps_numerator": 30,
+        "height": 480,
+        "width": 640
+      },
+      "changed": "applied",
+      "restored": "applied",
+      "restored_video": {
+        "base_height": 480,
+        "base_width": 640,
+        "fps_denominator": 1,
+        "fps_numerator": 30,
+        "height": 480,
+        "width": 640
+      }
+    },
+    "display": "private Xvfb",
+    "network": "isolated",
+    "profile": "disposable",
+    "gpu_and_audio_devices": "unavailable"
+  },
+  "validation": {
+    "full_backend": {
+      "passed": 729,
+      "skipped": 8
+    },
+    "additional_secret_output_test": "passed",
+    "real_mcp": "separate test with simulated local OBS",
+    "deb_packaged_mcp": "real client and packaged agent/MCP, simulated local OBS and disposable data",
+    "deb_smoke": "passed with disposable data and simulated dialogs",
+    "flatpak_smoke": "passed with disposable installation and source hashes; agent-to-OBS not tested in the Flatpak",
+    "real_unix_socket": "separate test against simulated local OBS"
+  },
+  "packages": {
+    "deb": {
+      "path": "data/build/newsrs-prototype_0.0.0~prototype20261103.36_amd64.deb",
+      "sha256": "adad44a44c05f5a27640b1bbc10f10f6f5e1c328e616f87af437e8a111ac1133"
+    },
+    "flatpak": {
+      "path": "data/build/newsrs-prototype_20261103.34_x86_64.flatpak",
+      "sha256": "d46166439ed0b8293fb623c7137d489e713bf881325d45298c76d97da87287bb"
+    }
+  },
+  "limitations": [
+    "Only output resolution and FPS transferred",
+    "A boolean confirmation is not proof of human approval or actor identity",
+    "Concurrent OBS/database changes can race the final check",
+    "Actual platform streaming, production OBS profile, GPU, Windows and remote MCP not tested",
+    "Only the agent API, not MCP, contacted real isolated OBS"
+  ]
+}

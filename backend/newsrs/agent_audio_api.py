@@ -32,7 +32,7 @@ from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get
                              playlist_audio, remove_entry, reorder)
 from newsrs.playback_lease import current_report
 from newsrs.visual_media import _scene, asset_content
-from newsrs import stream_profiles
+from newsrs import agent_obs_video, stream_profiles
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
 app.state.unix_listener = False
@@ -42,7 +42,9 @@ TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDI
           'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
-          'stream_settings_write': 'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN'}
+          'stream_settings_write': 'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN',
+          'obs_video_preview': 'NEWSRS_AGENT_OBS_VIDEO_PREVIEW_TOKEN',
+          'obs_video_write': 'NEWSRS_AGENT_OBS_VIDEO_WRITE_TOKEN'}
 
 
 @app.exception_handler(RequestValidationError)
@@ -132,6 +134,14 @@ def stream_settings_permission(request: Request):
 
 def stream_settings_write_permission(request: Request):
     _authorized(request, 'stream_settings_write')
+
+
+def obs_video_preview_permission(request: Request):
+    _authorized(request, 'obs_video_preview')
+
+
+def obs_video_write_permission(request: Request):
+    _authorized(request, 'obs_video_write')
 
 
 def visual_scene_id() -> str:
@@ -260,6 +270,19 @@ def agent_update_stream_profile(profile_id: str, draft: AgentUpdateDraft,
                                 session: Session = Depends(session_for_request)):
     _canonical_id(profile_id)
     return stream_profiles.update_profile(profile_id, draft, session)
+
+
+@app.post('/api/v1/stream-profiles/{profile_id}/obs-video/preview', dependencies=[Depends(obs_video_preview_permission)])
+async def agent_preview_obs_video(profile_id: str, data: agent_obs_video.PreviewRequest, request: Request,
+                                  response: Response, session: Session = Depends(session_for_request)):
+    _canonical_id(profile_id)
+    return await agent_obs_video.preview(profile_id, data, request, response, session)
+
+
+@app.post('/api/v1/stream-profiles/obs-video/apply', dependencies=[Depends(obs_video_write_permission)])
+async def agent_apply_obs_video(data: agent_obs_video.ApplyRequest, request: Request, response: Response,
+                                session: Session = Depends(session_for_request)):
+    return await agent_obs_video.apply(data, request, response, session)
 
 
 @app.get('/api/v1/playlist', dependencies=[Depends(playlist_permission)])

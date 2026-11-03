@@ -692,6 +692,36 @@ try:
   product_video={'changed':changed.get('outcome'),'restored':restored.get('outcome'),
                  'before':first['video'],'after':changed.get('video'),'restored_video':restored.get('video')}
   if restored.get('outcome') not in ('applied','unchanged') or restored.get('video')!=old:raise RuntimeError('video restore failed')
+ if os.environ.get('RUN_NEWSRS_AGENT_VIDEO_APPLY')=='1':
+  from fastapi.testclient import TestClient
+  from newsrs.agent_audio_api import app as agent_app
+  preview_token=secrets.token_urlsafe(32);write_token=secrets.token_urlsafe(32)
+  monkeypatch.setenv('NEWSRS_AGENT_OBS_VIDEO_PREVIEW_TOKEN',preview_token)
+  monkeypatch.setenv('NEWSRS_AGENT_OBS_VIDEO_WRITE_TOKEN',write_token)
+  monkeypatch.setenv('NEWSRS_AGENT_OBS_VIDEO_PORT',str(config['port']))
+  monkeypatch.setenv('NEWSRS_AGENT_OBS_VIDEO_PASSWORD',config['password'])
+  agent_api_client=TestClient(agent_app,base_url='http://127.0.0.1',client=('127.0.0.1',12345))
+  desired={'width':640,'height':360,'fps_numerator':15,'fps_denominator':1}
+  profile_response=client.post('/api/v1/stream-profiles',json={'name':'Synthetic agent test','platform':'custom',**desired})
+  if profile_response.status_code!=201:raise RuntimeError('agent profile creation failed')
+  profile=profile_response.json()
+  def agent_preview(item):
+   response=agent_api_client.post(f'/api/v1/stream-profiles/{item["id"]}/obs-video/preview',headers={'Authorization':'Bearer '+preview_token},json={'expected_revision':item['revision']})
+   if response.status_code!=200 or not response.json().get('ticket'):raise RuntimeError('agent preview failed')
+   return response.json()
+  def agent_write(item):
+   response=agent_api_client.post('/api/v1/stream-profiles/obs-video/apply',headers={'Authorization':'Bearer '+write_token},json={'ticket':item['ticket'],'confirmed':True})
+   if response.status_code!=200:raise RuntimeError('agent apply failed')
+   return response.json()['result']
+  first=agent_preview(profile);changed=agent_write(first);old=first['obs']['video']
+  if changed.get('outcome') not in ('applied','unchanged'):raise RuntimeError('agent video change failed')
+  original={key:old[key] for key in ('width','height','fps_numerator','fps_denominator')}
+  original_response=client.post('/api/v1/stream-profiles',json={'name':'Synthetic original','platform':'custom',**original})
+  if original_response.status_code!=201:raise RuntimeError('agent restore profile failed')
+  restored=agent_write(agent_preview(original_response.json()))
+  if restored.get('outcome') not in ('applied','unchanged') or restored.get('video')!=old:raise RuntimeError('agent restore failed')
+  product_video={'changed':changed.get('outcome'),'restored':restored.get('outcome'),
+                 'before':old,'after':changed.get('video'),'restored_video':restored.get('video'),'agent_api':True}
  product_stream=None
  if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')=='1':
   av_stream=os.environ.get('RUN_NEWSRS_AV_STREAM')=='1'
@@ -765,6 +795,8 @@ try:
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
 except Exception as error:
  message=str(error).replace(config['password'],'[redacted]').replace(visual_token,'[redacted]').replace(audio_token,'[redacted]').replace(playlist_token,'[redacted]')
+ for secret in (locals().get('preview_token'),locals().get('write_token')):
+  if secret:message=message.replace(secret,'[redacted]')
  failure={'ok':False,'error_type':type(error).__name__,'error_message':message[:200]}
  if 'received' in locals():failure['capture_diagnostic']=received
  print(json.dumps(failure,sort_keys=True))
@@ -803,6 +835,8 @@ if os.environ.get('RUN_NEWSRS_AUDIO')=='1' and (os.environ.get('RUN_NEWSRS_INTEG
  raise SystemExit('Audio requires isolated software integration; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')=='1' and (os.environ.get('RUN_NEWSRS_INTEGRATION')!='1' or os.environ.get('RUN_BROWSER_SOFTWARE')!='1'):
  raise SystemExit('Stream test requires isolated software integration; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_AGENT_VIDEO_APPLY')=='1' and (os.environ.get('RUN_NEWSRS_INTEGRATION')!='1' or os.environ.get('RUN_BROWSER_SOFTWARE')!='1'):
+ raise SystemExit('Agent video test requires isolated software integration; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1' and (os.environ.get('RUN_NEWSRS_STREAM_CONTROL')!='1' or os.environ.get('RUN_NEWSRS_AUDIO_MANAGED')!='1'):
  raise SystemExit('Combined stream requires isolated managed audio; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1' and not (all(result.get(k) is True for k in ('backend_exists','packages_exist','visual_exists')) and all(result.get(k) is False for k in ('backend_writable','packages_writable','visual_writable'))):
@@ -1016,8 +1050,8 @@ def main():
             info = (pipeline_snapshot/name).lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 32*1024*1024:
                 raise ValueError('Unsafe snapshot file.')
-    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
+    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     broker_test = sys.argv[1:] == ['--obs-broker']
@@ -1028,7 +1062,8 @@ def main():
     vst_negative = sys.argv[1:] == ['--vst-negative-control']
     vst_managed = sys.argv[1:] == ['--obs-vst-managed']
     vst = sys.argv[1:] == ['--obs-vst'] or vst_managed or vst_negative
-    video_apply = sys.argv[1:] == ['--obs-video-apply']
+    agent_video_apply = sys.argv[1:] == ['--obs-agent-video-apply']
+    video_apply = sys.argv[1:] == ['--obs-video-apply'] or agent_video_apply
     stream_control = sys.argv[1:] == ['--obs-stream-control'] or av_stream
     product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']) or managed_audio
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'])
@@ -1114,7 +1149,8 @@ def main():
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
                 if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
                 if vst_managed: cmd += ['--setenv','RUN_NEWSRS_VST_MANAGED','1']
-                if video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
+                if video_apply and not agent_video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
+                if agent_video_apply: cmd += ['--setenv','RUN_NEWSRS_AGENT_VIDEO_APPLY','1']
                 if stream_control: cmd += ['--setenv','RUN_NEWSRS_STREAM_CONTROL','1']
                 if av_stream: cmd += ['--setenv','RUN_NEWSRS_AV_STREAM','1']
                 if pipeline: cmd += ['--setenv','RUN_NEWSRS_PIPELINE','1']

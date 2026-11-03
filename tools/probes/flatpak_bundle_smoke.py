@@ -26,6 +26,7 @@ def main():
     parser.add_argument('--expected-ui-sha256')
     parser.add_argument('--expected-tracks-sha256')
     parser.add_argument('--expected-agent-sha256')
+    parser.add_argument('--expected-agent-obs-sha256')
     parser.add_argument('--expected-mcp-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
@@ -54,7 +55,9 @@ def main():
                                   env=env, capture_output=True, text=True, check=True).stdout.strip()
         if not Path(location).resolve().is_relative_to(installation.resolve()):
             raise RuntimeError('App was not installed into the disposable installation')
-        for name, expected in (('agent_audio_api.py', args.expected_agent_sha256), ('mcp_audio_server.py', args.expected_mcp_sha256)):
+        for name, expected in (('agent_audio_api.py', args.expected_agent_sha256),
+                               ('agent_obs_video.py', args.expected_agent_obs_sha256),
+                               ('mcp_audio_server.py', args.expected_mcp_sha256)):
             if expected:
                 source = Path(location) / 'files/lib/newsrs/python/newsrs' / name
                 if not re.fullmatch('[a-f0-9]{64}', expected) or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
@@ -202,6 +205,7 @@ esac
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),
                           'agent_source_hash_checked': bool(args.expected_agent_sha256),
+                          'agent_obs_source_hash_checked': bool(args.expected_agent_obs_sha256),
                           'mcp_source_hash_checked': bool(args.expected_mcp_sha256),
                           'vst3_unavailable_checked': args.expect_vst3_unavailable,
                           'default_data_in_disposable_directory': True,

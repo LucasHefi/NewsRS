@@ -172,7 +172,9 @@ def _local(request: Request):
         peer = ipaddress.ip_address(request.client.host if request.client else '')
     except ValueError:
         peer = None
-    if peer is None or not peer.is_loopback or any(key.lower() == 'forwarded' or key.lower().startswith('x-forwarded-') for key in request.headers):
+    unix_peer = request.client is None and getattr(request.app.state, 'unix_listener', False)
+    if ((not unix_peer and (peer is None or not peer.is_loopback)) or
+            any(key.lower() == 'forwarded' or key.lower().startswith('x-forwarded-') for key in request.headers)):
         raise HTTPException(403, 'Operace je dostupná jen místně.')
 
 

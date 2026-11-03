@@ -2,6 +2,7 @@
 """Exercise packaged DEB agent API and MCP against disposable local data."""
 import argparse
 import asyncio
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import URLError
@@ -24,6 +26,7 @@ def main():
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--run-synthetic-local', action='store_true')
+    parser.add_argument('--simulate-obs-video', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run with disposable data.')
@@ -31,7 +34,7 @@ def main():
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     if not re.fullmatch(r'[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
         parser.error('Package hash does not match.')
-    with tempfile.TemporaryDirectory(prefix='newsrs-packaged-agent-') as directory:
+    with ExitStack() as stack, tempfile.TemporaryDirectory(prefix='newsrs-packaged-agent-') as directory:
         root = Path(directory); extracted = root / 'package'; extracted.mkdir()
         data = root / 'data'; data.mkdir(mode=0o700)
         subprocess.run(['dpkg-deb', '--extract', str(package), str(extracted)], check=True)
@@ -43,6 +46,15 @@ def main():
                'PYTHONPATH': str(library), 'PYTHONNOUSERSITE': '1', 'NEWSRS_DATA_DIR': str(data),
                'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN': read_token,
                'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN': write_token, 'NEWSRS_AGENT_AUDIO_PORT': str(port)}
+        obs_tokens = ()
+        if args.simulate_obs_video:
+            project = Path(__file__).resolve().parents[2]
+            sys.path[:0] = [str(project / 'backend'), str(project / 'backend/tests')]
+            from test_obs_video_apply import FakeVideoObs
+            fake_obs = stack.enter_context(FakeVideoObs())
+            obs_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32))
+            env.update(NEWSRS_AGENT_OBS_VIDEO_PREVIEW_TOKEN=obs_tokens[0], NEWSRS_AGENT_OBS_VIDEO_WRITE_TOKEN=obs_tokens[1],
+                       NEWSRS_AGENT_OBS_VIDEO_PORT=str(fake_obs.port), NEWSRS_AGENT_OBS_VIDEO_PASSWORD='test-password')
         python = '/usr/bin/python3.14'
         subprocess.run([python, '-s', '-m', 'newsrs.migrate'], env=env, check=True, capture_output=True, timeout=30)
         service = subprocess.Popen([python, '-s', '-m', 'newsrs.agent_audio_api', '--port', str(port)],
@@ -72,18 +84,29 @@ def main():
                     validation = await client.call_tool('validate_stream_profile', {'profile_id': profile['id']})
                     assert not validation.is_error and validation.structured_content['validation']['applied'] is False
                     draft = {**profile['draft'], 'video_kbps': 7200, 'expected_revision': 1}
+                    if args.simulate_obs_video:
+                        draft.update(width=1920, height=1080)
                     updated = await client.call_tool('update_stream_profile', {'profile_id': profile['id'], 'draft': draft})
                     assert not updated.is_error and updated.structured_content['revision'] == 2
                     assert (await client.call_tool('update_stream_profile', {'profile_id': profile['id'], 'draft': draft})).is_error
                     assert (await client.call_tool('get_stream_profile', {'profile_id': profile['id']})).structured_content['draft']['video_kbps'] == 7200
+                    if args.simulate_obs_video:
+                        preview = await client.call_tool('preview_stream_profile_apply', {'profile_id': profile['id'], 'expected_revision': 2})
+                        assert not preview.is_error and preview.structured_content['ticket']
+                        ticket = preview.structured_content['ticket']
+                        result = await client.call_tool('apply_stream_profile', {'ticket': ticket, 'confirmed': True})
+                        assert not result.is_error and result.structured_content['result']['outcome'] == 'applied'
+                        assert fake_obs.video['outputWidth'] == 1920 and fake_obs.requests.count('SetVideoSettings') == 1
+                        assert (await client.call_tool('apply_stream_profile', {'ticket': ticket, 'confirmed': True})).is_error
             asyncio.run(exercise())
         finally:
             service.terminate()
             stdout, stderr = service.communicate(timeout=10)
-            if read_token in stdout + stderr or write_token in stdout + stderr:
+            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens)):
                 raise RuntimeError('Token appeared in service output.')
     print(json.dumps({'package_sha256': digest, 'disposable_data': True, 'packaged_agent_and_mcp': True,
-                      'profile_create_validate_update_and_conflict': True, 'obs_started': False, 'system_installation': False}))
+                      'profile_create_validate_update_and_conflict': True, 'simulated_obs_video': args.simulate_obs_video,
+                      'obs_started': False, 'system_installation': False}))
 
 
 if __name__ == '__main__':
