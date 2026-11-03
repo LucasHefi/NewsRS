@@ -63,6 +63,10 @@ async def run():
   finally:
    if (await call('GetRecordStatus'))['outputActive']:recorded=await call('StopRecord')
   if not recorded or (await call('GetStreamStatus'))['outputActive']:raise RuntimeError('unexpected recording or stream state')
+  for _ in range(60):
+   if not (await call('GetRecordStatus'))['outputActive']:break
+   await asyncio.sleep(.2)
+  else:raise RuntimeError('recording did not finish stopping')
   await call('RemoveInput',{'inputName':'Synthetic HLS'})
   path=Path(recorded['outputPath']).resolve(strict=True)
   if path.parent!=output.resolve() or not path.is_file() or path.stat().st_size>100*1024*1024:raise RuntimeError('unsafe recording')
@@ -79,7 +83,7 @@ async def run():
    windows.append([round(mag(0,440),2),round(mag(0,660),2),round(mag(1,440),2),round(mag(1,660),2)])
   good=[i for i,(l440,l660,r440,r660) in enumerate(windows) if l440>300 and r660>300 and l440>4*l660 and r660>4*r440]
   if not good:raise RuntimeError('stereo tones missing from recording')
-  return {'ok':True,'audio_test_ok':True,'recording_stopped':True,'stream_inactive':True,'decoded_frames':len(values)//2,'matching_stereo_windows':good,'frequency_windows':windows}
+  return {'ok':True,'audio_test_ok':True,'recording_stopped':True,'recording_inactive_confirmed':True,'stream_inactive':True,'decoded_frames':len(values)//2,'matching_stereo_windows':good,'frequency_windows':windows}
 print(json.dumps(asyncio.run(asyncio.wait_for(run(),timeout=35))))
 '''
 
@@ -90,7 +94,24 @@ import obs_runtime_isolation as probe
 port=sys.argv[2];network=sys.argv[3];program=sys.argv[4]
 if program!='__default__':probe.NEWSRS_EXPERIMENT=program
 probe.CHECK=probe.CHECK.replace("print(json.dumps(result,sort_keys=True))","result['private_network_verified']=str(os.stat('/proc/self/ns/net').st_ino)==os.environ.get('NEWSRS_TEST_NET_INODE')\nprint(json.dumps(result,sort_keys=True))")
+window_helper=probe.NEWSRS_EXPERIMENT[probe.NEWSRS_EXPERIMENT.index('def private_window_titles():'):probe.NEWSRS_EXPERIMENT.index('def png_chunk(')] if program=='__default__' else None
+# Read only the isolated X server and our own OBS process when graceful shutdown times out.
+if window_helper is None:
+ import obs_runtime_isolation as original_probe
+ # OBS_EXPERIMENT is replaced above; obtain the unchanged helper from the source file.
+ source=open(original_probe.__file__,encoding='utf-8').read()
+ start=source.index('def private_window_titles():');end=source.index('def png_chunk(',start)
+ window_helper=source[start:end]
+probe.SMOKE=probe.SMOKE.replace('import signal, subprocess, secrets, time\n','import signal, subprocess, secrets, time\n'+window_helper)
 probe.SMOKE=probe.SMOKE.replace('try:process.wait(timeout=4)','try:process.wait(timeout=15)')
+probe.SMOKE=probe.SMOKE.replace('except subprocess.TimeoutExpired:process.kill();process.wait(timeout=3)',"""except subprocess.TimeoutExpired:
+    out['shutdown_windows']=private_window_titles()
+    threads=[]
+    for item in sorted((Path('/proc')/str(process.pid)/'task').iterdir()):
+     try:threads.append({'name':(item/'comm').read_text().strip(),'waiting_on':(item/'wchan').read_text().strip()})
+     except OSError:pass
+    out['shutdown_threads']=threads[:100]
+    process.kill();process.wait(timeout=3)""")
 probe.EXPECTED=dict(probe.EXPECTED,host_test_listener_reachable=True,private_network_verified=True)
 original=probe.subprocess.run
 def guarded_run(args,*a,**kw):
@@ -147,7 +168,7 @@ def inner(args):
             raise RuntimeError('Control evidence incomplete.')
         print(json.dumps({'control_audio':True,'private_loopback_only':True,'host_guard_unreachable':True,
                           'obs_exited_cleanly':obs['obs_smoke']['obs_exit_code']==0,'obs':obs},ensure_ascii=False,indent=2))
-        return 0
+        return 0 if obs['obs_smoke']['obs_exit_code']==0 else 1
     with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-obs-hls-') as directory:
         root=Path(directory)
         paths={name:root/name for name in ('home','data','config','cache','runtime','installation')}
@@ -184,18 +205,19 @@ def inner(args):
                 trial=obs.get('obs_smoke',{}).get('integration',{})
                 if (obs.get('pass') is not True or obs.get('private_network_verified') is not True or
                     obs.get('host_test_listener_reachable') is not True or trial.get('audio_test_ok') is not True or
-                    trial.get('stream_inactive') is not True):raise RuntimeError('OBS evidence incomplete.')
+                    trial.get('recording_inactive_confirmed') is not True or trial.get('stream_inactive') is not True):raise RuntimeError('OBS evidence incomplete.')
                 process.stdin.write('revoke\n');process.stdin.flush()
                 revoked=hls.read_event(process)
                 if revoked!={'phase':'revoked','check':'not_ready','segment_status':409}:raise RuntimeError('Revocation failed.')
                 process.stdin.write('stop\n');process.stdin.flush()
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
-                print(json.dumps({'ok':True,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
+                print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
                     'obs_exited_cleanly':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'obs':obs},ensure_ascii=False,indent=2))
+                if obs.get('obs_smoke',{}).get('obs_exit_code') != 0:return 1
             except Exception:
                 errors.seek(0);detail=errors.read()[-3000:]
                 if detail:print(detail,file=sys.stderr)
