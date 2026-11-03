@@ -4,6 +4,14 @@ Vznikl experimentální balík `newsrs-prototype` pro Ubuntu 26.04 amd64 s Pytho
 
 Balík je k dispozici lokálně v `data/build/newsrs-prototype_0.0.0~prototype20261103_amd64.deb`; soubor je ignorován Gitem a není publikován. Jeho kontrolní součet, velikost a výsledky jsou ve [strojové evidenci](evidence/2026-11-03-deb-prototype.json). Verze je označení testovacího balíku, nikoli verze vydané aplikace. Řádek Maintainer používá záměrný nefunkční kontakt `@invalid`, který je před vydáním nutné nahradit.
 
+## Aktualizovaný místní balík
+
+Novější sestava `0.0.0~prototype20261103.1` je lokálně v `data/build/newsrs-prototype_0.0.0~prototype20261103.1_amd64.deb` (11 538 854 B, SHA-256 `fcc7ceca9d6d30f978b024abf6aa858e982512f1934f4efb1ffd65d8578a425e`). Obsahuje pozdější opravy rozhraní, skutečnou délku dokončené hudební úlohy a experimentální volbu FFmpegu z nainstalovaného freedesktop runtime 26.08. Starší soubor zůstává zachovaný; verze ani jeden z balíků nejsou vydáním. Obsah vznikl z aktuálního backendu, sestaveného frontendu a stejného lokálního wheelhouse s ověřenými hashy. [Evidence aktualizace](evidence/2026-11-03-deb-prototype-update.json).
+
+Po rozbalení nového archivu do dočasné složky se načetlo jeho webové rozhraní a JavaScript obsahoval novou volbu FFmpegu. V oddělené databázi prošlo vytvoření fiktivní zprávy a syntetické stereo skladby, schválení a předání do místního HLS mostu s tímto převodníkem; zvuk šel dekódovat, po zamítnutí zprávy nové požadavky skončily stavem 409 a po ukončení zmizel dočasný spouštěč i port. V samostatné zkoušce jiná fiktivní úloha spustila skutečný YuE2 worker na GPU, který vytvořil platný WAV a zpřístupnil ho v knihovně. Obě zkoušky používaly jen dočasná data; potvrzení licence modelu bylo testovacím záznamem, nikoli rozhodnutím uživatele. Syntetické audio v testu mostu nebylo výstupem souběžného GPU testu a neproběhlo OBS ani vysílání.
+
+Ve vlastní uživatelské a souborové izolaci se pomocí `dpkg --unpack` rozbalila starší verze, nahradila novější a balík se následně odebral; umělý soubor uživatelských dat zůstal zachovaný. První pokus selhal kvůli chybějícímu `/usr/sbin` v dočasném PATH, opravená sonda prošla. Balíky se nekonfigurovaly ani neinstalovaly do skutečného systému; nejde o úplný test instalace, upgradu či odinstalace. Windows, Ubuntu 24.04, produkční Flatpak, OBS/VST s balíkem a kompletní licence zůstávají neověřené. NEWSRS-008 a 039 zůstávají OPEN.
+
 ## Ověření
 
 - Balík se rozbalil do dočasné složky, spustil pod systémovým Pythonem s oddělenou databází a v prohlížeči načetl 30 veřejných zpráv z ČT24. Jeden zkušební výběr se zachoval po ukončení a opětovném spuštění. Konečný archiv obsahuje stejné běhové soubory jako takto zkoušený build; jeho vlastní rozbalení s novou databází vrátilo také HTTP 200 pro UI a health API. Tyto zkoušky proběhly na jediném počítači.
@@ -30,7 +38,7 @@ mkdir -p data/wheelhouse data/build
 .venv/bin/python -m pip --isolated download --require-hashes --only-binary=:all: \
   --index-url https://pypi.org/simple --dest data/wheelhouse -r backend/requirements.txt
 .venv/bin/python tools/build_linux_deb.py --wheelhouse data/wheelhouse \
-  --output data/build/newsrs-prototype_0.0.0~prototype20261103_amd64.deb
+  --output data/build/newsrs-prototype_0.0.0~prototype20261103.1_rebuild.deb
 ```
 
 Sestavovací krok používá `--no-index`, vyžaduje přesné kontrolní součty, pouze wheel balíčky a nový výstupní soubor; existující nepřepíše. [Pip popisuje kontrolu hashů a omezení na binární balíčky](https://pip.pypa.io/en/stable/topics/secure-installs/); [dpkg-deb](https://manpages.debian.org/testing/dpkg/dpkg-deb.1.en.html) kontroluje metadata při sestavení archivu. Kontroly neprokazují původ ani bezpečnost všech vstupů. Frontend se bere z místního `frontend/dist` a jeho lock i licence ze současné instalace závislostí; sestavení proto zatím není nezávisle reprodukovatelným release buildem.

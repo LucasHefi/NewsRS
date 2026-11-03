@@ -1,0 +1,67 @@
+{
+  "date": "2026-11-03",
+  "package": "data/build/newsrs-prototype_0.0.0~prototype20261103.1_amd64.deb",
+  "version": "0.0.0~prototype20261103.1",
+  "size_bytes": 11538854,
+  "sha256": "fcc7ceca9d6d30f978b024abf6aa858e982512f1934f4efb1ffd65d8578a425e",
+  "source_sha256": {
+    "tools/build_linux_deb.py": "9e47c21f047d6d419ef44e3cef635d90211fb6962251c83007bb726431cea657",
+    "tools/probes/deb_hls_smoke.py": "384b2e1b364548e96320022cc9b78eb3c8baa92d781d48c2ea27d2559bfba633",
+    "tools/probes/deb_yue2_smoke.py": "e6eee3e1de7d935da1abbfc7dcb1cb5be4492258b5891012f26448f9e26d1dec",
+    "tools/probes/deb_upgrade_isolation.py": "77838d1d6fddeb190f3a9d45ae033cc49ac7d3c5e522aa2270db4f2fee57780b",
+    "backend/requirements.txt": "9d50886816ec90877a8d6dbca144c57d3c701a9aab9bc75b9c0ad7cde3ad283d",
+    "frontend/package-lock.json": "861c42be9daa0e9b3beaadc3fc500100e3bbb370ad50a88696d4949fdf7f0c7a",
+    "frontend/dist/index.html": "c27131457f02ecee1cb91a66329b3abc1203bbc5c8728b10b7a99fdf32715d83"
+  },
+  "hls": {
+    "ok": true,
+    "packaged_web_ui_served": true,
+    "new_ffmpeg_choice_in_bundle": true,
+    "synthetic_audio": true,
+    "flatpak_runtime_ffmpeg": true,
+    "manifest_ok": true,
+    "segment_sha256": "21802f73469024aa4f51d385e94cf68c95b0ae4110d63f16a5342fbb448fea08",
+    "segment_bytes": 30832,
+    "decoded_stereo_frames": 49152,
+    "source_revocation_blocks_new_requests": true,
+    "temporary_launcher_removed": true,
+    "listener_closed": true
+  },
+  "gpu_worker": {
+    "ok": true,
+    "api_started_separate_worker": true,
+    "saw_running": true,
+    "worker_exit": 0,
+    "job_status": "succeeded",
+    "track_status": "draft",
+    "requested_duration_seconds": 10,
+    "requested_steps": 8,
+    "lyric_provenance_matches": true,
+    "api_audio_matches_file": true,
+    "sha256": "0605e019967c1f8b04c577d785a87d63fdfe77bf9e33bbd5627345f90f4626f7",
+    "audio_bytes": 1919788,
+    "elapsed_seconds": 29.25,
+    "frames": 479936,
+    "sample_rate": 48000,
+    "channels": 2,
+    "sample_width": 2,
+    "package_sha256": "fcc7ceca9d6d30f978b024abf6aa858e982512f1934f4efb1ffd65d8578a425e",
+    "model_engine_metadata_unchanged": true
+  },
+  "dpkg_unconfigured_replacement": {
+    "old_unpacked_version": "0.0.0~prototype20261103",
+    "new_unpacked_version": "0.0.0~prototype20261103.1",
+    "synthetic_data_survives": true,
+    "package_removed": true,
+    "configured": false
+  },
+  "earlier_failed_attempt": "First isolated dpkg attempt lacked /usr/sbin in its disposable PATH; no host package was touched. The corrected probe succeeded.",
+  "limitations": [
+    "Ubuntu 26.04 amd64 and Python 3.14 only; no clean system installation or package configuration.",
+    "Replacing an unconfigured package in an isolated root is not a real system upgrade.",
+    "HLS uses a synthetic track, while the GPU test is separate; neither test starts OBS or a stream.",
+    "Model acknowledgment in the disposable GPU test is a fixture, not user consent or rights assessment.",
+    "The package contains no music model, engine, OBS, desktop shell or user data; application license and redistribution review remain undecided.",
+    "No Windows, Ubuntu 24.04, normal Flatpak application or production use tested."
+  ]
+}
