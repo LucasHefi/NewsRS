@@ -191,6 +191,8 @@ def test_backup_rejects_scene_referencing_missing_current_revision(visual_client
 def test_0015_backup_is_upgraded_without_visual_files(visual_client, tmp_path, monkeypatch):
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE lyric_document_sources')
+        db.execute('DROP TABLE lyric_generation_sources')
         for table in ('playlist_playback_lease', 'visual_scene_items', 'visual_scene_revisions', 'visual_scenes', 'visual_assets'):
             db.execute(f'DROP TABLE {table}')
         db.execute("UPDATE alembic_version SET version_num='0015_stream_profiles'")
@@ -233,6 +235,8 @@ def test_previous_scene_database_and_backup_upgrade_to_cut(visual_client, tmp_pa
     scene = visual_client.post('/api/v1/visual/scenes', json={'name': 'Stará scéna', 'items': [{'asset_id': asset['id']}]}).json()
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE lyric_document_sources')
+        db.execute('DROP TABLE lyric_generation_sources')
         db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
         db.execute("UPDATE alembic_version SET version_num='0018_playback_report'")
     latest = backup_bundle.SCHEMA

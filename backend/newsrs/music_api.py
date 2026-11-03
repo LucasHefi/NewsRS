@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
-from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.model_catalog import license_acknowledged
 from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicModelPreference
 from newsrs.music_runtime import managed_engine_state, selected_runtime
@@ -140,7 +140,7 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
         raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     source = session.get(ArticleRevision, document.article_revision_id)
     if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
-            or not _source_is_confirmed(session, source)):
+            or not _document_sources_confirmed(session, document)):
         raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
     runtime = selected_runtime()
     if runtime is None:

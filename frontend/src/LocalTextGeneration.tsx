@@ -23,6 +23,7 @@ function readLastKey(): string {
 
 export function LocalTextGeneration({ articles, templates, onCreated }: { articles: Article[]; templates: Template[]; onCreated: () => void }) {
   const [articleId, setArticleId] = useState('')
+  const [additionalIds, setAdditionalIds] = useState<string[]>([])
   const [templateId, setTemplateId] = useState('')
   const [title, setTitle] = useState('')
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:11434')
@@ -47,8 +48,9 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
     event.preventDefault()
     if (inFlight.current) return
     const article = articles.find(item => item.id === articleId)
+    const additional = additionalIds.map(id => articles.find(item => item.id === id))
     const template = available.find(item => item.id === templateId)
-    if (!article || !template) return
+    if (!article || !template || additional.some(item => !item || item.id === articleId)) { setError('Obnovte výběr zpráv.'); return }
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže bezpečně vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID()
     if (provider !== 'local' && !confirmExternal) return
@@ -56,6 +58,7 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
     try {
       const response = await apiRequest(provider === 'local' ? '/api/v1/lyric-generations' : '/api/v1/lyric-generations/cloud', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ request_key: key, article_id: article.id, article_revision_id: article.current_revision_id,
+          additional_sources: additional.map(item => ({ article_id: item!.id, article_revision_id: item!.current_revision_id })),
           prompt_id: template.id, prompt_revision_id: template.current.id, title, model, style,
           ...(provider === 'local' ? { endpoint } : { provider, confirm_external: true }),
           output_limit: Number(limit), timeout_seconds: 120 }) })
@@ -82,7 +85,8 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
     <form className="feed-form" onSubmit={event => void generate(event)}>
       <label htmlFor="text-gen-provider">Poskytovatel</label><select id="text-gen-provider" value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setConfirmExternal(false) }}><option value="local">Místní služba</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select>
       {provider === 'local' ? <p>Funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p> : <p>Experimentální propojení zatím nebylo ověřeno se skutečným účtem. Generování odešle službě {provider === 'openai' ? 'OpenAI' : 'Anthropic'} vybraný prompt, styl, titulek a souhrn zprávy a odkazy na zprávu a zdroj. Zpracování se řídí podmínkami poskytovatele a může být zpoplatněno. Klíč nastavíte v Nastavení.</p>}
-      <label htmlFor="local-gen-article">Potvrzená zdrojová zpráva</label><select id="local-gen-article" required value={articleId} onChange={event => setArticleId(event.target.value)}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
+      <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required value={articleId} onChange={event => { const id = event.target.value; setArticleId(id); setAdditionalIds(ids => ids.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
+      {articleId && <fieldset className="generation-sources"><legend>Další potvrzené zprávy (nejvýše 9)</legend><p>Každá zpráva se spolu se souhrnem předá vybrané službě. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.</p>{articles.filter(item => item.id !== articleId).map(item => <label key={item.id}><input type="checkbox" checked={additionalIds.includes(item.id)} disabled={!additionalIds.includes(item.id) && additionalIds.length >= 9} onChange={event => { const checked = event.target.checked; setAdditionalIds(ids => checked ? [...ids, item.id] : ids.filter(id => id !== item.id)) }} /> {item.feed_title}: {item.title}</label>)}</fieldset>}
       <label htmlFor="local-gen-prompt">Prompt</label><select id="local-gen-prompt" required value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
       <label htmlFor="local-gen-title">Název návrhu</label><input id="local-gen-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
       {provider === 'local' && <><label htmlFor="local-gen-endpoint">Adresa místní služby</label><input id="local-gen-endpoint" required maxLength={128} value={endpoint} onChange={event => setEndpoint(event.target.value)} /></>}

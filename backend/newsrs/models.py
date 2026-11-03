@@ -161,6 +161,20 @@ class LyricDocument(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class LyricDocumentSource(Base):
+    __tablename__ = "lyric_document_sources"
+    __table_args__ = (CheckConstraint("position BETWEEN 1 AND 9"),
+                      UniqueConstraint("document_id", "position"),
+                      UniqueConstraint("document_id", "article_revision_id"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(ForeignKey("lyric_documents.id", ondelete="RESTRICT"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    article_revision_id: Mapped[str] = mapped_column(ForeignKey("article_revisions.id", ondelete="RESTRICT"), nullable=False)
+    selection_decision_id: Mapped[str] = mapped_column(ForeignKey("article_decisions.id", ondelete="RESTRICT"), nullable=False)
+    source_title: Mapped[str] = mapped_column(String(300), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+
+
 class LyricRevision(Base):
     __tablename__ = "lyric_revisions"
     __table_args__ = (
@@ -225,6 +239,20 @@ class GenerationJobEvent(Base):
     event: Mapped[str] = mapped_column(String(32), nullable=False)
     attempt: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class LyricGenerationSource(Base):
+    __tablename__ = "lyric_generation_sources"
+    __table_args__ = (CheckConstraint("position BETWEEN 1 AND 9"),
+                      UniqueConstraint("generation_id", "position"),
+                      UniqueConstraint("generation_id", "article_revision_id"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    generation_id: Mapped[str] = mapped_column(ForeignKey("lyric_generations.id", ondelete="RESTRICT"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    article_revision_id: Mapped[str] = mapped_column(ForeignKey("article_revisions.id", ondelete="RESTRICT"), nullable=False)
+    selection_decision_id: Mapped[str] = mapped_column(ForeignKey("article_decisions.id", ondelete="RESTRICT"), nullable=False)
+    source_title: Mapped[str] = mapped_column(String(300), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
 
 
 class LyricGeneration(Base):

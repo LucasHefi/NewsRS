@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
-from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import ArticleRevision, LyricDocument, LyricRevision, PlaylistEntry
 from newsrs.tracks import _canonical, _latest_decision, _track
 
@@ -108,7 +108,7 @@ def current_report(response: Response, session: Session = Depends(session_for_re
     article = session.get(ArticleRevision, document.article_revision_id)
     decision = _latest_decision(session, artifact.id)
     if (not decision or decision.decision != 'approved' or lyric.status != 'approved'
-            or _current(session, document.id).id != lyric.id or not _source_is_confirmed(session, article)):
+            or _current(session, document.id).id != lyric.id or not _document_sources_confirmed(session, document)):
         return {'reported': None}
     return {'reported': {'entry_id': entry.id, 'title': lyric.title,
                          'source_title': document.source_title, 'reported_at': row['reported_at']}}

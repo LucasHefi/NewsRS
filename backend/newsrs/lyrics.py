@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from newsrs.article_revisions import latest_revision
 from newsrs.feeds import session_for_request
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument,
-                           LyricGeneration, LyricRevision, PromptRevision)
+                           LyricDocumentSource, LyricGeneration, LyricRevision, PromptRevision)
 from newsrs.prompts import clean_text
 
 router = APIRouter(prefix="/api/v1/lyrics", tags=["lyrics"])
@@ -80,6 +80,8 @@ class LyricView(BaseModel):
     origin: Literal["manual", "local_ai", "cloud_ai"]
     created_at: datetime
     source: SourceView
+    sources: list[SourceView]
+    sources_current: bool
     current: LyricRevisionView
     generation: GenerationProvenance | None
 
@@ -100,11 +102,20 @@ def _current(session: Session, document_id: str) -> LyricRevision:
 
 
 def _source_is_confirmed(session: Session, revision: ArticleRevision) -> bool:
+    if revision is None:
+        return False
     current = latest_revision(session, revision.article_id)
     decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == revision.article_id)
                               .order_by(ArticleDecision.sequence.desc()).limit(1))
     return bool(current and current.id == revision.id and decision and decision.decision == "selected"
                 and decision.revision_id == revision.id)
+
+
+def _document_sources_confirmed(session: Session, document: LyricDocument) -> bool:
+    if not _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id)):
+        return False
+    extras = session.scalars(select(LyricDocumentSource).where(LyricDocumentSource.document_id == document.id))
+    return all(_source_is_confirmed(session, session.get(ArticleRevision, item.article_revision_id)) for item in extras)
 
 
 def _view(session: Session, document: LyricDocument) -> LyricView:
@@ -118,12 +129,23 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
             model_returned=generation.model_returned, created_at=generation.created_at,
             input_tokens=generation.input_tokens, output_tokens=generation.output_tokens)
     origin = "cloud_ai" if generation and generation.provider != "local" else document.origin
-    return LyricView(id=document.id, origin=origin, created_at=document.created_at, generation=provenance,
-        source=SourceView(article_id=source.article_id, article_revision_id=source.id,
+    primary = SourceView(article_id=source.article_id, article_revision_id=source.id,
             selection_decision_id=document.selection_decision_id,
             revision_sequence=source.sequence, title=source.title, summary=source.summary, url=source.url,
             captured_at=source.captured_at, inferred=source.inferred, feed_title=document.source_title,
-            feed_url=document.source_url, confirmed_current=_source_is_confirmed(session, source)),
+            feed_url=document.source_url, confirmed_current=_source_is_confirmed(session, source))
+    sources = [primary]
+    extras = session.scalars(select(LyricDocumentSource).where(LyricDocumentSource.document_id == document.id)
+                             .order_by(LyricDocumentSource.position))
+    for item in extras:
+        revision = session.get(ArticleRevision, item.article_revision_id)
+        sources.append(SourceView(article_id=revision.article_id, article_revision_id=revision.id,
+            selection_decision_id=item.selection_decision_id, revision_sequence=revision.sequence,
+            title=revision.title, summary=revision.summary, url=revision.url, captured_at=revision.captured_at,
+            inferred=revision.inferred, feed_title=item.source_title, feed_url=item.source_url,
+            confirmed_current=_source_is_confirmed(session, revision)))
+    return LyricView(id=document.id, origin=origin, created_at=document.created_at, generation=provenance,
+        source=primary, sources=sources, sources_current=all(item.confirmed_current for item in sources),
         current=LyricRevisionView.model_validate(_current(session, document.id)))
 
 
@@ -189,7 +211,7 @@ def approve_lyric(document_id: str, data: ApproveInput, session: Session = Depen
     current = _current(session, document.id)
     if current.id != data.expected_revision_id:
         raise HTTPException(status_code=409, detail="Text mezitím někdo změnil. Načtěte jej znovu.")
-    if not _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id)):
+    if not _document_sources_confirmed(session, document):
         raise HTTPException(status_code=409, detail="Zdroj se změnil nebo již není vybraný. Vytvořte nový návrh z aktuálně potvrzené zprávy.")
     if current.status != "approved":
         session.add(LyricRevision(document_id=document.id, sequence=current.sequence + 1,

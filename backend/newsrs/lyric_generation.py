@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -17,10 +17,27 @@ from newsrs.llm_contract import (ProviderError, ProviderRequest, SourceContext, 
 from newsrs.llm_providers import AnthropicProvider, LocalOpenAICompatibleProvider, OpenAIProvider, _local_endpoint
 from newsrs.lyrics import _source_is_confirmed
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument, LyricGeneration,
+                           LyricDocumentSource, LyricGenerationSource,
                            LyricRevision, PromptRevision, PromptTemplate, utc_now)
 from newsrs.prompts import clean_text, current_revision
 
 router = APIRouter(prefix="/api/v1/lyric-generations", tags=["lyric-generations"])
+
+
+class AdditionalSource(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    article_id: str = Field(min_length=36, max_length=36)
+    article_revision_id: str = Field(min_length=36, max_length=36)
+
+    @field_validator("article_id", "article_revision_id")
+    @classmethod
+    def canonical_key(cls, value):
+        try:
+            if str(UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError):
+            raise ValueError("Neplatný identifikátor zprávy.") from None
+        return value
 
 
 class GenerationInput(BaseModel):
@@ -28,6 +45,7 @@ class GenerationInput(BaseModel):
     request_key: str = Field(min_length=36, max_length=36)
     article_id: str = Field(min_length=36, max_length=36)
     article_revision_id: str = Field(min_length=36, max_length=36)
+    additional_sources: list[AdditionalSource] = Field(default_factory=list, max_length=9)
     prompt_id: str = Field(min_length=36, max_length=36)
     prompt_revision_id: str = Field(min_length=36, max_length=36)
     title: str = Field(min_length=1, max_length=200)
@@ -36,6 +54,14 @@ class GenerationInput(BaseModel):
     output_limit: int = Field(default=1024, ge=1, le=8192)
     timeout_seconds: int = Field(default=60, ge=1, le=120)
     _clean = field_validator("title", "model")(clean_text)
+
+    @model_validator(mode="after")
+    def unique_sources(self):
+        articles = [self.article_id, *(item.article_id for item in self.additional_sources)]
+        revisions = [self.article_revision_id, *(item.article_revision_id for item in self.additional_sources)]
+        if len(set(articles)) != len(articles) or len(set(revisions)) != len(revisions):
+            raise ValueError("Každou zprávu lze použít jen jednou.")
+        return self
 
     @field_validator("request_key", "article_id", "article_revision_id", "prompt_id", "prompt_revision_id")
     @classmethod
@@ -77,7 +103,10 @@ def make_provider(endpoint: str):
 
 
 def _hash(data: GenerationInput) -> str:
-    serialized = json.dumps(data.model_dump(exclude={"request_key"}), ensure_ascii=False,
+    values = data.model_dump(exclude={"request_key"})
+    if not values["additional_sources"]:
+        values.pop("additional_sources")  # Preserve idempotency for existing one-source requests.
+    serialized = json.dumps(values, ensure_ascii=False,
                             sort_keys=True, separators=(",", ":"))
     return sha256(serialized.encode("utf-8")).hexdigest()
 
@@ -168,14 +197,28 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
     decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article.id)
                               .order_by(ArticleDecision.sequence.desc()).limit(1))
     feed = session.get(Feed, article.feed_id)
+    extras = []
+    for item in data.additional_sources:
+        extra_article = session.get(Article, item.article_id)
+        extra = session.get(ArticleRevision, item.article_revision_id)
+        if extra_article is None or extra is None or extra.article_id != extra_article.id or not _source_is_confirmed(session, extra):
+            raise HTTPException(status_code=409, detail="Některá zpráva se změnila nebo již není vybraná. Obnovte seznam.")
+        extra_decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == extra_article.id)
+                                        .order_by(ArticleDecision.sequence.desc()).limit(1))
+        extra_feed = session.get(Feed, extra_article.feed_id)
+        extras.append((extra, extra_decision, extra_feed.title, extra_feed.url))
     prepared = prepare_input(prompt.instruction, SourceContext(source.id, feed.title, feed.url,
-                                                               source.title, source.summary, source.url), data.style)
+        source.title, source.summary, source.url), data.style, tuple(SourceContext(extra.id, title, url,
+            extra.title, extra.summary, extra.url) for extra, _, title, url in extras))
     generation = LyricGeneration(request_key=data.request_key, request_hash=fingerprint,
         article_revision_id=source.id, selection_decision_id=decision.id, prompt_revision_id=prompt.id,
         prompt_name=template.name, status="running", provider=provider_name, model_requested=data.model, endpoint=endpoint,
         system_instruction=prepared.system_instruction, source_message=prepared.source_message,
         output_limit=data.output_limit, timeout_seconds=data.timeout_seconds)
     session.add(generation); session.flush()
+    for position, (extra, extra_decision, title, url) in enumerate(extras, 1):
+        session.add(LyricGenerationSource(generation_id=generation.id, position=position,
+            article_revision_id=extra.id, selection_decision_id=extra_decision.id, source_title=title, source_url=url))
     generation_id = generation.id
     source_title, source_url = feed.title, feed.url
     session.commit()
@@ -210,7 +253,9 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
     session.execute(text("BEGIN IMMEDIATE"))
     generation = session.get(LyricGeneration, generation_id)
     source = session.get(ArticleRevision, generation.article_revision_id)
-    if not _source_is_confirmed(session, source):
+    extras = list(session.scalars(select(LyricGenerationSource).where(LyricGenerationSource.generation_id == generation.id)
+                                  .order_by(LyricGenerationSource.position)))
+    if not _source_is_confirmed(session, source) or any(not _source_is_confirmed(session, session.get(ArticleRevision, item.article_revision_id)) for item in extras):
         generation.status = "failed"; generation.failure_code = "source_changed"; generation.updated_at = utc_now()
         status = _status(generation); session.commit(); return status
     # The database's historical `local_ai` value means AI-generated for legacy
@@ -219,6 +264,10 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
         selection_decision_id=generation.selection_decision_id, source_title=source_title,
         source_url=source_url, origin="local_ai")
     session.add(document); session.flush()
+    for item in extras:
+        session.add(LyricDocumentSource(document_id=document.id, position=item.position,
+            article_revision_id=item.article_revision_id, selection_decision_id=item.selection_decision_id,
+            source_title=item.source_title, source_url=item.source_url))
     session.add(LyricRevision(document_id=document.id, sequence=1, title=data.title, body=result.text, status="draft"))
     generation.status = "completed"; generation.document_id = document.id; generation.model_returned = result.model
     generation.input_tokens = result.input_tokens; generation.output_tokens = result.output_tokens; generation.updated_at = utc_now()

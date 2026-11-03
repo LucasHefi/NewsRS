@@ -3,7 +3,7 @@ import { AudioLines, ListMusic, Music2 } from 'lucide-react'
 import { apiRequest } from './api'
 import { OrphanResults } from './OrphanResults'
 
-type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; source: { confirmed_current: boolean } }
+type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
 type Runtime = { detected: boolean; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean }
 type Job = { id: string; title: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; steps: number; progress: number | null; failure_code: string | null; result_id: string | null }
 type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean }
@@ -50,7 +50,7 @@ export function MusicPanel() {
       if (!Array.isArray(texts) || !Array.isArray(pending) || !Array.isArray(library)) throw new Error('Odpověď serveru není platná.')
       if (signal?.aborted || sequence !== loadSequence.current) return
       setLyrics(texts.slice(0, 100)); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library)
-      setSelected(value => texts.slice(0, 100).some(item => item.id === value && item.current.status === 'approved' && item.source.confirmed_current) ? value : '')
+      setSelected(value => texts.slice(0, 100).some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
       if (!quiet) setError('')
     } catch (err) { if (!signal?.aborted && !quiet && sequence === loadSequence.current) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Data nelze načíst.') }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
@@ -66,7 +66,7 @@ export function MusicPanel() {
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (inFlight.current) return
-    const lyric = lyrics.find(item => item.id === selected && item.current.status === 'approved' && item.source.confirmed_current)
+    const lyric = lyrics.find(item => item.id === selected && item.current.status === 'approved' && item.sources_current)
     if (!lyric) return
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID(); setLastKey(key)
@@ -118,7 +118,7 @@ export function MusicPanel() {
     finally { inFlight.current = false; setBusy(false) }
   }
 
-  const approved = lyrics.filter(item => item.current.status === 'approved' && item.source.confirmed_current)
+  const approved = lyrics.filter(item => item.current.status === 'approved' && item.sources_current)
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA HUDBY</p><h1>Generování a skladby</h1><p>Vytvořte hudební návrh ze schváleného textu a poslechněte si výsledek.</p></div>
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><Music2 size={20} aria-hidden /><h2>Nová hudební úloha</h2></div><button className="subtle-button enabled-button" type="button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>

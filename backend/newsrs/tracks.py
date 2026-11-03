@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
-from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, TrackDecision
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
@@ -160,7 +160,7 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
                        "status": decision.decision if decision else "draft", "decision_sequence": decision.sequence if decision else 0,
                        "duration_seconds": artifact.frames / artifact.sample_rate, "created_at": artifact.created_at,
                        "source_title": document.source_title, "article_title": article.title, "file_present": present,
-                       "source_current": _source_is_confirmed(session, article),
+                       "source_current": _document_sources_confirmed(session, document),
                        "lyric_current": _current(session, document.id).id == lyric.id and lyric.status == "approved"})
     return result
 
@@ -197,7 +197,7 @@ def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depen
             lyric = session.get(LyricRevision, job.lyric_revision_id)
             document = session.get(LyricDocument, lyric.document_id)
             article = session.get(ArticleRevision, document.article_revision_id)
-            if not _source_is_confirmed(session, article) or _current(session, document.id).id != lyric.id or lyric.status != "approved":
+            if not _document_sources_confirmed(session, document) or _current(session, document.id).id != lyric.id or lyric.status != "approved":
                 raise HTTPException(status_code=409, detail="Zdroj nebo text už nejsou aktuálně schválené.")
             after = os.fstat(fd)
             try:

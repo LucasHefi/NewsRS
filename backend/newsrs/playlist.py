@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
-from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
                            PlaylistEntry, PlaylistEvent, PlaylistState)
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track, stream_track
@@ -51,7 +51,7 @@ def _valid_source(session: Session, job: GenerationJob) -> tuple[bool, bool]:
     lyric = session.get(LyricRevision, job.lyric_revision_id)
     document = session.get(LyricDocument, lyric.document_id)
     article = session.get(ArticleRevision, document.article_revision_id)
-    return _source_is_confirmed(session, article), _current(session, document.id).id == lyric.id and lyric.status == "approved"
+    return _document_sources_confirmed(session, document), _current(session, document.id).id == lyric.id and lyric.status == "approved"
 
 
 def _view(session: Session, state: PlaylistState, limit: int | None = None, after: str | None = None):

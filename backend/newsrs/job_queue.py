@@ -17,7 +17,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from newsrs.lyrics import _current, _source_is_confirmed
+from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, GenerationJobEvent,
                            LyricDocument, LyricRevision, MusicArtifact, utc_now)
 
@@ -120,7 +120,7 @@ def _owned(job: GenerationJob, token: str, now: datetime) -> None:
 def _lyric_currently_approved(session: Session, lyric: LyricRevision) -> bool:
     document = session.get(LyricDocument, lyric.document_id)
     return bool(lyric.status == "approved" and _current(session, document.id).id == lyric.id
-                and _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id)))
+                and _document_sources_confirmed(session, document))
 
 
 class JobQueue:
