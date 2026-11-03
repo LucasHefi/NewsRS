@@ -55,6 +55,7 @@ def main():
     # Exactly representable stereo values and three 512-frame blocks test both
     # the binary pipe protocol and the fixture's known 513-frame delay.
     samples = [(i % 127 - 63) / 128 for i in range(1536 * 2)]
+    samples[0], = struct.unpack('<f', b'\x0a\x00\x00\x3f')  # Detect text-mode newline translation.
     payload = b''.join(struct.pack('<I', 512) + struct.pack('<1024f', *samples[i:i + 1024])
                        for i in range(0, len(samples), 1024)) + struct.pack('<I', 0)
     rendered = invoke(host, plugin, found['Synthetic fixed delay'], payload)
