@@ -517,6 +517,25 @@ try:
  status_check_ok=(snapshot.status_code==200 and status_data.get('active') is False
                   and all(status_data.get(a)==video.get(b) and status_data.get(a) is not None
                           for a,b in [('width','outputWidth'),('height','outputHeight'),('fps_numerator','fpsNumerator'),('fps_denominator','fpsDenominator')]))
+ product_video=None
+ if os.environ.get('RUN_NEWSRS_VIDEO_APPLY')=='1':
+  credentials={'port':config['port'],'password':config['password']}
+  preview=client.post('/api/v1/obs/video/preview',json=credentials)
+  first=preview.json() if preview.status_code==200 else {}
+  desired={'width':640,'height':360,'fps_numerator':15,'fps_denominator':1}
+  if first.get('outcome')!='preview' or first.get('stream_active') or first.get('recording_active'):raise RuntimeError('video preview failed')
+  def write_video(previous,target):
+   response=client.post('/api/v1/obs/video/apply',json={**credentials,'expected':previous['video'],
+       'expected_profile':previous['profile'],'target':target,'confirmed':True})
+   if response.status_code!=200:raise RuntimeError('video apply failed')
+   return response.json()
+  changed=write_video(first,desired)
+  if changed.get('outcome') not in ('applied','unchanged'):raise RuntimeError('video not applied: '+str(changed.get('outcome')))
+  old=first['video'];original={key:old[key] for key in ('width','height','fps_numerator','fps_denominator')}
+  restored=write_video(changed,original)
+  product_video={'changed':changed.get('outcome'),'restored':restored.get('outcome'),
+                 'before':first['video'],'after':changed.get('video'),'restored_video':restored.get('video')}
+  if restored.get('outcome') not in ('applied','unchanged') or restored.get('video')!=old:raise RuntimeError('video restore failed')
  setup_ok=(bridge_image_matches and status_check_ok and audio.status_code==200 and audio_value.get('outcome')=='audio_unsupported' and visual.status_code==200 and visual_value.get('outcome')=='created')
  pixels=observed.get('pixels') or {};color=observed.get('color_control') or {}
  render_ok=(pixels.get('red_pixels',0)>2000 and color.get('red_pixels',0)>2000 and observed.get('output_active_after') is False)
@@ -539,7 +558,7 @@ try:
    with socket.create_connection(('127.0.0.1',int(base.rsplit(':',1)[1])),timeout=2):managed_stopped=False
   except OSError:pass
   managed_started=False
- print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
+ print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'product_video':product_video,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
                    'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],
                    'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_trace':product_trace,'managed_stopped':managed_stopped,
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
@@ -685,20 +704,21 @@ def prepare_vst_fixture(root):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--vst-negative-control]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     version = sys.argv[1:] == ['--obs-version']
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed']
     vst_negative = sys.argv[1:] == ['--vst-negative-control']
     vst = sys.argv[1:] == ['--obs-vst'] or vst_negative
+    video_apply = sys.argv[1:] == ['--obs-video-apply']
     product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']) or managed_audio
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'])
     audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke or product_audio
     audio_playlist = sys.argv[1:] == ['--obs-audio-playlist'] or audio_playlist_ts
     audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or vst
-    software = sys.argv[1:] == ['--obs-integration-software'] or audio
+    software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply
     integration = sys.argv[1:] == ['--obs-integration'] or software
     smoke = sys.argv[1:] == ['--obs-smoke'] or integration
     app_check = sys.argv[1:] == ['--app-check']
@@ -767,6 +787,7 @@ def main():
                 if product_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PRODUCT','1']
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
                 if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
+                if video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                                    text=True,timeout=100 if smoke else 15,close_fds=True,check=not vst_negative)

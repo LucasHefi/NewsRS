@@ -1,0 +1,142 @@
+{
+  "date": "2026-11-03",
+  "description": "Change and restore OBS video settings through NewsRS in isolated OBS",
+  "sha256": {
+    "tools/probes/obs_runtime_isolation.py": "0fb28f2f67c22d1ccd597eb7a55af73b870264f4569e86e4a491f91ef320b3f5",
+    "backend/newsrs/obs_video_apply.py": "dcfa43e9a7ba278df8897a6b2962f94e7f7cf5bf0b71396fd1c3965f031ee2dd",
+    "backend/newsrs/main.py": "1cf6573006ce0e47c4d0e11e53c16f2bbcf6c2112d53cd810db16178a02b36e1"
+  },
+  "result": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "backend_exists": true,
+    "backend_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": false,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: false"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "integration": {
+        "audio_bridge_matches": null,
+        "audio_outcome": "audio_unsupported",
+        "audio_recording": null,
+        "audio_test_ok": true,
+        "bridge_image_matches": true,
+        "browser_active": true,
+        "browser_showing": true,
+        "color_control": {
+          "mean_rgba": [
+            240.0,
+            32.0,
+            32.0,
+            255.0
+          ],
+          "red_pixels": 2304
+        },
+        "decoder_self_test": 2304,
+        "managed_stopped": null,
+        "ok": true,
+        "output_active_after": false,
+        "pixels": {
+          "mean_rgba": [
+            240.0,
+            32.0,
+            32.0,
+            255.0
+          ],
+          "red_pixels": 2304
+        },
+        "playlist_denials": [],
+        "playlist_entries": 2,
+        "playlist_request_offsets": [],
+        "playlist_test_requests": [],
+        "product_revoked_status": null,
+        "product_trace": [],
+        "product_video": {
+          "after": {
+            "base_height": 480,
+            "base_width": 640,
+            "fps_denominator": 1,
+            "fps_numerator": 15,
+            "height": 360,
+            "width": 640
+          },
+          "before": {
+            "base_height": 480,
+            "base_width": 640,
+            "fps_denominator": 1,
+            "fps_numerator": 30,
+            "height": 480,
+            "width": 640
+          },
+          "changed": "applied",
+          "restored": "applied",
+          "restored_video": {
+            "base_height": 480,
+            "base_width": 640,
+            "fps_denominator": 1,
+            "fps_numerator": 30,
+            "height": 480,
+            "width": 640
+          }
+        },
+        "render_ok": true,
+        "setup_ok": true,
+        "status_check_ok": true,
+        "video_before": {
+          "fpsDenominator": 1,
+          "fpsNumerator": 30,
+          "outputHeight": 480,
+          "outputWidth": 640
+        },
+        "visual_outcome": "created"
+      },
+      "integration_exit_code": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "packages_exist": true,
+    "packages_writable": false,
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "visual_exists": true,
+    "visual_writable": false,
+    "x_entries": [
+      "X87"
+    ]
+  }
+}
