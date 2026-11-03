@@ -130,6 +130,21 @@ def audio(server, identifier, expected_frames, *, head=False):
     return body, etag, length
 
 
+def repeat_enabled(server):
+    body, headers, _ = request_agent(server, '/api/v1/playlist/rules', server.playlist_token, limit=4096)
+    if headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json':
+        raise BridgeError()
+    try:
+        value = json.loads(body)
+        if (not isinstance(value, dict) or type(value.get('repeat')) is not bool
+                or type(value.get('skip_invalid')) is not bool or type(value.get('auto_add_approved')) is not bool
+                or type(value.get('revision')) is not int or not 0 <= value['revision'] <= 2**31 - 1):
+            raise BridgeError()
+        return value['repeat']
+    except (ValueError, TypeError, RecursionError, UnicodeError):
+        raise BridgeError() from None
+
+
 def encode(server, pcm, offset_frames):
     command = hls_encode_command(server.ffmpeg, offset_frames)
     try:
@@ -149,6 +164,9 @@ class HlsServer(BridgeServer):
         self.trace = trace
         self.encoder_slot = threading.BoundedSemaphore(1)
         self.live_slot = threading.BoundedSemaphore(1)
+        self.live_lock = threading.Lock()
+        self.live_session = None
+        self.live_status = {'phase': 'idle', 'entry_id': None}
         self.snapshot_lock = threading.Lock()
         self.manifests = OrderedDict()
         super().__init__(port, socket_path, audio_token)
@@ -171,6 +189,29 @@ class HlsServer(BridgeServer):
                 self.manifests.move_to_end(revision)
             return entries
 
+    def begin_live(self):
+        with self.live_lock:
+            token = object()
+            self.live_session = token
+            self.live_status = {'phase': 'starting', 'entry_id': None}
+            return token
+
+    def update_live(self, token, phase, entry_id=None):
+        with self.live_lock:
+            if self.live_session is token:
+                self.live_status = {'phase': phase, 'entry_id': entry_id}
+
+    def end_live(self, token):
+        with self.live_lock:
+            if self.live_session is token:
+                if self.live_status['phase'] != 'failed':
+                    self.live_status = {'phase': 'idle', 'entry_id': None}
+                self.live_session = None
+
+    def read_live(self):
+        with self.live_lock:
+            return dict(self.live_status)
+
 
 def append_compatible(revision, entries, current):
     """Only unchanged snapshots or exactly one revision per appended entry."""
@@ -182,7 +223,7 @@ def append_compatible(revision, entries, current):
 
 class HlsHandler(Handler):
     def do_GET(self):
-        if self.path in ('/hls/index.m3u8', '/live/audio.ts') or SEGMENT.fullmatch(self.path):
+        if self.path in ('/hls/index.m3u8', '/live/audio.ts', '/live/status') or SEGMENT.fullmatch(self.path):
             return self.hls()
         return self.forward()
 
@@ -203,13 +244,20 @@ class HlsHandler(Handler):
                 or any(key.lower().startswith('x-forwarded-') for key in self.headers)
                 or 'Transfer-Encoding' in self.headers or self.headers.get_all('Content-Length', []) not in ([], ['0'])):
                 return self.error_response(403)
+            if self.path == '/live/status':
+                return self.send_body(json.dumps(self.server.read_live()).encode('ascii'), 'application/json')
             if self.path == '/live/audio.ts':
                 if not self.server.live_slot.acquire(blocking=False):
                     return self.error_response(503)
+                token = self.server.begin_live()
                 try:
                     initial = snapshot(self.server, allow_empty=True)
-                    return stream_live(self, initial, snapshot, audio, append_compatible)
+                    return stream_live(self, initial, snapshot, audio, append_compatible, repeat_enabled, token)
+                except Exception:
+                    self.server.update_live(token, 'failed')
+                    raise
                 finally:
+                    self.server.end_live(token)
                     self.server.live_slot.release()
             if self.server.trace:
                 match = SEGMENT.fullmatch(self.path)

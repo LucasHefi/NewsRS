@@ -29,6 +29,7 @@ def main():
     parser.add_argument('--expected-agent-obs-sha256')
     parser.add_argument('--expected-hls-sha256')
     parser.add_argument('--expected-live-sha256')
+    parser.add_argument('--expected-hls-runtime-sha256')
     parser.add_argument('--expected-mcp-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
@@ -61,6 +62,7 @@ def main():
                                ('agent_obs_video.py', args.expected_agent_obs_sha256),
                                ('sandbox_hls_bridge.py', args.expected_hls_sha256),
                                ('sandbox_live_audio.py', args.expected_live_sha256),
+                               ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
                                ('mcp_audio_server.py', args.expected_mcp_sha256)):
             if expected:
                 source = Path(location) / 'files/lib/newsrs/python/newsrs' / name
@@ -212,6 +214,7 @@ esac
                           'agent_obs_source_hash_checked': bool(args.expected_agent_obs_sha256),
                           'hls_source_hash_checked': bool(args.expected_hls_sha256),
                           'live_source_hash_checked': bool(args.expected_live_sha256),
+                          'hls_runtime_hash_checked': bool(args.expected_hls_runtime_sha256),
                           'mcp_source_hash_checked': bool(args.expected_mcp_sha256),
                           'vst3_unavailable_checked': args.expect_vst3_unavailable,
                           'default_data_in_disposable_directory': True,

@@ -93,6 +93,39 @@ def _inspect_manifest(port: int):
         connection.close()
 
 
+def _inspect_live(port: int):
+    """Read only the bridge's bounded status; no audio or control request."""
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=4)
+    try:
+        connection.request('GET', '/live/status', headers={'Host': f'127.0.0.1:{port}', 'Connection': 'close'})
+        response = connection.getresponse()
+        lengths = response.headers.get_all('Content-Length', [])
+        if (response.status != 200 or response.getheader('Transfer-Encoding') is not None
+                or response.getheader('Content-Type', '').split(';', 1)[0].strip().lower() != 'application/json'
+                or len(lengths) != 1 or not re.fullmatch(r'\d{1,4}', lengths[0]) or int(lengths[0]) > 1024):
+            return {'state': 'unavailable'}
+        length = int(lengths[0])
+        raw = response.read(length + 1)
+        if len(raw) != length:
+            return {'state': 'unavailable'}
+        value = json.loads(raw)
+        if not isinstance(value, dict) or set(value) != {'phase', 'entry_id'}:
+            return {'state': 'unavailable'}
+        phase, entry = value['phase'], value['entry_id']
+        if phase not in ('idle', 'starting', 'sending', 'waiting', 'failed'):
+            return {'state': 'unavailable'}
+        if phase == 'sending':
+            if not isinstance(entry, str) or str(UUID(entry)) != entry:
+                return {'state': 'unavailable'}
+        elif entry is not None:
+            return {'state': 'unavailable'}
+        return {'state': 'ready', 'phase': phase, 'entry_id': entry}
+    except (OSError, ValueError, TypeError, RecursionError, UnicodeError, http.client.HTTPException):
+        return {'state': 'unavailable'}
+    finally:
+        connection.close()
+
+
 class StartInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     allow_local_clients: bool
@@ -300,6 +333,19 @@ class HlsManager:
                 return {'state': 'changed'}
         return result
 
+    def check_live(self):
+        with self._lock:
+            status = self._status()
+            if status['status'] != 'running':
+                return {'state': 'stopped'}
+            process, port = self._process, self._port
+        result = _inspect_live(port)
+        with self._lock:
+            self._status()
+            if self._process is not process or self._port != port:
+                return {'state': 'changed'}
+        return result
+
     def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system'):
         if not sys.platform.startswith('linux'):
             raise HTTPException(409, 'Automatické spuštění mostu je zatím dostupné pouze na Linuxu.')
@@ -397,6 +443,12 @@ def bridge_status(request: Request, response: Response):
 def check_bridge_playlist(request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
     return manager.check_manifest()
+
+
+@router.get('/live-status')
+def bridge_live_status(request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'no-store'
+    return manager.check_live()
 
 
 @router.post('/start')

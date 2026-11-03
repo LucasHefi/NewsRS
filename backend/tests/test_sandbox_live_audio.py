@@ -1,6 +1,7 @@
 """Contracts for the experimental live stream using disposable agent data."""
 import http.client
 import hashlib
+import json
 import sys
 import time
 import wave
@@ -29,6 +30,19 @@ def open_live(port):
     return connection, connection.getresponse()
 
 
+def constant_track(tmp_path, queue, lyric_id, name, sample):
+    job, _ = queue.enqueue(name, JobSpec(lyric_id, 'yue2', 'model', 10, 42))
+    lease = queue.claim()
+    path = tmp_path / 'music-artifacts' / f'{job.id}.wav'
+    with wave.open(str(path), 'wb') as output:
+        output.setnchannels(2); output.setsampwidth(2); output.setframerate(48000)
+        output.writeframes(bytes([sample, 0, sample, 0]) * 48000)
+    raw = path.read_bytes()
+    queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
+                          {'bytes':len(raw), 'frames':48000, 'sample_rate':48000, 'channels':2, 'sample_width':2})
+    return job.id
+
+
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
 def test_live_stream_waits_in_silence_and_plays_newly_approved_track(prepared, tmp_path, pcm_encoder):
     path, _, _, track, client, env = prepared
@@ -38,10 +52,13 @@ def test_live_stream_waits_in_silence_and_plays_newly_approved_track(prepared, t
     try:
         assert bridge_request(port, 'GET', '/live/audio.ts', {'Origin':'http://evil.invalid'})[0] == 403
         assert bridge_request(port, 'HEAD', '/live/audio.ts')[0] == 405
+        assert bridge_request(port, 'GET', '/live/status', {'Origin':'http://evil.invalid'})[0] == 403
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'idle','entry_id':None}
         connection, response = open_live(port)
         assert response.status == 200 and response.getheader('content-type') == 'video/mp2t'
         assert response.read(400) == b'\1\0\1\0' * 100
         assert response.read(19200) == bytes(19200)
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'waiting','entry_id':None}
         second, second_response = open_live(port)
         try:
             assert second_response.status == 503
@@ -92,7 +109,9 @@ def test_live_stream_ends_when_played_track_becomes_invalid(prepared, tmp_path, 
                               {'bytes':len(raw), 'frames':48000 * 5, 'sample_rate':48000, 'channels':2, 'sample_width':2})
         assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
         assert client.post(f'/api/v1/playlist/entries/{entry}/remove', json={'expected_revision':1}).status_code == 200
-        assert client.post('/api/v1/playlist/entries', json={'artifact_id':job.id,'expected_revision':2}).status_code == 201
+        added = client.post('/api/v1/playlist/entries', json={'artifact_id':job.id,'expected_revision':2})
+        assert added.status_code == 201
+        active_entry = added.json()['entries'][0]['id']
     finally:
         engine.dispose()
     process, port = start_hls(path, env, pcm_encoder)
@@ -100,6 +119,7 @@ def test_live_stream_ends_when_played_track_becomes_invalid(prepared, tmp_path, 
     try:
         connection, response = open_live(port)
         assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'sending','entry_id':active_entry}
         if failure == 'rejected':
             assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
         else:
@@ -107,6 +127,7 @@ def test_live_stream_ends_when_played_track_becomes_invalid(prepared, tmp_path, 
                 output.seek(-1, 2); output.write(b'\xff')
         # The writer closes after the next check; audio already sent cannot be revoked.
         assert len(response.read()) < 400000
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'failed','entry_id':None}
     finally:
         if connection is not None: connection.close()
         stop_process(process)
@@ -129,6 +150,71 @@ def test_live_stream_can_start_empty_and_wait_for_a_track(prepared, tmp_path, pc
                 break
         else:
             pytest.fail('new track did not follow initial silence')
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_live_stream_observes_repeat_changes_while_waiting_and_playing(prepared, pcm_encoder):
+    path, _, _, _, client, env = prepared
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        assert response.read(19200) == bytes(19200)
+        enabled = client.put('/api/v1/playlist/rules', json={'repeat':True, 'skip_invalid':False, 'expected_revision':0})
+        assert enabled.status_code == 200
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if response.read(400) == b'\1\0\1\0' * 100:
+                break
+        else:
+            pytest.fail('repeat did not resume the finished playlist')
+        disabled = client.put('/api/v1/playlist/rules', json={'repeat':False, 'skip_invalid':False, 'expected_revision':1})
+        assert disabled.status_code == 200
+        deadline = time.monotonic() + 5
+        silence = 0
+        while time.monotonic() < deadline and silence < 19200:
+            block = response.read(400)
+            silence = silence + len(block) if not any(block) else 0
+        assert silence >= 19200, 'repeat did not stop at a track boundary'
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_repeat_plays_a_new_tail_before_wrapping_and_stops_at_end_when_disabled(prepared, tmp_path, pcm_encoder):
+    path, entry, _, first, client, env = prepared
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, first).lyric_revision_id
+        queue = JobQueue(engine)
+        one = constant_track(tmp_path, queue, lyric_id, 'repeat-first', 1)
+        two = constant_track(tmp_path, queue, lyric_id, 'repeat-tail', 2)
+        assert client.post(f'/api/v1/playlist/entries/{entry}/remove',json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{one}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries',json={'artifact_id':one,'expected_revision':2}).status_code == 201
+        assert client.put('/api/v1/playlist/rules',json={'repeat':True,'skip_invalid':False,'auto_add_approved':True,'expected_revision':0}).status_code == 200
+    finally:
+        engine.dispose()
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        approved=client.post(f'/api/v1/tracks/{two}/decisions',json={'decision':'approved','expected_sequence':0})
+        assert approved.status_code == 201 and approved.json()['playlist_result'] == 'added'
+        assert response.read(192000 - 400) == b'\1\0\1\0' * (48000 - 100)
+        assert response.read(192000) == b'\2\0\2\0' * 48000
+        assert response.read(400) == b'\1\0\1\0' * 100
+        assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':False,'auto_add_approved':True,'expected_revision':1}).status_code == 200
+        assert response.read(192000 - 400) == b'\1\0\1\0' * (48000 - 100)
+        assert response.read(192000) == b'\2\0\2\0' * 48000
+        assert response.read(19200) == bytes(19200)
     finally:
         if connection is not None: connection.close()
         stop_process(process)

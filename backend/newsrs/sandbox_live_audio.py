@@ -17,7 +17,7 @@ FRAMES = 4800  # Write 100 ms at a time; encoder and client buffers add latency.
 CHECK_SECONDS = 1.0
 
 
-def stream_live(handler, initial, snapshot, audio, append_compatible):
+def stream_live(handler, initial, snapshot, audio, append_compatible, repeat_enabled, status_token):
     server = handler.server
     command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
                '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
@@ -33,8 +33,10 @@ def stream_live(handler, initial, snapshot, audio, append_compatible):
         index = 0
         current = None
         identity = None
+        repeat = False
         next_check = 0.0
         deadline = time.monotonic()
+        phase = 'starting'
 
         def refresh():
             nonlocal revision, entries
@@ -55,7 +57,15 @@ def stream_live(handler, initial, snapshot, audio, append_compatible):
                 if now >= next_check:
                     refresh()
                     check_audio()
+                    repeat = repeat_enabled(server)
                     next_check = time.monotonic() + CHECK_SECONDS
+                if current is None and entries and index >= len(entries) and repeat:
+                    # Observe appends and the latest rule before wrapping so a
+                    # new tail takes precedence over replaying from the start.
+                    refresh()
+                    repeat = repeat_enabled(server)
+                    if repeat and index >= len(entries):
+                        index = 0
                 if current is None and index < len(entries):
                     identifier, frames, _ = entries[index]
                     data, etag, length = audio(server, identifier, frames)
@@ -67,14 +77,24 @@ def stream_live(handler, initial, snapshot, audio, append_compatible):
                     # A slow file read must not make later audio race ahead.
                     deadline = max(deadline, time.monotonic())
                 if current is None:
+                    if phase != 'waiting':
+                        server.update_live(status_token, 'waiting')
+                        phase = 'waiting'
                     chunk = bytes(FRAMES * 4)
                 else:
+                    if phase != 'sending':
+                        server.update_live(status_token, 'sending', identity[0])
+                        phase = 'sending'
                     chunk = current.readframes(FRAMES)
                     if not chunk:
                         current.close()
                         current = None
                         identity = None
+                        phase = 'starting'
                         index += 1
+                        # Recheck at every boundary; the UI can change the rule
+                        # or append an item while the preceding track plays.
+                        next_check = 0.0
                         continue
                 if len(chunk) % 4:
                     raise ValueError('invalid audio frames')
@@ -93,7 +113,8 @@ def stream_live(handler, initial, snapshot, audio, append_compatible):
         except Exception:
             # The stream fails closed on any upstream, validation or encoder
             # error. Never return error bodies or token values to a listener.
-            pass
+            if not stop.is_set():
+                server.update_live(status_token, 'failed')
         finally:
             if current is not None:
                 current.close()
@@ -120,6 +141,8 @@ def stream_live(handler, initial, snapshot, audio, append_compatible):
             if ready:
                 chunk = os.read(process.stdout.fileno(), 16384)
                 if not chunk:
+                    if not stop.is_set():
+                        server.update_live(status_token, 'failed')
                     break
                 last_output = time.monotonic()
                 handler.wfile.write(chunk)
@@ -127,6 +150,7 @@ def stream_live(handler, initial, snapshot, audio, append_compatible):
             elif finished.is_set() and process.poll() is not None:
                 break
             elif time.monotonic() - last_output > 10:
+                server.update_live(status_token, 'failed')
                 break
     except (OSError, ValueError):
         # A client may disappear while a long-lived response is being sent.

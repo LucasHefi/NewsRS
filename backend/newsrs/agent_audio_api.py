@@ -28,7 +28,7 @@ from newsrs.articles import ArticleView, DecisionFilter, list_articles
 from newsrs.lyrics import LyricView, _view as lyric_view
 from newsrs.models import Feed, GenerationJob, LyricDocument
 from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
-from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get_playlist,
+from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get_playlist, get_rules,
                              playlist_audio, remove_entry, reorder)
 from newsrs.playback_lease import current_report
 from newsrs.visual_media import _scene, asset_content
@@ -288,6 +288,11 @@ async def agent_apply_obs_video(data: agent_obs_video.ApplyRequest, request: Req
 @app.get('/api/v1/playlist', dependencies=[Depends(playlist_permission)])
 def read_playlist(session: Session = Depends(session_for_request)):
     return get_playlist(session)
+
+
+@app.get('/api/v1/playlist/rules', dependencies=[Depends(playlist_permission)])
+def read_playlist_rules(response: Response, session: Session = Depends(session_for_request)):
+    return get_rules(response, session)
 
 
 class PlaylistChangeResult(BaseModel):

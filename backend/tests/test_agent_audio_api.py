@@ -71,6 +71,9 @@ def test_scoped_audio_full_range_and_revocation_of_approval(tmp_path, monkeypatc
     api = client(); url = f'/api/v1/playlist/entries/{entry}/audio'
     assert api.get('/api/v1/playlist').status_code == 401
     assert api.get('/api/v1/playlist', headers=auth(AUDIO_TOKEN)).status_code == 403
+    assert api.get('/api/v1/playlist/rules').status_code == 401
+    assert api.get('/api/v1/playlist/rules', headers=auth(AUDIO_TOKEN)).status_code == 403
+    assert api.get('/api/v1/playlist/rules', headers=auth(PLAYLIST_TOKEN)).json()['repeat'] is False
     assert api.get(url, headers=auth(PLAYLIST_TOKEN)).status_code == 403
     assert api.get(url, headers=auth(OTHER_TOKEN)).status_code == 401
     result = api.get('/api/v1/playlist', headers=auth(PLAYLIST_TOKEN))

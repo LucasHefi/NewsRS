@@ -4,15 +4,19 @@ import { apiRequest } from './api'
 type Status = { status: 'running' | 'stopped'; port: number | null }
 type PlaylistCheck = { state: 'ready'; revision: number; entries: number } |
   { state: 'stopped' | 'changed' | 'not_ready' | 'unavailable' }
+type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'failed'
+type LiveCheck = { state: 'ready'; phase: LivePhase; entry_id: string | null; title?: string } |
+  { state: 'stopped' | 'changed' | 'unavailable' }
 
 /** Explicitly start a local service; it is not started on page load. */
-export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void }) {
+export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number | null) => void; live?: boolean }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [ffmpeg, setFfmpeg] = useState('')
   const [ffmpegSource, setFfmpegSource] = useState<'system' | 'flatpak_runtime'>('system')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [playlistCheck, setPlaylistCheck] = useState<PlaylistCheck | null>(null)
+  const [liveCheck, setLiveCheck] = useState<LiveCheck | null>(null)
   const active = useRef(false)
   const mounted = useRef(false)
   const sequence = useRef(0)
@@ -54,6 +58,53 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
     return () => { mounted.current = false; sequence.current++; window.clearInterval(timer) }
   }, [])
 
+  useEffect(() => {
+    if (!live || status?.status !== 'running') { setLiveCheck(null); return }
+    let cancelled = false
+    let pending = false
+    let activeRequest: AbortController | null = null
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      const controller = new AbortController()
+      activeRequest = controller
+      const timeout = window.setTimeout(() => controller.abort(), 6000)
+      try {
+        const response = await apiRequest('/api/v1/obs/hls-bridge/live-status', { cache: 'no-store', signal: controller.signal })
+        const value: unknown = await response.json()
+        if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid status')
+        const result = value as Record<string, unknown>
+        if (result.state === 'ready') {
+          if (!['idle','starting','sending','waiting','failed'].includes(String(result.phase)) ||
+              (result.phase === 'sending' ? typeof result.entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.entry_id) : result.entry_id !== null)) throw new Error('invalid status')
+          let title: string | undefined
+          if (result.phase === 'sending') {
+            try {
+              const playlist = await apiRequest('/api/v1/playlist', { cache: 'no-store', signal: controller.signal })
+              const data: unknown = await playlist.json()
+              if (data && typeof data === 'object' && 'entries' in data && Array.isArray(data.entries)) {
+                const entry: unknown = data.entries.find((item: unknown) => !!item && typeof item === 'object' && 'id' in item && item.id === result.entry_id)
+                if (entry && typeof entry === 'object' && 'title' in entry && typeof entry.title === 'string') title = entry.title
+              }
+            } catch { /* Status remains useful even if the title cannot be loaded. */ }
+          }
+          if (!cancelled) setLiveCheck({ state:'ready', phase:result.phase as LivePhase, entry_id:result.entry_id as string | null, title })
+        } else if (['stopped','changed','unavailable'].includes(String(result.state))) {
+          if (!cancelled) setLiveCheck({ state:result.state as 'stopped' | 'changed' | 'unavailable' })
+        } else throw new Error('invalid status')
+      } catch {
+        if (!cancelled) setLiveCheck({ state:'unavailable' })
+      } finally {
+        window.clearTimeout(timeout)
+        if (activeRequest === controller) activeRequest = null
+        pending = false
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 5000)
+    return () => { cancelled = true; activeRequest?.abort(); window.clearInterval(timer) }
+  }, [live, status?.status, status?.port])
+
   async function change(action: 'start' | 'stop') {
     if (active.current) return
     active.current = true; sequence.current++; setBusy(true); setError(''); setPlaylistCheck(null)
@@ -94,6 +145,13 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>
+    {live && status?.status === 'running' && <div><p role="status">{!liveCheck ? 'Načítám stav průběžného toku…' : liveCheck.state !== 'ready' ? 'Stav průběžného toku není dostupný.' :
+      liveCheck.phase === 'idle' ? 'K průběžnému toku není připojen žádný posluchač.' :
+      liveCheck.phase === 'starting' ? 'Most připravuje průběžný tok.' :
+      liveCheck.phase === 'waiting' ? 'Posluchač je připojen; most čeká na další skladbu a připravuje ticho.' :
+      liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
+      'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
+      <p>Stav pochází z mostu a může mít zpoždění. Nepotvrzuje, že posluchačem je OBS ani že je zvuk slyšet nebo vysílán.</p></div>}
     {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">FFmpeg dostupný aplikaci</option><option value="flatpak_runtime">Flatpak runtime 26.08 (Linux x86_64)</option></select>
       {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pole ponechte prázdné, pokud je FFmpeg dostupný aplikaci. Ve Flatpaku se hledá uvnitř jeho prostředí.</p></> : <p>Na hostiteli použije nainstalovaný freedesktop runtime 26.08. V NewsRS Flatpaku použije FFmpeg z jeho ověřeného runtime 26.08. Tento způsob je experimentální.</p>}
       <p>Před spuštěním se ověří převod krátkého umělého stereo zvuku.</p></>}

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from newsrs.main import app
-from newsrs.obs_hls_runtime import HlsManager, manager, _inspect_manifest, _manifest_summary
+from newsrs.obs_hls_runtime import HlsManager, manager, _inspect_live, _inspect_manifest, _manifest_summary
 from newsrs.obs_hls_runtime import verify_ffmpeg, flatpak_ffmpeg_wrapper, flatpak_sandbox_ffmpeg
 from test_job_queue import fixture_queue
 from test_playlist import make_track
@@ -82,7 +82,9 @@ def test_playlist_check_reads_real_manifest_and_reflects_revocation(configured):
                        f'Path({str(marker)!r}).touch()\n'
                        'sys.stdin.buffer.read()\nsys.stdout.buffer.write(b"synthetic-ts")\n')
     assert client.get('/api/v1/obs/hls-bridge/check-playlist').json() == {'state': 'stopped'}
+    assert client.get('/api/v1/obs/hls-bridge/live-status').json() == {'state': 'stopped'}
     assert client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder)}).status_code == 200
+    assert client.get('/api/v1/obs/hls-bridge/live-status').json() == {'state':'ready','phase':'idle','entry_id':None}
     result = client.get('/api/v1/obs/hls-bridge/check-playlist')
     assert result.json() == {'state':'ready', 'revision':1, 'entries':1}
     assert result.headers['cache-control'] == 'no-store' and not marker.exists()
@@ -93,6 +95,7 @@ def test_playlist_check_reads_real_manifest_and_reflects_revocation(configured):
     assert client.post(f"/api/v1/playlist/entries/{entry['id']}/remove", json={'expected_revision':1}).status_code == 200
     assert client.get('/api/v1/obs/hls-bridge/check-playlist').json() == {'state':'not_ready'}
     remote = TestClient(app, client=('203.0.113.8', 12345))
+    assert remote.get('/api/v1/obs/hls-bridge/live-status').status_code == 403
     assert remote.get('/api/v1/obs/hls-bridge/check-playlist').status_code == 403
     assert client.get('/api/v1/obs/hls-bridge/check-playlist', headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
     assert not marker.exists()
@@ -123,6 +126,34 @@ def test_check_discards_result_if_bridge_changes(monkeypatch):
         return {'state':'ready','revision':1,'entries':1}
     monkeypatch.setattr('newsrs.obs_hls_runtime._inspect_manifest', changed)
     assert instance.check_manifest() == {'state':'changed'}
+    def live_changed(_port):
+        instance._process = Process()
+        return {'state':'ready','phase':'waiting','entry_id':None}
+    monkeypatch.setattr('newsrs.obs_hls_runtime._inspect_live', live_changed)
+    assert instance.check_live() == {'state':'changed'}
+
+
+@pytest.mark.parametrize('value', [
+    {'phase':'sending','entry_id':None}, {'phase':'waiting','entry_id':'bad'},
+    {'phase':'unknown','entry_id':None}, {'phase':'idle','entry_id':None,'extra':1},
+    {'phase':'sending','entry_id':'not-a-uuid'},
+])
+def test_live_inspection_rejects_malformed_bridge_status(monkeypatch, value):
+    body=json.dumps(value).encode()
+    class Response:
+        status=200
+        headers=None
+        def __init__(self): self.headers=self
+        def get_all(self,name,default): return [str(len(body))] if name=='Content-Length' else default
+        def getheader(self,name,default=None): return 'application/json' if name=='Content-Type' else default
+        def read(self,_size): return body
+    class Connection:
+        def __init__(self,*args,**kwargs): pass
+        def request(self,*args,**kwargs): pass
+        def getresponse(self): return Response()
+        def close(self): pass
+    monkeypatch.setattr('newsrs.obs_hls_runtime.http.client.HTTPConnection',Connection)
+    assert _inspect_live(12345)=={'state':'unavailable'}
 
 
 @pytest.mark.parametrize('status,content_type,length,body', [

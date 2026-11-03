@@ -133,6 +133,7 @@ def arguments():
     parser.add_argument('--run-synthetic-recording', action='store_true')
     parser.add_argument('--control-audio', action='store_true', help='Record the independent synthetic control source in the same private network.')
     parser.add_argument('--live-audio', action='store_true', help='Record the packaged continuous audio stream instead of the HLS snapshot.')
+    parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -141,6 +142,8 @@ def arguments():
         parser.error('Explicit synthetic recording opt-in required.')
     if args.control_audio and args.live_audio:
         parser.error('Control audio and live audio are separate experiments.')
+    if args.repeat and not args.live_audio:
+        parser.error('Repeat experiment requires live audio.')
     args.bundle=args.bundle.resolve(strict=True)
     if not re.fullmatch('[a-f0-9]{64}',args.expected_sha256) or hashlib.sha256(args.bundle.read_bytes()).hexdigest()!=args.expected_sha256:
         parser.error('Bundle hash does not match.')
@@ -185,6 +188,11 @@ def inner(args):
         if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):raise RuntimeError('Unsafe test installation.')
         runner=hls.RUNNER.replace('out.writeframes(pcm)','out.writeframes(pcm*6)').replace("'frames':48000,", "'frames':288000,")
         if runner==hls.RUNNER or "'frames':288000," not in runner:raise RuntimeError('Test fixture mismatch.')
+        if args.repeat:
+            old="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
+            new="   check(client.put('/api/v1/playlist/rules',json={'repeat':True,'skip_invalid':False,'expected_revision':0}))\n"+old
+            if old not in runner:raise RuntimeError('Repeat fixture mismatch.')
+            runner=runner.replace(old,new,1)
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
         command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
         process=None
@@ -202,6 +210,14 @@ def inner(args):
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
+                if args.repeat:
+                    old="   await asyncio.sleep(8)"
+                    new="   await asyncio.sleep(2)\n   import urllib.request\n   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n   if live_status.get('phase')!='sending' or not live_status.get('entry_id'):raise RuntimeError('Live status mismatch')\n   await asyncio.sleep(12)"
+                    check="  if not good:raise RuntimeError('stereo tones missing from recording')"
+                    if old not in experiment or check not in experiment:raise RuntimeError('Repeat OBS fixture mismatch.')
+                    experiment=experiment.replace(old,new,1).replace(check,"  if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')",1)
+                    if "'matching_stereo_windows':good," not in experiment:raise RuntimeError('Repeat output fixture mismatch.')
+                    experiment=experiment.replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
                 child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
                                      stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
                 if child.returncode:
@@ -219,7 +235,7 @@ def inner(args):
                 process.stdin.write('stop\n');process.stdin.flush()
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
-                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls',
+                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
@@ -243,6 +259,7 @@ def main():
                  '--expected-sha256',args.expected_sha256,'--run-synthetic-recording']
         if args.control_audio:command.append('--control-audio')
         if args.live_audio:command.append('--live-audio')
+        if args.repeat:command.append('--repeat')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
 
 if __name__=='__main__':
