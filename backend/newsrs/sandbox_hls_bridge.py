@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sandbox_audio_bridge import (BridgeServer, Handler, UnixConnection, TOKEN, ETAG,
                                   MAX_AUDIO, checked_socket)
 from parent_death import stop_when_parent_exits
+from ffmpeg_audio import hls_encode_command
 
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_OUTPUT_BYTES = 32 * 1024 * 1024
@@ -127,10 +128,7 @@ def audio(server, identifier, expected_frames, *, head=False):
 
 
 def encode(server, pcm, offset_frames):
-    offset = f'{offset_frames / 48000:.6f}'
-    command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe', '-f', 'wav', '-i', 'pipe:0',
-               '-vn', '-sn', '-dn', '-c:a', 'aac', '-b:a', '160k', '-muxdelay', '0',
-               '-output_ts_offset', offset, '-f', 'mpegts', 'pipe:1']
+    command = hls_encode_command(server.ffmpeg, offset_frames)
     try:
         result = subprocess.run(command, input=pcm, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 timeout=120, close_fds=True, check=False)

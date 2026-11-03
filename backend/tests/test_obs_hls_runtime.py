@@ -1,10 +1,12 @@
 """Lifecycle checks for the user-controlled local audio service."""
 import json
+import math
 import os
 from pathlib import Path
 import signal
 import socket
 import subprocess
+import struct
 import sys
 import time
 
@@ -13,6 +15,7 @@ import pytest
 
 from newsrs.main import app
 from newsrs.obs_hls_runtime import HlsManager, manager
+from newsrs.obs_hls_runtime import verify_ffmpeg
 from test_job_queue import fixture_queue
 from test_playlist import make_track
 from test_sandbox_audio_bridge import bridge_request
@@ -30,6 +33,8 @@ def configured(tmp_path, monkeypatch):
                        'sys.stdin.buffer.read()\nsys.stdout.buffer.write(b"synthetic-ts")\n')
     encoder.chmod(0o700)
     monkeypatch.setenv('TMPDIR', str(tmp_path))
+    # Lifecycle tests use a fake encoder. The codec preflight has its own tests.
+    monkeypatch.setattr('newsrs.obs_hls_runtime.verify_ffmpeg', lambda path: True)
     client = TestClient(app, client=('127.0.0.1', 12345))
     try:
         yield client, encoder, tmp_path
@@ -65,6 +70,48 @@ def test_start_use_stop_and_validation(configured):
     segment = next(line for line in manifest.decode().splitlines() if line.startswith('/hls/'))
     assert bridge_request(port, 'GET', segment)[:2] == (200, b'synthetic-ts')
     assert client.post('/api/v1/obs/hls-bridge/stop').json() == {'status':'stopped','port':None}
+    assert port_closed(port)
+
+
+def test_ffmpeg_version_alone_is_not_enough(configured, monkeypatch):
+    client, encoder, _ = configured
+    monkeypatch.setattr('newsrs.obs_hls_runtime.verify_ffmpeg', verify_ffmpeg)
+    response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder)})
+    assert response.status_code == 409
+    assert 'AAC/MPEG-TS' in response.json()['detail']
+    assert client.get('/api/v1/obs/hls-bridge').json() == {'status':'stopped','port':None}
+
+
+def test_ffmpeg_preflight_rejects_swapped_channels(monkeypatch, tmp_path):
+    samples = b''.join(struct.pack('<hh',
+        int(8192 * math.sin(2 * math.pi * 660 * i / 48000)),
+        int(8192 * math.sin(2 * math.pi * 440 * i / 48000))) for i in range(12000))
+    # First output is a syntactically plausible transport stream.
+    packets = (b'\x47' + b'\0' * 187) * 3
+    outcomes = iter([subprocess.CompletedProcess([], 0, packets),
+                     subprocess.CompletedProcess([], 0, samples)])
+    monkeypatch.setattr('newsrs.obs_hls_runtime.subprocess.run', lambda *args, **kwargs: next(outcomes))
+    assert not verify_ffmpeg(tmp_path / 'ffmpeg')
+
+
+@pytest.mark.skipif(not os.environ.get('NEWSRS_TEST_FFMPEG'), reason='Explicit real FFmpeg path required')
+def test_real_ffmpeg_managed_bridge_encodes_approved_audio(configured, monkeypatch):
+    client, _, _ = configured
+    monkeypatch.setattr('newsrs.obs_hls_runtime.verify_ffmpeg', verify_ffmpeg)
+    encoder = os.environ['NEWSRS_TEST_FFMPEG']
+    response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':encoder})
+    assert response.status_code == 200, response.text
+    port = response.json()['port']
+    status, manifest, _ = bridge_request(port, 'GET', '/hls/index.m3u8')
+    assert status == 200
+    segment = next(line for line in manifest.decode().splitlines() if line.startswith('/hls/'))
+    status, transport, _ = bridge_request(port, 'GET', segment)
+    assert status == 200 and transport[0] == 0x47 and len(transport) % 188 == 0
+    decoded = subprocess.run([encoder, '-nostdin', '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
+                              '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'], input=transport,
+                             capture_output=True, timeout=10)
+    assert decoded.returncode == 0 and len(decoded.stdout) > 0
+    assert client.post('/api/v1/obs/hls-bridge/stop').json()['status'] == 'stopped'
     assert port_closed(port)
 
 
@@ -130,7 +177,8 @@ def test_parent_death_stops_supervisor_and_bridge(configured):
     env = os.environ.copy()
     env['PYTHONPATH'] = str(Path(__file__).resolve().parents[1])
     env['NEWSRS_DATA_DIR'] = str(root)
-    code = ('import json,time; from newsrs.obs_hls_runtime import HlsManager; '
+    code = ('import json,time; import newsrs.obs_hls_runtime as runtime; '
+            'runtime.verify_ffmpeg=lambda path: True; HlsManager=runtime.HlsManager; '
             f'm=HlsManager(); print(json.dumps(m.start({str(encoder)!r})),flush=True); time.sleep(60)')
     parent = subprocess.Popen([sys.executable, '-c', code], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:

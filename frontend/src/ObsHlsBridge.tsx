@@ -61,7 +61,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>
-    {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pokud je FFmpeg dostupný v systému, pole ponechte prázdné.</p></>}
+    {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pokud je FFmpeg dostupný v systému, pole ponechte prázdné. Před spuštěním se ověří převod krátkého umělého stereo zvuku.</p></>}
     <button type="button" className="subtle-button enabled-button" disabled={busy || !status} onClick={() => void change(status?.status === 'running' ? 'stop' : 'start')}>{status?.status === 'running' ? 'Ukončit místní most' : 'Spustit místní most'}</button>
     {busy && <p role="status">Měním stav mostu…</p>}{error && <p role="alert" className="error-message">{error}</p>}
   </div>

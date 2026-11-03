@@ -1,19 +1,24 @@
 """User-controlled local lifecycle for the experimental HLS audio bridge."""
 import ipaddress
+import io
 import json
+import math
 import os
 from pathlib import Path
 import queue
 import select
 import shutil
 import subprocess
+import struct
 import sys
 import threading
+import wave
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from newsrs.db import default_database_path
+from newsrs.ffmpeg_audio import hls_encode_command
 
 router = APIRouter(prefix='/api/v1/obs/hls-bridge', tags=['obs'])
 
@@ -32,6 +37,45 @@ def local_only(request: Request):
     forwarded = any(key.lower() == 'forwarded' or key.lower().startswith('x-forwarded-') for key in request.headers)
     if peer is None or not peer.is_loopback or forwarded:
         raise HTTPException(403, 'Ovládání mostu je dostupné jen na tomto počítači.')
+
+
+def verify_ffmpeg(path: Path) -> bool:
+    """Round-trip a synthetic stereo sample through the bridge's actual codec arguments."""
+    source = io.BytesIO()
+    with wave.open(source, 'wb') as wav:
+        wav.setparams((2, 2, 48000, 0, 'NONE', 'not compressed'))
+        wav.writeframes(b''.join(struct.pack('<hh',
+            int(8192 * math.sin(2 * math.pi * 440 * i / 48000)),
+            int(8192 * math.sin(2 * math.pi * 660 * i / 48000))) for i in range(12000)))
+    try:
+        encoded = subprocess.run(hls_encode_command(path, 0), input=source.getvalue(),
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, close_fds=True)
+        transport = encoded.stdout
+        if (encoded.returncode != 0 or not 564 <= len(transport) <= 128 * 1024
+                or len(transport) % 188 or any(transport[i] != 0x47 for i in range(0, len(transport), 188))):
+            return False
+        decoded = subprocess.run([str(path), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
+                                  '-f', 'mpegts', '-i', 'pipe:0', '-map', '0:a:0', '-ac', '2',
+                                  '-ar', '48000', '-f', 's16le', 'pipe:1'], input=transport,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, close_fds=True)
+        pcm = decoded.stdout
+        if decoded.returncode != 0 or not 19200 <= len(pcm) <= 128 * 1024 or len(pcm) % 4:
+            return False
+        samples = tuple(struct.iter_unpack('<hh', pcm))
+        # The frequencies distinguish the channels and tolerate AAC phase delay.
+        for channel, expected, other in ((0, 440, 660), (1, 660, 440)):
+            def magnitude(frequency):
+                real = imag = 0.0
+                for i, frame in enumerate(samples):
+                    angle = 2 * math.pi * frequency * i / 48000
+                    real += frame[channel] * math.cos(angle)
+                    imag += frame[channel] * math.sin(angle)
+                return math.hypot(real, imag) / len(samples)
+            if magnitude(expected) < 100 or magnitude(expected) <= magnitude(other) * 2:
+                return False
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def find_ffmpeg(requested: str | None) -> Path:
@@ -54,6 +98,8 @@ def find_ffmpeg(requested: str | None) -> Path:
             raise OSError('version failed')
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         raise HTTPException(409, 'FFmpeg se nepodařilo spustit. Zkontrolujte jeho instalaci a cestu.') from None
+    if not verify_ffmpeg(path):
+        raise HTTPException(409, 'FFmpeg nezvládl zkušební převod stereo zvuku do AAC/MPEG-TS a zpět. Zvolte jinou instalaci.')
     return path
 
 
