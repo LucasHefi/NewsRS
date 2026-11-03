@@ -25,7 +25,7 @@ _MAX_FRAMES = 48_000 * 600
 _MAX_SECONDS = 300
 
 
-def render_wav(input_path, output_path, *, host, plugin, class_id, max_seconds=_MAX_SECONDS):
+def render_wav(input_path, output_path, *, host, plugin, class_id, parameters=None, max_seconds=_MAX_SECONDS):
     """Render into an exclusively created file; never replace an existing file."""
     input_path, output_path = Path(input_path), Path(output_path)
     if output_path.name in ('', '.', '..') or output_path.suffix.lower() != '.wav':
@@ -63,7 +63,7 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, max_seconds=_
                 expected = reader.getnframes()
                 if not 0 < expected <= _MAX_FRAMES:
                     raise RenderError('Délka vstupního zvuku přesahuje povolený rozsah.')
-                with IsolatedVst3Process(host, plugin, class_id) as effect:
+                with IsolatedVst3Process(host, plugin, class_id, **({'parameters': parameters} if parameters else {})) as effect:
                     latency = effect.latency_frames
                     skip = latency
                     written = 0

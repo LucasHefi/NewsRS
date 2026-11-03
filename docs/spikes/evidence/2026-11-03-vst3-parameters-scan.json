@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "real_class_count": 194,
+  "compressor_found_once": true,
+  "confirmation_and_origin_enforced": true,
+  "paths_not_returned": true,
+  "compatibility_not_claimed": true,
+  "rejected_malformed_responses": [
+    "oversized_count",
+    "duplicate_id",
+    "oversized_name",
+    "invalid_utf8",
+    "truncated",
+    "trailing_data"
+  ],
+  "stalled_scan_rejected": true,
+  "host_sha256": "faa1ed705ca7585202092de3efbc915266dc58e7b73f232de4efbefb31f50a44",
+  "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "parameter_test": {
+    "count": 48,
+    "gain_identified": true,
+    "rejected_malformed_responses": [
+      "too_many",
+      "duplicate_id",
+      "nan",
+      "too_long",
+      "invalid_utf8",
+      "truncated",
+      "trailing"
+    ],
+    "stalled_scan_rejected": true
+  },
+  "system_configuration_changed": false
+}

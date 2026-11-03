@@ -31,6 +31,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-preview',action='store_true')
     parser.add_argument('--render-library',action='store_true')
+    parser.add_argument('--test-parameters',action='store_true')
     parser.add_argument('--expected-backend-root',type=Path)
     parser.add_argument('--host',type=Path,required=True);parser.add_argument('--host-sha256',required=True)
     parser.add_argument('--plugin',type=Path,required=True);parser.add_argument('--plugin-sha256',required=True)
@@ -47,7 +48,7 @@ def main():
         try:
             copied_host=root/'test-host';shutil.copyfile(host,copied_host);copied_host.chmod(0o500)
             copied_plugin=root/plugin.name;shutil.copytree(plugin,copied_plugin,symlinks=True)
-            data_dir=root/'data';data_dir.mkdir()
+            data_dir=root/'data';data_dir.mkdir(mode=0o700)
             with MonkeyPatch.context() as monkeypatch:
                 _,engine,queue,spec,setup,_,_,_,_=fixture_queue(data_dir,monkeypatch)
                 try:
@@ -84,6 +85,24 @@ def main():
                             raise RuntimeError('Preview latency metadata is invalid.')
                         preview_digest=hashlib.sha256(response.content).hexdigest()
                         if preview_digest==original or sha(source)!=original:raise RuntimeError('Input changed or effect did not alter output.')
+                        parameter_test=None
+                        if args.test_parameters:
+                            selected=client.post('/api/v1/vst3/parameters',json={**scan_data,'class_id':cid,'snapshot_signature':found['snapshot_signature']})
+                            if selected.status_code!=200:raise RuntimeError('Parameter scan failed: '+str(selected.status_code)+' '+selected.text[:200])
+                            values=selected.json()['parameters']
+                            gain=[value for value in values if value['id']==536350147 and value['editable']]
+                            bypass=[value for value in values if value['id']==490312032 and value['editable']]
+                            if len(gain)!=1 or len(bypass)!=1:raise RuntimeError('Expected test parameters unavailable.')
+                            configured={**preview,'parameters':[{'id':gain[0]['id'],'value':0.6}]}
+                            adjusted=client.post('/api/v1/vst3/preview',json=configured)
+                            if adjusted.status_code!=200:raise RuntimeError('Configured preview failed: '+str(adjusted.status_code)+' '+adjusted.text[:200])
+                            adjusted_digest=hashlib.sha256(adjusted.content).hexdigest()
+                            if adjusted_digest in (original,preview_digest):raise RuntimeError('Changing gain did not change the synthetic output.')
+                            bad=client.post('/api/v1/vst3/preview',json={**preview,'parameters':[{'id':bypass[0]['id'],'value':0.5}]})
+                            if bad.status_code!=409:raise RuntimeError('Invalid discrete value was accepted.')
+                            preview=configured
+                            parameter_test={'parameter_count':len(values),'class_id':cid,'changed_parameter_id':gain[0]['id'],
+                                'configured_sha256':adjusted_digest,'different_from_default':True,'invalid_discrete_rejected':True}
                         if setup.get('/api/v1/playlist').json()['entries'] or setup.get(f'/api/v1/tracks/{job.id}/decisions').json()[0]['decision']!='approved':
                             raise RuntimeError('Preview changed playlist or approval.')
                         rendered = None
@@ -95,8 +114,12 @@ def main():
                             if (record['status']!='draft' or record['source_artifact_id']!=job.id or
                                 record['class_id']!=cid or sha(output)==original or sha(source)!=original):
                                 raise RuntimeError('Library render provenance or audio mismatch.')
+                            if args.test_parameters and record['parameters']!=preview['parameters']:
+                                raise RuntimeError('Library render did not preserve parameter provenance.')
                             if client.post('/api/v1/vst3/render',json=request).json()['artifact_id']!=derived:
                                 raise RuntimeError('Identical request produced a second copy.')
+                            if args.test_parameters and client.post('/api/v1/vst3/render',json={**request,'parameters':[{'id':gain[0]['id'],'value':0.7}]}).status_code!=409:
+                                raise RuntimeError('Changed settings were accepted for the same request.')
                             if setup.post(f'/api/v1/tracks/{derived}/decisions',json={'decision':'approved','expected_sequence':0}).status_code!=201:
                                 raise RuntimeError('Derived copy approval failed.')
                             entry=setup.post('/api/v1/playlist/entries',json={'artifact_id':derived,'expected_revision':0})
@@ -125,6 +148,7 @@ def main():
                             'approval_and_playlist_unchanged':True,'changed_plugin_rejected':True,'temporary_files_cleaned':True,
                             'source_sha256':original,'preview_sha256':preview_digest,
                             'library_render':rendered,
+                            'parameter_test':parameter_test,
                             'backend_root_checked':bool(args.expected_backend_root),
                             'clipped_samples':int(response.headers['x-newsrs-clipped-samples']), 'latency_samples':latency,
                             'system_configuration_changed':False},indent=2))

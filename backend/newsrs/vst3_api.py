@@ -22,7 +22,8 @@ from newsrs.feeds import session_for_request
 from newsrs.obs_video_apply import _local
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track
 from newsrs.models import GenerationJob, LyricRevision, MusicArtifact, Vst3Derivation, Vst3Publication, utc_now
-from newsrs.vst3_process import Vst3Error, scan_vst3_classes
+from newsrs.vst3_process import Vst3Error, scan_vst3_classes, scan_vst3_parameters
+from newsrs.vst3_parameters import normalize_parameters, encode_parameters, decode_parameters
 from newsrs.vst3_render import RenderError, render_wav
 from newsrs.vst3_snapshot import stage_vst3
 from newsrs.vst3_publication import (approved_source as _approved_source, stat_identity as _stat_identity,
@@ -57,11 +58,27 @@ class ScanInput(BaseModel):
         return value
 
 
-class PreviewInput(ScanInput):
-    artifact_id: str = Field(min_length=36, max_length=36)
-    expected_decision_sequence: int = Field(ge=1, le=1000000)
+class ParameterInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
+    id: int = Field(ge=0, le=0xffffffff)
+    value: float = Field(ge=0, le=1)
+
+
+class ParameterScanInput(ScanInput):
     class_id: str = Field(pattern=r'^[0-9A-Fa-f]{32}$')
     snapshot_signature: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
+class PreviewInput(ParameterScanInput):
+    artifact_id: str = Field(min_length=36, max_length=36)
+    expected_decision_sequence: int = Field(ge=1, le=1000000)
+    parameters: list[ParameterInput] = Field(default_factory=list, max_length=128)
+
+    @field_validator('parameters')
+    @classmethod
+    def valid_parameters(cls, value):
+        normalize_parameters([item.model_dump() for item in value])
+        return value
 
 
 class SaveInput(PreviewInput):
@@ -110,6 +127,25 @@ def scan(data: ScanInput, request: Request, response: Response):
         _scan_lock.release()
 
 
+@router.post('/parameters')
+def parameters(data: ParameterScanInput, request: Request, response: Response):
+    _local(request); response.headers['Cache-Control'] = 'no-store'
+    if not data.confirmed: raise HTTPException(422, 'Potvrďte načtení zvoleného efektu.')
+    if not _available(): raise HTTPException(409, 'Na tomto systému není místní VST3 sken zatím dostupný.')
+    if not _scan_lock.acquire(blocking=False): raise HTTPException(409, 'Jiný efekt se právě načítá.')
+    try:
+        try:
+            with stage_vst3(data.host_path, data.plugin_path) as snapshot:
+                if not hmac.compare_digest(snapshot['signature'], data.snapshot_signature):
+                    raise HTTPException(409, 'Hostitel nebo balík efektu se změnil; načtěte seznam znovu.')
+                values = scan_vst3_parameters(snapshot['host'], snapshot['plugin'], data.class_id)
+        except Vst3Error as error:
+            raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
+        return {'class_id': data.class_id.upper(), 'snapshot_signature': data.snapshot_signature, 'parameters': values}
+    finally:
+        _scan_lock.release()
+
+
 @router.post('/preview')
 def preview(data: PreviewInput, request: Request, session: Session = Depends(session_for_request)):
     _local(request)
@@ -150,8 +186,10 @@ def preview(data: PreviewInput, request: Request, session: Session = Depends(ses
                     raise HTTPException(409, 'Skladba se během kontroly změnila.')
             if digest.hexdigest() != expected[1] or _stat_identity(os.fstat(fd)) != before:
                 raise HTTPException(409, 'Skladba se během kontroly změnila.')
+            parameters = normalize_parameters([item.model_dump() for item in data.parameters])
             result = render_wav(source, root / 'preview.wav', host=snapshot['host'],
-                                plugin=snapshot['plugin'], class_id=data.class_id)
+                                plugin=snapshot['plugin'], class_id=data.class_id,
+                                **({'parameters': parameters} if parameters else {}))
         session.rollback()
         _, actual = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
         try:
@@ -188,14 +226,15 @@ def _saved_view(session: Session, row: Vst3Derivation):
     decision = _latest_decision(session, row.artifact_id)
     return {'artifact_id': row.artifact_id, 'request_id': row.request_id,
             'source_artifact_id': row.source_artifact_id, 'source_decision_sequence': row.source_decision_sequence,
-            'class_id': row.class_id, 'snapshot_signature': row.snapshot_signature,
+            'class_id': row.class_id, 'snapshot_signature': row.snapshot_signature, 'parameters': decode_parameters(row.parameters_json),
             'latency_samples': row.latency_samples, 'clipped_samples': row.clipped_samples,
             'status': decision.decision if decision else 'draft'}
 
 
 def _match_saved(session: Session, row: Vst3Derivation, data: SaveInput):
     if (row.source_artifact_id != data.artifact_id or row.source_decision_sequence != data.expected_decision_sequence
-            or row.class_id != data.class_id.upper() or row.snapshot_signature != data.snapshot_signature):
+            or row.class_id != data.class_id.upper() or row.snapshot_signature != data.snapshot_signature
+            or row.parameters_json != encode_parameters([item.model_dump() for item in data.parameters])):
         raise HTTPException(409, 'Tento identifikátor už patří jinému zpracování.')
     return _saved_view(session, row)
 
@@ -320,7 +359,8 @@ def render_to_library(data: SaveInput, request: Request, response: Response, ses
                 raise HTTPException(409, 'Je evidováno příliš mnoho přerušených VST3 uložení; nejprve je zkontrolujte.')
             row = Vst3Publication(request_id=data.request_id, artifact_id=str(uuid4()), source_artifact_id=artifact.id,
                 source_decision_sequence=data.expected_decision_sequence, source_sha256=artifact.sha256,
-                snapshot_signature=data.snapshot_signature, class_id=data.class_id.upper(), clipped_samples=clipped,
+                snapshot_signature=data.snapshot_signature, class_id=data.class_id.upper(),
+                parameters_json=encode_parameters([item.model_dump() for item in data.parameters]), clipped_samples=clipped,
                 latency_samples=latency, output_sha256=digest.hexdigest(), size_bytes=rendered_info.st_size,
                 frames=frames, created_at=utc_now())
             session.add(row); session.commit()

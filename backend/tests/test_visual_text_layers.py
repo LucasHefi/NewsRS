@@ -45,6 +45,8 @@ def test_previous_schema_upgrade_and_backup_keep_scene(visual_client, tmp_path, 
     scene = visual_client.post('/api/v1/visual/scenes', json={'name': 'Původní'}).json()
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE vst3_derivations DROP COLUMN parameters_json')
+        db.execute('ALTER TABLE vst3_publications DROP COLUMN parameters_json')
         db.execute('DROP TABLE visual_scene_text_layers')
         db.execute("UPDATE alembic_version SET version_num='0032_vst3_publications'")
     latest = backup_bundle.SCHEMA
@@ -65,6 +67,9 @@ def test_downgrade_refuses_to_discard_text_history(visual_client, tmp_path):
     engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
     config = Config(); config.set_main_option('script_location', str(Path(migrate.__file__).parent / 'migrations'))
     try:
+        with engine.begin() as connection:
+            config.attributes['connection'] = connection
+            command.downgrade(config, '0033_visual_text_layers')
         with engine.begin() as connection:
             config.attributes['connection'] = connection
             with pytest.raises(RuntimeError, match='discard scene text layer history'):

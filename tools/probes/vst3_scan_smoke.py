@@ -10,7 +10,7 @@ import time
 
 from fastapi.testclient import TestClient
 from newsrs.main import app
-from newsrs.vst3_process import Vst3Error, scan_vst3_classes
+from newsrs.vst3_process import Vst3Error, scan_vst3_classes, scan_vst3_parameters
 
 
 def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -19,6 +19,7 @@ def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-scan',action='store_true')
+    parser.add_argument('--test-parameters',action='store_true')
     parser.add_argument('--host',type=Path,required=True)
     parser.add_argument('--host-sha256',required=True)
     parser.add_argument('--plugin',type=Path,required=True)
@@ -73,11 +74,39 @@ def main():
         except Vst3Error:pass
         else:raise RuntimeError('Stalled scan was accepted.')
         if time.monotonic()-started>10:raise RuntimeError('Stalled scan did not stop in time.')
+    parameter_result=None
+    if args.test_parameters:
+        class_id='647370206B31732020202020756E7363'
+        values=scan_vst3_parameters(host,plugin,class_id)
+        gain=[item for item in values if item['id']==536350147 and item['editable']]
+        if len(gain)!=1:raise RuntimeError('Expected gain parameter is unavailable.')
+        pmagic=b'NRSV3P\x01\x00'
+        row=struct.pack('<Iiidd',42,0,1,.5,.5)+struct.pack('<I',4)+b'Gain'+struct.pack('<I',0)
+        malformed={'too_many':pmagic+struct.pack('<I',513), 'duplicate_id':pmagic+struct.pack('<I',2)+row+row,
+                   'nan':pmagic+struct.pack('<I',1)+struct.pack('<Iiidd',42,0,1,float('nan'),.5),
+                   'too_long':pmagic+struct.pack('<I',1)+struct.pack('<Iiidd',42,0,1,.5,.5)+struct.pack('<I',1025),
+                   'invalid_utf8':pmagic+struct.pack('<I',1)+struct.pack('<Iiidd',42,0,1,.5,.5)+struct.pack('<I',1)+b'\xff',
+                   'truncated':pmagic+struct.pack('<I',1)+b'\x00', 'trailing':pmagic+struct.pack('<I',0)+b'bad'}
+        rejected_params=[]
+        with tempfile.TemporaryDirectory(prefix='newsrs-vst3-param-scan-test-') as directory:
+            root=Path(directory)
+            for name,reply in malformed.items():
+                fake=root/('host-'+name);fake.write_text('#!/usr/bin/python3\nimport os\nos.write(1,'+repr(reply)+')\n');fake.chmod(0o700)
+                try:scan_vst3_parameters(fake,plugin,class_id,timeout=4)
+                except Vst3Error:rejected_params.append(name)
+                else:raise RuntimeError('Malformed parameter response accepted: '+name)
+            fake=root/'host-stall';fake.write_text('#!/usr/bin/python3\nimport os,time\nos.write(1,'+repr(pmagic)+')\ntime.sleep(30)\n');fake.chmod(0o700)
+            started=time.monotonic()
+            try:scan_vst3_parameters(fake,plugin,class_id,timeout=.5)
+            except Vst3Error:pass
+            else:raise RuntimeError('Stalled parameter scan was accepted.')
+            if time.monotonic()-started>10:raise RuntimeError('Stalled parameter scan did not stop in time.')
+        parameter_result={'count':len(values),'gain_identified':True,'rejected_malformed_responses':rejected_params,'stalled_scan_rejected':True}
     print(json.dumps({'ok':True,'real_class_count':len(classes),'compressor_found_once':True,
         'confirmation_and_origin_enforced':True,'paths_not_returned':True,'compatibility_not_claimed':True,
         'rejected_malformed_responses':rejected,'stalled_scan_rejected':True,
         'host_sha256':args.host_sha256,'plugin_binary_sha256':args.plugin_sha256,
-        'system_configuration_changed':False},indent=2))
+        'parameter_test':parameter_result,'system_configuration_changed':False},indent=2))
 
 
 if __name__=='__main__':main()

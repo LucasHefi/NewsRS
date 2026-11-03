@@ -41,6 +41,7 @@ def main():
     parser.add_argument('--check-vst3-derivations', action='store_true')
     parser.add_argument('--check-vst3-publications', action='store_true')
     parser.add_argument('--check-visual-text-layers', action='store_true')
+    parser.add_argument('--check-vst3-parameters', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -55,6 +56,8 @@ def main():
         parser.error('VST3 recovery check requires the 0031 to 0032 upgrade.')
     if args.check_visual_text_layers and (args.old_schema != '0032_vst3_publications' or args.new_schema != '0033_visual_text_layers'):
         parser.error('Text layer check requires the 0032 to 0033 upgrade.')
+    if args.check_vst3_parameters and (args.old_schema != '0033_visual_text_layers' or args.new_schema != '0034_vst3_parameters'):
+        parser.error('VST3 parameter check requires the 0033 to 0034 upgrade.')
     old = package(args.old_deb, args.old_sha256)
     new = package(args.new_deb, args.new_sha256)
     bundle = package(args.flatpak, args.flatpak_sha256)
@@ -122,6 +125,9 @@ esac
                     assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='visual_scene_text_layers'").fetchone() is None
                     db.execute('INSERT INTO visual_scenes(id,current_revision,created_at,updated_at) VALUES (?,1,?,?)', (scene_id, stamp, stamp))
                     db.execute('INSERT INTO visual_scene_revisions(scene_id,sequence,name,created_at,transition) VALUES (?,1,?,?,?)', (scene_id, 'Původní scéna', stamp, 'cut'))
+                if args.check_vst3_parameters:
+                    for table in ('vst3_derivations', 'vst3_publications'):
+                        assert 'parameters_json' not in {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
             if kind == 'deb':
                 launch = [str(new_dir / 'usr/bin/newsrs-prototype'), 'desktop']
             else:
@@ -160,6 +166,10 @@ esac
                         assert db.execute('SELECT count(*) FROM vst3_derivations').fetchone() == (0,)
                     if args.check_vst3_publications:
                         assert db.execute('SELECT count(*) FROM vst3_publications').fetchone() == (0,)
+                    if args.check_vst3_parameters:
+                        for table in ('vst3_derivations', 'vst3_publications'):
+                            columns = {row[1]: row for row in db.execute(f'PRAGMA table_info({table})')}
+                            assert columns['parameters_json'][3:5] == (1, "'[]'")
                 if args.check_playlist_rules:
                     http = build_opener(ProxyHandler({}))
                     with http.open(address + '/api/v1/playlist/rules', timeout=5) as response:
@@ -221,6 +231,7 @@ esac
                              'vst3_derivations_checked': args.check_vst3_derivations,
                              'vst3_publications_checked': args.check_vst3_publications,
                              'visual_text_layers_checked': args.check_visual_text_layers,
+                             'vst3_parameters_checked': args.check_vst3_parameters,
                              'playlist_autofill_checked': args.check_playlist_autofill}
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,

@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "synthetic_vst3_effect": true,
+  "host_sha256": "faa1ed705ca7585202092de3efbc915266dc58e7b73f232de4efbefb31f50a44",
+  "fixture_source_sha256": "3cccbdded64fe5a85189af4581fb7dfea517294850efee7a5da26d24b8765ec6",
+  "fixture_binary_sha256": "810a94ef6037aede1f4784a2b96c97a637b11593e2217fba64d64ad18d3a40f4",
+  "successful_independent_scans": 8,
+  "declared_latency_samples": 513,
+  "input_frames": 2051,
+  "output_frames": 2051,
+  "output_matches_input_after_compensation": true,
+  "dynamic_latency_rejected": true,
+  "excessive_latency_rejected": true,
+  "original_unchanged": true,
+  "partial_output_absent": true,
+  "application_preview_verified": true,
+  "system_configuration_changed": false
+}

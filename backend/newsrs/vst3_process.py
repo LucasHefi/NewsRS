@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from newsrs.vst3_parameters import normalize_parameters
 
 
 class Vst3Error(Exception):
@@ -29,6 +30,8 @@ class Vst3Error(Exception):
 _MAGIC = b'NRSV3\x02\x00\x00'
 _MAX_LATENCY_FRAMES = 480_000
 _LIST_MAGIC = b'NRSV3L\x01\x00'
+_PARAM_MAGIC = b'NRSV3P\x01\x00'
+_CONFIGURED_MAGIC = b'NRSV3\x03\x00\x00'
 _CLASS_ID = re.compile(r'[0-9A-Fa-f]{32}\Z')
 _GUARD = r'''
 import os, socket, stat, sys
@@ -85,7 +88,15 @@ def _validate_path(value, *, plugin=False):
 
 def _command(host: Path, plugin: Path, class_id: str, *, test_port: int,
              leak: Path | None = None, share_network: bool = False):
-    if not isinstance(class_id, str) or (class_id != '--list' and not _CLASS_ID.fullmatch(class_id)):
+    operation = class_id
+    if isinstance(class_id, str) and class_id.startswith(('--parameters=', '--configured=')):
+        prefix, identifier = class_id.split('=', 1)
+        operation = prefix + '=' + identifier.upper() if _CLASS_ID.fullmatch(identifier) else None
+    elif isinstance(class_id, str) and _CLASS_ID.fullmatch(class_id):
+        operation = class_id.upper()
+    elif class_id != '--list':
+        operation = None
+    if operation is None:
         raise Vst3Error('Neplatný identifikátor třídy VST3.')
     bubblewrap = '/usr/bin/bwrap'
     if not Path(bubblewrap).is_file():
@@ -102,7 +113,7 @@ def _command(host: Path, plugin: Path, class_id: str, *, test_port: int,
         cmd.extend(['--ro-bind', str(leak), '/guard-leak'])
     cmd.extend(['--clearenv', '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/tmp',
                 '--setenv', 'LANG', 'C.UTF-8', '--chdir', '/tmp', '/usr/bin/python3', '-I', '-S', '-c', _GUARD,
-                class_id if class_id == '--list' else class_id.upper(), '/effect/' + plugin.name, str(test_port)])
+                operation, '/effect/' + plugin.name, str(test_port)])
     return cmd
 
 
@@ -247,35 +258,101 @@ def scan_vst3_classes(host, plugin, *, timeout: float = 20) -> list[dict[str, st
             _stop(process)
 
 
+def scan_vst3_parameters(host, plugin, class_id: str, *, timeout: float = 20) -> list[dict]:
+    """Read bounded parameter metadata in a fresh guarded native process."""
+    if sys.platform != 'linux' or not isinstance(class_id, str) or not _CLASS_ID.fullmatch(class_id):
+        raise Vst3Error('Neplatná třída nebo nepodporovaný systém.')
+    if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 0 < timeout <= 300:
+        raise Vst3Error('Neplatný časový limit efektu.')
+    host, plugin = _validate_path(host), _validate_path(plugin, plugin=True)
+    operation = '--parameters=' + class_id.upper()
+    if not isolation_negative_control(host, plugin, operation):
+        raise Vst3Error('Kontrola izolace efektu selhala; efekt nebyl spuštěn.')
+    process = None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:
+            sentinel.bind(('127.0.0.1', 0)); sentinel.listen(1)
+            process = subprocess.Popen(_command(host, plugin, operation, test_port=sentinel.getsockname()[1]),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                close_fds=True, start_new_session=True, bufsize=0)
+            os.set_blocking(process.stdout.fileno(), False)
+            deadline = time.monotonic() + timeout
+            def take(length):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0: raise Vst3Error('Načtení parametrů překročilo časový limit.')
+                return _io(process.stdout.fileno(), length=length, timeout=remaining)
+            if take(len(_PARAM_MAGIC)) != _PARAM_MAGIC: raise Vst3Error('Efekt vrátil neplatný seznam parametrů.')
+            count = struct.unpack('<I', take(4))[0]
+            if count > 512: raise Vst3Error('Efekt obsahuje příliš mnoho parametrů.')
+            found = []; identifiers = set()
+            for _ in range(count):
+                identifier, steps, flags, default, current = struct.unpack('<Iiidd', take(28))
+                if (identifier in identifiers or not 0 <= steps <= 1_000_000 or flags < 0
+                        or not math.isfinite(default) or not 0 <= default <= 1
+                        or not math.isfinite(current) or not 0 <= current <= 1):
+                    raise Vst3Error('Efekt vrátil neplatný parametr.')
+                identifiers.add(identifier); fields = []
+                for _ in range(2):
+                    size = struct.unpack('<I', take(4))[0]
+                    if size > 1024: raise Vst3Error('Efekt vrátil příliš dlouhý údaj.')
+                    value = take(size).decode('utf-8')
+                    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value): raise Vst3Error('Efekt vrátil neplatný údaj.')
+                    fields.append(value)
+                if not fields[0]: raise Vst3Error('Parametr nemá název.')
+                found.append({'id': identifier, 'steps': steps, 'flags': flags, 'default': default, 'current': current,
+                              'title': fields[0], 'unit': fields[1],
+                              'editable': bool(flags & 1) and not bool(flags & (2 | 16 | 32768))})
+            try: process.wait(timeout=max(.01, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired: raise Vst3Error('Načtení parametrů překročilo časový limit.') from None
+            if process.returncode != 0: raise Vst3Error('Načtení parametrů selhalo.')
+            _await_clean_eof(process.stdout.fileno(), max(.01, min(1, deadline - time.monotonic())))
+            return found
+    except (OSError, UnicodeError, struct.error):
+        raise Vst3Error('Parametry efektu nelze bezpečně načíst.') from None
+    finally:
+        if process is not None: _stop(process)
+
+
 class IsolatedVst3Process:
     """One explicit stereo effect; partial output must never be published on failure."""
-    def __init__(self, host, plugin, class_id: str, *, startup_timeout: float = 20, block_timeout: float = 5):
+    def __init__(self, host, plugin, class_id: str, *, parameters=None, startup_timeout: float = 20, block_timeout: float = 5):
         if sys.platform != 'linux':
             raise Vst3Error('Tento experiment podporuje pouze Linux.')
         self.host = _validate_path(host)
         self.plugin = _validate_path(plugin, plugin=True)
+        if not isinstance(class_id, str) or not _CLASS_ID.fullmatch(class_id):
+            raise Vst3Error('Neplatný identifikátor třídy VST3.')
         self.class_id = class_id
+        try: parameters = normalize_parameters(parameters if parameters is not None else [])
+        except ValueError as error: raise Vst3Error(str(error)) from None
+        operation = '--configured=' + class_id if parameters else class_id
         if any(not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= 300
                for value in (startup_timeout, block_timeout)):
             raise Vst3Error('Neplatný časový limit efektu.')
         self.block_timeout = block_timeout
         self.process = None
         self._lock = threading.RLock()
-        if not isolation_negative_control(self.host, self.plugin, class_id):
+        if not isolation_negative_control(self.host, self.plugin, operation):
             raise Vst3Error('Kontrola izolace efektu selhala; efekt nebyl spuštěn.')
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:
                 sentinel.bind(('127.0.0.1', 0)); sentinel.listen(1)
-                self.process = subprocess.Popen(_command(self.host, self.plugin, class_id,
+                self.process = subprocess.Popen(_command(self.host, self.plugin, operation,
                     test_port=sentinel.getsockname()[1]), stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True, bufsize=0)
                 os.set_blocking(self.process.stdin.fileno(), False)
                 os.set_blocking(self.process.stdout.fileno(), False)
-                if _io(self.process.stdout.fileno(), length=len(_MAGIC), timeout=startup_timeout) != _MAGIC:
+                expected_magic = _CONFIGURED_MAGIC if parameters else _MAGIC
+                if _io(self.process.stdout.fileno(), length=len(expected_magic), timeout=startup_timeout) != expected_magic:
                     raise Vst3Error('Hostitel VST3 má neplatnou nebo starší verzi; sestavte aktuálního hostitele.')
                 self.latency_frames = struct.unpack('<I', _io(self.process.stdout.fileno(), length=4, timeout=startup_timeout))[0]
                 if self.latency_frames > _MAX_LATENCY_FRAMES:
                     raise Vst3Error('Nahlášená latence efektu přesahuje povolený limit.')
+                if parameters:
+                    encoded = struct.pack('<I', len(parameters)) + b''.join(struct.pack('<Id', item['id'], item['value']) for item in parameters)
+                    _io(self.process.stdin.fileno(), data=encoded, timeout=startup_timeout)
+                    if struct.unpack('<I', _io(self.process.stdout.fileno(), length=4, timeout=startup_timeout))[0] != len(parameters):
+                        raise Vst3Error('Efekt nepotvrdil parametry.')
         except OSError:
             self.close(graceful=False)
             raise Vst3Error('Proces efektu nelze spustit.') from None
