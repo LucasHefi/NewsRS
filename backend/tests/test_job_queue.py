@@ -378,6 +378,8 @@ def test_tracks_playback_ranges_and_integrity(tmp_path, monkeypatch):
                           {"bytes": len(raw), "frames": 100, "sample_rate": 48000, "channels": 2, "sample_width": 2})
     tracks = client.get("/api/v1/tracks").json()
     assert len(tracks) == 1 and tracks[0]["title"] == "Píseň" and tracks[0]["status"] == "draft"
+    # The requested ten seconds may differ from the generated WAV length.
+    assert tracks[0]["duration_seconds"] == pytest.approx(100 / 48000)
     assert tracks[0]["source_current"] and tracks[0]["lyric_current"]
     client.post(f"/api/v1/articles/{article['id']}/decision", json={"decision": "rejected"})
     client.post(f"/api/v1/lyrics/{lyric['id']}/revisions", json={"expected_revision_id": spec.lyric_revision_id,

@@ -72,9 +72,10 @@ try:
         runtime = expect(client.get('/api/v1/music/runtime'))
         if not runtime['detected'] or runtime['worker_mode'] != 'local':
             raise RuntimeError('Verified local model or local worker mode unavailable')
+        long_run = os.environ.get('NEWSRS_PROBE_LONG_RUN') == '1'
         request = {'request_key':str(uuid4()), 'lyric_document_id':lyric['id'],
                    'lyric_revision_id':lyric['current']['id'], 'style':'Czech language, melodic pop',
-                   'duration_seconds':10, 'steps':8, 'seed':42}
+                   'duration_seconds':45 if long_run else 10, 'steps':64 if long_run else 8, 'seed':42}
         start = time.monotonic()
         with patch.object(music_api, 'launch_worker', observed_launch):
             job = expect(client.post('/api/v1/music/jobs', json=request))
@@ -115,6 +116,7 @@ try:
                        'channels':wav.getnchannels(), 'sample_width':wav.getsampwidth()}
         print(json.dumps({'ok':True, 'api_started_separate_worker':True, 'saw_running':saw_running,
               'worker_exit':exit_code, 'job_status':status['status'], 'track_status':track['status'],
+              'requested_duration_seconds':request['duration_seconds'], 'requested_steps':request['steps'],
               'lyric_provenance_matches':True, 'api_audio_matches_file':True, 'sha256':digest,
               'audio_bytes':len(audio.content), 'elapsed_seconds':round(time.monotonic()-start,2), **details}), flush=True)
 finally:
@@ -139,6 +141,7 @@ def main() -> int:
         raise RuntimeError('Run without Python -O.')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-gpu', action='store_true')
+    parser.add_argument('--long-run', action='store_true', help='Use a 45-second, 64-step synthetic job.')
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--engine-dir', type=Path, required=True)
@@ -169,6 +172,8 @@ def main() -> int:
         launcher = unpacked / 'usr/bin/newsrs-prototype'
         env = {'HOME':str(home), 'PATH':'/usr/bin:/bin', 'LANG':'C.UTF-8', 'NEWSRS_DATA_DIR':str(data),
                'PYTHONNOUSERSITE':'1', 'PYTHONDONTWRITEBYTECODE':'1', 'PYTHONPATH':str(vendor)}
+        if args.long_run:
+            env['NEWSRS_PROBE_LONG_RUN'] = '1'
         subprocess.run([str(launcher), 'init'], env=env, stdin=subprocess.DEVNULL, check=True, stdout=subprocess.DEVNULL)
         # The runner owns and cleans up any worker it starts; no network server
         # is needed because the packaged API is driven through TestClient.

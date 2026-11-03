@@ -264,6 +264,7 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
   await call('StartRecord');started=True
   await asyncio.sleep(1)
   active_initial=(await call('GetRecordStatus'))['outputActive']
+  active_initial_time=time.monotonic()
   audio_activation=time.monotonic()
   if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1':
    product_scene_control('audio_on')
@@ -287,6 +288,7 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
   else:await asyncio.sleep(9 if playlist_test else 4)
   state=(await call('GetMediaInputStatus',{'inputName':source_name})).get('mediaState')
   active_later=(await call('GetRecordStatus'))['outputActive']
+  active_later_time=time.monotonic()
  finally:
   if started and (await call('GetRecordStatus'))['outputActive'] is True:recorded=await call('StopRecord')
  if not recorded:return {'audio_ok':False,'media_state':state,'recording_active_initial':active_initial,'recording_active_later':active_later,
@@ -354,7 +356,9 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
           'recording_stopped':True,'revocation_test':revoke,'audio_ok':correct}
  target=magnitude(440);side=max(magnitude(380),magnitude(500),1e-9)
  return {'decoded_seconds':round(len(values)/48000,2),'rms':round(rms,5),'tone_to_side_ratio':round(target/side,2),
-         'media_state':state,'recording_stopped':True,'audio_ok':len(values)>48000 and rms>0.02 and target/side>3}
+         'media_state':state,'recording_stopped':True,'audio_ok':len(values)>48000 and rms>0.02 and target/side>3,
+         'recording_active_initial':active_initial,'recording_active_later':active_later,
+         'recording_active_initial_monotonic':active_initial_time,'recording_active_later_monotonic':active_later_time}
 
 async def configure_synthetic_stream(port,password,receiver_port):
  if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')!='1' or not 1024<=receiver_port<=65535:raise RuntimeError('stream isolation required')

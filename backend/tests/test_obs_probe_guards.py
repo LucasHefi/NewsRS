@@ -176,6 +176,25 @@ def test_flatpak_isolation_probe_cannot_take_a_command(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_concurrent_gpu_obs_probe_needs_explicit_opt_in(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'obs_deb_yue_concurrency.py'),
+        '--package', str(tmp_path / 'unused.deb'), '--expected-sha256', '0' * 64,
+        '--engine-dir', str(tmp_path), '--model-dir', str(tmp_path)],
+        cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and 'Explicit synthetic OBS recording' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_concurrency_process_ancestry_rejects_unrelated_and_cycles():
+    spec = importlib.util.spec_from_file_location('concurrency_probe', PROBES / 'obs_deb_yue_concurrency.py')
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    tree = {10: (1, 'parent'), 11: (10, 'child'), 12: (11, 'yue-synth'),
+            13: (1, 'yue-synth'), 14: (15, 'a'), 15: (14, 'b')}
+    assert probe.is_descendant(12, 10, tree)
+    assert not probe.is_descendant(13, 10, tree)
+    assert not probe.is_descendant(14, 10, tree)
+
+
 def test_flatpak_virtual_display_child_requires_xvfb(tmp_path, monkeypatch):
     monkeypatch.delenv('XAUTHORITY', raising=False)
     result = subprocess.run([sys.executable, str(PROBES / 'flatpak_obs_isolation_check.py'), '--_virtual-display-child'],
