@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Opt-in synthetic RSS -> local LLM -> YuE worker -> approved playlist probe.
+
+Uses a disposable database and a private CPU-only Ollama in bubblewrap. The
+installed YuE runtime uses the GPU. Starts no OBS, audio device or stream.
+The Ollama sandbox shares the host network solely so the API can reach its
+loopback endpoint; its model and installation are mounted read-only.
+"""
+import argparse
+from array import array
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from unittest.mock import patch
+from uuid import uuid4
+import wave
+
+from fastapi.testclient import TestClient
+import httpx
+
+from newsrs.main import app
+from newsrs.migrate import upgrade_database
+from newsrs.music_watch_status import observe
+from newsrs.rss_fetch import FeedResponse
+
+
+def check(response, status=200):
+    if response.status_code != status:
+        raise RuntimeError(f'Unexpected API response {response.status_code}: {response.text[:300]}')
+    return response.json()
+
+
+def stop(process):
+    if process is None:
+        return
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError('This probe requires Python assertions; do not run with -O.')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run-synthetic-gpu', action='store_true')
+    parser.add_argument('--ollama-install', type=Path, required=True)
+    parser.add_argument('--ollama-models', type=Path, required=True)
+    parser.add_argument('--text-model', required=True)
+    args = parser.parse_args()
+    if not args.run_synthetic_gpu:
+        parser.error('The test starts a local text model and a GPU worker; supply --run-synthetic-gpu.')
+    install = args.ollama_install.resolve(strict=True)
+    models = args.ollama_models.resolve(strict=True)
+    if not (install / 'bin/ollama').is_file() or not models.is_dir():
+        parser.error('Ollama installation or models directory not found.')
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    base = f'http://127.0.0.1:{port}'
+    with tempfile.TemporaryDirectory(prefix='newsrs-rss-music-') as temp:
+        root = Path(temp)
+        log = root / 'ollama.log'
+        cmd = ['bwrap', '--die-with-parent', '--unshare-all', '--share-net', '--new-session',
+               '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+               '--symlink', 'usr/bin', '/bin', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+               '--dir', '/opt', '--ro-bind', str(install), '/opt/ollama', '--ro-bind', str(models), '/models',
+               '--clearenv', '--setenv', 'HOME', '/tmp', '--setenv', 'PATH', '/usr/bin:/bin',
+               '--setenv', 'OLLAMA_HOST', f'127.0.0.1:{port}', '--setenv', 'OLLAMA_MODELS', '/models',
+               '--setenv', 'OLLAMA_NO_CLOUD', '1', '--setenv', 'CUDA_VISIBLE_DEVICES', '-1',
+               '/opt/ollama/bin/ollama', 'serve']
+        started = time.monotonic()
+        ollama = watcher = None
+        with log.open('wb') as log_file:
+            try:
+                ollama = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT)
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    if ollama.poll() is not None:
+                        raise RuntimeError('Isolated local text service stopped during startup.')
+                    try:
+                        with httpx.Client(trust_env=False, timeout=1) as http:
+                            response = http.get(base + '/api/tags')
+                        if response.status_code == 200:
+                            available = [item['name'] for item in response.json()['models']]
+                            if args.text_model not in available:
+                                raise RuntimeError('Requested text model is absent in the read-only model store.')
+                            break
+                    except httpx.HTTPError:
+                        time.sleep(.1)
+                else:
+                    raise RuntimeError('Isolated local text service did not start.')
+                with patch.dict(os.environ, {'NEWSRS_DATA_DIR': str(root), 'NEWSRS_MUSIC_WORKER_MODE': 'external'}):
+                    upgrade_database(root / 'newsrs.sqlite3')
+                    with TestClient(app, client=('127.0.0.1', 12345)) as client:
+                        feed = check(client.post('/api/v1/feeds', json={'title': 'Fiktivní zkušební zdroj', 'url': 'https://example.org/rss'}), 201)
+                        xml = ('<rss><channel><item><guid>test-pipeline-1</guid>'
+                               '<title>Ve městě otevřeli novou knihovnu</title>'
+                               '<description>Fiktivní zpráva: město dnes otevřelo veřejnou knihovnu.</description>'
+                               '</item></channel></rss>').encode()
+                        with patch('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, xml, None, None, url)):
+                            check(client.post(f"/api/v1/feeds/{feed['id']}/refresh"))
+                        article = check(client.get('/api/v1/articles'))[0]
+                        check(client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'selected'}))
+                        prompt = check(client.post('/api/v1/prompts', json={'name': 'Fiktivní píseň',
+                            'instruction': 'Napiš pouze krátkou českou sloku o zprávě, nejvýše dva řádky. Nepřidávej jiná fakta.'}), 201)
+                        generated = check(client.post('/api/v1/lyric-generations', json={
+                            'request_key': str(uuid4()), 'article_id': article['id'], 'article_revision_id': article['current_revision_id'],
+                            'prompt_id': prompt['id'], 'prompt_revision_id': prompt['current']['id'], 'title': 'Knihovna',
+                            'endpoint': base, 'model': args.text_model, 'style': 'krátká sloka', 'output_limit': 150, 'timeout_seconds': 120}))
+                        if generated['status'] != 'completed':
+                            raise RuntimeError('Local text generation did not complete: ' + str(generated.get('failure_code')))
+                        # Release the private text model before the GPU job starts.
+                        stop(ollama)
+                        ollama = None
+                        lyric = next(x for x in check(client.get('/api/v1/lyrics')) if x['id'] == generated['document_id'])
+                        assert lyric['source']['article_revision_id'] == article['current_revision_id']
+                        assert lyric['generation']['prompt_revision_id'] == prompt['current']['id']
+                        assert lyric['current']['status'] == 'draft'
+                        text_body = lyric['current']['body']
+                        lyric = check(client.post(f"/api/v1/lyrics/{lyric['id']}/approval", json={'expected_revision_id': lyric['current']['id']}))
+                        # The acknowledgment exists only in the disposable test database; it is not the user's decision.
+                        check(client.post('/api/v1/models/acknowledgment', json={'acknowledge': True}))
+                        catalog = check(client.get('/api/v1/models'))
+                        check(client.post('/api/v1/models/select', json={'source': 'local_studio', 'expected_revision': catalog['preference_revision']}))
+                        env = os.environ.copy()
+                        env['PYTHONPATH'] = str(Path(__file__).resolve().parents[2] / 'backend')
+                        watcher = subprocess.Popen([sys.executable, '-m', 'newsrs.music_watch', '--run', '--poll-seconds', '1'],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+                        for _ in range(100):
+                            if watcher.poll() is not None:
+                                raise RuntimeError('Music watcher stopped during startup.')
+                            if observe(root)['state'] == 'recent':
+                                break
+                            time.sleep(.05)
+                        else:
+                            raise RuntimeError('Music watcher did not start.')
+                        job = check(client.post('/api/v1/music/jobs', json={'request_key': str(uuid4()),
+                            'lyric_document_id': lyric['id'], 'lyric_revision_id': lyric['current']['id'],
+                            'style': 'Czech language, melodic pop', 'duration_seconds': 10, 'steps': 8, 'seed': 42}))
+                        assert job['created'] and job['worker_mode'] == 'external' and not job['worker_started']
+                        deadline = time.monotonic() + 180
+                        while time.monotonic() < deadline:
+                            if watcher.poll() is not None:
+                                raise RuntimeError('Music watcher stopped during generation.')
+                            status = next(x for x in check(client.get('/api/v1/music/jobs')) if x['id'] == job['job_id'])
+                            if status['status'] == 'succeeded':
+                                break
+                            if status['status'] in ('failed', 'cancelled', 'interrupted'):
+                                raise RuntimeError('Music generation failed: ' + str(status))
+                            time.sleep(.5)
+                        else:
+                            raise RuntimeError('Music generation timed out.')
+                        track = next(x for x in check(client.get('/api/v1/tracks')) if x['id'] == job['job_id'])
+                        assert status['lyric_revision_id'] == lyric['current']['id']
+                        assert track['status'] == 'draft' and track['file_present'] and track['source_current']
+                        check(client.post(f"/api/v1/tracks/{job['job_id']}/decisions", json={'decision': 'approved', 'expected_sequence': 0}), 201)
+                        playlist = check(client.post('/api/v1/playlist/entries', json={'artifact_id': job['job_id'], 'expected_revision': 0}), 201)
+                        entry = playlist['entries'][0]
+                        assert entry['artifact_id'] == job['job_id'] and entry['article_title'] == article['title']
+                        assert entry['approved'] and entry['source_current'] and entry['lyric_current']
+                        audio = client.get(f"/api/v1/playlist/entries/{entry['id']}/audio")
+                        if audio.status_code != 200:
+                            raise RuntimeError('Playlist audio unavailable.')
+                        artifact = root / 'music-artifacts' / (job['job_id'] + '.wav')
+                        digest = hashlib.sha256(audio.content).hexdigest()
+                        assert digest == hashlib.sha256(artifact.read_bytes()).hexdigest()
+                        with wave.open(str(artifact), 'rb') as wav:
+                            audio_info = {'frames': wav.getnframes(), 'channels': wav.getnchannels(),
+                                          'sample_rate': wav.getframerate(), 'sample_width': wav.getsampwidth()}
+                            assert wav.getsampwidth() == 2 and wav.getnchannels() == 2
+                            samples = array('h', wav.readframes(wav.getnframes()))
+                            if sys.byteorder != 'little':
+                                samples.byteswap()
+                            audio_info['peak_pcm16'] = max(abs(value) for value in samples)
+                            audio_info['full_scale_samples'] = sum(abs(value) >= 32767 for value in samples)
+                            audio_info['total_samples'] = len(samples)
+                            assert audio_info['peak_pcm16'] > 0
+                        check(client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'rejected'}))
+                        revoked = check(client.get('/api/v1/playlist'))['entries'][0]
+                        assert not revoked['source_current']
+                        assert client.get(f"/api/v1/playlist/entries/{entry['id']}/audio").status_code == 409
+                        report = {'ok': True, 'rss_fetch': 'synthetic_fixture', 'text_model': args.text_model,
+                                  'text_service': 'isolated_cpu_ollama_read_only_models', 'lyric': text_body,
+                                  'source_and_prompt_match': True, 'generated_draft_then_approved': True,
+                                  'music_worker': 'external_yue2_gpu', 'music_job_succeeded': True,
+                                  'track_draft_then_approved': True, 'playlist_audio_matches_artifact': True,
+                                  'source_rejection_blocks_new_audio_request': True, 'audio_sha256': digest,
+                                  'audio_bytes': len(audio.content), **audio_info, 'elapsed_seconds': round(time.monotonic()-started, 2)}
+                print(json.dumps(report, ensure_ascii=False))
+            finally:
+                stop(watcher)
+                stop(ollama)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
