@@ -8,6 +8,8 @@ Pro OBS bez zdroje VLC lze na Linuxu experimentální [místní HLS most](docs/s
 
 V části Stream lze experimentálně načíst existující VST2 filtry konkrétního zdroje OBS a po potvrzení některý zapnout nebo vypnout. Plugin je třeba předem nastavit v OBS; změna ovlivňuje zdroj ve všech scénách včetně vysílání a nahrávání. Aplikace před přepnutím znovu kontroluje stav a výsledek načítá zpět. Nastavení efektů, presety, VST3 a zotavení po pádu zatím nepodporuje. [Postup a omezení](docs/spikes/2026-11-02-integrace.md).
 
+Pro vývoj existuje také [experimentální izolovaný VST3 hostitel](docs/spikes/2026-11-03-vst3-offline-host.md), který na Linuxu umí jeden vybraný stereo efekt použít na kopii WAV. Jde zatím o samostatný příkaz, nikoli o efekt v playlistu či OBS; latence se nekompenzuje a dozvuk za koncem skladby se nepřidává.
+
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 
 ## Místní vývoj na Linuxu

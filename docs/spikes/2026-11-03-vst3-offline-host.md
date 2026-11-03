@@ -1,0 +1,34 @@
+# Izolovaný VST3 host: experimentální offline zpracování
+
+Pracovní základ pro NEWSRS-006 a NEWSRS-030 umožňuje na Linuxu výslovně spustit jeden určený VST3 efekt v odděleném procesu a převést přes něj **kopii** stereo PCM16 WAV o frekvenci 48 kHz. Třída efektu se vybírá úplným 128bitovým identifikátorem, nikoli pořadím v balíku. Původní soubor se nemění a existující výstup se nepřepíše. Výstup se zveřejní až po dokončení procesu; chybný vstup, selhání efektu či překročení časového limitu odstraní dočasný rozpracovaný soubor. Pokud po vytvoření výstupu selže potvrzení zápisu adresáře, příkaz ohlásí nejistý výsledek a uživatel musí cíl zkontrolovat.
+
+Převod zpracuje maximálně 10 minut zvuku, omezuje délku běhu na pět minut, bloky na 512 stereo snímků a vyžaduje konečné hodnoty. Výstup je rovněž PCM16; při převodu se případné hodnoty mimo rozsah omezí a jejich počet se vypíše. Výstup má stejně snímků jako vstup: **latence efektu se zatím nekompenzuje a dozvuk za koncem původního souboru se nepřidává**. Stejný počet snímků tak sám o sobě neznamená časovou shodu. Nepodporované typy WAV a VST3 s jiným počtem nebo uspořádáním hlavních sběrnic se odmítají.
+
+## Izolace a hranice
+
+Hostitel používá externí Steinberg VST3 SDK při sestavení. Plugin se při každém běhu spustí v novém prostoru Bubblewrap se soukromou sítí a `/home`, bez hostitelských zvukových, grafických a zobrazovacích zařízení či socketů portálů. Hostitel a vybraný balík VST3 jsou připojené jen pro čtení, systémové knihovny z `/usr` rovněž; pracovní `/tmp` je oddělené. Audiodata se předávají procesovými rourami, nepřipojuje se adresář skladeb. Před spuštěním se ověřuje skutečná nedostupnost testovacího lokálního portu a provedou se dvě negativní kontroly, které úmyslně poruší oddělení souboru a sítě; obě musí skončit před načtením efektu. Izolace omezuje dostupné prostředky, ale není zárukou bezpečnosti libovolného škodlivého nativního kódu ani plnou ochranou proti vyčerpání prostředků či chybám jádra. Používejte důvěryhodné pluginy a SDK.
+
+Toto je experimentální nástroj z příkazové řádky, **zatím není součástí obrazovky ani knihovny nebo playlistu NewsRS**. Není to realtime efekt pro vysílání: neřeší pořadí více efektů, nastavení parametrů, editor, presety, řízený bypass, zotavení bez výpadku, automatické zařazení ani původ nového souboru v databázi. Zatím je podporována jen jedna stereo vstupní a jedna stereo výstupní sběrnice. Skutečné zvukové zařízení, OBS, Windows, běžný NewsRS Flatpak a další pluginy nebyly touto cestou ověřeny. Hotové WAV je samostatný návrh a jeho poslech ani schválení nemění schválení žádné existující skladby. NEWSRS-006 a NEWSRS-030 zůstávají OPEN.
+
+## Místní sestavení a spuštění
+
+Je nutné mít vývojové prostředí NewsRS a důvěryhodný strom **VST3 SDK 3.8.0**, `/usr/bin/g++` a Bubblewrap. SDK ani efekt se nedodávají v repozitáři; před vlastním použitím a případnou distribucí posuďte jejich přesnou verzi a licence. Rozhodnutí o licenci aplikace NewsRS zůstává odloženo. Sestavení bere pouze zdroje SDK z výslovně zadaného adresáře a vytvoří nový soubor; existující cíl nenahradí.
+
+```sh
+.venv/bin/python tools/build_vst3_host.py \
+  --sdk-dir /cesta/k/VST3_SDK --output /cesta/k/novemu-vst3-hostiteli
+PYTHONPATH=backend .venv/bin/python -m newsrs.vst3_render \
+  --allow-native-code --host /cesta/k/novemu-vst3-hostiteli \
+  --plugin /cesta/k/efektu.vst3 --class-id 32_HEXADECIMALNICH_ZNAKU \
+  --input /cesta/k/puvodni-skladbe.wav --output /cesta/k/nove-skladbe.wav
+```
+
+Příklad identifikátoru pro testovaný LSP Compressor Stereo je `647370206B31732020202020756E7363`; neplatí obecně pro jiné efekty. Příkaz předá vybranému efektu obsah skladby; je proto potřeba výslovná volba `--allow-native-code`. Vypíše počet snímků, ořezaných hodnot a SHA-256 samotných vstupních a výstupních PCM dat. Uživatel musí výsledek poslechnout a rozhodnout, zda je použitelný.
+
+## Důkazy ze 3. 11. 2026
+
+Na Ubuntu 26.04.1 byl hostitel sestaven vůči VST3 SDK 3.8.0 a otestován s LSP Compressor Stereo VST3 1.2.27-1, třídou výše. Negativní kontroly izolace a odmítnutí jiné třídy prošly. Tři sekundy syntetického stereofonního zvuku se zpracovaly do nového WAV; v obou kanálech zůstal dominantní původní tón, výstup se lišil od vstupu a zdroj zůstal nezměněný. Při simulovaném zabití vlastního hostitele a při úmyslném zaseknutí testovacího programu zůstal řídicí proces funkční; `pidfd` potvrdilo ukončení pozorovaných vlastních potomků. Chybná třída nezanechala výstup ani rozpracovaný soubor. Jde o jeden plugin a syntetickou simulaci, nikoli záruku zvládnutí všech pádů a typů zablokování.
+
+Následně se opakovaně zpracoval stejný dříve vygenerovaný 45sekundový český vzorek YuE2 při výchozím nastavení efektu. Vytvořené kopie měly shodný SHA-256; duplicitní kopie byly po ověření odstraněny. Zůstal lokální soubor `data/spikes/2026-11-03-vst3-render/song.wav` (SHA-256 `885b1daeac15cadeffcada41a97dc48771b0ea997d5a247c2acb3edd394caa76`), 2 159 936 snímků a žádné hodnoty vyžadující ořez. Původní soubor má nadále SHA-256 `4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c`. Zpracovaný vzorek zatím nebyl poslechově hodnocen; shoda délek neprokazuje stejnou hlasitost, časování, kvalitu ani práva k vysílání.
+
+Kontrolní součty kódu, verze, výsledky a údaje vzorku: [strojová evidence](evidence/2026-11-03-vst3-offline-host.json). Opakovatelná syntetická sonda `tools/probes/vst3_offline_smoke.py` vyžaduje explicitní `--run-synthetic-vst3`, sestavený hostitel a konkrétní lokální testovací efekt s kontrolními součty. Jednotkové testy převodu ověřují neúspěšný efekt, změnu zdroje, kolizi cíle, odmítnutý formát a ořez.

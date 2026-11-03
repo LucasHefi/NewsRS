@@ -1,0 +1,71 @@
+{
+  "date": "2026-11-03",
+  "environment": "Ubuntu 26.04.1 x86_64, Python 3.14; bubblewrap; VST3 SDK 3.8.0; LSP Compressor Stereo VST3 1.2.27-1",
+  "sources_sha256": {
+    "native/vst3_host/main.cpp": "5397474ee33a0376c41875305f07179f1dc552cbf16e1ca658127d51afbf9d8e",
+    "native/vst3_host/README.md": "e2b055b62305aa53e88f2bb5b144a021f2d2455c03f8984684baa4bf7885d8be",
+    "backend/newsrs/vst3_process.py": "1c90ebae6a36ad438c33c9e21f3f53dd8ed0b0ae03ff778e50bc458b616a9228",
+    "backend/newsrs/vst3_render.py": "8c0b780f59e5721a99115e09a2067cebf4753e59ee6dd75d5cbff3a71889b541",
+    "backend/tests/test_vst3_render.py": "157e8fa1a382c2823dc4fba303244cb49719acea3d3658f443a4e1b2d005f1d1",
+    "tools/build_vst3_host.py": "6b08841e0b540013c59f263c0b58349ad18fc7ef16bc95833b15e22fdb9fe424",
+    "tools/probes/vst3_offline_smoke.py": "bd7fa08f1ef64fdfae21428b99aa2e4cf791440ffd955a76280fb9eb7a5109af"
+  },
+  "synthetic": {
+    "ok": true,
+    "negative_file_and_network_controls": true,
+    "wrong_class_rejected": true,
+    "source_unchanged": true,
+    "different_output": true,
+    "stereo_frequency_ratios": [
+      9464.78,
+      9464.1
+    ],
+    "owned_crash_contained": true,
+    "stalled_child_stopped": true,
+    "owned_descendants_exited": true,
+    "nonfinite_input_rejected": true,
+    "failed_render_no_result_or_partial": true,
+    "render": {
+      "frames": 144000,
+      "sample_rate": 48000,
+      "channels": 2,
+      "clipped_samples": 0,
+      "effect_class_id": "647370206B31732020202020756E7363",
+      "latency_compensated": false,
+      "tail_included": false,
+      "input_pcm_sha256": "c2c01f937297e47447b48278e53b7f40ff748c2a1376401ffb9605ac2248adba",
+      "output_pcm_sha256": "4d32bae9ec88cc7b79d44af4eb131054e2f43c66479375e0ce8b5bf2c4c4aa57"
+    },
+    "host_sha256": "4437a6d52be1f12844541f6c4c17767eb94b6db4dfc0282d780f6ce65d8381f1",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "system_configuration_changed": false
+  },
+  "yue_sample": {
+    "result": {
+      "frames": 2159936,
+      "sample_rate": 48000,
+      "channels": 2,
+      "clipped_samples": 0,
+      "effect_class_id": "647370206B31732020202020756E7363",
+      "latency_compensated": false,
+      "tail_included": false,
+      "input_pcm_sha256": "615bffdea79b447f47d335139f9b54b0a1c9a8a37991549b5651445e98b9fb20",
+      "output_pcm_sha256": "6f9f69ae8920d466ba3e96ef5eea90bd191fca1beff5c551085baa7a985699f9"
+    },
+    "original_wav_sha256": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+    "processed_wav_sha256": "885b1daeac15cadeffcada41a97dc48771b0ea997d5a247c2acb3edd394caa76",
+    "duplicate_outputs_matched_and_removed": true,
+    "listening_assessment": null
+  },
+  "limitations": [
+    "One stereo effect at a time; offline only",
+    "Audio latency and tail are not compensated",
+    "No parameters, editor, presets, chain, or realtime bypass",
+    "Not linked to app library or playlist",
+    "No Windows, normal Flatpak, OBS, hardware audio, or commercial-rights verification"
+  ],
+  "backend_tests": {
+    "passed": 658,
+    "skipped": 8
+  }
+}

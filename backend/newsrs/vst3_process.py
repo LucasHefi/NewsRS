@@ -1,0 +1,249 @@
+"""Experimental bounded offline VST3 child process, isolated on Linux.
+
+This is a low-level building block, not a user-facing effect chain. Native
+plugins are untrusted code; the wrapper only runs them in a fresh bubblewrap
+namespace. No persistence or modification of a track occurs here.
+"""
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+import re
+import selectors
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+
+class Vst3Error(Exception):
+    pass
+
+
+_MAGIC = b'NRSV3\x01\x00\x00'
+_CLASS_ID = re.compile(r'[0-9A-Fa-f]{32}\Z')
+_GUARD = r'''
+import os, socket, stat, sys
+from pathlib import Path
+effect=Path(sys.argv[2])
+safe = (os.getuid()==0 and os.environ.get('HOME')=='/tmp'
+        and not any(os.environ.get(x) for x in ('DISPLAY','WAYLAND_DISPLAY','DBUS_SESSION_BUS_ADDRESS',
+            'DBUS_SYSTEM_BUS_ADDRESS','PULSE_SERVER','PIPEWIRE_REMOTE','PIPEWIRE_RUNTIME_DIR'))
+        and not any(Path(p).exists() for p in ('/run/user/0/bus','/run/user/0/doc',
+            '/run/dbus/system_bus_socket','/dev/snd','/dev/dri','/dev/nvidia0','/guard-leak'))
+        and not any(Path('/home').iterdir()) and effect.parent==Path('/effect')
+        and Path('/work/vst3-host').is_file() and effect.exists())
+with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
+ probe.settimeout(.5)
+ safe=safe and probe.connect_ex(('127.0.0.1',int(sys.argv[3])))!=0
+for path in ('/usr',str(effect)):
+ try:
+  if Path(path).is_dir():fd=os.open(path+'/newsrs-vst3-write-test',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+  else:fd=os.open(path,os.O_WRONLY|os.O_NOFOLLOW)
+  os.close(fd);safe=False
+ except OSError:pass
+try:
+ fd=os.open('/work/vst3-host',os.O_WRONLY|os.O_NOFOLLOW);os.close(fd);safe=False
+except OSError:pass
+for fd in os.listdir('/proc/self/fd'):
+ if int(fd)>2:
+  try:os.readlink('/proc/self/fd/'+fd);safe=False
+  except FileNotFoundError:pass
+if not safe:
+ os.write(1,b'NRSV3_GUARD_REJECTED')
+ raise SystemExit(97)
+os.execv('/work/vst3-host',['/work/vst3-host',str(effect),sys.argv[1]])
+'''
+
+
+def _validate_path(value, *, plugin=False):
+    try:
+        path = Path(value).expanduser()
+        if path.is_symlink():
+            raise OSError
+        path = path.resolve(strict=True)
+        info = path.stat()
+        if plugin:
+            if path.suffix.lower() != '.vst3' or not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+                raise OSError
+            if any(ord(ch)<32 or ord(ch)==127 for ch in path.name):
+                raise OSError
+        elif not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
+            raise OSError
+        return path
+    except (TypeError, ValueError, OSError, RuntimeError):
+        raise Vst3Error('Soubor hostitele nebo VST3 efekt není dostupný.') from None
+
+
+def _command(host: Path, plugin: Path, class_id: str, *, test_port: int,
+             leak: Path | None = None, share_network: bool = False):
+    if not isinstance(class_id, str) or not _CLASS_ID.fullmatch(class_id):
+        raise Vst3Error('Neplatný identifikátor třídy VST3.')
+    bubblewrap = '/usr/bin/bwrap'
+    if not Path(bubblewrap).is_file():
+        raise Vst3Error('Izolace bubblewrap není dostupná.')
+    cmd = [bubblewrap, '--die-with-parent', '--unshare-all', '--new-session', '--uid', '0', '--gid', '0',
+           '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--ro-bind', '/lib', '/lib',
+           '--ro-bind', '/lib64', '/lib64', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+           '--tmpfs', '/run', '--tmpfs', '/home', '--tmpfs', '/var', '--tmpfs', '/etc',
+           '--dir', '/work', '--dir', '/effect', '--ro-bind', str(host), '/work/vst3-host',
+           '--ro-bind', str(plugin), '/effect/' + plugin.name]
+    if share_network:
+        cmd.append('--share-net')
+    if leak is not None:
+        cmd.extend(['--ro-bind', str(leak), '/guard-leak'])
+    cmd.extend(['--clearenv', '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/tmp',
+                '--setenv', 'LANG', 'C.UTF-8', '--chdir', '/tmp', '/usr/bin/python3', '-I', '-S', '-c', _GUARD,
+                class_id.upper(), '/effect/' + plugin.name, str(test_port)])
+    return cmd
+
+
+def _io(fd: int, *, length: int = 0, data: bytes | None = None, timeout: float):
+    deadline = time.monotonic() + timeout
+    remaining = memoryview(data) if data is not None else None
+    result = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_WRITE if remaining is not None else selectors.EVENT_READ)
+        while (remaining is not None and len(remaining)) or (remaining is None and len(result) < length):
+            left = deadline - time.monotonic()
+            if left <= 0 or not selector.select(left):
+                raise Vst3Error('Efekt neodpověděl v časovém limitu.')
+            try:
+                if remaining is None:
+                    block = os.read(fd, length - len(result))
+                    if not block:
+                        raise Vst3Error('Proces efektu skončil před dokončením.')
+                    result.extend(block)
+                else:
+                    count = os.write(fd, remaining)
+                    if count <= 0:
+                        raise Vst3Error('Proces efektu nepřijal zvuk.')
+                    remaining = remaining[count:]
+            except BlockingIOError:
+                continue
+            except OSError:
+                raise Vst3Error('Spojení s procesem efektu selhalo.') from None
+    return bytes(result)
+
+
+def _stop(process: subprocess.Popen):
+    if process.poll() is None:
+        try: os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError: pass
+        try: process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            try: os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError: pass
+            process.wait(timeout=3)
+    if process.stdin: process.stdin.close()
+    if process.stdout: process.stdout.close()
+
+
+def isolation_negative_control(host, plugin, class_id) -> bool:
+    """Ensure a deliberate leak is refused before the plugin or host runs."""
+    if sys.platform != 'linux':
+        raise Vst3Error('Tento experiment podporuje pouze Linux.')
+    host, plugin = _validate_path(host), _validate_path(plugin, plugin=True)
+    with tempfile.TemporaryDirectory(prefix='newsrs-vst3-guard-') as directory:
+        leak = Path(directory) / 'marker'; leak.write_text('synthetic')
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:
+            sentinel.bind(('127.0.0.1', 0)); sentinel.listen(4)
+            for kwargs in ({'leak': leak}, {'share_network': True}):
+                try:
+                    result = subprocess.run(_command(host, plugin, class_id, test_port=sentinel.getsockname()[1], **kwargs),
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, timeout=10, check=False)
+                except (OSError, subprocess.TimeoutExpired):
+                    return False
+                if result.returncode != 97 or result.stdout != b'NRSV3_GUARD_REJECTED':
+                    return False
+        return True
+
+
+class IsolatedVst3Process:
+    """One explicit stereo effect; partial output must never be published on failure."""
+    def __init__(self, host, plugin, class_id: str, *, startup_timeout: float = 20, block_timeout: float = 5):
+        if sys.platform != 'linux':
+            raise Vst3Error('Tento experiment podporuje pouze Linux.')
+        self.host = _validate_path(host)
+        self.plugin = _validate_path(plugin, plugin=True)
+        self.class_id = class_id
+        if any(not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= 300
+               for value in (startup_timeout, block_timeout)):
+            raise Vst3Error('Neplatný časový limit efektu.')
+        self.block_timeout = block_timeout
+        self.process = None
+        self._lock = threading.RLock()
+        if not isolation_negative_control(self.host, self.plugin, class_id):
+            raise Vst3Error('Kontrola izolace efektu selhala; efekt nebyl spuštěn.')
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:
+                sentinel.bind(('127.0.0.1', 0)); sentinel.listen(1)
+                self.process = subprocess.Popen(_command(self.host, self.plugin, class_id,
+                    test_port=sentinel.getsockname()[1]), stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True, bufsize=0)
+                os.set_blocking(self.process.stdin.fileno(), False)
+                os.set_blocking(self.process.stdout.fileno(), False)
+                if _io(self.process.stdout.fileno(), length=len(_MAGIC), timeout=startup_timeout) != _MAGIC:
+                    raise Vst3Error('Efekt vrátil neplatnou úvodní odpověď.')
+        except OSError:
+            self.close(graceful=False)
+            raise Vst3Error('Proces efektu nelze spustit.') from None
+        except Exception:
+            self.close(graceful=False)
+            raise
+
+    def process_block(self, samples: bytes) -> bytes:
+        with self._lock:
+            return self._process_block(samples)
+
+    def _process_block(self, samples: bytes) -> bytes:
+        if not isinstance(samples, bytes) or not 8 <= len(samples) <= 4096 or len(samples) % 8:
+            raise Vst3Error('Neplatný stereo blok efektu.')
+        if any(not math.isfinite(value[0]) for value in struct.iter_unpack('<f', samples)):
+            raise Vst3Error('Zvukový blok obsahuje neplatné hodnoty.')
+        if self.process is None or self.process.poll() is not None:
+            raise Vst3Error('Proces efektu neběží.')
+        count = len(samples) // 8
+        try:
+            _io(self.process.stdin.fileno(), data=struct.pack('<I', count) + samples, timeout=self.block_timeout)
+            header = _io(self.process.stdout.fileno(), length=4, timeout=self.block_timeout)
+            if struct.unpack('<I', header)[0] != count:
+                raise Vst3Error('Efekt vrátil neplatnou velikost zvukového bloku.')
+            result = _io(self.process.stdout.fileno(), length=len(samples), timeout=self.block_timeout)
+            if any(not math.isfinite(value[0]) for value in struct.iter_unpack('<f', result)):
+                raise Vst3Error('Efekt vrátil neplatné zvukové hodnoty.')
+            return result
+        except Exception:
+            self.close(graceful=False)
+            raise
+
+    def close(self, *, graceful: bool = True):
+        with self._lock:
+            return self._close(graceful=graceful)
+
+    def _close(self, *, graceful: bool = True):
+        if self.process is None:
+            return
+        process, self.process = self.process, None
+        failure = None
+        if graceful and process.poll() is None:
+            try:
+                _io(process.stdin.fileno(), data=struct.pack('<I', 0), timeout=1)
+                process.wait(timeout=3)
+            except (Vst3Error, subprocess.TimeoutExpired) as error:
+                failure = error
+        if graceful and process.poll() != 0:
+            failure = failure or Vst3Error('Proces efektu neskončil úspěšně.')
+        _stop(process)
+        if failure is not None:
+            raise Vst3Error('Proces efektu neskončil úspěšně; výstup nepoužívejte.') from None
+
+    def __enter__(self): return self
+    def __exit__(self, exc_type, _exc, _traceback): self.close(graceful=exc_type is None)
