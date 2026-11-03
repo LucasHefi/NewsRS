@@ -1,4 +1,4 @@
-"""Opt-in, loopback-only, scope-limited API for agent reads and audio.
+"""Opt-in, loopback-only, scope-limited API for agent reads and playlist edits.
 
 Run with ``python -m newsrs.agent_audio_api``. This does not protect or
 replace the ordinary development API, nor is it a remote-access gateway.
@@ -27,14 +27,16 @@ from newsrs.articles import ArticleView, DecisionFilter, list_articles
 from newsrs.lyrics import LyricView, _view as lyric_view
 from newsrs.models import Feed, GenerationJob, LyricDocument
 from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
-from newsrs.playlist import get_playlist, playlist_audio
+from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get_playlist,
+                             playlist_audio, remove_entry, reorder)
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
 app.state.unix_listener = False
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost', '[::1]'])
 TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
-          'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN'}
+          'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
+          'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN'}
 
 
 @app.middleware('http')
@@ -86,6 +88,10 @@ def _authorized(request: Request, scope: str):
 
 def playlist_permission(request: Request):
     _authorized(request, 'playlist')
+
+
+def playlist_write_permission(request: Request):
+    _authorized(request, 'playlist_write')
 
 
 def audio_permission(request: Request):
@@ -177,6 +183,33 @@ def read_job(job_id: str, session: Session = Depends(session_for_request)):
 @app.get('/api/v1/playlist', dependencies=[Depends(playlist_permission)])
 def read_playlist(session: Session = Depends(session_for_request)):
     return get_playlist(session)
+
+
+class PlaylistChangeResult(BaseModel):
+    revision: int
+    changed: bool
+
+
+@app.post('/api/v1/playlist/entries', response_model=PlaylistChangeResult, dependencies=[Depends(playlist_write_permission)])
+def agent_add_entry(data: AddEntry, session: Session = Depends(session_for_request)):
+    _canonical_id(data.artifact_id)
+    result = add_entry(data, session)
+    return PlaylistChangeResult(revision=result['revision'], changed=True)
+
+
+@app.post('/api/v1/playlist/entries/{entry_id}/remove', response_model=PlaylistChangeResult, dependencies=[Depends(playlist_write_permission)])
+def agent_remove_entry(entry_id: str, data: ExpectedRevision, session: Session = Depends(session_for_request)):
+    _canonical_id(entry_id)
+    result = remove_entry(entry_id, data, session)
+    return PlaylistChangeResult(revision=result['revision'], changed=True)
+
+
+@app.put('/api/v1/playlist/order', response_model=PlaylistChangeResult, dependencies=[Depends(playlist_write_permission)])
+def agent_reorder(data: Reorder, session: Session = Depends(session_for_request)):
+    for entry_id in data.entry_ids:
+        _canonical_id(entry_id)
+    result = reorder(data, session)
+    return PlaylistChangeResult(revision=result['revision'], changed=result['revision'] != data.expected_revision)
 
 
 @app.api_route('/api/v1/playlist/entries/{entry_id}/audio', methods=['GET', 'HEAD'], dependencies=[Depends(audio_permission)])
