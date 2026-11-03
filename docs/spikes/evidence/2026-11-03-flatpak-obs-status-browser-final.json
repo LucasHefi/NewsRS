@@ -1,0 +1,98 @@
+{
+  "ok": true,
+  "bundle_sha256": "85bbd86916152eb4c175b5681d81f0c1f8b0ec2fb2d447604a72dd3b65c6b105",
+  "negative_control_pass": true,
+  "client": {
+    "status": 200,
+    "snapshot": {
+      "port": 54799,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "active": false,
+      "reconnecting": false,
+      "duration_ms": 0,
+      "output_bytes": 0,
+      "skipped_frames": 0,
+      "total_frames": 0,
+      "current_scene": "Scene",
+      "scenes": [
+        "Scene"
+      ],
+      "scenes_truncated": false,
+      "width": 640,
+      "height": 480,
+      "fps_numerator": 30,
+      "fps_denominator": 1,
+      "checked_at": "2026-11-03T18:43:54.732041+00:00"
+    },
+    "wrong_status": 502,
+    "wrong_code": "authentication"
+  },
+  "browser": {
+    "ok": true,
+    "real_flatpak_ui": true,
+    "real_isolated_obs": true,
+    "wrong_password_rejected": true,
+    "one_shot_read": true,
+    "repeated_monitoring": true,
+    "monitoring_stopped": true,
+    "password_field_cleared": true,
+    "app_listener_closed": true
+  },
+  "obs": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": false,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: true"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "direct_test": {
+        "client_finished": true
+      },
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "relay_exit_code": 0,
+      "relay_socket_removed": true,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "x_entries": [
+      "X87"
+    ]
+  }
+}

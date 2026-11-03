@@ -254,7 +254,16 @@ def test_flatpak_direct_probe_needs_explicit_opt_in(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_flatpak_direct_probe_aborts_when_negative_control_fails(tmp_path, monkeypatch):
+def test_flatpak_direct_browser_probe_requires_explicit_existing_chromium(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'obs_flatpak_direct_smoke.py'),
+        '--run-isolated-obs', '--browser-ui', '--bundle', str(tmp_path / 'unused.flatpak'), '--bundle-sha256', '0' * 64],
+        cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and 'requires an absolute Chromium executable' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize('browser_ui', [False, True])
+def test_flatpak_direct_probe_aborts_when_negative_control_fails(tmp_path, monkeypatch, browser_ui):
     import hashlib
     script = PROBES / 'obs_flatpak_direct_smoke.py'
     spec = importlib.util.spec_from_file_location('flatpak_direct_probe', script)
@@ -262,8 +271,12 @@ def test_flatpak_direct_probe_aborts_when_negative_control_fails(tmp_path, monke
     spec.loader.exec_module(probe)
     bundle = tmp_path / 'sample.flatpak'
     bundle.write_bytes(b'synthetic only')
-    monkeypatch.setattr(sys, 'argv', [str(script), '--run-isolated-obs', '--bundle', str(bundle),
-                                     '--bundle-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest()])
+    arguments = [str(script), '--run-isolated-obs', '--bundle', str(bundle),
+                 '--bundle-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest()]
+    if browser_ui:
+        chromium = tmp_path / 'chromium'; chromium.write_bytes(b'synthetic')
+        arguments += ['--browser-ui', '--chromium', str(chromium)]
+    monkeypatch.setattr(sys, 'argv', arguments)
     monkeypatch.setattr(probe.subprocess, 'run',
                         lambda *args, **kwargs: SimpleNamespace(stdout='{"negative_control_pass":false}'))
     monkeypatch.setattr(probe.subprocess, 'Popen',

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import socket
@@ -60,14 +61,88 @@ class Handler(socketserver.BaseRequestHandler):
                     peers[source].sendall(data)
 
 
+def browser_check(root, env, port, password, chromium):
+    """Exercise the packaged desktop launcher and real local API in a disposable home."""
+    commands = root / 'bin'; commands.mkdir(mode=0o700)
+    (commands / 'zenity').write_text('''#!/bin/sh
+case "$1" in
+ --question) exit 0;;
+ --info) : > "$TEST_DIR/ready"; while [ ! -e "$TEST_DIR/stop" ]; do /bin/sleep 0.05; done; exit 0;;
+ --error) printf "%s" "$*" > "$TEST_DIR/error"; exit 0;;
+ *) exit 1;;
+esac
+''')
+    (commands / 'xdg-open').write_text('#!/bin/sh\nprintf "%s" "$1" > "$TEST_DIR/url"\n')
+    for path in commands.iterdir(): path.chmod(0o755)
+    app_data = root / 'newsrs-data'
+    command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
+               '--share=network', '--nodevice=all', '--nosocket=x11', '--nosocket=wayland', '--nosocket=pulseaudio',
+               f'--filesystem={root}:rw', f'--env=NEWSRS_DATA_DIR={app_data}', f'--env=TEST_DIR={root}',
+               f'--env=PATH={commands}:/app/bin:/usr/bin:/bin', '--env=PYTHONDONTWRITEBYTECODE=1', APP_ID]
+    process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, text=True, start_new_session=True)
+    url = None; result = None
+    try:
+        deadline = time.monotonic() + 30
+        while not (root / 'ready').exists() or not (root / 'url').exists():
+            if process.poll() is not None:
+                raise RuntimeError('Disposable NewsRS Flatpak exited before readiness.')
+            if time.monotonic() > deadline: raise RuntimeError('Disposable NewsRS Flatpak startup timed out.')
+            time.sleep(.05)
+        url = (root / 'url').read_text()
+        if not re.fullmatch(r'http://127\.0\.0\.1:\d+', url):
+            url = None
+            raise RuntimeError('Unexpected disposable NewsRS address.')
+        browser = subprocess.Popen(['node', str(ROOT / 'tools/probes/obs_flatpak_status_browser.cjs')],
+            env=os.environ.copy(), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium)}) + '\n', timeout=40)
+        except BaseException:
+            if browser.poll() is None:
+                os.killpg(browser.pid, signal.SIGTERM)
+                try: browser.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(browser.pid, signal.SIGKILL); browser.communicate(timeout=5)
+            raise
+        if password in stdout or password in stderr:
+            raise RuntimeError('Test credential leaked into browser output.')
+        if browser.returncode:
+            raise RuntimeError('Disposable browser check failed: ' + stderr[-1200:])
+        result = json.loads(stdout)
+        if result.get('ok') is not True: raise RuntimeError('Disposable browser check returned invalid result.')
+        return result
+    finally:
+        (root / 'stop').touch()
+        try:
+            _, stderr = process.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGTERM)
+            try: _, stderr = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL); _, stderr = process.communicate(timeout=10)
+        if password in stderr: raise RuntimeError('Test credential leaked into Flatpak output.')
+        if process.returncode != 0: raise RuntimeError('Disposable NewsRS Flatpak did not exit cleanly.')
+        if url is not None:
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                if probe.connect_ex(('127.0.0.1', int(url.rsplit(':', 1)[1]))) == 0:
+                    raise RuntimeError('Disposable NewsRS listener remained open.')
+            if result is not None: result['app_listener_closed'] = True
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-isolated-obs',action='store_true')
     parser.add_argument('--bundle',type=Path,required=True)
     parser.add_argument('--bundle-sha256',required=True)
+    parser.add_argument('--browser-ui',action='store_true')
+    parser.add_argument('--chromium',type=Path)
     args=parser.parse_args()
     if not args.run_isolated_obs:
         parser.error('Explicit isolated OBS opt-in is required.')
+    if args.browser_ui and (not args.chromium or not args.chromium.is_absolute() or not args.chromium.is_file()):
+        parser.error('The browser check requires an absolute Chromium executable.')
     bundle=args.bundle.resolve(strict=True)
     if len(args.bundle_sha256)!=64 or hashlib.sha256(bundle.read_bytes()).hexdigest()!=args.bundle_sha256:
         raise ValueError('Unexpected Flatpak bundle hash.')
@@ -135,6 +210,8 @@ def main():
                     ok=(result['status']==200 and snapshot['active'] is False and snapshot['port']==port
                         and snapshot['obs_version']=='33.0.1' and result['wrong_status']==502
                         and result['wrong_code']=='authentication')
+                    browser_result = browser_check(root, env, port, password, args.chromium) if ok and args.browser_ui else None
+                    if args.browser_ui and browser_result is None: raise RuntimeError('Browser check did not run.')
                 finally:
                     relay.shutdown()
                     thread.join(timeout=5)
@@ -147,7 +224,7 @@ def main():
                     or observation['obs_smoke']['obs_exit_code']!=0):
                 raise RuntimeError('OBS isolation or cleanup did not pass.')
             print(json.dumps({'ok':True,'bundle_sha256':args.bundle_sha256,'negative_control_pass':True,
-                              'client':result,'obs':observation},indent=2))
+                              'client':result,'browser':browser_result,'obs':observation},indent=2))
         finally:
             if obs.poll() is None:
                 obs.send_signal(signal.SIGINT)
