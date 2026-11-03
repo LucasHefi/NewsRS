@@ -38,6 +38,15 @@ def test_vst3_internal_processes_refuse_default_jack(tmp_path, monkeypatch):
         assert list(tmp_path.iterdir()) == []
 
 
+def test_vst3_test_server_timeout_rejects_out_of_range_before_start(tmp_path):
+    for value in ('99', '2001'):
+        result = subprocess.run([sys.executable, str(PROBES / 'vst3_dummy_recovery.py'), '--root', str(tmp_path),
+                                 '--jack-timeout-ms', value, '--control-live-host'],
+                                cwd=tmp_path, capture_output=True, text=True, timeout=5)
+        assert result.returncode == 2
+        assert list(tmp_path.iterdir()) == []
+
+
 def test_flatpak_isolation_probe_cannot_take_a_command(tmp_path):
     result = subprocess.run([sys.executable, str(PROBES / 'flatpak_obs_isolation_check.py'), 'obs'],
                             cwd=tmp_path, capture_output=True, text=True, timeout=5)

@@ -1,0 +1,1193 @@
+{
+  "date": "2026-11-03",
+  "environment": "Linux 7.0.0-42-generic; JACK 1.9.22 dummy; Carla 2.5.10; DISTRHO 3 Band EQ VST3; Python 3.14.4; 48000 Hz / 512 frames",
+  "method": "Each run uses a separate named JACK dummy server, synthetic stereo only. Delay sweep used the prior probe with the default timeout. Timeout sweep used --jack-timeout-ms and a 50ms intentional delay. Live-host control disconnected wet paths before measurement, kept the host alive and used a 50ms delay. Later probe adds optional flags but otherwise retains the crash flow. XRUN makes captured sample counts an incomplete measure of real elapsed audio.",
+  "groups": {
+    "varying_delay_default_timeout": [
+      {
+        "run": 1,
+        "delay_ms": 100,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.38,
+          "xruns": 1,
+          "host_exit": -9,
+          "intentional_delay_ms": 100,
+          "stop_wait_ms": 1.14,
+          "actual_delay_ms": 100.08,
+          "connect_calls_ms": [
+            433.97,
+            0.17
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 1
+        }
+      },
+      {
+        "run": 2,
+        "delay_ms": 200,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.42,
+          "xruns": 1,
+          "host_exit": -9,
+          "intentional_delay_ms": 200,
+          "stop_wait_ms": 1.17,
+          "actual_delay_ms": 200.08,
+          "connect_calls_ms": [
+            333.99,
+            0.16
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 1
+        }
+      },
+      {
+        "run": 3,
+        "delay_ms": 0,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 96256,
+          "kill_frame": 47616,
+          "reconnected_frame": 48128,
+          "control_reconnect_ms": 3.26,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 0,
+          "stop_wait_ms": 1.15,
+          "actual_delay_ms": 0.07,
+          "connect_calls_ms": [
+            1.95,
+            0.08
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": null,
+              "zero_run_frames": 0,
+              "zero_run_ms": 0.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 0,
+              "longest_bad_block_run": 0,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": null,
+              "zero_run_frames": 0,
+              "zero_run_ms": 0.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 0,
+              "longest_bad_block_run": 0,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 2
+        }
+      },
+      {
+        "run": 4,
+        "delay_ms": 0,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 96256,
+          "kill_frame": 47616,
+          "reconnected_frame": 48128,
+          "control_reconnect_ms": 3.2,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 0,
+          "stop_wait_ms": 1.17,
+          "actual_delay_ms": 0.07,
+          "connect_calls_ms": [
+            1.89,
+            0.05
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": null,
+              "zero_run_frames": 0,
+              "zero_run_ms": 0.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 0,
+              "longest_bad_block_run": 0,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": null,
+              "zero_run_frames": 0,
+              "zero_run_ms": 0.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 0,
+              "longest_bad_block_run": 0,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 2
+        }
+      },
+      {
+        "run": 5,
+        "delay_ms": 300,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.58,
+          "xruns": 1,
+          "host_exit": -9,
+          "intentional_delay_ms": 300,
+          "stop_wait_ms": 1.16,
+          "actual_delay_ms": 300.08,
+          "connect_calls_ms": [
+            234.16,
+            0.16
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 1
+        }
+      },
+      {
+        "run": 6,
+        "delay_ms": 50,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.81,
+          "xruns": 1,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.17,
+          "actual_delay_ms": 50.09,
+          "connect_calls_ms": [
+            484.34,
+            0.18
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 1
+        }
+      },
+      {
+        "run": 7,
+        "delay_ms": 300,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.84,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 300,
+          "stop_wait_ms": 1.16,
+          "actual_delay_ms": 300.09,
+          "connect_calls_ms": [
+            234.36,
+            0.2
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 2
+        }
+      },
+      {
+        "run": 8,
+        "delay_ms": 200,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 536.02,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 200,
+          "stop_wait_ms": 1.13,
+          "actual_delay_ms": 200.07,
+          "connect_calls_ms": [
+            334.57,
+            0.23
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 2
+        }
+      },
+      {
+        "run": 9,
+        "delay_ms": 100,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.6,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 100,
+          "stop_wait_ms": 2.11,
+          "actual_delay_ms": 100.08,
+          "connect_calls_ms": [
+            433.21,
+            0.17
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 2
+        }
+      },
+      {
+        "run": 10,
+        "delay_ms": 50,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.8,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.15,
+          "actual_delay_ms": 51.18,
+          "connect_calls_ms": [
+            483.25,
+            0.19
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_log_xruns": 2
+        }
+      }
+    ],
+    "varying_timeout_after_crash": [
+      {
+        "run": 1,
+        "requested_timeout_ms": 500,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.88,
+          "xruns": 1,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.17,
+          "actual_delay_ms": 50.08,
+          "connect_calls_ms": [
+            484.4,
+            0.21
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 500,
+          "jack_log_xruns": 1,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 2,
+        "requested_timeout_ms": 1000,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 145408,
+          "kill_frame": 47616,
+          "reconnected_frame": 97792,
+          "control_reconnect_ms": 1037.29,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.15,
+          "actual_delay_ms": 50.08,
+          "connect_calls_ms": [
+            985.79,
+            0.24
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 49664,
+              "zero_run_ms": 1034.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 97,
+              "longest_bad_block_run": 97,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 49664,
+              "zero_run_ms": 1034.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 97,
+              "longest_bad_block_run": 97,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 1000,
+          "jack_log_xruns": 2,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 3,
+        "requested_timeout_ms": 1000,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 145408,
+          "kill_frame": 47616,
+          "reconnected_frame": 97792,
+          "control_reconnect_ms": 1036.92,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.73,
+          "actual_delay_ms": 50.09,
+          "connect_calls_ms": [
+            984.89,
+            0.19
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 49664,
+              "zero_run_ms": 1034.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 97,
+              "longest_bad_block_run": 97,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 49664,
+              "zero_run_ms": 1034.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 97,
+              "longest_bad_block_run": 97,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 1000,
+          "jack_log_xruns": 2,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 4,
+        "requested_timeout_ms": 100,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 102400,
+          "kill_frame": 47616,
+          "reconnected_frame": 54784,
+          "control_reconnect_ms": 141.26,
+          "xruns": 1,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.13,
+          "actual_delay_ms": 50.08,
+          "connect_calls_ms": [
+            89.87,
+            0.16
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 6656,
+              "zero_run_ms": 138.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 6656,
+              "zero_run_ms": 138.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 100,
+          "jack_log_xruns": 1,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 5,
+        "requested_timeout_ms": 500,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 121344,
+          "kill_frame": 47616,
+          "reconnected_frame": 73728,
+          "control_reconnect_ms": 535.38,
+          "xruns": 1,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.16,
+          "actual_delay_ms": 50.08,
+          "connect_calls_ms": [
+            483.97,
+            0.16
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 25600,
+              "zero_run_ms": 533.33,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 50,
+              "longest_bad_block_run": 50,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 500,
+          "jack_log_xruns": 1,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 6,
+        "requested_timeout_ms": 100,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 102400,
+          "kill_frame": 47616,
+          "reconnected_frame": 54784,
+          "control_reconnect_ms": 141.28,
+          "xruns": 2,
+          "host_exit": -9,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 1.25,
+          "actual_delay_ms": 50.07,
+          "connect_calls_ms": [
+            89.59,
+            0.34
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 6656,
+              "zero_run_ms": 138.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            },
+            {
+              "finite": true,
+              "zero_run_start": 48128,
+              "zero_run_frames": 6656,
+              "zero_run_ms": 138.67,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.2
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 100,
+          "jack_log_xruns": 2,
+          "jack_timeout_lines": []
+        }
+      }
+    ],
+    "varying_timeout_host_alive": [
+      {
+        "run": 1,
+        "requested_timeout_ms": 100,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 103424,
+          "kill_frame": null,
+          "event_frame": 52736,
+          "reconnected_frame": 55296,
+          "control_reconnect_ms": 51.91,
+          "xruns": 0,
+          "host_exit": null,
+          "live_host_control": true,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 0.0,
+          "actual_delay_ms": 50.09,
+          "connect_calls_ms": [
+            1.74,
+            0.07
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            },
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 100,
+          "jack_log_xruns": 0,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 2,
+        "requested_timeout_ms": 500,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 103424,
+          "kill_frame": null,
+          "event_frame": 52736,
+          "reconnected_frame": 55296,
+          "control_reconnect_ms": 51.91,
+          "xruns": 0,
+          "host_exit": null,
+          "live_host_control": true,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 0.0,
+          "actual_delay_ms": 50.08,
+          "connect_calls_ms": [
+            1.75,
+            0.05
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            },
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 500,
+          "jack_log_xruns": 0,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 3,
+        "requested_timeout_ms": 500,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 103424,
+          "kill_frame": null,
+          "event_frame": 52736,
+          "reconnected_frame": 55296,
+          "control_reconnect_ms": 52.05,
+          "xruns": 0,
+          "host_exit": null,
+          "live_host_control": true,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 0.0,
+          "actual_delay_ms": 50.09,
+          "connect_calls_ms": [
+            1.88,
+            0.06
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            },
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 500,
+          "jack_log_xruns": 0,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 4,
+        "requested_timeout_ms": 100,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 103424,
+          "kill_frame": null,
+          "event_frame": 52736,
+          "reconnected_frame": 55296,
+          "control_reconnect_ms": 51.95,
+          "xruns": 0,
+          "host_exit": null,
+          "live_host_control": true,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 0.0,
+          "actual_delay_ms": 50.07,
+          "connect_calls_ms": [
+            1.81,
+            0.05
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            },
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 100,
+          "jack_log_xruns": 0,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 5,
+        "requested_timeout_ms": 1000,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 103424,
+          "kill_frame": null,
+          "event_frame": 52736,
+          "reconnected_frame": 55296,
+          "control_reconnect_ms": 51.76,
+          "xruns": 0,
+          "host_exit": null,
+          "live_host_control": true,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 0.0,
+          "actual_delay_ms": 50.08,
+          "connect_calls_ms": [
+            1.61,
+            0.05
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            },
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 1000,
+          "jack_log_xruns": 0,
+          "jack_timeout_lines": []
+        }
+      },
+      {
+        "run": 6,
+        "requested_timeout_ms": 1000,
+        "exit": 0,
+        "result": {
+          "sample_rate_hz": 48000,
+          "period_frames": 512,
+          "captured_frames": 103424,
+          "kill_frame": null,
+          "event_frame": 52736,
+          "reconnected_frame": 55296,
+          "control_reconnect_ms": 51.96,
+          "xruns": 0,
+          "host_exit": null,
+          "live_host_control": true,
+          "intentional_delay_ms": 50,
+          "stop_wait_ms": 0.0,
+          "actual_delay_ms": 50.05,
+          "connect_calls_ms": [
+            1.83,
+            0.05
+          ],
+          "cycle_discontinuities": [],
+          "channels": [
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            },
+            {
+              "finite": true,
+              "zero_run_start": 52224,
+              "zero_run_frames": 3072,
+              "zero_run_ms": 64.0,
+              "wet_matching_lag_frames": 512,
+              "dry_matching_lag_frames": 512,
+              "bad_512_frame_blocks": 13,
+              "longest_bad_block_run": 13,
+              "dry_max_abs_error": 0.0,
+              "wet_rms": 0.174295
+            }
+          ]
+        },
+        "log": {
+          "jack_timeout_ms_requested": 1000,
+          "jack_log_xruns": 0,
+          "jack_timeout_lines": []
+        }
+      }
+    ]
+  }
+}
