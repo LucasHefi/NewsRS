@@ -27,6 +27,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sandbox_audio_bridge import (BridgeServer, Handler, UnixConnection, TOKEN, ETAG,
                                   MAX_AUDIO, checked_socket)
+from parent_death import stop_when_parent_exits
 
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_OUTPUT_BYTES = 32 * 1024 * 1024
@@ -243,17 +244,20 @@ def main():
     parser.add_argument('--ffmpeg', type=Path, default=Path('/usr/bin/ffmpeg'))
     parser.add_argument('--allow-local-clients', required=True, action='store_true')
     parser.add_argument('--trace', action='store_true', help='Zapsat anonymní diagnostiku načítání segmentů.')
+    parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not sys.platform.startswith('linux') or not 0 <= args.port <= 65535 or not args.ffmpeg.is_absolute():
         parser.error('Vyžaduje Linux, absolutní cestu k FFmpeg a platný port.')
     try:
+        if args.parent_pid is not None:
+            stop_when_parent_exits(args.parent_pid)
         audio_token = read_token('Audio token: ')
         playlist_token = read_token('Playlist token: ')
         if audio_token == playlist_token or not args.ffmpeg.is_file() or not os.access(args.ffmpeg, os.X_OK):
             raise ValueError('invalid settings')
         checked_socket(args.socket)
         server = HlsServer(args.port, args.socket, audio_token, playlist_token, args.ffmpeg, args.trace)
-    except (OSError, ValueError, UnicodeError, EOFError, getpass.GetPassWarning):
+    except (OSError, ValueError, RuntimeError, UnicodeError, EOFError, getpass.GetPassWarning):
         print('HLS most nelze bezpečně spustit.', file=sys.stderr)
         return 2
     print(json.dumps({'url': f'http://127.0.0.1:{server.server_port}/hls/index.m3u8', 'scope': 'approved-playlist-hls'}), flush=True)

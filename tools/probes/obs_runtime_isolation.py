@@ -112,7 +112,7 @@ print(json.dumps({'app_import_ok':True,'fastapi':fastapi.__version__,'websockets
 
 
 NEWSRS_EXPERIMENT = r"""
-import asyncio, base64, hashlib, json, math, os, secrets, select, struct, subprocess, sys, time, urllib.request, wave, zlib
+import asyncio, base64, hashlib, json, math, os, secrets, select, socket, struct, subprocess, sys, time, urllib.request, wave, zlib
 from pathlib import Path
 sys.path[:0]=['/work/backend','/work/backend/tests','/work/packages']
 from pytest import MonkeyPatch
@@ -312,7 +312,7 @@ if not decoder_self_test or decoder_self_test['red_pixels']!=2304:raise RuntimeE
 config=json.loads(sys.stdin.readline())
 root=Path('/work/home/newsrs-synthetic');root.mkdir(mode=0o700)
 monkeypatch=MonkeyPatch()
-agent=None;bridge=None;audio_bridge=None;playlist_server=None;product_server=None;playlist_requests=[];playlist_denials=[];tone_job_ids=[];audio_activation=None;product_revoked_status=None;product_segment_url=None
+agent=None;bridge=None;audio_bridge=None;playlist_server=None;product_server=None;playlist_requests=[];playlist_denials=[];tone_job_ids=[];audio_activation=None;product_revoked_status=None;product_segment_url=None;managed_started=False;managed_stopped=None
 visual_token=secrets.token_urlsafe(32);audio_token=secrets.token_urlsafe(32);playlist_token=secrets.token_urlsafe(32)
 def ready_line(process):
  ready,_,_=select.select([process.stdout],[],[],10)
@@ -366,12 +366,18 @@ try:
  bridge.stdin.write(visual_token+'\n');bridge.stdin.flush();bridge.stdin.close()
  bridge_info=json.loads(ready_line(bridge));page_port=int(bridge_info['url'].split(':')[2].split('/')[0])
  if os.environ.get('RUN_NEWSRS_AUDIO')=='1':
-  bridge_script='sandbox_hls_bridge.py' if product_test else 'sandbox_audio_bridge.py'
-  command=['/usr/bin/python3','-I','-S','/work/backend/newsrs/'+bridge_script,'--socket',socket_path,'--allow-local-clients']
-  if product_test:command.append('--trace')
-  audio_bridge=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,close_fds=True)
-  audio_bridge.stdin.write(audio_token+'\n'+(playlist_token+'\n' if product_test else ''));audio_bridge.stdin.flush();audio_bridge.stdin.close()
-  bridge_url=json.loads(ready_line(audio_bridge))['url'];base=bridge_url.partition('/hls/')[0] if product_test else bridge_url
+  if os.environ.get('RUN_NEWSRS_AUDIO_MANAGED')=='1':
+   monkeypatch.setenv('PYTHONPATH','/work/backend:/work/packages')
+   started=client.post('/api/v1/obs/hls-bridge/start',json={'allow_local_clients':True,'ffmpeg_path':'/usr/bin/ffmpeg'})
+   if started.status_code!=200 or started.json().get('status')!='running':raise RuntimeError('managed bridge failed to start')
+   managed_started=True;base=f'http://127.0.0.1:{started.json()["port"]}';bridge_url=base+'/hls/index.m3u8'
+  else:
+   bridge_script='sandbox_hls_bridge.py' if product_test else 'sandbox_audio_bridge.py'
+   command=['/usr/bin/python3','-I','-S','/work/backend/newsrs/'+bridge_script,'--socket',socket_path,'--allow-local-clients']
+   if product_test:command.append('--trace')
+   audio_bridge=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,close_fds=True)
+   audio_bridge.stdin.write(audio_token+'\n'+(playlist_token+'\n' if product_test else ''));audio_bridge.stdin.flush();audio_bridge.stdin.close()
+   bridge_url=json.loads(ready_line(audio_bridge))['url'];base=bridge_url.partition('/hls/')[0] if product_test else bridge_url
   tone_urls=[base+f'/api/v1/playlist/entries/{entry}/audio' for entry,_ in tones]
   checks=[];tone_data=[]
   for tone_url,(_,digest) in zip(tone_urls,tones):
@@ -453,7 +459,7 @@ try:
  audio_ok=audio_url is None or (audio_bridge_matches and (observed.get('audio_recording') or {}).get('audio_ok') is True and (not playlist_server or all(f'/{i}.{extension}' in requested_paths for i in (0,1))))
  if os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1':audio_ok=audio_ok and (product_revoked_status==409 if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' else ['/1.ts',409] in playlist_denials)
  product_trace=[]
- if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1':
+ if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' and audio_bridge is not None:
   os.set_blocking(audio_bridge.stderr.fileno(),False)
   try:trace_text=os.read(audio_bridge.stderr.fileno(),65536).decode('utf-8','replace')
   except BlockingIOError:trace_text=''
@@ -461,14 +467,22 @@ try:
    if line.startswith('NEWSRS_TRACE '):
     event=json.loads(line.removeprefix('NEWSRS_TRACE '))
     product_trace.append({'event':event['event'],'index':event['index'],'offset':round(event['monotonic']-audio_activation,3) if audio_activation is not None else None})
- print(json.dumps({'ok':setup_ok and render_ok and audio_ok,'setup_ok':setup_ok,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
+ if managed_started:
+  stopped=client.post('/api/v1/obs/hls-bridge/stop')
+  managed_stopped=stopped.status_code==200 and stopped.json().get('status')=='stopped'
+  try:
+   with socket.create_connection(('127.0.0.1',int(base.rsplit(':',1)[1])),timeout=2):managed_stopped=False
+  except OSError:pass
+  managed_started=False
+ print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
                    'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],
-                   'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_trace':product_trace,
+                   'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_trace':product_trace,'managed_stopped':managed_stopped,
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
 except Exception as error:
  message=str(error).replace(config['password'],'[redacted]').replace(visual_token,'[redacted]').replace(audio_token,'[redacted]').replace(playlist_token,'[redacted]')
  print(json.dumps({'ok':False,'error_type':type(error).__name__,'error_message':message[:200]},sort_keys=True))
 finally:
+ if managed_started:client.post('/api/v1/obs/hls-bridge/stop')
  if playlist_server:playlist_server.shutdown();playlist_server.server_close()
  if product_server:product_server.shutdown();product_server.server_close()
  for process in (audio_bridge,bridge,agent):
@@ -484,6 +498,8 @@ finally:
 SMOKE = r"""
 import signal, subprocess, secrets, time
 if not all(result.get(k)==value for k,value in EXPECTED.items()): raise SystemExit('Isolation failed; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_AUDIO_MANAGED')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')!='1':
+ raise SystemExit('Managed bridge requires isolated product mode; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')!='1':
  raise SystemExit('Product bridge requires isolated segments; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')!='1':
@@ -581,12 +597,13 @@ def location(ref):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     version = sys.argv[1:] == ['--obs-version']
-    product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'])
+    managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed']
+    product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']) or managed_audio
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'])
     audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke or product_audio
     audio_playlist = sys.argv[1:] == ['--obs-audio-playlist'] or audio_playlist_ts
@@ -647,6 +664,7 @@ def main():
                 if audio_playlist_ts: cmd += ['--setenv','RUN_NEWSRS_AUDIO_HLS_TS','1']
                 if audio_revoke: cmd += ['--setenv','RUN_NEWSRS_AUDIO_REVOKE','1']
                 if product_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PRODUCT','1']
+                if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                                    text=True,timeout=100 if smoke else 15,close_fds=True,check=True)

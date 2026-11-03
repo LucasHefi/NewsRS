@@ -4,7 +4,7 @@ Interní projekt aplikace, která převádí vybrané RSS zprávy do písní, pl
 
 Projekt je ve vývoji. Místní základ obsahuje backend, databázi, český Přehled, správu a načítání RSS/Atom zpráv, jejich výběr, ruční texty, správu verzovaných promptů a experimentální tvorbu textu místním modelem a připojení poskytovatelů OpenAI a Anthropic. Experimentální místní generování YuE2 a poslech návrhů jsou dostupné na úzce ověřené linuxové sestavě; playlist lze ručně sestavit a experimentálně přehrát v prohlížeči. Obrazovka Stream nabízí místní návrhy kvality a experimentální čtení a sledování stavu OBS; skutečné vysílání zatím dostupné není. Kanonické požadavky, roadmapa, rešerše a úkoly jsou v Obsidianu v `Projects/NEWSRS-NewsRS/Project.md`. Technické pokusy a jejich hranice jsou v [evidenci integrací](docs/spikes/2026-11-02-integrace.md).
 
-Pro OBS bez zdroje VLC existuje experimentální [místní HLS most](docs/spikes/2026-11-02-agent-audio-api.md), který je zatím nutné spouštět a propojovat ručně. OBS může zvuk načíst předem; po odvolání schválení proto již načtená skladba může pokračovat v přehrávání.
+Pro OBS bez zdroje VLC lze na Linuxu experimentální [místní HLS most](docs/spikes/2026-11-02-agent-audio-api.md) spustit z nastavení zvukového zdroje scény. Vyžaduje dostupný FFmpeg a síťový prostor dosažitelný z OBS; při ukončení backendu se most zastaví. OBS může zvuk načíst předem, takže po odvolání schválení může již načtená skladba pokračovat v přehrávání.
 
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 

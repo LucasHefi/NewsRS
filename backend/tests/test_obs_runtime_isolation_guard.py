@@ -95,3 +95,11 @@ def test_product_bridge_requires_segment_isolation(monkeypatch):
     monkeypatch.delenv('RUN_NEWSRS_AUDIO_HLS_TS', raising=False)
     with pytest.raises(SystemExit, match='Product bridge requires isolated segments'):
         exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+def test_managed_bridge_requires_product_isolation(monkeypatch):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_AUDIO_MANAGED', '1')
+    monkeypatch.delenv('RUN_NEWSRS_AUDIO_PRODUCT', raising=False)
+    with pytest.raises(SystemExit, match='Managed bridge requires isolated product mode'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
