@@ -232,8 +232,8 @@ function SourcesPanel() {
     setBusy(true); setError(''); setNotice('')
     try {
       const response = await feedRequest(`/api/v1/feeds/${encodeURIComponent(feed.id)}/refresh`, { method: 'POST' })
-      const result: { added: number; updated: number; conflicts: number; unchanged: boolean } = await response.json()
-      setNotice(result.unchanged ? 'Zdroj se od posledního načtení nezměnil.' : `Načteno: ${result.added} nových, ${result.updated} již uložených. Nerozhodnuté duplicity: ${result.conflicts}.`)
+      const result: { added: number; updated: number; changed: number; selections_stale: number; conflicts: number; unchanged: boolean } = await response.json()
+      setNotice(result.unchanged ? 'Zdroj se od posledního načtení nezměnil.' : `Nové položky: ${result.added}. Již uložené položky: ${result.updated}. Změněné zprávy: ${result.changed}. Nově k potvrzení výběru: ${result.selections_stale}. Nerozhodnuté duplicity: ${result.conflicts}.`)
       setArticleVersion(current => current + 1)
       await refresh()
     } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zdroj se nepodařilo načíst.') }
@@ -265,7 +265,7 @@ function SourcesPanel() {
         <form className="feed-form" onSubmit={add}>
           <label htmlFor="feed-title">Název zdroje</label><input id="feed-title" value={title} onChange={event => setTitle(event.target.value)} required maxLength={300} placeholder="Například Zpravodajství" />
           <label htmlFor="feed-url">Adresa zdroje</label><input id="feed-url" type="url" value={url} onChange={event => setUrl(event.target.value)} required maxLength={2048} placeholder="https://example.org/rss" />
-          <p>Po přidání můžete veřejný zdroj ručně načíst. Automatické obnovování připravujeme.</p>
+          <p>Po přidání můžete zdroj ručně načíst nebo u něj nastavit automatické obnovování.</p>
           <button className="primary-button" type="submit" disabled={busy || loading}>Přidat zdroj</button>
         </form>
       </section>

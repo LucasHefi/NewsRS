@@ -24,7 +24,7 @@ def test_refresh_is_transactional_deduplicated_and_preserves_provenance(tmp_path
 
     monkeypatch.setattr("newsrs.refresh.fetch_feed", fetch)
     assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").json() == {
-        "added": 1, "updated": 0, "conflicts": 0, "unchanged": False}
+        "added": 1, "updated": 0, "changed": 0, "selections_stale": 0, "conflicts": 0, "unchanged": False}
     assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").json()["added"] == 0
     assert calls[-1]["etag"] == '"v1"'
     assert client.get("/api/v1/feeds").json()[0]["last_fetched_at"] is not None

@@ -23,19 +23,23 @@ def test_changed_feed_requires_explicit_reconfirmation(tmp_path, monkeypatch):
     feed_id = client.post("/api/v1/feeds", json={"title": "Zdroj", "url": "https://example.org/feed"}).json()["id"]
     xml = b"<rss><channel><item><guid>1</guid><title>Prvni</title></item></channel></rss>"
     monkeypatch.setattr("newsrs.refresh.fetch_feed", lambda url, **kw: FeedResponse(200, xml, None, None, url))
-    assert client.post(f"/api/v1/feeds/{feed_id}/refresh").status_code == 200
+    initial = client.post(f"/api/v1/feeds/{feed_id}/refresh")
+    assert initial.status_code == 200 and initial.json()['changed'] == initial.json()['selections_stale'] == 0
     article_id = client.get("/api/v1/articles").json()[0]["id"]
     assert client.post(f"/api/v1/articles/{article_id}/decision", json={"decision": "selected"}).json()["decision_stale"] is False
     assert len(client.get("/api/v1/articles?decision=selected&current_only=true").json()) == 1
     xml = b"<rss><channel><item><guid>1</guid><title>Zmenena</title></item></channel></rss>"
-    assert client.post(f"/api/v1/feeds/{feed_id}/refresh").status_code == 200
+    changed = client.post(f"/api/v1/feeds/{feed_id}/refresh")
+    assert changed.status_code == 200 and changed.json()['changed'] == changed.json()['selections_stale'] == 1
     item, = client.get("/api/v1/articles").json()
     assert item["title"] == "Zmenena"
     assert item["decision"] == "selected" and item["decision_stale"] is True
     assert client.get("/api/v1/articles?decision=selected&current_only=true").json() == []
     assert client.post(f"/api/v1/articles/{article_id}/decision", json={"decision": "selected"}).json()["decision_stale"] is False
     assert len(client.get("/api/v1/articles?decision=selected&current_only=true").json()) == 1
-    assert client.post(f"/api/v1/feeds/{feed_id}/refresh").status_code == 200
+    unchanged = client.post(f"/api/v1/feeds/{feed_id}/refresh")
+    assert unchanged.status_code == 200 and unchanged.json()['updated'] == 1
+    assert unchanged.json()['changed'] == unchanged.json()['selections_stale'] == 0
     history = client.get(f"/api/v1/articles/{article_id}/history").json()
     assert [item["title"] for item in history["revisions"]] == ["Prvni", "Zmenena"]
     assert [item["revision_id"] for item in history["decisions"]] == [item["id"] for item in history["revisions"]]
@@ -62,6 +66,32 @@ def test_changed_feed_requires_explicit_reconfirmation(tmp_path, monkeypatch):
         assert client.get("/api/v1/articles?decision=selected&current_only=true").json()[0]["id"] == article_id
     finally:
         engine.dispose()
+
+
+def test_refresh_change_counts_are_distinct_and_ignore_new_or_already_stale_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Zdroj', 'url': 'https://example.org/feed'}).json()
+    body = b'<rss><channel><item><guid>one</guid><link>https://example.org/a</link><title>Prvni</title></item></channel></rss>'
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, body, None, None, url))
+    path = f"/api/v1/feeds/{feed['id']}/refresh"
+    result = client.post(path).json()
+    assert result['added'] == 1 and result['changed'] == result['selections_stale'] == 0
+    article = client.get('/api/v1/articles').json()[0]
+    client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'selected'})
+    # Two distinct incoming identifiers can resolve to the same saved article:
+    # the first matches its GUID, the second matches its existing URL.
+    body = b'''<rss><channel>
+      <item><guid>one</guid><title>Treti</title></item>
+      <item><link>https://example.org/a</link><title>Ctvrta</title></item>
+      </channel></rss>'''
+    result = client.post(path).json()
+    assert result['updated'] == 2 and result['changed'] == result['selections_stale'] == 1
+    body = b'<rss><channel><item><guid>one</guid><title>Pata</title></item></channel></rss>'
+    result = client.post(path).json()
+    assert result['changed'] == 1 and result['selections_stale'] == 0
+    assert client.get('/api/v1/articles').json()[0]['decision_stale'] is True
 
 
 def test_migration_marks_unknown_historical_decisions_as_unconfirmed(tmp_path, monkeypatch):

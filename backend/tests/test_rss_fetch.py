@@ -184,6 +184,7 @@ def test_gzip_refresh_saves_article_and_reuses_validator(feed_server, tmp_path, 
         second = client.post(f"/api/v1/feeds/{feed['id']}/refresh")
         assert second.status_code == 200
         assert second.json()["unchanged"] is True
+        assert second.json()['changed'] == second.json()['selections_stale'] == 0
         assert seen[-1] == ("/gzip-article", '"test"', "gzip, identity")
         bad = client.post("/api/v1/feeds", json={"title": "Špatný zdroj", "url": "http://feed.example/gzip-bomb"}).json()
         assert client.post(f"/api/v1/feeds/{bad['id']}/refresh").status_code == 502

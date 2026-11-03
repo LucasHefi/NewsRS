@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from newsrs.feeds import get_feed, session_for_request
 from newsrs.feed_conflicts import record_conflict, time_text
 from newsrs.article_revisions import ensure_current_revision
-from newsrs.models import Article, Feed, utc_now
+from newsrs.models import Article, ArticleDecision, Feed, utc_now
 from newsrs.rss_fetch import FetchError, fetch_feed
 from newsrs.rss_parse import FeedParseError, parse_feed
 
@@ -20,6 +20,8 @@ router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 class RefreshResult(BaseModel):
     added: int
     updated: int
+    changed: int
+    selections_stale: int
     conflicts: int
     unchanged: bool
 
@@ -52,6 +54,9 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     if not feed.enabled or feed.url != url or feed.updated_at != version:
         raise HTTPException(status_code=409, detail="Zdroj se během načítání změnil. Zkuste to znovu.")
     added = updated = conflicts = 0
+    new_ids: set[str] = set()
+    changed_ids: set[str] = set()
+    stale_ids: set[str] = set()
     refreshed_at = utc_now()
     observed_at = time_text(refreshed_at)
     for entry in parsed:
@@ -68,7 +73,7 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             continue
         if matches:
             article = matches[0]
-            ensure_current_revision(session, article)
+            previous = ensure_current_revision(session, article)
             article.external_id = entry.external_id or article.external_id
             article.url = entry.url or article.url
             article.title = entry.title
@@ -83,7 +88,15 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             added += 1
         # Make each result visible to subsequent duplicate checks in this transaction.
         session.flush()
-        ensure_current_revision(session, article)
+        current = ensure_current_revision(session, article)
+        if matches and article.id not in new_ids and current.id != previous.id:
+            changed_ids.add(article.id)
+            decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article.id)
+                                      .order_by(ArticleDecision.sequence.desc()).limit(1))
+            if decision and decision.decision == 'selected' and decision.revision_id == previous.id:
+                stale_ids.add(article.id)
+        if not matches:
+            new_ids.add(article.id)
     # Validators from a redirected host must not be sent to the original host.
     if conflicts:
         # A partial refresh must be fetched again even if the source has not
@@ -106,4 +119,5 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     if feed.enabled and feed.refresh_interval_minutes:
         feed.next_refresh_at = feed.last_fetched_at + timedelta(minutes=feed.refresh_interval_minutes)
     session.commit()
-    return RefreshResult(added=added, updated=updated, conflicts=conflicts, unchanged=response.status == 304)
+    return RefreshResult(added=added, updated=updated, changed=len(changed_ids), selections_stale=len(stale_ids),
+                         conflicts=conflicts, unchanged=response.status == 304)

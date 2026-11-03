@@ -1,0 +1,97 @@
+{
+  "description": "Two consecutive real public RSS refreshes in disposable database; no article text retained.",
+  "sources": {
+    "ct24": "https://ct24.ceskatelevize.cz/rss/hlavni-zpravy",
+    "ct-brno": "https://ct24.ceskatelevize.cz/rss/rubrika/regiony/jihomoravsky-kraj-26",
+    "irozhlas": "https://www.irozhlas.cz/rss/irozhlas"
+  },
+  "sha256": {
+    "backend/newsrs/refresh.py": "5f0d1a7802f62458de0cc452a9f053e2b615b814be6d1137d83302560abc56f9",
+    "backend/newsrs/rss_fetch.py": "9869fc3c27e4b443944a02b318c32c5a2d8d0dbd743a51bdda307983bd4a7e9f",
+    "backend/newsrs/rss_parse.py": "21eff91a74f606095477a9a26658222246a8c07b80780bf19f86791c59f150b7"
+  },
+  "runs": [
+    {
+      "source": "ct24",
+      "first": {
+        "added": 30,
+        "updated": 0,
+        "changed": 0,
+        "selections_stale": 0,
+        "conflicts": 0,
+        "unchanged": false
+      },
+      "second_status": 200,
+      "second": {
+        "added": 0,
+        "updated": 30,
+        "changed": 0,
+        "selections_stale": 0,
+        "conflicts": 0,
+        "unchanged": false
+      },
+      "count_before": 30,
+      "count_after": 30,
+      "summaries": 30,
+      "links": 30,
+      "dates": 30,
+      "unique_ids": 30,
+      "same_ids": true
+    },
+    {
+      "source": "ct-brno",
+      "first": {
+        "added": 30,
+        "updated": 0,
+        "changed": 0,
+        "selections_stale": 0,
+        "conflicts": 0,
+        "unchanged": false
+      },
+      "second_status": 200,
+      "second": {
+        "added": 0,
+        "updated": 30,
+        "changed": 0,
+        "selections_stale": 0,
+        "conflicts": 0,
+        "unchanged": false
+      },
+      "count_before": 30,
+      "count_after": 30,
+      "summaries": 30,
+      "links": 30,
+      "dates": 30,
+      "unique_ids": 30,
+      "same_ids": true
+    },
+    {
+      "source": "irozhlas",
+      "first": {
+        "added": 20,
+        "updated": 0,
+        "changed": 0,
+        "selections_stale": 0,
+        "conflicts": 0,
+        "unchanged": false
+      },
+      "second_status": 200,
+      "second": {
+        "added": 0,
+        "updated": 0,
+        "changed": 0,
+        "selections_stale": 0,
+        "conflicts": 0,
+        "unchanged": true
+      },
+      "count_before": 20,
+      "count_after": 20,
+      "summaries": 20,
+      "links": 20,
+      "dates": 20,
+      "unique_ids": 20,
+      "same_ids": true
+    }
+  ],
+  "report_created_utc": "2026-11-03T05:33:19.099401+00:00"
+}
