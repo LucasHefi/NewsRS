@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-03",
+  "feature": "Opt-in append of newly approved tracks to the local playlist",
+  "database_revision": "0030_playlist_autofill",
+  "validation": {
+    "full_backend_suite": {"passed": 736, "skipped": 8},
+    "additional_targeted_suite": {"passed": 7, "includes": ["transaction rollback after synthetic failure", "reopened client retains rule"]},
+    "playlist_rules_javascript": {"passed": 9},
+    "playback_lease_javascript": {"passed": 10},
+    "browser": "Disposable data: enable rule, approve a synthetic track, see it in playlist and automatic-origin event in activity history.",
+    "migration": "Disposable DEB and Flatpak upgrade 0029 to 0030: decline, then confirm; backup, pre-existing repeat setting, synthetic feed and new default-off rule verified.",
+    "backup_restore": "Current rule and automatic origin survive restore; 0029 restores or upgrades with automatic rule disabled and pre-existing events marked manual.",
+    "package_checks": "Both prototypes started with disposable data and simulated dialogs; source/UI hashes and DEB VST3 scan checked."
+  },
+  "local_only_prototypes": {
+    "deb": {"path": "data/build/newsrs-prototype_0.0.0~prototype20261103.37_amd64.deb", "sha256": "e37390e674ad0bd51abc8e50ee5ceda234c7b19f8dfd8c6cae194e7ace93a8dc"},
+    "flatpak": {"path": "data/build/newsrs-prototype_20261103.35_x86_64.flatpak", "sha256": "bcf2e3fc04a72d7dbeafed493e38c7c7ead8f5b6130f332fa6c8f4373236b07f"}
+  },
+  "limitations": ["The rule does not approve tracks, start playback, or add existing approved tracks retroactively", "At capacity approval succeeds without appending and the user is notified", "Externally loaded M3U and OBS sources are not automatically refreshed", "No Windows, production OBS or real platform stream tested", "Prototype packages; application licensing remains undecided"]
+}

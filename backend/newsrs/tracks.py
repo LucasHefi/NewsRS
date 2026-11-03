@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, TrackDecision
+from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackDecision
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
 _verified_files: OrderedDict[tuple, None] = OrderedDict()
@@ -216,8 +216,29 @@ def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depen
                 raise HTTPException(status_code=409, detail="Zvukový soubor se během kontroly změnil.")
         decision = TrackDecision(artifact_id=artifact.id, sequence=sequence + 1, decision=data.decision)
         session.add(decision)
+        playlist_result = 'not_applicable'
+        if data.decision == 'approved':
+            # Avoid a top-level cycle: the playlist also uses track verification.
+            from newsrs import playlist
+            rules = session.get(PlaylistRules, 'main')
+            if not rules or not rules.auto_add_approved:
+                playlist_result = 'disabled'
+            elif previous and previous.decision == 'approved':
+                playlist_result = 'already_approved'
+            else:
+                state = playlist._state(session)
+                entries = playlist._entries(session)
+                if any(entry.artifact_id == artifact.id for entry in entries):
+                    playlist_result = 'already_present'
+                elif len(entries) >= playlist.MAX_ENTRIES:
+                    playlist_result = 'full'
+                else:
+                    session.add(PlaylistEntry(artifact_id=artifact.id, position=entries[-1].position + 1 if entries else 0))
+                    playlist._record(session, state, 'added', artifact.id, origin='approval')
+                    playlist_result = 'added'
         session.commit()
-        return {"sequence": decision.sequence, "decision": decision.decision, "created_at": decision.created_at}
+        return {"sequence": decision.sequence, "decision": decision.decision, "created_at": decision.created_at,
+                "playlist_result": playlist_result}
     finally:
         if fd is not None:
             os.close(fd)

@@ -14,7 +14,7 @@ const actions: Record<Event['kind'], Record<string, string>> = {
     failed: 'Generování selhalo', cancelled: 'Generování zrušeno', cancel_requested: 'Požádáno o zrušení generování',
     interrupted: 'Generování přerušeno', cancel_unconfirmed: 'Zrušení generování nepotvrzeno', source_changed: 'Zdroj generování se změnil' },
   music_review: { approved: 'Skladba schválena', rejected: 'Skladba zamítnuta', draft: 'Skladba vrácena mezi návrhy' },
-  playlist: { added: 'Skladba přidána do playlistu', removed: 'Skladba odebrána z playlistu', reordered: 'Pořadí playlistu změněno' },
+  playlist: { added: 'Skladba přidána do playlistu', auto_added: 'Schválená skladba automaticky přidána do playlistu', removed: 'Skladba odebrána z playlistu', reordered: 'Pořadí playlistu změněno' },
   playback: { reported: 'Přehrávač nahlásil spuštění skladby' },
 }
 function isPage(value: unknown): value is Page {

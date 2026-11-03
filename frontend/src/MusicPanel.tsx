@@ -220,13 +220,21 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     if (inFlight.current) return
     inFlight.current = true; setBusy(true); setError(''); setNotice('')
     try {
-      await apiRequest(`/api/v1/tracks/${encodeURIComponent(track.id)}/decisions`, {
+      const response = await apiRequest(`/api/v1/tracks/${encodeURIComponent(track.id)}/decisions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, expected_sequence: track.decision_sequence }),
       })
-      setNotice(`Skladba „${track.title}“: ${trackLabels[decision].toLowerCase()}.`)
+      const result: unknown = await response.json()
+      const playlistResult = result && typeof result === 'object' && 'playlist_result' in result ? result.playlist_result : null
+      const extra = playlistResult === 'added' ? ' Skladba byla automaticky přidána do playlistu.'
+        : playlistResult === 'full' ? ' Playlist je plný; skladbu přidejte po uvolnění místa.'
+        : playlistResult === 'already_present' ? ' Skladba už v playlistu je.'
+        : playlistResult === 'already_approved' ? ' Skladba již byla schválena; automatické přidání se neopakovalo.'
+        : playlistResult === 'disabled' || playlistResult === 'not_applicable' ? ''
+        : ' Stav playlistu se nepodařilo ověřit; zkontrolujte jej.'
+      setNotice(`Skladba „${track.title}“: ${trackLabels[decision].toLowerCase()}.` + extra)
       await load(undefined, true)
-    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Rozhodnutí nelze uložit.') }
+    } catch (err) { setError(err instanceof TypeError ? 'Spojení selhalo; před dalším pokusem zkontrolujte stav skladby a playlistu.' : err instanceof Error ? err.message : 'Rozhodnutí nelze uložit.') }
     finally { inFlight.current = false; setBusy(false) }
   }
 

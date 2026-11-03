@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, literal, or_, select, text
+from sqlalchemy import and_, case, literal, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
@@ -47,7 +47,8 @@ def _sources():
          lambda q: q.join(MusicArtifact, TrackDecision.artifact_id == MusicArtifact.id)
                     .join(GenerationJob, MusicArtifact.job_id == GenerationJob.id)
                     .join(LyricRevision, GenerationJob.lyric_revision_id == LyricRevision.id)),
-        ('playlist', PlaylistEvent, PlaylistEvent.artifact_id, PlaylistEvent.action,
+        ('playlist', PlaylistEvent, PlaylistEvent.artifact_id,
+         case((PlaylistEvent.origin == 'approval', 'auto_added'), else_=PlaylistEvent.action),
          PlaylistEvent.revision, None, lambda q: q),
         ('playback', PlaylistPlaybackEvent, PlaylistPlaybackEvent.artifact_id, literal('reported'),
          literal(None), LyricRevision.title,

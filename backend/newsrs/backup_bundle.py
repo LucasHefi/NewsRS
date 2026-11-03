@@ -37,9 +37,10 @@ from newsrs.feed_conflict_assignment_schema import STATEMENTS as FEED_ASSIGNMENT
 from newsrs.feed_conflict_assignment_schema import assignment_guard, creation_guard
 from newsrs.playlist_rules_schema import STATEMENT as PLAYLIST_RULES_SCHEMA
 from newsrs.playback_history_schema import STATEMENTS as PLAYBACK_HISTORY_SCHEMA
+from newsrs.playlist_autofill_schema import STATEMENTS as PLAYLIST_AUTOFILL_SCHEMA
 
-SCHEMA = '0029_playback_history'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history'}
+SCHEMA = '0030_playlist_autofill'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -76,6 +77,13 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 30:
+                setting = db.execute('SELECT auto_add_approved FROM playlist_rules').fetchall()
+                if any(type(value) is not int or value not in (0, 1) for (value,) in setting):
+                    raise BackupError('Automatické pravidlo playlistu není platné.')
+                invalid_origin = db.execute("SELECT 1 FROM playlist_events WHERE origin NOT IN ('manual', 'approval') OR (origin='approval' AND action!='added') LIMIT 1").fetchone()
+                if invalid_origin:
+                    raise BackupError('Původ změny playlistu není platný.')
             if int(expected_schema[:4]) >= 29:
                 for identifier, entry, artifact, created in db.execute(
                         'SELECT id, entry_id, artifact_id, created_at FROM playlist_playback_events'):
@@ -385,6 +393,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         if version < 28:
             db.execute(PLAYLIST_RULES_SCHEMA)
         for statement in PLAYBACK_HISTORY_SCHEMA if version < 29 else ():
+            db.execute(statement)
+        for statement in PLAYLIST_AUTOFILL_SCHEMA if version < 30 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

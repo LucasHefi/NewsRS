@@ -37,12 +37,15 @@ def main():
     parser.add_argument('--old-schema', default='0024_feed_conflict_records')
     parser.add_argument('--new-schema', default='0025_job_retries')
     parser.add_argument('--check-playlist-rules', action='store_true')
+    parser.add_argument('--check-playlist-autofill', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run in disposable directories.')
     if not all(re.fullmatch(r'[0-9]{4}_[a-z0-9_]+', value) for value in (args.old_schema, args.new_schema)):
         parser.error('Invalid schema identifier.')
+    if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
+        parser.error('Autofill check requires the 0029 to 0030 upgrade.')
     old = package(args.old_deb, args.old_sha256)
     new = package(args.new_deb, args.new_sha256)
     bundle = package(args.flatpak, args.flatpak_sha256)
@@ -99,6 +102,8 @@ esac
                 stamp = '2026-11-03T00:00:00.000000Z'
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
+                if args.check_playlist_autofill:
+                    db.execute("INSERT INTO playlist_rules (id,repeat,skip_invalid,revision) VALUES ('main',1,0,1)")
             if kind == 'deb':
                 launch = [str(new_dir / 'usr/bin/newsrs-prototype'), 'desktop']
             else:
@@ -136,12 +141,25 @@ esac
                 if args.check_playlist_rules:
                     http = build_opener(ProxyHandler({}))
                     with http.open(address + '/api/v1/playlist/rules', timeout=5) as response:
-                        assert json.load(response) == {'repeat': False, 'skip_invalid': False, 'revision': 0}
+                        expected = {'repeat': False, 'skip_invalid': False, 'revision': 0}
+                        if int(args.new_schema[:4]) >= 30: expected['auto_add_approved'] = False
+                        assert json.load(response) == expected
                     payload = json.dumps({'repeat': True, 'skip_invalid': False, 'expected_revision': 0}).encode()
                     request = Request(address + '/api/v1/playlist/rules', data=payload, method='PUT',
                                       headers={'Content-Type': 'application/json', 'Origin': address})
                     with http.open(request, timeout=5) as response:
-                        assert json.load(response) == {'repeat': True, 'skip_invalid': False, 'revision': 1}
+                        expected = {'repeat': True, 'skip_invalid': False, 'revision': 1}
+                        if int(args.new_schema[:4]) >= 30: expected['auto_add_approved'] = False
+                        assert json.load(response) == expected
+                if args.check_playlist_autofill:
+                    http = build_opener(ProxyHandler({}))
+                    with http.open(address + '/api/v1/playlist/rules', timeout=5) as response:
+                        assert json.load(response) == {'repeat': True, 'skip_invalid': False, 'auto_add_approved': False, 'revision': 1}
+                    payload = json.dumps({'repeat': True, 'skip_invalid': False, 'auto_add_approved': True, 'expected_revision': 1}).encode()
+                    request = Request(address + '/api/v1/playlist/rules', data=payload, method='PUT',
+                                      headers={'Content-Type': 'application/json', 'Origin': address})
+                    with http.open(request, timeout=5) as response:
+                        assert json.load(response) == {'repeat': True, 'skip_invalid': False, 'auto_add_approved': True, 'revision': 2}
                 archives = list((data / 'backups').glob('*.zip'))
                 assert len(archives) == 1
                 with zipfile.ZipFile(archives[0]) as archive:
@@ -166,7 +184,8 @@ esac
                         process.wait(timeout=10)
             results[kind] = {'decline_preserved_old_version': True, 'confirmed_upgrade': True,
                              'old_backup_available': True, 'backup_listed_and_downloaded': True,
-                             'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules}
+                             'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
+                             'playlist_autofill_checked': args.check_playlist_autofill}
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,
                           'fake_dialogs_and_browser': True, 'system_installation': False}, indent=2))

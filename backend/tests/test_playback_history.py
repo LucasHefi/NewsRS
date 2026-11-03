@@ -83,6 +83,8 @@ def test_history_backup_and_legacy_0028_upgrade(tmp_path, monkeypatch):
     engine.dispose()
     with sqlite3.connect(database) as db:
         db.execute('DROP TABLE playlist_playback_events')
+        db.execute('ALTER TABLE playlist_rules DROP COLUMN auto_add_approved')
+        db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
         db.execute("UPDATE alembic_version SET version_num='0028_playlist_rules'")
     legacy = tmp_path / 'old.zip'; backup_bundle.create_backup(tmp_path, legacy, source_schema='0028_playlist_rules')
     old_restored = tmp_path / 'restored-old'; backup_bundle.restore_backup(legacy, old_restored)

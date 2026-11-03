@@ -7,7 +7,7 @@ import stat
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricR
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
+MAX_ENTRIES = 1000
 
 
 class ExpectedRevision(BaseModel):
@@ -38,7 +39,15 @@ class RulesInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     repeat: bool
     skip_invalid: bool
+    auto_add_approved: bool | None = None
     expected_revision: int = Field(ge=0, le=2_147_483_646)
+
+    @model_validator(mode='before')
+    @classmethod
+    def no_explicit_null(cls, value):
+        if isinstance(value, dict) and 'auto_add_approved' in value and value['auto_add_approved'] is None:
+            raise ValueError('Automatické přidávání musí být zapnuté nebo vypnuté.')
+        return value
 
 
 def _state(session: Session, expected: int | None = None):
@@ -97,12 +106,13 @@ def _view(session: Session, state: PlaylistState, limit: int | None = None, afte
     return result
 
 
-def _record(session: Session, state: PlaylistState, action: Literal["added", "removed", "reordered"], artifact_id: str | None):
+def _record(session: Session, state: PlaylistState, action: Literal["added", "removed", "reordered"], artifact_id: str | None,
+            origin: Literal['manual', 'approval'] = 'manual'):
     session.flush()
     order = [{"entry_id": e.id, "artifact_id": e.artifact_id} for e in _entries(session)]
     state.revision += 1
     session.add(PlaylistEvent(revision=state.revision, action=action, artifact_id=artifact_id,
-                              order_json=json.dumps(order, separators=(",", ":"))))
+                              order_json=json.dumps(order, separators=(",", ":")), origin=origin))
     session.flush()
 
 
@@ -118,6 +128,7 @@ def get_rules(response: Response, session: Session = Depends(session_for_request
     rules = session.get(PlaylistRules, 'main')
     return {'repeat': bool(rules.repeat) if rules else False,
             'skip_invalid': bool(rules.skip_invalid) if rules else False,
+            'auto_add_approved': bool(rules.auto_add_approved) if rules else False,
             'revision': rules.revision if rules else 0}
 
 
@@ -130,14 +141,16 @@ def put_rules(data: RulesInput, response: Response, session: Session = Depends(s
     if revision != data.expected_revision:
         raise HTTPException(409, 'Pravidla se mezitím změnila; načtěte je znovu.',
                             headers={'Cache-Control': 'no-store'})
+    auto_add = data.auto_add_approved if data.auto_add_approved is not None else bool(rules.auto_add_approved) if rules else False
     if rules is None:
-        rules = PlaylistRules(id='main', repeat=data.repeat, skip_invalid=data.skip_invalid, revision=1)
+        rules = PlaylistRules(id='main', repeat=data.repeat, skip_invalid=data.skip_invalid, auto_add_approved=auto_add, revision=1)
         session.add(rules)
     else:
         rules.repeat = data.repeat
         rules.skip_invalid = data.skip_invalid
+        rules.auto_add_approved = auto_add
         rules.revision += 1
-    result = {'repeat': data.repeat, 'skip_invalid': data.skip_invalid, 'revision': revision + 1}
+    result = {'repeat': data.repeat, 'skip_invalid': data.skip_invalid, 'auto_add_approved': auto_add, 'revision': revision + 1}
     session.commit()
     return result
 
@@ -228,7 +241,7 @@ def add_entry(data: AddEntry, session: Session = Depends(session_for_request)):
             or (after.st_dev, after.st_ino) != (path_info.st_dev, path_info.st_ino)):
             raise HTTPException(409, "Zvukový soubor se během kontroly změnil.")
         entries = _entries(session)
-        if len(entries) >= 1000:
+        if len(entries) >= MAX_ENTRIES:
             raise HTTPException(409, "Playlist má maximální počet 1 000 skladeb.")
         if any(entry.artifact_id == artifact.id for entry in entries):
             raise HTTPException(409, "Skladba už v playlistu je.")
