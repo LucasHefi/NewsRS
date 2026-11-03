@@ -367,6 +367,7 @@ def test_tracks_playback_ranges_and_integrity(tmp_path, monkeypatch):
     import wave
     _, _, queue, spec, client, _, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
     job, _ = queue.enqueue("track-test", JobSpec(spec.lyric_revision_id, "yue2", "yue2-3b-q8_0", 10, 42))
+    assert client.get('/api/v1/music/jobs/by-request/track-test').json()['actual_duration_seconds'] is None
     lease = queue.claim()
     directory = tmp_path / "music-artifacts"; directory.mkdir(mode=0o700)
     audio = directory / f"{job.id}.wav"
@@ -380,6 +381,10 @@ def test_tracks_playback_ranges_and_integrity(tmp_path, monkeypatch):
     assert len(tracks) == 1 and tracks[0]["title"] == "Píseň" and tracks[0]["status"] == "draft"
     # The requested ten seconds may differ from the generated WAV length.
     assert tracks[0]["duration_seconds"] == pytest.approx(100 / 48000)
+    job_view = client.get('/api/v1/music/jobs/by-request/track-test').json()
+    assert job_view['duration_seconds'] == 10
+    assert job_view['actual_duration_seconds'] == pytest.approx(100 / 48000)
+    assert client.get('/api/v1/music/jobs').json()[0]['actual_duration_seconds'] == pytest.approx(100 / 48000)
     assert tracks[0]["source_current"] and tracks[0]["lyric_current"]
     client.post(f"/api/v1/articles/{article['id']}/decision", json={"decision": "rejected"})
     client.post(f"/api/v1/lyrics/{lyric['id']}/revisions", json={"expected_revision_id": spec.lyric_revision_id,

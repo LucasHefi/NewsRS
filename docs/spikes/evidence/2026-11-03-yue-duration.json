@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-03",
+  "description": "One synthetic 45 second/64 step DEB worker run without OBS compared with the prior otherwise matching concurrent OBS run.",
+  "engine_source_commit": "ecf74c145505acc5a726331a3e70a802656b7c31",
+  "engine_source_status": "buildcpu.sh modified and build-vulkan/ untracked; the cited source files have no working tree changes.",
+  "source_sha256": {
+    "pipeline.h": "a07e0f91e8a505ef8836bb0a5b954ce2bdef072d1c6011c3ad3790a5986744eb",
+    "generate.h": "42ec9fd9198dad2f3396e55b96351e8a02cd5e72105f66ff02c1acff2d165daa",
+    "deb_yue2_smoke.py": "e6eee3e1de7d935da1abbfc7dcb1cb5be4492258b5891012f26448f9e26d1dec"
+  },
+  "concurrent_music": {
+    "ok": true,
+    "api_started_separate_worker": true,
+    "saw_running": true,
+    "worker_exit": 0,
+    "job_status": "succeeded",
+    "track_status": "draft",
+    "requested_duration_seconds": 45,
+    "requested_steps": 64,
+    "lyric_provenance_matches": true,
+    "api_audio_matches_file": true,
+    "sha256": "ee524781e9741066cb5fcc53f8cd8705bdb517fe8972aa451feb3a9f540898ae",
+    "audio_bytes": 7088428,
+    "elapsed_seconds": 55.23,
+    "frames": 1772096,
+    "sample_rate": 48000,
+    "channels": 2,
+    "sample_width": 2,
+    "package_sha256": "7b4f303509d742f1067fc7cc8bf0220e34f74317515d5d21f323bceb5d1a6200",
+    "model_engine_metadata_unchanged": true
+  },
+  "solo_music": {
+    "ok": true,
+    "api_started_separate_worker": true,
+    "saw_running": true,
+    "worker_exit": 0,
+    "job_status": "succeeded",
+    "track_status": "draft",
+    "requested_duration_seconds": 45,
+    "requested_steps": 64,
+    "lyric_provenance_matches": true,
+    "api_audio_matches_file": true,
+    "sha256": "ee524781e9741066cb5fcc53f8cd8705bdb517fe8972aa451feb3a9f540898ae",
+    "audio_bytes": 7088428,
+    "elapsed_seconds": 54.13,
+    "frames": 1772096,
+    "sample_rate": 48000,
+    "channels": 2,
+    "sample_width": 2,
+    "package_sha256": "7b4f303509d742f1067fc7cc8bf0220e34f74317515d5d21f323bceb5d1a6200",
+    "model_engine_metadata_unchanged": true
+  },
+  "solo_log_selected": [
+    "[AR] Frame budget clamped to 1125 by the requested duration (45.0 s)",
+    "[AR] Semantic song 0: 56 tokens prefilled, 2895 ms",
+    "[AR] Semantic prefill: 3141 ms, CFG=1.01, top_k=100, budget=1125, songs=1, batch=2",
+    "[AR] Semantic song 0: end token at step 923",
+    "[AR] Semantic song 0: 923 tokens"
+  ],
+  "limitations": [
+    "One solo comparison; same specific seed, lyrics, style, model, host and parameters.",
+    "The software source explains the mechanism; local build provenance is not independently established merely by source inspection.",
+    "Synthetic license acknowledgment is a disposable fixture; not operator agreement or rights assessment.",
+    "No output audio retained; no listening or quality assessment."
+  ]
+}

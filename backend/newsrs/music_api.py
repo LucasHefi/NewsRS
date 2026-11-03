@@ -17,7 +17,7 @@ from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.model_catalog import license_acknowledged
-from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicModelPreference
+from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, MusicModelPreference
 from newsrs.music_runtime import managed_engine_state, selected_runtime
 from newsrs.music_watch_status import observe as observe_external_worker
 from newsrs.yue_worker import WorkerError, verified_files
@@ -60,6 +60,7 @@ class MusicJobView(BaseModel):
     status: Literal["queued", "running", "cancel_requested", "interrupted", "failed", "cancelled", "succeeded"]
     model: str
     duration_seconds: int
+    actual_duration_seconds: float | None
     steps: int
     progress: float | None
     failure_code: str | None
@@ -68,9 +69,11 @@ class MusicJobView(BaseModel):
 
 def _view(session: Session, job: GenerationJob) -> MusicJobView:
     lyric = session.get(LyricRevision, job.lyric_revision_id)
+    artifact = session.get(MusicArtifact, job.result_id) if job.status == 'succeeded' and job.result_id else None
+    actual_duration = artifact.frames / artifact.sample_rate if artifact and artifact.job_id == job.id and artifact.sample_rate > 0 else None
     return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title,
         status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps,
-        progress=job.progress, failure_code=job.failure_code, result_id=job.result_id)
+        actual_duration_seconds=actual_duration, progress=job.progress, failure_code=job.failure_code, result_id=job.result_id)
 
 
 def launch_worker() -> None:
