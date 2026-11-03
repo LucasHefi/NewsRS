@@ -1,6 +1,8 @@
 # Místní DEB prototyp — 3. 11. 2026
 
-Nejnovější místní sestava 0.0.0~prototype20261103.8 nabízí [potvrzenou aktualizaci podporované starší databáze se zálohou](2026-11-03-desktop-upgrade.md). V oddělené zkoušce se starou revizí zachovala fiktivní data; systémová instalace, skutečné ovládání dialogů a převod uživatelských dat se netestovaly.
+Novější místní sestava 0.0.0~prototype20261103.9 obsahuje přidání schválené skladby do playlistu z knihovny; kontrolní součet a rozsah zkoušek jsou v [evidenci](evidence/2026-11-03-library-playlist.json). Nejde o systémově instalované vydání.
+
+Předchozí místní sestava 0.0.0~prototype20261103.8 nabízí [potvrzenou aktualizaci podporované starší databáze se zálohou](2026-11-03-desktop-upgrade.md). V oddělené zkoušce se starou revizí zachovala fiktivní data; systémová instalace, skutečné ovládání dialogů a převod uživatelských dat se netestovaly.
 
 Novější sestava 0.0.0~prototype20261103.7 obsahuje výslovné opakování hudebních úloh a databázovou revizi 0025. Před převodem existujících dat je nutné ověřit zálohu a migraci spustit výslovně. Aktuální kontrolní součet balíku a zkouška návaznosti s Flatpakem jsou v [evidenci](evidence/2026-11-03-music-retry.json); systémová instalace zatím neproběhla.
 

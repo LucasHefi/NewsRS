@@ -1,5 +1,7 @@
 # Místní Flatpak prototyp — 3. 11. 2026
 
+Novější místní prototypy data/build/newsrs-prototype_20261103.8_x86_64.flatpak a data/build/newsrs-prototype_0.0.0~prototype20261103.9_amd64.deb obsahují přidání schválené skladby do playlistu přímo z knihovny. Kontrola obsahu a spuštění proběhla v odděleném prostředí s fiktivními daty; skutečná systémová instalace zůstává neověřená. Kontrolní součty a hranice zkoušek jsou v [evidenci](evidence/2026-11-03-library-playlist.json).
+
 Novější lokální zkušební sestavy data/build/newsrs-prototype_20261103.7_x86_64.flatpak a data/build/newsrs-prototype_0.0.0~prototype20261103.8_amd64.deb přidávají nabídku [potvrzené aktualizace databáze se zálohou](2026-11-03-desktop-upgrade.md). Ověření proběhlo se starým balíkem a dočasnými daty, nikoliv se skutečnou instalací nebo uživatelskou databází. Kontrolní součty a omezení jsou v [evidenci](evidence/2026-11-03-desktop-upgrade.json).
 
 Stejná dvojice v jedné oddělené zkoušce prošla také souběhem hudebního hostitelského GPU workeru a syntetického záznamu ve striktně izolovaném OBS. OBS zaznamenávalo vlastní testovací tón, nikoli generovanou skladbu, a používalo softwarové kódování. Podmínky a zbývající omezení jsou v [evidenci integrací](2026-11-02-integrace.md#newsrs-005-flatpak-hostitelský-gpu-worker-a-oddělený-obs-záznam--3-11-2026).
@@ -8,7 +10,7 @@ Prototyp také přes oddělený čtecí socket načetl stav skutečného izolova
 
 Vedle toho prošla jednorázová [zkouška přímého čtecího API](2026-11-02-obs-stav.md#dílčí-ověření-přímého-čtení-z-flatpaku--3-11-2026) proti izolovanému OBS s využitím dočasného místního přenašeče. Nenahrazuje ověření běžné instalace nebo uživatelského OBS.
 
-Nejnovější lokální zkušební sestavy data/build/newsrs-prototype_20261103.6_x86_64.flatpak (11 246 472 B, SHA-256 7fd42b7b80206d8072219a945df5d7a9e21da3f06b465fb8b2edc6d41385d8af) a data/build/newsrs-prototype_0.0.0~prototype20261103.7_amd64.deb (11 543 668 B, SHA-256 21315830b9949598e0819222bde28823ea9d7dbbcf96c28532faf8fa978c5daf) obsahují výslovné opakování přerušené nebo neúspěšné hudební úlohy. Databázová revize 0025 vyžaduje před použitím existujících dat ověřenou zálohu a výslovnou migraci; balíky ji nespouštějí automaticky. Celý zkušební postup pád → obnova → ruční opakování → jediný zapsaný WAV na GPU je popsán v [evidenci](evidence/2026-11-03-music-retry.json). Skutečná instalace a OBS nejsou tímto ověřeny.
+Předchozí lokální zkušební sestavy data/build/newsrs-prototype_20261103.6_x86_64.flatpak (11 246 472 B, SHA-256 7fd42b7b80206d8072219a945df5d7a9e21da3f06b465fb8b2edc6d41385d8af) a data/build/newsrs-prototype_0.0.0~prototype20261103.7_amd64.deb (11 543 668 B, SHA-256 21315830b9949598e0819222bde28823ea9d7dbbcf96c28532faf8fa978c5daf) obsahují výslovné opakování přerušené nebo neúspěšné hudební úlohy. Databázová revize 0025 vyžaduje před použitím existujících dat ověřenou zálohu a výslovnou migraci; balíky ji nespouštějí automaticky. Celý zkušební postup pád → obnova → ruční opakování → jediný zapsaný WAV na GPU je popsán v [evidenci](evidence/2026-11-03-music-retry.json). Skutečná instalace a OBS nejsou tímto ověřeny.
 
 ## Zotavení po pádu a novější balíky
 

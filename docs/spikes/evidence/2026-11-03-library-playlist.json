@@ -1,0 +1,48 @@
+{
+  "date": "2026-11-03",
+  "sha256": {
+    "frontend_source": "364f6c2352c6cbc2aeb16ec4aaad1560301c0fc60ee1cb6e02452d839bc548df",
+    "frontend_asset": "e8f5d2163fb8f88a213c4c1498f874b69384fabf182eda0ebe8ce2c7ce235ffd",
+    "deb": "7f0a742540b10ab502e576243ea5bb0905ed3b1bee9bf044348089e6dc470ba7",
+    "flatpak": "bf8dfce56552a3edab1df6eff3c97907f76a38188f4a5b359192ba5951ec9d7c"
+  },
+  "packages": {
+    "deb": {
+      "path": "data/build/newsrs-prototype_0.0.0~prototype20261103.9_amd64.deb",
+      "bytes": 11546034
+    },
+    "flatpak": {
+      "path": "data/build/newsrs-prototype_20261103.8_x86_64.flatpak",
+      "bytes": 11251768
+    }
+  },
+  "browser_test": {
+    "synthetic_database_and_wav": true,
+    "approved_draft": true,
+    "added_from_library": true,
+    "duplicate_click_detected": true,
+    "playlist_contains_one": true,
+    "real_audio_playback": false
+  },
+  "backend_tests": "10 passed",
+  "frontend_playlist_rules": "6 passed",
+  "frontend_build": "passed",
+  "packaged_deb": {
+    "ui_asset_hash_checked": true,
+    "synthetic_api_started": true,
+    "system_installation": false,
+    "fake_dialogs_and_browser": true
+  },
+  "packaged_flatpak": {
+    "ui_asset_hash_checked": true,
+    "temporary_installation": true,
+    "system_installation": false,
+    "fake_dialogs_and_browser": true
+  },
+  "limitations": [
+    "browser test used development server and synthetic data",
+    "package startup tests used fake browser and dialogs",
+    "no actual OBS, stream, Windows or system installation tested",
+    "first browser test was rejected due to test server origin; origin was corrected for later successful run"
+  ]
+}
