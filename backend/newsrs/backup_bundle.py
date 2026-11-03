@@ -39,9 +39,10 @@ from newsrs.playlist_rules_schema import STATEMENT as PLAYLIST_RULES_SCHEMA
 from newsrs.playback_history_schema import STATEMENTS as PLAYBACK_HISTORY_SCHEMA
 from newsrs.playlist_autofill_schema import STATEMENTS as PLAYLIST_AUTOFILL_SCHEMA
 from newsrs.vst3_derivation_schema import STATEMENT as VST3_DERIVATION_SCHEMA
+from newsrs.vst3_publication_schema import STATEMENT as VST3_PUBLICATION_SCHEMA
 
-SCHEMA = '0031_vst3_derivations'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations'}
+SCHEMA = '0032_vst3_publications'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -181,6 +182,38 @@ def _db_info(path: Path, expected_schema: str | None = None):
                     raise BackupError('Původ VST3 kopie v databázi není platný.')
                 if any(not _uuid(row[0]) for row in db.execute('SELECT request_id FROM vst3_derivations')):
                     raise BackupError('Identifikátor VST3 zpracování není platný.')
+            if int(expected_schema[:4]) >= 32:
+                pending = db.execute('''SELECT p.request_id,p.artifact_id,p.source_artifact_id,p.source_decision_sequence,
+                    p.source_sha256,p.snapshot_signature,p.class_id,p.clipped_samples,p.latency_samples,p.output_sha256,
+                    p.size_bytes,p.frames,src.sha256,sj.engine,sd.decision,d.artifact_id,d.source_artifact_id,
+                    d.source_decision_sequence,d.snapshot_signature,d.class_id,a.sha256,a.size_bytes,a.frames
+                    FROM vst3_publications AS p LEFT JOIN music_artifacts AS src ON src.id=p.source_artifact_id
+                    LEFT JOIN generation_jobs AS sj ON sj.id=src.job_id
+                    LEFT JOIN track_decisions AS sd ON sd.artifact_id=src.id AND sd.sequence=p.source_decision_sequence
+                    LEFT JOIN vst3_derivations AS d ON d.request_id=p.request_id
+                    LEFT JOIN music_artifacts AS a ON a.id=d.artifact_id LIMIT ?''', (MAX_ASSETS + 1,)).fetchall()
+                if len(pending) > MAX_ASSETS:
+                    raise BackupError('Záloha obsahuje příliš mnoho rozpracovaných VST3 kopií.')
+                for item in pending:
+                    (request_id, artifact_id, source_id, sequence, source_hash, signature, class_id, clipped,
+                     latency, output_hash, size, frames, stored_source_hash, source_engine, approval,
+                     committed_id, committed_source, committed_sequence, committed_signature, committed_class,
+                     committed_hash, committed_size, committed_frames) = item
+                    if (not all(_uuid(value) for value in (request_id, artifact_id, source_id)) or artifact_id == source_id
+                            or type(sequence) is not int or sequence < 1 or source_hash != stored_source_hash
+                            or source_engine is None or source_engine == 'vst3' or approval != 'approved'
+                            or not isinstance(signature,str) or not re.fullmatch('[0-9a-f]{64}', signature)
+                            or not isinstance(class_id,str) or not re.fullmatch('[0-9A-F]{32}', class_id)
+                            or not isinstance(output_hash,str) or not re.fullmatch('[0-9a-f]{64}', output_hash)
+                            or type(frames) is not int or not 1 <= frames <= 48_000 * 600
+                            or type(size) is not int or not 1 <= size <= 48_000 * 600 * 4 + 1024 * 1024
+                            or type(clipped) is not int or not 0 <= clipped <= frames * 2
+                            or type(latency) is not int or not 0 <= latency <= 480000):
+                        raise BackupError('Rozpracované VST3 uložení není platné.')
+                    if committed_id is not None and (committed_id,committed_source,committed_sequence,committed_signature,
+                            committed_class,committed_hash,committed_size,committed_frames) != (
+                            artifact_id,source_id,sequence,signature,class_id,output_hash,size,frames):
+                        raise BackupError('Rozpracované VST3 uložení neodpovídá dokončené skladbě.')
             visuals = []
             if expected_schema in VISUAL_SCHEMAS:
                 dangling_scene = db.execute('''SELECT 1 FROM visual_scenes AS s
@@ -425,6 +458,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         if version < 31:
             db.execute(VST3_DERIVATION_SCHEMA)
+        if version < 32:
+            db.execute(VST3_PUBLICATION_SCHEMA)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 

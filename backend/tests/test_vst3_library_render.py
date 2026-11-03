@@ -40,15 +40,23 @@ def test_render_creates_unapproved_copy_and_tracks_source_approval(prepared, tmp
     assert setup.get(f'/api/v1/playlist/entries/{entry_id}/audio').status_code == 409
 
 
-def test_failed_publication_cleans_temp_and_does_not_add_track(prepared, tmp_path, monkeypatch):
+def test_failed_publication_keeps_recoverable_copy_and_does_not_add_track(prepared, tmp_path, monkeypatch):
     local, setup, original, data, temp_root, _, _ = prepared
     from newsrs import vst3_api
+    original_link = vst3_api.os.link
     monkeypatch.setattr(vst3_api.os, 'link', lambda *_a, **_kw: (_ for _ in ()).throw(OSError('simulated failure')))
-    response = local.post('/api/v1/vst3/render',json={**data,'request_id':str(uuid4())})
+    request_id=str(uuid4())
+    response = local.post('/api/v1/vst3/render',json={**data,'request_id':request_id})
     assert response.status_code == 409
     assert [item['id'] for item in setup.get('/api/v1/tracks').json()] == [original]
     assert list(temp_root.iterdir()) == []
-    assert sorted(path.name for path in (tmp_path/'music-artifacts').iterdir()) == [original+'.wav']
+    assert local.get('/api/v1/vst3/render/'+request_id).json()['file_state']=='candidate'
+    monkeypatch.setattr(vst3_api.os,'link',original_link)
+    restored=local.post(f'/api/v1/vst3/recovery/{request_id}/recover',json={'confirmed':True})
+    assert restored.status_code==200 and restored.json()['state']=='saved'
+    assert not list((tmp_path/'music-artifacts').glob('.vst3-*.tmp'))
+    copy=next(item for item in setup.get('/api/v1/tracks').json() if item['id'] != original)
+    assert copy['status']=='draft' and copy['vst3_derivation']['recovered'] is True
 
 
 def test_processing_a_processed_copy_is_refused(prepared):
@@ -87,9 +95,11 @@ def test_revocation_after_processing_before_publication_leaves_no_copy(prepared,
         assert setup.post(f'/api/v1/tracks/{original}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code==201
         return result
     monkeypatch.setattr(vst3_api,'preview',changed)
-    assert local.post('/api/v1/vst3/render',json={**data,'request_id':str(uuid4())}).status_code==409
+    request_id=str(uuid4())
+    assert local.post('/api/v1/vst3/render',json={**data,'request_id':request_id}).status_code==409
     assert list(temp_root.iterdir())==[]
     assert [item['id'] for item in setup.get('/api/v1/tracks').json()]==[original]
+    assert local.get('/api/v1/vst3/render/'+request_id).status_code==404
     assert sorted(path.name for path in (tmp_path/'music-artifacts').iterdir())==[original+'.wav']
 
 
@@ -102,9 +112,12 @@ def test_source_change_at_publication_removes_uncommitted_copy(prepared, tmp_pat
         with (tmp_path/'music-artifacts'/f'{original}.wav').open('ab') as output:
             output.write(b'x')
     monkeypatch.setattr(vst3_api.os, 'link', link_then_change)
-    assert local.post('/api/v1/vst3/render',json={**data,'request_id':str(uuid4())}).status_code==409
+    request_id=str(uuid4())
+    assert local.post('/api/v1/vst3/render',json={**data,'request_id':request_id}).status_code==409
     assert list(temp_root.iterdir())==[]
     assert [item['id'] for item in setup.get('/api/v1/tracks').json()]==[original]
+    assert local.post(f'/api/v1/vst3/recovery/{request_id}/recover',json={'confirmed':True}).status_code==409
+    assert local.post(f'/api/v1/vst3/recovery/{request_id}/discard',json={'confirmed':True}).json()['state']=='discarded'
     assert sorted(path.name for path in (tmp_path/'music-artifacts').iterdir())==[original+'.wav']
 
 
@@ -137,6 +150,7 @@ def test_restore_and_upgrade_from_previous_schema(prepared, tmp_path):
     _, _, original, _, _, _, _ = prepared
     database=tmp_path/'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE vst3_publications')
         db.execute('DROP TABLE vst3_derivations')
         db.execute("UPDATE alembic_version SET version_num='0030_playlist_autofill'")
     archive=tmp_path/'old.zip'; create_backup(tmp_path,archive,source_schema='0030_playlist_autofill')

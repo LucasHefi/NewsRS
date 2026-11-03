@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "synthetic_audio_frames": 144000,
+  "host_sha256": "d27f51fa49b7267c0f84217b5b7a9cb1b24efba2b05de0e570633a5a12d540a8",
+  "plugin_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "effect_class_id": "647370206B31732020202020756E7363",
+  "crash": "SIGKILL after linking",
+  "pending_candidate_visible": true,
+  "recovered_draft": true,
+  "recovered_marker": true,
+  "processed_sha256": "d4ab61237e2307b7acbfc44ca9270df1c688045cee8622e4432a4bde36c3fb54",
+  "source_sha256": "0efe2879aa675aa61b44bf7ef031be10637fb1cb928c137c7d6dcda4bd521a20",
+  "source_unchanged": true,
+  "approved_playlist_audio": true,
+  "source_revocation_blocks_playlist": true,
+  "remaining_recovery_records": 0,
+  "packaged_backend": true,
+  "system_configuration_changed": false
+}

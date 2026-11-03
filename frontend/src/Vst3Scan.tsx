@@ -135,8 +135,11 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
     try {
       const response = await apiRequest(`/api/v1/vst3/render/${encodeURIComponent(lastSaveId)}`, { cache: 'no-store' })
       const value: unknown = await response.json()
-      if (!value || typeof value !== 'object' || !('request_id' in value) || value.request_id !== lastSaveId ||
-          !('artifact_id' in value) || typeof value.artifact_id !== 'string') throw new Error('Stav nelze ověřit.')
+      if (!value || typeof value !== 'object' || !('request_id' in value) || value.request_id !== lastSaveId || !('state' in value)) throw new Error('Stav nelze ověřit.')
+      if (value.state === 'pending') {
+        setSavedMessage('Uložení čeká na kontrolu. Otevřete přerušená VST3 uložení níže.'); return
+      }
+      if (value.state !== 'saved' || !('artifact_id' in value) || typeof value.artifact_id !== 'string') throw new Error('Stav nelze ověřit.')
       setSavedMessage('Kopie byla uložena. Její aktuální stav ověřte v knihovně.'); onSaved()
     } catch { setError('Uložení se zatím nepodařilo potvrdit. Zpracování může ještě probíhat; zkuste stav ověřit později.') }
     finally { setPhase(null) }

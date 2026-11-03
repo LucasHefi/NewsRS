@@ -376,6 +376,23 @@ class Vst3Derivation(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class Vst3Publication(Base):
+    __tablename__ = 'vst3_publications'
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    artifact_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
+    source_artifact_id: Mapped[str] = mapped_column(ForeignKey('music_artifacts.id', ondelete='RESTRICT'), nullable=False)
+    source_decision_sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    snapshot_signature: Mapped[str] = mapped_column(String(64), nullable=False)
+    class_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    clipped_samples: Mapped[int] = mapped_column(Integer, nullable=False)
+    latency_samples: Mapped[int] = mapped_column(Integer, nullable=False)
+    output_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    frames: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
 class TrackDecision(Base):
     __tablename__ = "track_decisions"
     __table_args__ = (

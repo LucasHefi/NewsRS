@@ -1,0 +1,31 @@
+{
+  "old_deb_sha256": "5c33011ccc923e36df64c470519695188098317f6fa2df5d40948d3425a250c9",
+  "new_deb_sha256": "8ece4b998efdfde599b9ca25673531635baaa93a883a869308e3b8bdd443e4b3",
+  "flatpak_sha256": "c03e7120f484a145a0b95eb468b55e417fd293e6f59cf742750df1d83563e187",
+  "results": {
+    "deb": {
+      "decline_preserved_old_version": true,
+      "confirmed_upgrade": true,
+      "old_backup_available": true,
+      "backup_listed_and_downloaded": true,
+      "synthetic_feed_preserved": true,
+      "playlist_rules_checked": false,
+      "vst3_derivations_checked": false,
+      "vst3_publications_checked": true,
+      "playlist_autofill_checked": false
+    },
+    "flatpak": {
+      "decline_preserved_old_version": true,
+      "confirmed_upgrade": true,
+      "old_backup_available": true,
+      "backup_listed_and_downloaded": true,
+      "synthetic_feed_preserved": true,
+      "playlist_rules_checked": false,
+      "vst3_derivations_checked": false,
+      "vst3_publications_checked": true,
+      "playlist_autofill_checked": false
+    }
+  },
+  "fake_dialogs_and_browser": true,
+  "system_installation": false
+}

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackDecision, Vst3Derivation
+from newsrs.models import ArticleRevision, GenerationJob, GenerationJobEvent, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackDecision, Vst3Derivation
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
 _verified_files: OrderedDict[tuple, None] = OrderedDict()
@@ -174,7 +174,9 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
                        "vst3_derivation": ({"source_artifact_id": derivation.source_artifact_id,
                           "source_decision_sequence": derivation.source_decision_sequence,
                           "class_id": derivation.class_id, "snapshot_signature": derivation.snapshot_signature,
-                          "latency_samples": derivation.latency_samples, "clipped_samples": derivation.clipped_samples}
+                          "latency_samples": derivation.latency_samples, "clipped_samples": derivation.clipped_samples,
+                          "recovered": bool(session.scalar(select(GenerationJobEvent.id).where(
+                              GenerationJobEvent.job_id == job.id, GenerationJobEvent.event == 'vst3_recovered').limit(1)))}
                           if derivation else None)})
     return result
 

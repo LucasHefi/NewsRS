@@ -16,6 +16,8 @@ V Nastavení je dostupná [historie práce včetně hlášení přehrávače](do
 
 Pro vývoj existuje také [experimentální izolovaný VST3 hostitel](docs/spikes/2026-11-03-vst3-offline-host.md). Na hostitelském Linuxu lze v části Generování po potvrzení načíst vlastní důvěryhodný efekt a připravit s jeho výchozím nastavením dočasný poslechový náhled aktuálně schválené skladby. Další výslovná volba skladbu znovu zpracuje a uloží výsledek jako nový neschválený návrh s dohledatelným původem; ten lze po kontrole samostatně schválit a použít v playlistu. Výsledek se může od náhledu lišit. Jde o předem upravenou kopii, nikoli o efekt v reálném čase v OBS. Zpracování vyrovnává latenci nahlášenou efektem, ale nepřidává dozvuk za koncem skladby. Hostitele je nutné sestavit zvlášť; starší verzi je třeba sestavit znovu. Ve Flatpaku a na Windows je toto VST3 zpracování zatím nedostupné.
 
+Při přerušení ukládání VST3 kopie lze v Generování zkontrolovat rozpracovaný výsledek a po ověření jej výslovně obnovit jako návrh, případně známý bezpečný zbytek odstranit. Obnovenou skladbu je třeba poslechnout a samostatně schválit. Záloha neobsahuje nedokončený zvuk, takže po její obnově může zůstat pouze záznam o chybějícím souboru.
+
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 
 ## Místní vývoj na Linuxu

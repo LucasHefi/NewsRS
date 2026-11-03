@@ -43,6 +43,8 @@ def main():
     parser.add_argument('--expected-visual-js-sha256')
     parser.add_argument('--expected-vst3-api-sha256')
     parser.add_argument('--expected-vst3-schema-sha256')
+    parser.add_argument('--expected-vst3-publication-sha256')
+    parser.add_argument('--expected-vst3-publication-schema-sha256')
     parser.add_argument('--expected-playlist-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
@@ -83,6 +85,8 @@ def main():
                                ('sandbox_visual_bridge.py', args.expected_visual_bridge_sha256),
                                ('vst3_api.py', args.expected_vst3_api_sha256),
                                ('vst3_derivation_schema.py', args.expected_vst3_schema_sha256),
+                               ('vst3_publication.py', args.expected_vst3_publication_sha256),
+                               ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
                                ('playlist.py', args.expected_playlist_sha256),
                                ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
                                ('obs_scene.py', args.expected_obs_scene_sha256),
@@ -245,6 +249,7 @@ esac
                           'visual_bridge_and_shutdown_checked': args.check_visual_bridge,
                           'visual_sources_hash_checked': all((args.expected_visual_runtime_sha256, args.expected_visual_supervisor_sha256, args.expected_visual_bridge_sha256, args.expected_visual_js_sha256)),
                           'vst3_library_sources_hash_checked': all((args.expected_vst3_api_sha256, args.expected_vst3_schema_sha256, args.expected_playlist_sha256, args.expected_tracks_sha256)),
+                          'vst3_recovery_sources_hash_checked': all((args.expected_vst3_publication_sha256, args.expected_vst3_publication_schema_sha256)),
                           'system_installation': False, 'local_ui_and_api': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),
