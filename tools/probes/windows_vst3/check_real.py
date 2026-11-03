@@ -129,6 +129,9 @@ def main():
     if not candidates:
         raise ValueError('No continuously adjustable automatable parameter')
     baseline, baseline_latency = configured_output(host, plugin, identifier, payload, frames, [])
+    repeat, repeat_latency = configured_output(host, plugin, identifier, payload, frames, [])
+    if repeat != baseline or repeat_latency != baseline_latency:
+        raise ValueError('Repeated default processing is not deterministic')
     selected = None
     for parameter in candidates[:32]:
         value = 1.0 if parameter['current'] < 0.5 else 0.0
@@ -154,7 +157,8 @@ def main():
                       'latency_samples': latency, 'output_rms': rms,
                       'finite_bounded_output': True, 'parameter_count': len(metadata),
                       'configured_baseline_latency_samples': baseline_latency,
-                      'adjusted_parameter': selected, 'unknown_parameter_rejected': True}))
+                      'repeated_default_matches': True, 'adjusted_parameter': selected,
+                      'unknown_parameter_rejected': True}))
 
 
 if __name__ == '__main__':
