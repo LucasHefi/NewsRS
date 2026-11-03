@@ -47,6 +47,15 @@ def test_vst3_test_server_timeout_rejects_out_of_range_before_start(tmp_path):
         assert list(tmp_path.iterdir()) == []
 
 
+def test_vst3_preconnected_and_live_control_cannot_be_combined(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'vst3_dummy_recovery.py'), '--root', str(tmp_path),
+                             '--preconnected-dry', '--control-live-host'],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2
+    assert 'requires the crash experiment' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_flatpak_isolation_probe_cannot_take_a_command(tmp_path):
     result = subprocess.run([sys.executable, str(PROBES / 'flatpak_obs_isolation_check.py'), 'obs'],
                             cwd=tmp_path, capture_output=True, text=True, timeout=5)

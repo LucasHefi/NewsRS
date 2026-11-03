@@ -46,10 +46,13 @@ def measure():
         if not client:raise RuntimeError('cannot connect test JACK')
         if j.jack_get_sample_rate(client)!=48000 or j.jack_get_buffer_size(client)!=512:raise RuntimeError('unexpected JACK configuration')
         typ=b'32 bit float mono audio'
-        ports=[j.jack_port_register(client,n,typ,f,0) for n,f in ((b'out_1',2),(b'out_2',2),(b'in_1',1),(b'in_2',1))]
+        preconnected=os.environ.get('NEWSRS_TEST_PRECONNECTED')=='1'
+        port_specs=[(b'out_1',2),(b'out_2',2),(b'in_1',1),(b'in_2',1)]
+        if preconnected:port_specs.extend([(b'dry_1',1),(b'dry_2',1),(b'mix_out_1',2),(b'mix_out_2',2),(b'mix_in_1',1),(b'mix_in_2',1)])
+        ports=[j.jack_port_register(client,n,typ,f,0) for n,f in port_specs]
         if not all(ports):raise RuntimeError('port registration failed')
         rng=random.Random(31337);samples=array.array('f',[.2 if rng.getrandbits(1) else -.2 for _ in range(262144)])
-        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];cycles=[];state={'frames':0,'xruns':0,'buffer_error':False,'timing_error':False}
+        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];dry_captured=[array.array('f'),array.array('f')];mix_captured=[array.array('f'),array.array('f')];cycles=[];state={'frames':0,'xruns':0,'buffer_error':False,'timing_error':False,'use_dry':False}
         CB=c.CFUNCTYPE(c.c_int,c.c_uint32,c.c_void_p);XC=c.CFUNCTYPE(c.c_int,c.c_void_p)
         @CB
         def callback(n,_):
@@ -57,11 +60,16 @@ def measure():
             jack_frame=c.c_uint32(); cycle_start=c.c_uint64(); cycle_next=c.c_uint64(); period=c.c_float()
             if j.jack_get_cycle_times(client,c.byref(jack_frame),c.byref(cycle_start),c.byref(cycle_next),c.byref(period)):
                 state['timing_error']=True; return 1
-            cycles.append((frame,jack_frame.value,cycle_start.value,cycle_next.value,state['xruns']))
+            cycles.append((frame,jack_frame.value,cycle_start.value,cycle_next.value,state['xruns'],time.monotonic_ns()))
             if frame+n > len(samples):state['buffer_error']=True;return 1
             out=[j.jack_port_get_buffer(p,n) for p in ports]
             c.memmove(out[0],base+frame*4,n*4);c.memmove(out[1],base+frame*4,n*4)
             for k in range(2):captured[k].frombytes(c.string_at(out[k+2],n*4))
+            if preconnected:
+                for k in range(2):
+                    dry_captured[k].frombytes(c.string_at(out[k+4],n*4))
+                    c.memmove(out[k+6],out[k+(4 if state['use_dry'] else 2)],n*4)
+                    mix_captured[k].frombytes(c.string_at(out[k+8],n*4))
             state['frames']+=n
             return 0
         @XC
@@ -70,6 +78,10 @@ def measure():
         wet_routes=[(b'NewsRS_signal:out_1',b'3 Band EQ:input_1'),(b'NewsRS_signal:out_2',b'3 Band EQ:input_2'),(b'3 Band EQ:output_1',b'NewsRS_signal:in_1'),(b'3 Band EQ:output_2',b'NewsRS_signal:in_2')]
         for a,b in wet_routes:
             if j.jack_connect(client,a,b):raise RuntimeError(f'wet routing failed {a} {b}')
+        if preconnected:
+            for a,b in [(b'NewsRS_signal:out_1',b'NewsRS_signal:dry_1'),(b'NewsRS_signal:out_2',b'NewsRS_signal:dry_2'),
+                        (b'NewsRS_signal:mix_out_1',b'NewsRS_signal:mix_in_1'),(b'NewsRS_signal:mix_out_2',b'NewsRS_signal:mix_in_2')]:
+                if j.jack_connect(client,a,b):raise RuntimeError('preconnected dry routing failed')
         time.sleep(1.0)
         live_control=os.environ.get('NEWSRS_TEST_LIVE_CONTROL')=='1'
         if live_control:
@@ -83,25 +95,31 @@ def measure():
         delay_ms=int(os.environ.get('NEWSRS_TEST_BYPASS_DELAY_MS','0'))
         if not 0 <= delay_ms <= 300: raise RuntimeError('bad test delay')
         time.sleep(delay_ms/1000)
-        delay_end=time.monotonic(); connect_ms=[]
-        for a,b in [(b'NewsRS_signal:out_1',b'NewsRS_signal:in_1'),(b'NewsRS_signal:out_2',b'NewsRS_signal:in_2')]:
-            connect_start=time.monotonic()
-            if j.jack_connect(client,a,b):raise RuntimeError('dry routing failed')
-            connect_ms.append(round(1000*(time.monotonic()-connect_start),2))
+        delay_end=time.monotonic(); connect_ms=[]; switch_frame=None
+        if preconnected:
+            # A deliberate control signal, not automatic crash detection.
+            switch_frame=state['frames'];state['use_dry']=True
+        if not preconnected:
+            for a,b in [(b'NewsRS_signal:out_1',b'NewsRS_signal:in_1'),(b'NewsRS_signal:out_2',b'NewsRS_signal:in_2')]:
+                connect_start=time.monotonic()
+                if j.jack_connect(client,a,b):raise RuntimeError('dry routing failed')
+                connect_ms.append(round(1000*(time.monotonic()-connect_start),2))
         control_ms=1000*(time.monotonic()-start);after=state['frames']
         time.sleep(1.0);end=state['frames']
         j.jack_client_close(client);client=None
         if state['buffer_error'] or state['timing_error'] or end<before+24000:raise RuntimeError('incomplete capture')
         # JACK timestamps may advance past skipped cycles after an xrun.
-        relevant=[x for x in cycles if before-4096 <= x[0] <= after+12000]
+        analysis_end=after+(48000 if preconnected else 12000)
+        relevant=[x for x in cycles if before-4096 <= x[0] <= analysis_end]
         gaps=[{'captured_frame':b[0], 'jack_frame_delta':(b[1]-a[1]) & 0xffffffff,
                'cycle_time_gap_us':int(b[2])-int(a[3]),'xruns_seen':b[4]}
               for a,b in zip(relevant,relevant[1:]) if ((b[1]-a[1]) & 0xffffffff)!=512 or b[2]>a[3]+1000]
-        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control else before,'event_frame':before,'reconnected_frame':after,'control_reconnect_ms':round(control_ms,2),'xruns':state['xruns'],'host_exit':child.returncode,'live_host_control':live_control,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'channels':[]}
-        for data in captured:
+        wall_gaps=[round((b[5]-a[5])/1e6,3) for a,b in zip(relevant,relevant[1:])]
+        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control else before,'event_frame':before,'reconnected_frame':None if preconnected else after,'switch_frame':switch_frame,'observation_frame':after,'control_reconnect_ms':None if preconnected else round(control_ms,2),'xruns':state['xruns'],'host_exit':child.returncode,'live_host_control':live_control,'preconnected_dry_observed':preconnected,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'max_callback_interval_ms':max(wall_gaps,default=None),'channels':[]}
+        for data in (mix_captured if preconnected else captured):
             finite=all(math.isfinite(x) for x in data)
             best=(0,0);run=None
-            for i in range(max(0,before-512),min(len(data),after+24000)):
+            for i in range(max(0,before-512),min(len(data),analysis_end)):
                 if abs(data[i])<1e-7:
                     if run is None:run=i
                     if i-run+1>best[1]:best=(run,i-run+1)
@@ -119,7 +137,7 @@ def measure():
             pre_lag=pre_lags[0] if len(pre_lags)==1 else None
             valid_lags=[d for d in {pre_lag,lag} if d is not None]
             bad=[]
-            for block in range(max(4096,before-4096),min(len(data)-512,after+12000),512):
+            for block in range(max(4096,before-4096),min(len(data)-512,analysis_end),512):
                 errors_for_lags=[sum(abs(data[block+k]-samples[block+k-d]) for k in range(512))/512 for d in valid_lags]
                 if not errors_for_lags or min(errors_for_lags)>1e-6: bad.append(block)
             max_bad=0; current=0; last=None
@@ -127,9 +145,22 @@ def measure():
                 current=current+1 if last is not None and block-last==512 else 1
                 max_bad=max(max_bad,current); last=block
             errors=[abs(data[i]-samples[i-lag]) for i in range(index,min(index+4000,len(data)))] if lag is not None else []
-            result['channels'].append({'finite':finite,'zero_run_start':best[0] if best[1] else None,'zero_run_frames':best[1], 'zero_run_ms':round(best[1]/48,2),'wet_matching_lag_frames':pre_lag,'dry_matching_lag_frames':lag,'bad_512_frame_blocks':len(bad),'longest_bad_block_run':max_bad,'dry_max_abs_error':max(errors) if errors else None,'wet_rms':round(math.sqrt(sum(v*v for v in data[max(0,before-16000):before-1000])/15000),6)})
+            channel={'finite':finite,'zero_run_start':best[0] if best[1] else None,'zero_run_frames':best[1], 'zero_run_ms':round(best[1]/48,2),'pre_matching_lag_frames' if preconnected else 'wet_matching_lag_frames':pre_lag,'dry_matching_lag_frames':lag,'bad_512_frame_blocks':len(bad),'longest_bad_block_run':max_bad,'dry_max_abs_error':max(errors) if errors else None,'pre_event_rms' if preconnected else 'wet_rms':round(math.sqrt(sum(v*v for v in data[max(0,before-16000):before-1000])/15000),6)}
+            result['channels'].append(channel)
+        if preconnected:
+            result['dry_reference']=[]
+            for data in dry_captured:
+                index=min(len(data)-1000,after+12000)
+                lags=[d for d in range(0,min(index,4096)) if all(abs(data[index+k]-samples[index+k-d])<1e-6 for k in range(32))]
+                lag=lags[0] if len(lags)==1 else None
+                start=max(4096,before-4096);stop=min(len(data),analysis_end)
+                errors=[abs(data[i]-samples[i-lag]) for i in range(start,stop)] if lag is not None else []
+                result['dry_reference'].append({'matching_lag_frames':lag,'frames_checked':len(errors),'max_abs_error':max(errors) if errors else None,
+                                                'nonfinite_samples':sum(not math.isfinite(x) for x in data[start:stop])})
         print(json.dumps(result),flush=True)
         if any(not x['finite'] or x['dry_matching_lag_frames'] is None or x['dry_max_abs_error']>1e-6 for x in result['channels']):raise RuntimeError('recovery signal differs from original')
+        if preconnected and any(x['matching_lag_frames'] is None or x['nonfinite_samples'] or x['max_abs_error']>1e-6 for x in result['dry_reference']):
+            raise RuntimeError('preconnected branch differs from original')
     finally:
         if client:j.jack_client_close(client)
         if child.poll() is None:
@@ -144,14 +175,16 @@ def main():
     parser.add_argument('--jack-timeout-ms', type=int, default=500, choices=range(100, 2001), metavar='100..2000',
                         help='Timeout for the disposable JACK server; not a production recommendation')
     parser.add_argument('--control-live-host', action='store_true', help='Control only: disconnect wet paths but keep the test VST host running')
+    parser.add_argument('--preconnected-dry', action='store_true', help='Test a manual switch to a preconnected dry branch, not automatic recovery')
     args=parser.parse_args()
+    if args.preconnected_dry and args.control_live_host:parser.error('Preconnected observation requires the crash experiment')
     global ROOT
     ROOT=args.root.resolve(strict=True)
     for relative in ('bin/jackd','lib/x86_64-linux-gnu/jack/jack_dummy.so','lib/carla/libcarla_standalone2.so','share/carla/carla_backend.py','lib/vst3/3BandEQ.vst3'):
         if not (ROOT/relative).exists(): parser.error('Missing required dependency: '+relative)
     with tempfile.TemporaryDirectory(prefix='newsrs-jack-') as tmp:
         env=os.environ.copy(); name='newsrs_'+secrets.token_hex(6)
-        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0',
+        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0','NEWSRS_TEST_PRECONNECTED':'1' if args.preconnected_dry else '0',
                     'JACK_DEFAULT_SERVER':name,'JACK_NO_START_SERVER':'1','JACK_DRIVER_DIR':str(ROOT/'lib/x86_64-linux-gnu/jack'),
                     'LD_LIBRARY_PATH':str(ROOT/'lib/x86_64-linux-gnu'), 'PULSE_SERVER':f'unix:{tmp}/no-pulse','ALSA_CONFIG_PATH':'/dev/null',
                     'XDG_CONFIG_HOME':f'{tmp}/config','XDG_DATA_HOME':f'{tmp}/data','XDG_CACHE_HOME':f'{tmp}/cache',

@@ -1,0 +1,655 @@
+{
+  "date": "2026-11-03",
+  "environment": "Linux 7.0.0-42-generic; JACK 1.9.22 dummy; Carla 2.5.10; DISTRHO 3 Band EQ VST3; Python 3.14.4; 48000 Hz / 512 frames",
+  "method": "Synthetic stereo, disposable JACK dummy; parallel dry connection established before the VST host is killed. A single Python JACK callback selects the wet input until an explicit timed signal switches to dry. Mixer output is looped back into another test input; no automatic crash detection, crossfade, production code, hardware audio or OBS. Delays 0, 50 and 200 ms repeated 3 times in randomized order. XRUNs and Python scheduling preclude a reliable measurement of real hardware audio interruption.",
+  "runs": [
+    {
+      "run": 1,
+      "delay_ms": 200,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 105472,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 57344,
+        "observation_frame": 57344,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 200,
+        "stop_wait_ms": 1.16,
+        "actual_delay_ms": 200.08,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.694,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 9216,
+            "zero_run_ms": 192.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 18,
+            "longest_bad_block_run": 18,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 9216,
+            "zero_run_ms": 192.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 18,
+            "longest_bad_block_run": 18,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 61824,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 61824,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 2,
+      "delay_ms": 50,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 98304,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 50176,
+        "observation_frame": 50176,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 50,
+        "stop_wait_ms": 1.16,
+        "actual_delay_ms": 50.08,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.72,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 2048,
+            "zero_run_ms": 42.67,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 4,
+            "longest_bad_block_run": 4,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 2048,
+            "zero_run_ms": 42.67,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 4,
+            "longest_bad_block_run": 4,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 54144,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 54144,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 3,
+      "delay_ms": 0,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 95744,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 1.16,
+        "actual_delay_ms": 0.06,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.722,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 4,
+      "delay_ms": 50,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 98304,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 50688,
+        "observation_frame": 50688,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 50,
+        "stop_wait_ms": 4.45,
+        "actual_delay_ms": 50.1,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.827,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 2560,
+            "zero_run_ms": 53.33,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 5,
+            "longest_bad_block_run": 5,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 2560,
+            "zero_run_ms": 53.33,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 5,
+            "longest_bad_block_run": 5,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 55168,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 55168,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 5,
+      "delay_ms": 50,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 98304,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 50176,
+        "observation_frame": 50176,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 50,
+        "stop_wait_ms": 1.16,
+        "actual_delay_ms": 50.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.699,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 2048,
+            "zero_run_ms": 42.67,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 4,
+            "longest_bad_block_run": 4,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 2048,
+            "zero_run_ms": 42.67,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 4,
+            "longest_bad_block_run": 4,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 54656,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 54656,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 6,
+      "delay_ms": 0,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 95744,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 1.16,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 11.726,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 7,
+      "delay_ms": 200,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 105472,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 57344,
+        "observation_frame": 57344,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 200,
+        "stop_wait_ms": 1.14,
+        "actual_delay_ms": 200.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.726,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 9216,
+            "zero_run_ms": 192.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 18,
+            "longest_bad_block_run": 18,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 9216,
+            "zero_run_ms": 192.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 18,
+            "longest_bad_block_run": 18,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 61824,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 61824,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 8,
+      "delay_ms": 200,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 105472,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 57344,
+        "observation_frame": 57344,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 200,
+        "stop_wait_ms": 1.14,
+        "actual_delay_ms": 200.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.709,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 9216,
+            "zero_run_ms": 192.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 18,
+            "longest_bad_block_run": 18,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": 48640,
+            "zero_run_frames": 9216,
+            "zero_run_ms": 192.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 18,
+            "longest_bad_block_run": 18,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 61824,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 61824,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    },
+    {
+      "run": 9,
+      "delay_ms": 0,
+      "exit": 0,
+      "result": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": -9,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 1.16,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.713,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "stderr": "Cannot lock down 107341340 byte memory area (Cannot allocate memory)"
+    }
+  ]
+}
