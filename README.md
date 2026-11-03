@@ -22,7 +22,7 @@ Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů 
 
 ## Místní vývoj na Linuxu
 
-Ověřeno na Ubuntu 26.04.1, Pythonu 3.14 a Node.js 22. Jde o vývojové spuštění, nikoli o instalátor nebo ověření Windows. V kořeni projektu vytvořte prostředí a nainstalujte uzamčené závislosti:
+Následující postup byl ověřen na Ubuntu 26.04.1, Pythonu 3.14 a Node.js 22. Jde o vývojové spuštění, nikoli o instalátor. V kořeni projektu vytvořte prostředí a nainstalujte uzamčené závislosti:
 
 ```sh
 python3 -m venv .venv
@@ -52,6 +52,20 @@ U vybrané zprávy s potvrzeným aktuálním zněním lze ve Zprávách nebo na 
 V ručním textu, AI návrhu i náhledu promptu lze podklady také vyhledat mezi všemi aktuálně potvrzenými zprávami a procházet je po stránkách. Každý text může mít jednu hlavní a až devět dalších zpráv. Při obnovení formulář kontroluje zvolená znění; změněný či odebraný podklad je třeba výslovně vybrat znovu. Při souběžných změnách se výsledky mohou mezi stránkami přesunout.
 
 Alternativně lze po `npm --prefix frontend run build` a výslovné přípravě databáze spustit sestavené rozhraní i API jedním příkazem `PYTHONPATH=backend .venv/bin/python -m newsrs.local_ui` a otevřít `http://127.0.0.1:18765/`. Pro obrazový most ve vývojovém stromu je navíc potřeba `npm --prefix frontend run build:visual`. Příkaz databázi sám nevytváří ani nemigruje; před aktualizací existujících dat zkontrolujte zálohu. Jde o [místní vývojové spuštění](docs/spikes/2026-11-03-jednotne-lokalni-spusteni.md), nikoli instalátor nebo bezpečné vzdálené zpřístupnění.
+
+Na jednorázovém virtuálním Windows Serveru 2025 x64 prošlo sestavení zdrojové verze, explicitní vytvoření databáze, spuštění místního rozhraní v prohlížeči a přidání i načtení jednoho veřejného RSS zdroje. Pro obdobné vývojové spuštění z kořene projektu v PowerShellu s Pythonem 3.14 x64 a Node.js lze použít:
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: --require-hashes -r backend/requirements-windows-extra.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+$env:PYTHONPATH = "$PWD\backend"
+.\.venv\Scripts\python.exe -m newsrs.migrate
+.\.venv\Scripts\python.exe -m newsrs.local_ui
+```
+
+Otevřete `http://127.0.0.1:18765/`. Příkaz migrace mění databázi; před aktualizací existujících dat ověřte zálohu. Tento omezený test není instalátorem ani ověřením Windows 11, celého řetězce nebo běžného ukončení. Windows vývojový spouštěč zatím nepoužívá linuxový zámek společné datové složky, proto nad stejnými daty nespouštějte více instancí. [Výsledek a omezení](docs/spikes/2026-11-03-jednotne-lokalni-spusteni.md).
 
 Pro Ubuntu 26.04 amd64 existuje také [místní DEB prototyp](docs/spikes/2026-11-03-deb-prototype.md), s položkou pro spuštění v nabídce aplikací a výslovným vytvořením databáze při prvním použití. Byl zkoušen rozbalením a v dočasném odděleném kořeni; skutečná instalace, uživatelské ověření nabídky a prohlížeče ani ostatní cílové systémy zatím ověřeny nejsou. Nejde o vydání aplikace.
 
