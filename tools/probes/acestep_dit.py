@@ -65,9 +65,17 @@ for index, duration in enumerate((10.0, 45.0, 45.0, 45.0)):
     run_dir = out / ("warmup" if index == 0 else f"run-{index}")
     run_dir.mkdir(exist_ok=True)
     begin = time.perf_counter()
+    # This marker describes only the test process. A monitor must also check
+    # process liveness and the completed run interval before claiming overlap.
+    state = out / 'state.json'
+    pending = out / 'state.json.tmp'
+    pending.write_text(json.dumps({'run': index, 'phase': 'generating', 'start_monotonic': begin}), encoding='utf-8')
+    pending.replace(state)
     result = generate_music(handler, None, params, config, save_dir=str(run_dir))
-    elapsed = time.perf_counter() - begin
+    end = time.perf_counter()
+    elapsed = end - begin
     entry = {"run": index, "duration_requested": duration, "seconds": round(elapsed, 3),
+             "start_monotonic": begin, "end_monotonic": end,
              "success": result.success, "error": result.error,
              "files": [audio.get("path") for audio in result.audios],
              "peak_torch_allocated_mib": round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1),
@@ -75,6 +83,8 @@ for index, duration in enumerate((10.0, 45.0, 45.0, 45.0)):
              "process_peak_rss_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)}
     record["runs"].append(entry)
     save()
+    pending.write_text(json.dumps({'run': index, 'phase': 'completed', 'end_monotonic': end}), encoding='utf-8')
+    pending.replace(state)
     print("RESULT", json.dumps(entry, ensure_ascii=False), flush=True)
     if not result.success or not result.audios or any(not audio.get("path") or not Path(audio["path"]).is_file() for audio in result.audios):
         raise SystemExit(2)

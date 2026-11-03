@@ -1,0 +1,566 @@
+{
+  "date": "2026-11-03",
+  "environment": "Ubuntu 26.04.1 x86_64; RTX 3070 8192 MiB; NVIDIA driver 595.99.02; OBS Flatpak files 33.0.1; freedesktop 26.08",
+  "model_runtime_commit": "ca1e85fe9430179831e6bc6be790c332190a3866",
+  "model_revision": "19671f406d603126926c1b7e2adc169acbcade22",
+  "python": "3.11.15",
+  "pytorch": "2.10.0+cu128",
+  "mode": "DiT-only; int8_weight_only; BF16; offload; 8 steps; seed 42",
+  "user_listening": {
+    "file": "data/spikes/2026-11-02-acestep/output/run-1/5d8a5302-c26c-4488-2110-1f72cf058a2b.wav",
+    "result": "Srozumitelný",
+    "scope": "One specific sample, not a general quality assessment"
+  },
+  "monitor_dependency": {
+    "package": "python3-pynvml",
+    "version": "12.550.89-3",
+    "sha256": "9409f0a82384dddedf7ced3215e40449a58841fce6baaa8679308e0b16157ace"
+  },
+  "trials": [
+    {
+      "ok": true,
+      "free_gpu_bytes_before": 6807879680,
+      "output_directory": "data/spikes/2026-11-02-acestep/obs-nvenc-20261103-run1",
+      "synthetic_audio": [
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "run": 1,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.345,
+          "torch_peak_allocated_mib": 3336.6,
+          "process_peak_rss_mib": 9741.5
+        },
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "run": 2,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.185,
+          "torch_peak_allocated_mib": 3336.5,
+          "process_peak_rss_mib": 9741.5
+        },
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "run": 3,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.136,
+          "torch_peak_allocated_mib": 3338.3,
+          "process_peak_rss_mib": 9741.5
+        }
+      ],
+      "initialization_seconds": 60.266,
+      "owned_nvenc_and_ace_memory_samples_during_inference": 16,
+      "sample_interval_seconds": 0.2,
+      "ace_gpu_bytes_max_sampled": 3833593856,
+      "nvenc_codecs": [
+        0
+      ],
+      "recording_observed_seconds": 4.004,
+      "obs": {
+        "negative_control_pass": true,
+        "isolation_pass": true,
+        "gpu_devices": [
+          "nvidia0",
+          "nvidiactl",
+          "nvidia-uvm"
+        ],
+        "test": {
+          "cuda_gl_interop_failed": true,
+          "encoder_log": [
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+            "error: Failed to rename basic scene collection file:",
+            "filesystem error: cannot rename: No such file or directory [/work/home/.config/obs-studio/basic/scenes.json] [/work/home/.config/obs-studio/basic/scenes/Untitled.json]",
+            "warning: Failed to initialize module 'aja.so'",
+            "warning: Failed to initialize module 'aja-output-ui.so'",
+            "error: window manager does not support Extended Window Manager Hints (EWMH).",
+            "warning: [portals] Error retrieving D-Bus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "(process:3): GLib-GIO-CRITICAL **: 22:49:56.711: g_dbus_proxy_new_sync: assertion 'G_IS_DBUS_CONNECTION (connection)' failed",
+            "info: [obs-nvenc] NVENC version: 13.0 (compiled) / 13.0 (driver), CUDA driver version: 13.20, AV1 supported: false",
+            "info:     obs-nvenc.so",
+            "warning: [rtmp-services plugin] Remote update of URL \"https://obsproject.com/obs2_update/rtmp-services/v5/package.json\" failed: Could not resolve host: obsproject.com",
+            "info: Available Encoders:",
+            "info:   Video Encoders:",
+            "info: \t- obs_nvenc_h264_tex (NVIDIA NVENC H.264)",
+            "info: \t- obs_nvenc_hevc_tex (NVIDIA NVENC HEVC)",
+            "info:   Audio Encoders:",
+            "warning: run: Failed to fetch whatsnew file: Could not resolve host: obsproject.com",
+            "error: [obs-nvenc: 'simple_video_recording'] Failed to get a CUDA device for the current OpenGL context: CUDA_ERROR_OPERATING_SYSTEM: OS call failed or operation not supported on this OS",
+            "info: [obs-nvenc: 'simple_video_recording'] settings:",
+            "info: libfdk_aac encoder created",
+            "info: ==== Recording Start ===============================================",
+            "info: [ffmpeg muxer: 'simple_file_output'] Writing file '/work/home/synthetic-recordings/2026-11-03 22-49-57.mkv'...",
+            "info: [ffmpeg muxer: 'simple_file_output'] Output of file '/work/home/synthetic-recordings/2026-11-03 22-49-57.mkv' stopped",
+            "info: ==== Recording Stop ================================================",
+            "info: libfdk_aac encoder destroyed",
+            "error: No crash sentinel location set for crash handler",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_is_safe_mode_enabled with no callbacks!",
+            "info:      ┣obs_init_module(obs-nvenc.so): 248.323 ms",
+            "info:      ┃ ┗nvenc_check: 248.314 ms",
+            "info:      ┣encode(simple_aac_recording0): min=0.035 ms, median=0.061 ms, max=0.111 ms, 99th percentile=0.107 ms",
+            "info:      ┣encode(simple_video_recording): min=0.594 ms, median=0.983 ms, max=4.315 ms, 99th percentile=3.997 ms"
+          ],
+          "guard_rejected": false,
+          "launched": true,
+          "nvenc_session_initialized": true,
+          "obs_exit_code": 0,
+          "ok": true,
+          "recording": {
+            "active_initial_monotonic": 312067.257312103,
+            "active_later_monotonic": 312071.261757363,
+            "obs_version": "33.0.1",
+            "recording_active": true,
+            "recording_bytes": 122714,
+            "recording_stopped": true,
+            "stream_active": false,
+            "video": {
+              "codec_name": "h264",
+              "height": 360,
+              "nb_read_frames": "139",
+              "width": 640
+            },
+            "video_settings": {
+              "baseHeight": 360,
+              "baseWidth": 640,
+              "fpsDenominator": 1,
+              "fpsNumerator": 30,
+              "outputHeight": 360,
+              "outputWidth": 640
+            }
+          }
+        },
+        "guest_exit_code": 0
+      },
+      "other_process_details_retained": false,
+      "system_configuration_changed": false
+    },
+    {
+      "ok": true,
+      "free_gpu_bytes_before": 6847332352,
+      "output_directory": "data/spikes/2026-11-02-acestep/obs-nvenc-20261103-run2",
+      "synthetic_audio": [
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "sample_width": 2,
+          "run": 1,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.515,
+          "torch_peak_allocated_mib": 3336.6,
+          "process_peak_rss_mib": 9679.3
+        },
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "sample_width": 2,
+          "run": 2,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.049,
+          "torch_peak_allocated_mib": 3336.5,
+          "process_peak_rss_mib": 9679.3
+        },
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "sample_width": 2,
+          "run": 3,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.006,
+          "torch_peak_allocated_mib": 3336.8,
+          "process_peak_rss_mib": 9679.3
+        }
+      ],
+      "initialization_seconds": 7.08,
+      "owned_nvenc_and_ace_memory_samples_during_inference": 16,
+      "sample_interval_seconds": 0.2,
+      "ace_gpu_bytes_max_sampled": 3833593856,
+      "nvenc_codecs": [
+        0
+      ],
+      "recording_observed_seconds": 4.004,
+      "obs": {
+        "negative_control_pass": true,
+        "isolation_pass": true,
+        "gpu_devices": [
+          "nvidia0",
+          "nvidiactl",
+          "nvidia-uvm"
+        ],
+        "test": {
+          "cuda_gl_interop_failed": true,
+          "encoder_log": [
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+            "error: Failed to rename basic scene collection file:",
+            "filesystem error: cannot rename: No such file or directory [/work/home/.config/obs-studio/basic/scenes.json] [/work/home/.config/obs-studio/basic/scenes/Untitled.json]",
+            "warning: Failed to initialize module 'aja.so'",
+            "warning: Failed to initialize module 'aja-output-ui.so'",
+            "error: window manager does not support Extended Window Manager Hints (EWMH).",
+            "warning: [portals] Error retrieving D-Bus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "(process:3): GLib-GIO-CRITICAL **: 22:52:38.410: g_dbus_proxy_new_sync: assertion 'G_IS_DBUS_CONNECTION (connection)' failed",
+            "info: [obs-nvenc] NVENC version: 13.0 (compiled) / 13.0 (driver), CUDA driver version: 13.20, AV1 supported: false",
+            "info:     obs-nvenc.so",
+            "warning: [rtmp-services plugin] Remote update of URL \"https://obsproject.com/obs2_update/rtmp-services/v5/package.json\" failed: Could not resolve host: obsproject.com",
+            "info: Available Encoders:",
+            "info:   Video Encoders:",
+            "info: \t- obs_nvenc_h264_tex (NVIDIA NVENC H.264)",
+            "info: \t- obs_nvenc_hevc_tex (NVIDIA NVENC HEVC)",
+            "info:   Audio Encoders:",
+            "warning: run: Failed to fetch whatsnew file: Could not resolve host: obsproject.com",
+            "error: [obs-nvenc: 'simple_video_recording'] Failed to get a CUDA device for the current OpenGL context: CUDA_ERROR_OPERATING_SYSTEM: OS call failed or operation not supported on this OS",
+            "info: [obs-nvenc: 'simple_video_recording'] settings:",
+            "info: libfdk_aac encoder created",
+            "info: ==== Recording Start ===============================================",
+            "info: [ffmpeg muxer: 'simple_file_output'] Writing file '/work/home/synthetic-recordings/2026-11-03 22-52-38.mkv'...",
+            "info: [ffmpeg muxer: 'simple_file_output'] Output of file '/work/home/synthetic-recordings/2026-11-03 22-52-38.mkv' stopped",
+            "info: ==== Recording Stop ================================================",
+            "info: libfdk_aac encoder destroyed",
+            "error: No crash sentinel location set for crash handler",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_is_safe_mode_enabled with no callbacks!",
+            "info:      ┣obs_init_module(obs-nvenc.so): 255.202 ms",
+            "info:      ┃ ┗nvenc_check: 255.192 ms",
+            "info:      ┣encode(simple_aac_recording0): min=0.04 ms, median=0.047 ms, max=0.123 ms, 99th percentile=0.098 ms",
+            "info:      ┣encode(simple_video_recording): min=0.698 ms, median=1.004 ms, max=5.471 ms, 99th percentile=3.903 ms"
+          ],
+          "guard_rejected": false,
+          "launched": true,
+          "nvenc_session_initialized": true,
+          "obs_exit_code": 0,
+          "ok": true,
+          "recording": {
+            "active_initial_monotonic": 312228.92750922,
+            "active_later_monotonic": 312232.93145133,
+            "obs_version": "33.0.1",
+            "recording_active": true,
+            "recording_bytes": 121576,
+            "recording_stopped": true,
+            "stream_active": false,
+            "video": {
+              "codec_name": "h264",
+              "height": 360,
+              "nb_read_frames": "138",
+              "width": 640
+            },
+            "video_settings": {
+              "baseHeight": 360,
+              "baseWidth": 640,
+              "fpsDenominator": 1,
+              "fpsNumerator": 30,
+              "outputHeight": 360,
+              "outputWidth": 640
+            }
+          }
+        },
+        "guest_exit_code": 0
+      },
+      "ace_pid_verified_by_probe_argument": true,
+      "child_pid_start_times_checked": true,
+      "other_process_details_retained": false,
+      "system_configuration_changed": false
+    },
+    {
+      "ok": true,
+      "free_gpu_bytes_before": 6855065600,
+      "output_directory": "data/spikes/2026-11-02-acestep/obs-nvenc-20261103-run3",
+      "synthetic_audio": [
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "sample_width": 2,
+          "run": 1,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.377,
+          "torch_peak_allocated_mib": 3336.6,
+          "process_peak_rss_mib": 9747.1
+        },
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "sample_width": 2,
+          "run": 2,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.085,
+          "torch_peak_allocated_mib": 3336.5,
+          "process_peak_rss_mib": 9747.1
+        },
+        {
+          "frames": 2160000,
+          "sample_rate": 48000,
+          "channels": 2,
+          "sample_width": 2,
+          "run": 3,
+          "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+          "inference_seconds": 9.199,
+          "torch_peak_allocated_mib": 3336.8,
+          "process_peak_rss_mib": 9747.1
+        }
+      ],
+      "initialization_seconds": 5.182,
+      "owned_nvenc_and_ace_memory_samples_during_inference": 16,
+      "sample_interval_seconds": 0.2,
+      "ace_gpu_bytes_max_sampled": 3833593856,
+      "overlap_observations": [
+        {
+          "time": 312344.270297312,
+          "run": 1,
+          "ace_gpu_bytes": 1644167168,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312344.525434628,
+          "run": 1,
+          "ace_gpu_bytes": 767557632,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312344.781631523,
+          "run": 1,
+          "ace_gpu_bytes": 2076180480,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312345.039662132,
+          "run": 1,
+          "ace_gpu_bytes": 3563061248,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312345.295827667,
+          "run": 1,
+          "ace_gpu_bytes": 3758096384,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312345.551508293,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312345.806226601,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312346.058975523,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312346.313568629,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312346.566983644,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312346.821467908,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312347.081787218,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312347.338164497,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312347.594303022,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312347.851985574,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        },
+        {
+          "time": 312348.107933095,
+          "run": 1,
+          "ace_gpu_bytes": 3833593856,
+          "codecs": [
+            0
+          ]
+        }
+      ],
+      "measured_run_intervals": [
+        {
+          "run": 0,
+          "start_monotonic": 312332.358044156,
+          "end_monotonic": 312341.392744075
+        },
+        {
+          "run": 1,
+          "start_monotonic": 312341.393446948,
+          "end_monotonic": 312350.770045713
+        },
+        {
+          "run": 2,
+          "start_monotonic": 312350.770903969,
+          "end_monotonic": 312359.855960201
+        },
+        {
+          "run": 3,
+          "start_monotonic": 312359.85698138,
+          "end_monotonic": 312369.056377968
+        }
+      ],
+      "nvenc_codecs": [
+        0
+      ],
+      "recording_observed_seconds": 4.004,
+      "obs": {
+        "negative_control_pass": true,
+        "isolation_pass": true,
+        "gpu_devices": [
+          "nvidia0",
+          "nvidiactl",
+          "nvidia-uvm"
+        ],
+        "test": {
+          "cuda_gl_interop_failed": true,
+          "encoder_log": [
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+            "error: Failed to rename basic scene collection file:",
+            "filesystem error: cannot rename: No such file or directory [/work/home/.config/obs-studio/basic/scenes.json] [/work/home/.config/obs-studio/basic/scenes/Untitled.json]",
+            "warning: Failed to initialize module 'aja.so'",
+            "warning: Failed to initialize module 'aja-output-ui.so'",
+            "error: window manager does not support Extended Window Manager Hints (EWMH).",
+            "warning: [portals] Error retrieving D-Bus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "(process:3): GLib-GIO-CRITICAL **: 22:54:33.684: g_dbus_proxy_new_sync: assertion 'G_IS_DBUS_CONNECTION (connection)' failed",
+            "info: [obs-nvenc] NVENC version: 13.0 (compiled) / 13.0 (driver), CUDA driver version: 13.20, AV1 supported: false",
+            "info:     obs-nvenc.so",
+            "warning: [rtmp-services plugin] Remote update of URL \"https://obsproject.com/obs2_update/rtmp-services/v5/package.json\" failed: Could not resolve host: obsproject.com",
+            "info: Available Encoders:",
+            "info:   Video Encoders:",
+            "info: \t- obs_nvenc_h264_tex (NVIDIA NVENC H.264)",
+            "info: \t- obs_nvenc_hevc_tex (NVIDIA NVENC HEVC)",
+            "info:   Audio Encoders:",
+            "warning: run: Failed to fetch whatsnew file: Could not resolve host: obsproject.com",
+            "error: [obs-nvenc: 'simple_video_recording'] Failed to get a CUDA device for the current OpenGL context: CUDA_ERROR_OPERATING_SYSTEM: OS call failed or operation not supported on this OS",
+            "info: [obs-nvenc: 'simple_video_recording'] settings:",
+            "info: libfdk_aac encoder created",
+            "info: ==== Recording Start ===============================================",
+            "info: [ffmpeg muxer: 'simple_file_output'] Writing file '/work/home/synthetic-recordings/2026-11-03 22-54-34.mkv'...",
+            "info: [ffmpeg muxer: 'simple_file_output'] Output of file '/work/home/synthetic-recordings/2026-11-03 22-54-34.mkv' stopped",
+            "info: ==== Recording Stop ================================================",
+            "info: libfdk_aac encoder destroyed",
+            "error: No crash sentinel location set for crash handler",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_is_safe_mode_enabled with no callbacks!",
+            "info:      ┣obs_init_module(obs-nvenc.so): 261.27 ms",
+            "info:      ┃ ┗nvenc_check: 261.262 ms",
+            "info:      ┣encode(simple_aac_recording0): min=0.035 ms, median=0.063 ms, max=0.148 ms, 99th percentile=0.097 ms",
+            "info:      ┣encode(simple_video_recording): min=0.711 ms, median=0.989 ms, max=4.43 ms, 99th percentile=4.368 ms"
+          ],
+          "guard_rejected": false,
+          "launched": true,
+          "nvenc_session_initialized": true,
+          "obs_exit_code": 0,
+          "ok": true,
+          "recording": {
+            "active_initial_monotonic": 312344.234461615,
+            "active_later_monotonic": 312348.238574029,
+            "obs_version": "33.0.1",
+            "recording_active": true,
+            "recording_bytes": 123272,
+            "recording_stopped": true,
+            "stream_active": false,
+            "video": {
+              "codec_name": "h264",
+              "height": 360,
+              "nb_read_frames": "140",
+              "width": 640
+            },
+            "video_settings": {
+              "baseHeight": 360,
+              "baseWidth": 640,
+              "fpsDenominator": 1,
+              "fpsNumerator": 30,
+              "outputHeight": 360,
+              "outputWidth": 640
+            }
+          }
+        },
+        "guest_exit_code": 0
+      },
+      "ace_pid_verified_by_probe_argument": true,
+      "child_pid_start_times_checked": true,
+      "other_process_details_retained": false,
+      "system_configuration_changed": false
+    }
+  ],
+  "limits": [
+    "OBS ran from Flatpak files in a manually isolated runtime, not the normal launcher",
+    "OBS software Mesa rendering; CUDA/OpenGL interop failed and a non-texture NVENC path was used",
+    "NVML memory allocation and inference interval do not prove continuous GPU utilization",
+    "No actual stream, platform account, physical audio, Windows, or long-duration test",
+    "ACE-Step was not integrated into NewsRS",
+    "First trial used descendant-process matching rather than exact Python identity"
+  ]
+}
