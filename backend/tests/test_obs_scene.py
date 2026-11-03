@@ -165,3 +165,16 @@ def test_audio_rejects_empty_or_stale_playlist_before_connecting(tmp_path, monke
     with SceneObs(vlc=True) as obs:
         assert client.post('/api/v1/obs/create-visual-scene', json={**payload(scene, obs.port), 'include_playlist_audio': True}).status_code == 409
         assert obs.requests == []
+
+
+def test_audio_bridge_port_is_optional_and_only_allowed_with_audio(tmp_path, monkeypatch):
+    client, scene, playlist = fixture_playlist_scene(tmp_path, monkeypatch)
+    with SceneObs(vlc=True) as obs:
+        body = {**payload(scene, obs.port), 'include_playlist_audio': True, 'audio_port': 19321}
+        result = client.post('/api/v1/obs/create-visual-scene', json=body)
+        assert result.status_code == 200 and result.json()['outcome'] == 'created'
+        visual, audio = obs.payloads[-2][1], obs.payloads[-1][1]
+        assert visual['inputSettings']['url'].startswith('http://127.0.0.1:5173/')
+        assert audio['inputSettings']['playlist'] == [{'value':f"http://127.0.0.1:19321/api/v1/playlist/entries/{entry['id']}/audio"} for entry in playlist['entries']]
+        assert client.post('/api/v1/obs/create-visual-scene', json={**payload(scene, obs.port), 'audio_port':19321}).status_code == 422
+        assert client.post('/api/v1/obs/create-visual-scene', json={**payload(scene, obs.port), 'include_playlist_audio':True, 'audio_port':0}).status_code == 422

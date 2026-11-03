@@ -63,7 +63,8 @@ def _open_artifact(artifact: MusicArtifact) -> int:
             directory_info = os.fstat(directory_fd)
             if directory_info.st_uid != os.getuid() or directory_info.st_mode & 0o077:
                 raise HTTPException(status_code=409, detail="Složka skladeb není bezpečně dostupná.")
-            fd = os.open(f"{artifact.id}.wav", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory_fd)
+            # Inspect unusual files without waiting for a writer on a FIFO.
+            fd = os.open(f"{artifact.id}.wav", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
         finally:
             os.close(directory_fd)
     except FileNotFoundError:

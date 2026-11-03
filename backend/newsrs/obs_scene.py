@@ -9,7 +9,7 @@ import math
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from websockets.asyncio.client import connect
@@ -34,6 +34,7 @@ class SceneInput(CheckInput):
     page_port: int = Field(ge=1, le=65535)
     show_current: bool = False
     include_playlist_audio: bool = False
+    audio_port: int | None = Field(default=None, ge=1, le=65535)
 
     @field_validator('visual_scene_id', 'operation_id')
     @classmethod
@@ -41,6 +42,12 @@ class SceneInput(CheckInput):
         if not _canonical(value):
             raise ValueError('Neplatný identifikátor.')
         return value
+
+    @model_validator(mode='after')
+    def audio_port_requires_audio(self):
+        if self.audio_port is not None and not self.include_playlist_audio:
+            raise ValueError('Zvukový port vyžaduje zvukový zdroj.')
+        return self
 
 
 class RequestRejected(Exception):
@@ -132,7 +139,8 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
                     return {'outcome': 'input_rejected', **details}
                 if playlist is not None:
                     phase = 'audio_sent'
-                    urls = [{'value': f'http://127.0.0.1:{data.page_port}/api/v1/playlist/entries/{entry_id}/audio'}
+                    audio_port = data.audio_port or data.page_port
+                    urls = [{'value': f'http://127.0.0.1:{audio_port}/api/v1/playlist/entries/{entry_id}/audio'}
                             for entry_id in playlist['ids']]
                     try:
                         await _call(socket, 'CreateInput', {'sceneName': scene_name, 'inputName': audio_name,
