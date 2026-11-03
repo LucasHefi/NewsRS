@@ -83,12 +83,18 @@ def main():
                 raise RuntimeError(f"OBS {request} failed: {reply}")
             return reply["d"].get("responseData", {})
 
-        results = {name: request_obs(name) for name in ("GetVersion", "GetStreamStatus", "GetSourceFilterKindList")}
+        results = {name: request_obs(name) for name in ("GetVersion", "GetStreamStatus", "GetSourceFilterKindList",
+                                                          "GetInputKindList", "GetSceneList", "GetInputList")}
         version = results["GetVersion"]
         summary = {"obsVersion": version["obsVersion"],
                    "obsWebSocketVersion": version["obsWebSocketVersion"],
                    "rpcVersion": version["rpcVersion"],
                    "outputActive": results["GetStreamStatus"]["outputActive"],
+                   "browser_source_available": "browser_source" in results["GetInputKindList"]["inputKinds"],
+                   "vlc_source_available": "vlc_source" in results["GetInputKindList"]["inputKinds"],
+                   "ffmpeg_source_available": "ffmpeg_source" in results["GetInputKindList"]["inputKinds"],
+                   "scene_count": len(results["GetSceneList"]["scenes"]),
+                   "input_count": len(results["GetInputList"]["inputs"]),
                    "vst_filters": [item for item in results["GetSourceFilterKindList"]["sourceFilterKinds"]
                                    if "vst" in str(item).lower()]}
         if "test_vst_path" in config:

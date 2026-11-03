@@ -1,0 +1,253 @@
+{
+  "date": "2026-11-03",
+  "kernel": "7.0.0-42-generic",
+  "newsrs_head": "92b3288ddbccda9827fc9911e150a096502cdc0c",
+  "scope": "Installed OBS Flatpak application, Freedesktop runtime and Mesa extension mounted read-only in a manually constructed bubblewrap sandbox; private Xvfb, synthetic database and media, no host network, sound server, audio devices or GPU. The Flatpak launcher and user OBS profile were not used.",
+  "commits": {
+    "obs_flatpak": "28b32b8f9e50b4fc6564266312cce8af79d22b72a2f39ba1556c7cbb516563ec",
+    "runtime": "df26daaf9d07610b4a72cc4585566194051275ac68396597b06474396f66427c",
+    "mesa": "5aec1b8281d53c91bdac451eb577ec5331ca0e34d89cf0dcc8dba2360171eae6"
+  },
+  "sha256": {
+    "tools/probes/obs_runtime_isolation.py": "379f2aae99e10871e68e2d37ec6a55b3ab1ffadc40bddb4d807f661b4d03c4b7",
+    "tools/probes/obs_websocket_probe.py": "ced25769f928068ab324f8cb03749153d58356f98cce259e82baab2a87494f18",
+    "frontend/visual-dist/visual-output.html": "b658ac4ec63e403b81edafe9c3bf01d9479a940706b4e18d3fab92abaf883276",
+    "frontend/visual-dist/visual.js": "4a074136bee595b47fe85b49b9447d8074dc1e1c8e0a9f9ee01afbc10a3ce633",
+    "frontend/visual-dist/visual.css": "44d1134821fcc087536793bf70b48ae6181340e4e4a2037fdc42e5f1287084c8"
+  },
+  "software_browser": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "backend_exists": true,
+    "backend_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": false,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: false"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "integration": {
+        "audio_outcome": "audio_unsupported",
+        "bridge_image_matches": true,
+        "browser_active": true,
+        "browser_showing": true,
+        "color_control": {
+          "mean_rgba": [
+            240.0,
+            32.0,
+            32.0,
+            255.0
+          ],
+          "red_pixels": 2304
+        },
+        "decoder_self_test": 2304,
+        "ok": true,
+        "output_active_after": false,
+        "pixels": {
+          "mean_rgba": [
+            240.0,
+            32.0,
+            32.0,
+            255.0
+          ],
+          "red_pixels": 2304
+        },
+        "playlist_entries": 2,
+        "render_ok": true,
+        "setup_ok": true,
+        "visual_outcome": "created"
+      },
+      "integration_exit_code": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "packages_exist": true,
+    "packages_writable": false,
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "visual_exists": true,
+    "visual_writable": false,
+    "x_entries": [
+      "X87"
+    ]
+  },
+  "default_browser": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "backend_exists": true,
+    "backend_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": false,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: true"
+      ],
+      "browser_diagnostics": [
+        "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+        "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+        "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+        "error: Failed to rename basic scene collection file:",
+        "filesystem error: cannot rename: No such file or directory [/work/home/.config/obs-studio/basic/scenes.json] [/work/home/.config/obs-studio/basic/scenes/Untitled.json]",
+        "info: Using EGL/X11",
+        "info: Browser Hardware Acceleration: true",
+        "info: Initializing OpenGL...",
+        "info: Loading up OpenGL on adapter Mesa llvmpipe (LLVM 22.1.8, 256 bits)",
+        "info: OpenGL loaded successfully, version 4.6 (Core Profile) Mesa 26.2.5, shading language 4.60",
+        "error: window manager does not support Extended Window Manager Hints (EWMH).",
+        "warning: [portals] Error retrieving D-Bus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+        "info: [obs-browser]: Version 2.27.5",
+        "info: [obs-browser]: CEF Version 150.0.7871.252 (runtime), 150.0.19+gcf60f42+chromium-150.0.7871.252 (compiled)",
+        "error: os_dlopen(libnvidia-encode.so.1->libnvidia-encode.so.1): libnvidia-encode.so.1: cannot open shared object file: No such file or directory",
+        "info:     obs-browser.so",
+        "info: User added source 'NewsRS obraz 0418c120dd7b4cb599ac3ac5f51e9c6d' (browser_source) to scene 'NewsRS scéna 0418c120dd7b4cb599ac3ac5f51e9c6d'",
+        "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+        "error: No crash sentinel location set for crash handler",
+        "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+        "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+        "error: Tried to call obs_frontend_is_safe_mode_enabled with no callbacks!",
+        "info:      ┣obs_init_module(obs-browser.so): 0.083 ms"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "integration": {
+        "audio_outcome": "audio_unsupported",
+        "bridge_image_matches": true,
+        "browser_active": true,
+        "browser_showing": true,
+        "color_control": {
+          "mean_rgba": [
+            240.0,
+            32.0,
+            32.0,
+            255.0
+          ],
+          "red_pixels": 2304
+        },
+        "decoder_self_test": 2304,
+        "ok": false,
+        "output_active_after": false,
+        "pixels": {
+          "mean_rgba": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "red_pixels": 0
+        },
+        "playlist_entries": 2,
+        "render_ok": false,
+        "setup_ok": true,
+        "visual_outcome": "created"
+      },
+      "integration_exit_code": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "packages_exist": true,
+    "packages_writable": false,
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "visual_exists": true,
+    "visual_writable": false,
+    "x_entries": [
+      "X87"
+    ]
+  },
+  "negative_control": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": false,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "negative_control_pass": true,
+    "normal_profile_visible": false,
+    "pass": false,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": true,
+    "uid": 0,
+    "user_home_visible": false,
+    "x_entries": [
+      "X87"
+    ]
+  },
+  "limitations": "One host and one manually assembled sandbox. The visual source used a synthetic PNG, real NewsRS isolated agent, visual bridge and compiled frontend. No hardware GPU, real audio, OBS recording, external stream, normal Flatpak launch, platform account or Windows verified. VLC source not offered in this stripped runtime; extensions and normal install may differ. Earlier signal-only termination required force-kill in two trial runs; final runs exited 0."
+}
