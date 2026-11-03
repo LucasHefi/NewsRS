@@ -457,3 +457,35 @@ def discard_partials(model_id: str = 'yue2-3b-q8_0') -> int:
         if lock_fd is not None:
             os.close(lock_fd)
         os.close(root_fd)
+
+
+def remove_managed_model(model_id: str, expected_identity: str) -> int:
+    """Remove one confirmed managed variant, never its shared VAE or source."""
+    if not sys.platform.startswith('linux') or model_id not in MODEL_IDS:
+        raise DownloadError('Správa této varianty není dostupná.')
+    import fcntl
+    from newsrs.model_lifecycle import file_identity
+    root_fd = managed_directory_fd()
+    lock_fd = model_fd = None
+    try:
+        lock_fd = _open_owned(root_fd, '.download.lock', os.O_RDWR | os.O_CREAT)
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise DownloadError('Nejprve zastavte přípravu modelu.') from None
+        name = MODEL_IDS[model_id].name
+        model_fd = _open_owned(root_fd, name, os.O_RDONLY)
+        info = os.fstat(model_fd)
+        try:
+            current = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+        except OSError:
+            raise DownloadError('Soubor se změnil. Obnovte stav modelů.') from None
+        if file_identity(name, info) != expected_identity or file_identity(name, current) != expected_identity:
+            raise DownloadError('Soubor se změnil. Obnovte stav modelů a potvrďte odstranění znovu.')
+        os.unlink(name, dir_fd=root_fd)
+        os.fsync(root_fd)
+        return info.st_size
+    finally:
+        if model_fd is not None: os.close(model_fd)
+        if lock_fd is not None: os.close(lock_fd)
+        os.close(root_fd)

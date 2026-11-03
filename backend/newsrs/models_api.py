@@ -7,17 +7,21 @@ import stat
 from threading import Lock
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.model_catalog import (ALTERNATIVES, ENGINE_REVISION, ENGINE_URL, FILES, MODEL_IDS, LICENSE_URL, MODEL_URL,
                                   PUBLISHER, REPOSITORY, REVISION, UPSTREAM_URL, license_acknowledged)
-from newsrs.model_downloads import DownloadError, discard_partials, manager
-from newsrs.models import ModelLicenseAcknowledgment, MusicModelPreference
+from newsrs.model_downloads import DownloadError, discard_partials, manager, remove_managed_model
+from newsrs.model_lifecycle import model_operation_lock, removable_identity
+from newsrs.models import GenerationJob, ModelLicenseAcknowledgment, MusicModelPreference
+from newsrs.local_ui_error import LocalUIError
+from newsrs.music_lock import quiet_music
+from newsrs.obs_video_apply import _local
 from newsrs.music_runtime import managed_engine_state, runtime_for_source
 from newsrs.engine_install import EngineInstallError, import_local_engine
 from newsrs.yue_worker import WorkerError, verified_files, verify_unchanged
@@ -50,6 +54,13 @@ class ResetPartials(BaseModel):
     model: ModelId = 'yue2-3b-q8_0'
 
 
+class RemoveModel(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    confirm: Literal[True]
+    model: ModelId
+    expected_identity: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
 def _ack(session: Session) -> bool:
     return license_acknowledged(session)
 
@@ -61,19 +72,23 @@ def _preference(session: Session) -> MusicModelPreference:
     return preference
 
 
-def _file_status(directory: Path, name: str, expected: int):
+def _file_status(directory: Path, name: str, expected: int, *, removable=False):
     def inspect(path: Path):
         try:
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode):
                 return None
-            return info.st_size
+            return info
         except OSError:
             return None
     full = inspect(directory / name)
     partial = inspect(directory / (name + '.part'))
-    return {'present': full is not None, 'size_bytes': full, 'partial_bytes': partial,
-            'expected_size_bytes': expected, 'integrity': 'not_checked'}
+    result = {'present': full is not None, 'size_bytes': full.st_size if full else None,
+              'partial_bytes': partial.st_size if partial else None,
+              'expected_size_bytes': expected, 'integrity': 'not_checked'}
+    if removable:
+        result['removal_identity'] = removable_identity(name, full)
+    return result
 
 
 @router.get('')
@@ -103,7 +118,8 @@ def catalog(session: Session = Depends(session_for_request)):
                       'expected_size_bytes': f.size, 'sha256': f.sha256,
                       'sources': [{'id': source,
                                    'detected': runtime_for_source(source, model_id) is not None,
-                                   **_file_status(path, f.name, f.size)}
+                                   **_file_status(path, f.name, f.size, removable=source == 'managed'),
+                                   **({'removal_identity': None} if source != 'managed' else {})}
                                   for source, path in [('local_studio', studio), ('managed', managed)]]}
                      for model_id, f in MODEL_IDS.items()],
     }
@@ -204,3 +220,25 @@ def reset_download(data: ResetPartials):
         raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
     manager.clear_failure()
     return {'removed_bytes': removed}
+
+
+@router.post('/managed/remove')
+def remove_model(data: RemoveModel, request: Request, response: Response, session: Session = Depends(session_for_request)):
+    _local(request)
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        with model_operation_lock(default_database_path().parent, exclusive=True):
+            with quiet_music(default_database_path().parent):
+                session.execute(text('BEGIN IMMEDIATE'))
+                pending = session.scalar(select(GenerationJob.id).where(
+                    GenerationJob.engine == 'yue2', GenerationJob.model == data.model,
+                    GenerationJob.status.in_(['queued', 'running', 'cancel_requested'])).limit(1))
+                if pending:
+                    raise HTTPException(409, 'Tuto variantu používá čekající nebo běžící úloha. Nejprve ji dokončete nebo zrušte.')
+                removed = remove_managed_model(data.model, data.expected_identity)
+                session.commit()
+        manager.clear_failure()
+        return {'model': data.model, 'removed_bytes': removed}
+    except (DownloadError, LocalUIError, OSError) as error:
+        raise HTTPException(409, str(error) if isinstance(error, (DownloadError, LocalUIError)) else
+                            'Odstranění nelze ověřit. Obnovte stav modelů.') from None

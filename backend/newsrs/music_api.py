@@ -17,6 +17,8 @@ from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.model_catalog import MODEL_IDS, license_acknowledged
+from newsrs.model_lifecycle import model_operation_lock
+from newsrs.local_ui_error import LocalUIError
 from newsrs.models import GenerationJob, LyricDocument, LyricRevision, MusicArtifact, MusicModelPreference
 from newsrs.music_runtime import managed_engine_state, selected_runtime, runtime_for_source
 from newsrs.music_watch_status import observe as observe_external_worker
@@ -185,6 +187,21 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
             or not _document_sources_confirmed(session, document)):
         raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
+    try:
+        with model_operation_lock(default_database_path().parent, exclusive=False):
+            job, created = _enqueue_verified_job(data, spec)
+    except LocalUIError as error:
+        raise HTTPException(409, detail=str(error)) from None
+    started = False
+    if created and mode == 'local':
+        try:
+            launch_worker(); started = True
+        except OSError:
+            pass
+    return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started, "worker_mode": mode}
+
+
+def _enqueue_verified_job(data: MusicRequest, spec: JobSpec):
     runtime = selected_runtime() if data.model == 'yue2-3b-q8_0' else selected_runtime(data.model)
     if runtime is None or runtime.model_id != data.model:
         raise HTTPException(status_code=409, detail="Ověřovaný lokální engine a model nebyly nalezeny.")
@@ -204,13 +221,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
             raise HTTPException(status_code=409, detail=str(exc)) from None
     finally:
         engine.dispose()
-    started = False
-    if created and mode == 'local':
-        try:
-            launch_worker(); started = True
-        except OSError:
-            pass
-    return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started, "worker_mode": mode}
+    return job, created
 
 
 @router.post("/jobs/{job_id}/retry")

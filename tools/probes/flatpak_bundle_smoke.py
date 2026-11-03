@@ -2,6 +2,7 @@
 """Run a local Flatpak bundle in a disposable per-user installation, without OBS."""
 import argparse
 import base64
+import fcntl
 from configparser import ConfigParser
 import hashlib
 import json
@@ -51,6 +52,8 @@ def main():
     parser.add_argument('--expected-vst3-publication-sha256')
     parser.add_argument('--expected-vst3-publication-schema-sha256')
     parser.add_argument('--expected-model-sources-sha256')
+    parser.add_argument('--expected-model-lifecycle-sha256')
+    parser.add_argument('--check-model-removal', action='store_true')
     parser.add_argument('--expected-playlist-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
@@ -97,6 +100,7 @@ def main():
                                ('vst3_derivation_schema.py', args.expected_vst3_schema_sha256),
                                ('vst3_publication.py', args.expected_vst3_publication_sha256),
                                ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
+                               ('model_lifecycle.py', args.expected_model_lifecycle_sha256),
                                ('playlist.py', args.expected_playlist_sha256),
                                ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
                                ('obs_scene.py', args.expected_obs_scene_sha256),
@@ -238,6 +242,35 @@ esac
                 css_status, css = request(match.group(1).decode('ascii'))
                 assert css_status == 200 and hashlib.sha256(css).hexdigest() == args.expected_ui_css_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.check_model_removal:
+                model_dir = app_data / 'models/yue2-gguf/e630f2b8f6aedf8254c3186438633c1b5eeaf80a'
+                model_dir.mkdir(parents=True, mode=0o700)
+                model_dir.parent.chmod(0o700); model_dir.parent.parent.chmod(0o700)
+                model = model_dir / 'YuE2-3B-Q8_0.gguf'
+                other = model_dir / 'YuE2-3B-Q6_K.gguf'
+                vae = model_dir / 'YuE2-Vae-F32.gguf'
+                for file in (model, other, vae):
+                    file.write_bytes(b'synthetic model'); file.chmod(0o600)
+                catalog = json.loads(request('/api/v1/models')[1])
+                selected = next(item for item in catalog['variants'] if item['model'] == 'yue2-3b-q8_0')
+                payload = json.dumps({'model': selected['model'], 'confirm': True,
+                                      'expected_identity': selected['sources'][1]['removal_identity']}).encode()
+                def remove():
+                    try:
+                        with client.open(Request(url + '/api/v1/models/managed/remove', data=payload,
+                                headers={'Content-Type': 'application/json'}, method='POST'), timeout=5) as response:
+                            return response.status, json.loads(response.read())
+                    except HTTPError as error:
+                        return error.code, json.loads(error.read())
+                lock = os.open(app_data / '.music-worker.lock', os.O_CREAT | os.O_RDWR, 0o600)
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    assert remove()[0] == 409 and model.exists()
+                finally:
+                    os.close(lock)
+                status, result = remove()
+                assert status == 200 and result['removed_bytes'] == 15 and not model.exists()
+                assert other.read_bytes() == b'synthetic model' and vae.read_bytes() == b'synthetic model'
             if args.expected_system_metrics_sha256:
                 status, body = request('/api/v1/system/metrics'); metrics = json.loads(body)
                 assert status == 200 and metrics['cpu']['source'] == '/proc/stat'
@@ -301,6 +334,7 @@ esac
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
                           'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
                           'visual_asset_delete_checked': args.check_visual_asset_delete,
+                          'synthetic_model_removal_checked': args.check_model_removal,
                           'visual_media_source_hash_checked': bool(args.expected_visual_media_sha256),
                           'visual_bridge_and_shutdown_checked': args.check_visual_bridge,
                           'visual_sources_hash_checked': all((args.expected_visual_runtime_sha256, args.expected_visual_supervisor_sha256, args.expected_visual_bridge_sha256, args.expected_visual_js_sha256)),
