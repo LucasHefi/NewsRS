@@ -35,9 +35,10 @@ from newsrs.feed_conflict_record_schema import STATEMENTS as FEED_CONFLICT_RECOR
 from newsrs.job_retry_schema import STATEMENTS as JOB_RETRY_SCHEMA
 from newsrs.feed_conflict_assignment_schema import STATEMENTS as FEED_ASSIGNMENT_SCHEMA
 from newsrs.feed_conflict_assignment_schema import assignment_guard, creation_guard
+from newsrs.playlist_rules_schema import STATEMENT as PLAYLIST_RULES_SCHEMA
 
-SCHEMA = '0027_feed_creations'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations'}
+SCHEMA = '0028_playlist_rules'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -74,6 +75,12 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 28:
+                rules = db.execute('SELECT id, repeat, skip_invalid, revision FROM playlist_rules LIMIT 2').fetchall()
+                if (len(rules) > 1 or any(identifier != 'main' or type(repeat) is not int or repeat not in (0, 1)
+                    or type(skip) is not int or skip not in (0, 1) or type(revision) is not int
+                    or not 0 < revision <= 2_147_483_647 for identifier, repeat, skip, revision in rules)):
+                    raise BackupError('Uložená pravidla playlistu nejsou platná.')
             if int(expected_schema[:4]) >= 26:
                 invalid_assignment = db.execute('''SELECT 1 FROM feed_conflict_records c
                     LEFT JOIN feed_conflict_assignments x ON x.id=c.active_assignment_id AND x.conflict_id=c.id
@@ -363,6 +370,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         for statement in FEED_ASSIGNMENT_SCHEMA if version < 26 else ():
             db.execute(statement)
+        if version < 28:
+            db.execute(PLAYLIST_RULES_SCHEMA)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 

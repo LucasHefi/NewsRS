@@ -15,7 +15,7 @@ from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
-                           PlaylistEntry, PlaylistEvent, PlaylistState)
+                           PlaylistEntry, PlaylistEvent, PlaylistRules, PlaylistState)
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
@@ -32,6 +32,13 @@ class AddEntry(ExpectedRevision):
 
 class Reorder(ExpectedRevision):
     entry_ids: list[str] = Field(max_length=1000)
+
+
+class RulesInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    repeat: bool
+    skip_invalid: bool
+    expected_revision: int = Field(ge=0, le=2_147_483_646)
 
 
 def _state(session: Session, expected: int | None = None):
@@ -103,6 +110,36 @@ def _record(session: Session, state: PlaylistState, action: Literal["added", "re
 def get_playlist(session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN"))
     return _view(session, _state(session))
+
+
+@router.get('/rules')
+def get_rules(response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'no-store'
+    rules = session.get(PlaylistRules, 'main')
+    return {'repeat': bool(rules.repeat) if rules else False,
+            'skip_invalid': bool(rules.skip_invalid) if rules else False,
+            'revision': rules.revision if rules else 0}
+
+
+@router.put('/rules')
+def put_rules(data: RulesInput, response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'no-store'
+    session.execute(text('BEGIN IMMEDIATE'))
+    rules = session.get(PlaylistRules, 'main')
+    revision = rules.revision if rules else 0
+    if revision != data.expected_revision:
+        raise HTTPException(409, 'Pravidla se mezitím změnila; načtěte je znovu.',
+                            headers={'Cache-Control': 'no-store'})
+    if rules is None:
+        rules = PlaylistRules(id='main', repeat=data.repeat, skip_invalid=data.skip_invalid, revision=1)
+        session.add(rules)
+    else:
+        rules.repeat = data.repeat
+        rules.skip_invalid = data.skip_invalid
+        rules.revision += 1
+    result = {'repeat': data.repeat, 'skip_invalid': data.skip_invalid, 'revision': revision + 1}
+    session.commit()
+    return result
 
 
 @router.get("/preview")

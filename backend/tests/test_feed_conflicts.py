@@ -450,7 +450,7 @@ def test_creation_evidence_is_rejected_as_older_schema_and_when_tampered(setup, 
     with pytest.raises(backup_bundle.BackupError, match='neplatné přiřazení'):
         backup_bundle.create_backup(tmp_path, tmp_path / 'wrong-version.zip', source_schema='0026_feed_assignments')
     with sqlite3.connect(database) as db:
-        db.execute("UPDATE alembic_version SET version_num='0027_feed_creations'")
+        db.execute('UPDATE alembic_version SET version_num=?', (backup_bundle.SCHEMA,))
         db.execute('DROP TRIGGER feed_conflict_assignments_no_update')
         db.execute('UPDATE feed_conflict_assignments SET guard_fingerprint=?', ('0' * 64,))
     with pytest.raises(backup_bundle.BackupError, match='neplatné přiřazení'):

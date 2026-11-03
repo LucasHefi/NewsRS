@@ -2,6 +2,7 @@
 
 
 def remove_feed_assignment_schema(database):
+    database.execute('DROP TABLE playlist_rules')
     database.execute('DROP TRIGGER feed_conflict_records_valid_assignment')
     database.execute('DROP TRIGGER feed_conflict_records_assignment_insert')
     database.execute('ALTER TABLE feed_conflict_records DROP COLUMN active_assignment_id')

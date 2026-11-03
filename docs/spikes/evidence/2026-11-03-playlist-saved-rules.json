@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-03",
+  "scope": "Persist browser-player repeat and skip-invalid preferences, without restarting playback",
+  "schema": "0028_playlist_rules",
+  "backend": {
+    "full_suite": "682 passed, 8 skipped",
+    "rules": "Defaults, strict input, persisted readback, concurrent revision conflict, backup, restore and downgrade refusal were tested.",
+    "upgrade": "A 0027 database was backed up and upgraded to 0028; older backup restoration starts with both settings disabled.",
+    "damaged_backup": "A current database missing the rules table was rejected before publishing a backup."
+  },
+  "frontend": {
+    "build": "TypeScript and Vite production build passed",
+    "playlist_rules_tests": "6 passed",
+    "two_tabs": "A stale write was rejected, then reloading allowed a new update without losing the first change.",
+    "restart": "Two separate local server processes used the same disposable database on different ports; both saved options reappeared after restart, and the audio element remained paused without a source.",
+    "offline": "Failed saving showed a Czech connection error, kept the last confirmed value, disabled further changes and recovered after explicit reload.",
+    "browser": "Headless Chromium on isolated synthetic data, with non-loopback requests blocked; actual sound and external OBS were not used."
+  },
+  "package_upgrade": {
+    "probe": "tools/probes/packaged_upgrade_smoke.py",
+    "old_deb": "data/build/newsrs-prototype_20261103.25_amd64.deb",
+    "old_deb_sha256": "77bb630c395f45679502323900ee56d0ee176f2812083788ff9285f9bb01da7f",
+    "new_deb": "data/build/newsrs-prototype_20261103.26_amd64.deb",
+    "new_deb_sha256": "e625802291cd2933b167bda5a17341fa87f873c0ef851196a06700b82d718d8e",
+    "flatpak": "data/build/newsrs-prototype_20261103.24_x86_64.flatpak",
+    "flatpak_sha256": "d311972d6e32a1aaceaf1ab3c9a5234751dd359c3bc075522f666c753dac0d6d",
+    "ui_javascript_sha256": "28aa69b9dcb5ed78be556bafa40d48eba9aa6cfc777619341f6ff088863fa51f",
+    "results": "For each new package, refusal left the old schema untouched; approval created a downloadable backup, preserved a synthetic RSS feed, upgraded the schema and accepted a rules update.",
+    "fresh_start": "DEB and disposable Flatpak served the current UI; DEB scanned the VST3 fixture and Flatpak reported VST3 unavailable.",
+    "dialogs_and_browser_in_package_probe": "simulated",
+    "system_installation": false
+  },
+  "limitations": [
+    "Playing position, volume, current track and playback are not resumed after restart.",
+    "Changes in another already open window require manual reload; a conflicting save is rejected.",
+    "Playback continues with the last successfully loaded settings when a request fails.",
+    "The settings apply to the NewsRS browser player only; external M3U clients and OBS have independent playback.",
+    "Actual user data, system installation, external streaming and Windows were not tested."
+  ]
+}

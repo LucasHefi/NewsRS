@@ -384,6 +384,15 @@ class PlaylistState(Base):
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class PlaylistRules(Base):
+    __tablename__ = 'playlist_rules'
+    __table_args__ = (CheckConstraint("id = 'main' AND repeat IN (0, 1) AND skip_invalid IN (0, 1) AND revision > 0"),)
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    repeat: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    skip_invalid: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class PlaylistPlaybackLease(Base):
     __tablename__ = 'playlist_playback_lease'
     __table_args__ = (CheckConstraint('id = 1'), CheckConstraint('length(token_hash) = 64'),

@@ -11,7 +11,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 import zipfile
 
@@ -34,10 +34,15 @@ def main():
     parser.add_argument('--new-sha256', required=True)
     parser.add_argument('--flatpak', type=Path, required=True)
     parser.add_argument('--flatpak-sha256', required=True)
+    parser.add_argument('--old-schema', default='0024_feed_conflict_records')
+    parser.add_argument('--new-schema', default='0025_job_retries')
+    parser.add_argument('--check-playlist-rules', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run in disposable directories.')
+    if not all(re.fullmatch(r'[0-9]{4}_[a-z0-9_]+', value) for value in (args.old_schema, args.new_schema)):
+        parser.error('Invalid schema identifier.')
     old = package(args.old_deb, args.old_sha256)
     new = package(args.new_deb, args.new_sha256)
     bundle = package(args.flatpak, args.flatpak_sha256)
@@ -90,7 +95,7 @@ esac
             feed_id = str(uuid4())
             with sqlite3.connect(database) as db:
                 db.create_function('newsrs_casefold', 1, lambda value: value.casefold() if value else '', deterministic=True)
-                assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0024_feed_conflict_records',)
+                assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.old_schema,)
                 stamp = '2026-11-03T00:00:00.000000Z'
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
@@ -104,7 +109,7 @@ esac
                           '--env=PYTHONDONTWRITEBYTECODE=1', APP_ID]
             declined = subprocess.run(launch, env=trial_env, capture_output=True, text=True, timeout=30)
             with sqlite3.connect(database) as db:
-                assert declined.returncode == 0 and db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0024_feed_conflict_records',)
+                assert declined.returncode == 0 and db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.old_schema,)
             assert not (data / 'backups').exists()
             trial_env['TEST_ANSWER'] = 'yes'
             if kind == 'flatpak':
@@ -127,11 +132,20 @@ esac
                     feeds = json.load(response)
                 assert any(feed['id'] == feed_id and feed['title'] == 'Zkušební zdroj' for feed in feeds)
                 with sqlite3.connect(database) as db:
-                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0025_job_retries',)
+                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.new_schema,)
+                if args.check_playlist_rules:
+                    http = build_opener(ProxyHandler({}))
+                    with http.open(address + '/api/v1/playlist/rules', timeout=5) as response:
+                        assert json.load(response) == {'repeat': False, 'skip_invalid': False, 'revision': 0}
+                    payload = json.dumps({'repeat': True, 'skip_invalid': False, 'expected_revision': 0}).encode()
+                    request = Request(address + '/api/v1/playlist/rules', data=payload, method='PUT',
+                                      headers={'Content-Type': 'application/json', 'Origin': address})
+                    with http.open(request, timeout=5) as response:
+                        assert json.load(response) == {'repeat': True, 'skip_invalid': False, 'revision': 1}
                 archives = list((data / 'backups').glob('*.zip'))
                 assert len(archives) == 1
                 with zipfile.ZipFile(archives[0]) as archive:
-                    assert json.loads(archive.read('manifest.json'))['schema'] == '0024_feed_conflict_records'
+                    assert json.loads(archive.read('manifest.json'))['schema'] == args.old_schema
                     assert archive.testzip() is None
                 with build_opener(ProxyHandler({})).open(address + '/api/v1/backups', timeout=5) as response:
                     backups = json.load(response)['backups']
@@ -152,7 +166,7 @@ esac
                         process.wait(timeout=10)
             results[kind] = {'decline_preserved_old_version': True, 'confirmed_upgrade': True,
                              'old_backup_available': True, 'backup_listed_and_downloaded': True,
-                             'synthetic_feed_preserved': True}
+                             'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules}
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,
                           'fake_dialogs_and_browser': True, 'system_installation': False}, indent=2))
