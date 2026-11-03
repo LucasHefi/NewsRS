@@ -10,11 +10,12 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, literal, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
-from newsrs.models import (ArticleDecision, ArticleRevision, GenerationJob, GenerationJobEvent,
+from newsrs.models import (ArticleDecision, ArticleRevision, FeedConflictAssignment, FeedConflictDecision,
+                           FeedConflictRecord, GenerationJob, GenerationJobEvent,
                            LyricRevision, MusicArtifact, PlaylistEvent, TrackDecision)
 from newsrs.tracks import _canonical
 
@@ -22,13 +23,19 @@ router = APIRouter(prefix='/api/v1/activity', tags=['activity'])
 Category = Literal['all', 'article', 'lyric', 'music', 'playlist']
 
 # Each source has a unique UUID and an immutable event timestamp. Titles are
-# selected explicitly; bodies, provider prompts, URLs and tokens never enter
+# returned explicitly; bodies, provider prompts, URLs and tokens never enter
 # the response. A historic article decision can lack a linked revision.
 def _sources():
     return (
         ('article', ArticleDecision, ArticleDecision.article_id, ArticleDecision.decision,
          ArticleDecision.sequence, ArticleRevision.title,
          lambda q: q.outerjoin(ArticleRevision, ArticleDecision.revision_id == ArticleRevision.id)),
+        ('feed_conflict', FeedConflictDecision, FeedConflictDecision.conflict_id, FeedConflictDecision.action,
+         literal(None), FeedConflictRecord.snapshot,
+         lambda q: q.join(FeedConflictRecord, FeedConflictDecision.conflict_id == FeedConflictRecord.id)),
+        ('feed_assignment', FeedConflictAssignment, FeedConflictAssignment.conflict_id,
+         literal('assigned'), literal(None), FeedConflictRecord.snapshot,
+         lambda q: q.join(FeedConflictRecord, FeedConflictAssignment.conflict_id == FeedConflictRecord.id)),
         ('lyric', LyricRevision, LyricRevision.document_id, LyricRevision.status,
          LyricRevision.sequence, LyricRevision.title, lambda q: q),
         ('music_job', GenerationJobEvent, GenerationJobEvent.job_id, GenerationJobEvent.event,
@@ -85,7 +92,8 @@ def activity(response: Response, category: Category = 'all', limit: int = Query(
     session.execute(text('BEGIN'))
     collected = []
     for kind, model, subject, action, sequence, title, join in _sources():
-        if category != 'all' and category != ('music' if kind.startswith('music_') else kind):
+        group = 'music' if kind.startswith('music_') else 'article' if kind in ('feed_conflict', 'feed_assignment') else kind
+        if category != 'all' and category != group:
             continue
         columns = [model.id, model.created_at, subject, action, sequence]
         if title is not None:
@@ -102,9 +110,20 @@ def activity(response: Response, category: Category = 'all', limit: int = Query(
                                         and_(model.created_at == stamp, model.id < previous_id)))
         query = query.order_by(model.created_at.desc(), model.id.desc()).limit(limit + 1)
         for row in session.execute(query):
+            action, display_title = row[3], row[5] if title is not None else None
+            if kind in ('feed_conflict', 'feed_assignment'):
+                try:
+                    snapshot = json.loads(display_title)
+                    display_title = snapshot['item']['title']
+                    if not isinstance(display_title, str) or not isinstance(snapshot['candidates'], list):
+                        raise ValueError
+                    if kind == 'feed_assignment' and not snapshot['candidates']:
+                        action = 'created'
+                except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                    raise HTTPException(500, 'Historii sporné položky nelze ověřit.') from None
             collected.append({'id': row[0], 'at': _stamp(row[1]), 'kind': kind,
-                              'subject_id': row[2], 'action': row[3], 'sequence': row[4],
-                              'title': row[5] if title is not None else None})
+                              'subject_id': row[2], 'action': action, 'sequence': row[4],
+                              'title': display_title})
     collected.sort(key=lambda item: (item['at'], item['kind'], item['id']), reverse=True)
     page = collected[:limit]
     next_cursor = _cursor_encode(page[-1], category) if len(collected) > limit else None

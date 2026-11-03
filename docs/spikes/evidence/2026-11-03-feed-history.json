@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-03",
+  "scope": "Display existing editorial decisions on RSS conflicts in local activity history",
+  "sha256": {
+    "backend/newsrs/activity.py": "e338090d3a14e89e42dd08f438b064c9eb879eff45bf2004ff3117aed6198de0",
+    "backend/tests/test_activity.py": "7749dc0914caaff680abd2c6e670318d28bf55977c742ad5d098aab90d3c5029",
+    "frontend/src/ActivityPanel.tsx": "91bf468f68eee30006de2bebfd48cf87f7d4982db1ee40582363a81352c16182",
+    "frontend/dist/assets/index-C0suu7In.js": "736cf336449126f8ae9b114547c85363ee45a913d9ff2e2e482afa7aee81e26c",
+    "data/build/newsrs-prototype_0.0.0~prototype20261103.21_amd64.deb": "a6cd42b1e13cc17d0c4534ed4cb287736440ab82654672c289cfed369d30bd3d",
+    "data/build/newsrs-prototype_20261103.20_x86_64.flatpak": "820c438310e02c1d281ad4c007ac000f43be6962897daef7746bff94f6d28a17"
+  },
+  "tests": {
+    "backend_before_corrupt_record_extension": "631 passed, 8 skipped",
+    "later_targeted": "1 passed including corrupted snapshot handling",
+    "frontend": "TypeScript and Vite build passed",
+    "behavior": [
+      "skip and reopen events, existing-article assignment and new-article creation are shown",
+      "historical decisions remain after reopen",
+      "article filter includes conflict events and music filter excludes them",
+      "cursor pagination across kinds with equal timestamps",
+      "summary and source URL are absent from API response",
+      "backup and restore preserve timeline",
+      "corrupted snapshot yields generic error without exposing contents"
+    ],
+    "browser": "IAB with disposable synthetic feed; four Czech labels, article and music filters verified"
+  },
+  "deb_smoke": {
+    "package_sha256": "a6cd42b1e13cc17d0c4534ed4cb287736440ab82654672c289cfed369d30bd3d",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "820c438310e02c1d281ad4c007ac000f43be6962897daef7746bff94f6d28a17",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "limitations": [
+    "Not a complete security audit; no actor identity or access events",
+    "Article titles themselves may contain sensitive content",
+    "No secure remote access, real account, Windows or OBS tested here",
+    "Packaged GUI was not clicked independently"
+  ]
+}

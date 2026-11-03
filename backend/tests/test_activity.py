@@ -1,14 +1,17 @@
 import base64
 import json
+import sqlite3
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from fastapi.testclient import TestClient
 
+from newsrs import backup_bundle
 from newsrs.main import app
 from newsrs.migrate import upgrade_database
 from newsrs.models import ArticleDecision, GenerationJobEvent, LyricRevision, PlaylistEvent, TrackDecision
+from newsrs.rss_fetch import FeedResponse
 from test_job_queue import fixture_queue
 from test_playlist import make_track
 
@@ -18,6 +21,75 @@ def test_empty_timeline(tmp_path, monkeypatch):
     upgrade_database(tmp_path / 'newsrs.sqlite3')
     response = TestClient(app).get('/api/v1/activity')
     assert response.status_code == 200 and response.json() == {'events': [], 'next_cursor': None}
+
+
+def test_feed_decisions_and_assignments_are_visible_pageable_and_survive_restore(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Fiktivní zdroj', 'url': 'https://example.org/feed'}).json()
+    path = '/api/v1/feeds/' + feed['id']
+    body = {'data': b'''<rss><channel><item><guid>one</guid><title>Prvni</title>
+      <link>https://example.org/1</link></item><item><guid>two</guid><title>Druha</title>
+      <link>https://example.org/2</link></item></channel></rss>'''}
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, body['data'], None, None, url))
+    assert client.post(path + '/refresh').json()['added'] == 2
+    article = next(item for item in client.get('/api/v1/articles').json() if item['title'] == 'Prvni')
+    assert client.post('/api/v1/articles/' + article['id'] + '/decision', json={'decision': 'selected'}).status_code == 200
+    body['data'] = b'''<rss><channel><item><guid>one</guid><title>Sporna</title>
+      <description>PRIVATE-SUMMARY</description><link>https://example.org/2</link></item></channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    endpoint = path + '/conflicts/' + conflict['id']
+    # Equal timestamps across the new event kinds exercise the shared cursor.
+    monkeypatch.setattr('newsrs.feed_conflicts.utc_now', lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
+    assert client.post(endpoint + '/decision', json={'action': 'skip', 'expected_state': 'pending'}).status_code == 200
+    assert client.post(endpoint + '/decision', json={'action': 'reopen', 'expected_state': 'skipped'}).status_code == 200
+    candidate = conflict['snapshot']['candidates'][0]
+    assert client.post(endpoint + '/assign', json={'article_id': candidate['id'],
+                       'expected_revision_id': candidate['revision_id']}).status_code == 200
+    assert client.post(endpoint + '/decision', json={'action': 'reopen', 'expected_state': 'assigned'}).status_code == 200
+    body['data'] = b'''<rss><channel><item><guid>new</guid><title>Nova A</title>
+      <description>PRIVATE-SUMMARY</description></item><item><guid>new</guid><title>Nova B</title></item></channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    new = next(c for c in client.get(path + '/conflicts').json()['items'] if c['snapshot']['item']['title'] == 'Nova A')
+    assert client.post(path + '/conflicts/' + new['id'] + '/create-article',
+                       json={'expected_state': 'pending'}).status_code == 200
+
+    response = client.get('/api/v1/activity', params={'category': 'article', 'limit': 100})
+    assert response.status_code == 200 and response.headers['cache-control'] == 'private, no-store'
+    events = response.json()['events']
+    assert {(event['kind'], event['action'], event['title']) for event in events} == {
+        ('article', 'selected', 'Prvni'), ('feed_conflict', 'skip', 'Sporna'),
+        ('feed_conflict', 'reopen', 'Sporna'), ('feed_assignment', 'assigned', 'Sporna'),
+        ('feed_assignment', 'created', 'Nova A')}
+    assert len(events) == 6  # Both reopen decisions remain visible.
+    assert all(event['sequence'] is None for event in events if event['kind'].startswith('feed_'))
+    assert 'PRIVATE-SUMMARY' not in response.text and 'example.org' not in response.text
+    assert all(event['kind'] not in ('feed_conflict', 'feed_assignment')
+               for event in client.get('/api/v1/activity', params={'category': 'music'}).json()['events'])
+    pages, cursor = [], None
+    while True:
+        params = {'category': 'article', 'limit': 1}
+        if cursor: params['cursor'] = cursor
+        page = client.get('/api/v1/activity', params=params).json()
+        pages.extend(page['events'])
+        cursor = page['next_cursor']
+        if cursor is None: break
+        assert len(pages) <= len(events)
+    assert pages == events
+    archive = tmp_path / 'feed-activity.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored-activity'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert client.get('/api/v1/activity', params={'category': 'article', 'limit': 100}).json()['events'] == events
+    with sqlite3.connect(restored / 'newsrs.sqlite3') as database:
+        database.execute('DROP TRIGGER feed_conflict_records_no_evidence_update')
+        database.execute('UPDATE feed_conflict_records SET snapshot=? WHERE id=?',
+                         (json.dumps({'item': {'title': 'PRIVATE-CORRUPTED'}, 'candidates': 'invalid'}), conflict['id']))
+    corrupt = client.get('/api/v1/activity', params={'category': 'article'})
+    assert corrupt.status_code == 500 and 'PRIVATE-CORRUPTED' not in corrupt.text
 
 
 def seed(tmp_path, monkeypatch):

@@ -3,10 +3,12 @@ import { History } from 'lucide-react'
 import { apiRequest } from './api'
 
 type Category = 'all' | 'article' | 'lyric' | 'music' | 'playlist'
-type Event = { id: string; at: string; kind: 'article' | 'lyric' | 'music_job' | 'music_review' | 'playlist'; subject_id: string | null; action: string; sequence: number | null; title: string | null }
+type Event = { id: string; at: string; kind: 'article' | 'feed_conflict' | 'feed_assignment' | 'lyric' | 'music_job' | 'music_review' | 'playlist'; subject_id: string | null; action: string; sequence: number | null; title: string | null }
 type Page = { events: Event[]; next_cursor: string | null }
 const actions: Record<Event['kind'], Record<string, string>> = {
   article: { selected: 'Zpráva vybrána', rejected: 'Zpráva zamítnuta', deferred: 'Zpráva odložena' },
+  feed_conflict: { skip: 'Sporná podoba přeskočena', reopen: 'Sporná podoba vrácena k prověření' },
+  feed_assignment: { assigned: 'Sporná podoba přiřazena ke zprávě', created: 'Ze sporné podoby vytvořena zpráva' },
   lyric: { draft: 'Uložen návrh textu', approved: 'Text schválen' },
   music_job: { queued: 'Hudební úloha zařazena', started: 'Generování spuštěno', succeeded: 'Generování dokončeno',
     failed: 'Generování selhalo', cancelled: 'Generování zrušeno', cancel_requested: 'Požádáno o zrušení generování',
@@ -59,7 +61,7 @@ export function ActivityPanel() {
     return () => { sequence.current++; request.current?.abort(); request.current = null }
   }, [open, load])
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><History size={20} aria-hidden /><h2>Historie práce</h2></div><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt' : 'Zobrazit'}</button></div>
-    {open && <div className="article-content"><p>Uložená rozhodnutí o zprávách a skladbách, verze textů, události hudebních úloh a změny playlistu. Nejde o úplný bezpečnostní audit: aplikace zatím nezaznamenává identity uživatelů, přístupy ani všechny změny nastavení. Údaje vycházejí z místní databáze a mohou obsahovat názvy zpráv a textů.</p>
+    {open && <div className="article-content"><p>Uložená rozhodnutí o zprávách včetně sporných podob, rozhodnutí o skladbách, verze textů, události hudebních úloh a změny playlistu. Nejde o úplný bezpečnostní audit: aplikace zatím nezaznamenává identity uživatelů, přístupy ani všechny změny nastavení. Údaje vycházejí z místní databáze a mohou obsahovat názvy zpráv a textů.</p>
       <label htmlFor="activity-category">Zobrazit</label> <select id="activity-category" value={category} onChange={event => setCategory(event.target.value as Category)}><option value="all">Všechny události</option><option value="article">Rozhodnutí o zprávách</option><option value="lyric">Texty</option><option value="music">Generování a schvalování skladeb</option><option value="playlist">Playlist</option></select>{' '}
       <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => void load(null, false)}>Obnovit historii</button>
       {loading && <p role="status">Načítání historie…</p>}{error && <p role="alert" className="error-message">{error}</p>}
