@@ -66,6 +66,22 @@ with TestClient(app) as client:
         raise RuntimeError('Recovery timed out')
 '''
 
+RETRY_ENQUEUE = r'''
+import json, sys
+from fastapi.testclient import TestClient
+from newsrs.main import app
+
+client=TestClient(app)
+parent_id,key=sys.argv[1:]
+response=client.post('/api/v1/music/jobs/'+parent_id+'/retry',json={'request_key':key})
+if response.status_code != 200:
+    raise RuntimeError('Retry was refused: '+str(response.status_code))
+result=response.json()
+if not result['created'] or result['worker_started'] or result['worker_mode']!='external':
+    raise RuntimeError('Retry did not remain in the external queue')
+print(json.dumps(result),flush=True)
+'''
+
 
 def engine_descendant(root_pid: int) -> int | None:
     """Find only a yue-synth process descended from the process started by this probe."""
@@ -108,9 +124,13 @@ def main():
     parser.add_argument('--run-synthetic-gpu', action='store_true')
     parser.add_argument('--kill-companion-during-generation', action='store_true',
                         help='Prove cleanup after killing only this probe’s own companion process.')
+    parser.add_argument('--retry-after-recovery', action='store_true',
+                        help='After crash recovery, explicitly retry with the real local GPU.')
     args = parser.parse_args()
     if not args.run_synthetic_gpu:
         parser.error('Explicitní --run-synthetic-gpu je nutný pro spuštění modelu na GPU.')
+    if args.retry_after_recovery and not args.kill_companion_during_generation:
+        parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
     bundle = checked_file(args.bundle, args.bundle_sha256)
     deb = checked_file(args.deb, args.deb_sha256)
     real_home = Path.home()
@@ -274,6 +294,47 @@ esac
                                'track_published': recovery['track_published'],
                                'recovery_seconds_after_kill': round(time.monotonic() - kill_time, 2),
                                'elapsed_seconds': round(time.monotonic() - start, 2)}
+                    if args.retry_after_recovery:
+                        if watcher.returncode != -signal.SIGKILL:
+                            raise RuntimeError('Testovací spouštěč neskončil očekávaným signálem.')
+                        retry_key = str(uuid4())
+                        retried = subprocess.run([*base, RETRY_ENQUEUE, job_id, retry_key], env=flatpak_env,
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
+                        child_id = json.loads(retried.stdout)['job_id']
+                        if child_id == job_id:
+                            raise RuntimeError('Opakování musí mít nový identifikátor.')
+                        (root / 'companion-ready').unlink(missing_ok=True)
+                        watcher = subprocess.Popen([str(extracted / 'usr/bin/newsrs-prototype'), 'flatpak-worker',
+                            '--data-dir', str(test_data)], env=worker_env, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                        deadline = time.monotonic() + 180
+                        while time.monotonic() < deadline:
+                            if watcher.poll() is not None:
+                                raise RuntimeError('Spouštěč opakování skončil před dokončením.')
+                            jobs = {item['id']: item for item in client.get('/api/v1/music/jobs').json()}
+                            child = jobs[child_id]
+                            if child['status'] == 'succeeded':
+                                break
+                            if child['status'] in ('failed', 'cancelled', 'interrupted'):
+                                raise RuntimeError('Opakování nedoběhlo: ' + child['status'])
+                            time.sleep(.5)
+                        else:
+                            raise RuntimeError('Opakování překročilo časový limit.')
+                        if (jobs[job_id]['status'] != 'interrupted' or jobs[job_id]['retry_job_id'] != child_id
+                                or child['retry_of_job_id'] != job_id):
+                            raise RuntimeError('Vazba opakování nesouhlasí.')
+                        audio = test_data / 'music-artifacts' / f'{child_id}.wav'
+                        audio_hash = hashlib.sha256(audio.read_bytes()).hexdigest()
+                        reread = subprocess.run([*base, READ, child_id], env=flatpak_env, stdin=subprocess.DEVNULL,
+                                                capture_output=True, text=True, timeout=40, check=True)
+                        result = json.loads(reread.stdout)
+                        tracks = client.get('/api/v1/tracks').json()
+                        if not result['ok'] or result['sha256'] != audio_hash or [item['id'] for item in tracks] != [child_id]:
+                            raise RuntimeError('Opakovaný zvuk nebo počet publikovaných skladeb nesouhlasí.')
+                        summary.update({'explicit_retry_created': True, 'retry_link_preserved': True,
+                                        'retry_status': child['status'], 'published_tracks': len(tracks),
+                                        'retry_audio_sha256': audio_hash,
+                                        'elapsed_seconds': round(time.monotonic() - start, 2)})
                 else:
                     audio = test_data / 'music-artifacts' / f'{job_id}.wav'
                     audio_hash = hashlib.sha256(audio.read_bytes()).hexdigest()
@@ -305,7 +366,7 @@ esac
                         watcher.kill()
                         watcher.wait(timeout=10)
                 engine.dispose()
-            expected_exit = -signal.SIGKILL if args.kill_companion_during_generation else 0
+            expected_exit = -signal.SIGKILL if args.kill_companion_during_generation and not args.retry_after_recovery else 0
             deadline = time.monotonic() + 15
             while observe(test_data)['state'] != 'offline' and time.monotonic() < deadline:
                 time.sleep(0.05)

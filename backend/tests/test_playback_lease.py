@@ -86,6 +86,8 @@ def test_restore_0016_backup_keeps_visual_media_and_adds_empty_lease(player, tmp
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0016_visual_media'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0016_visual_media')
@@ -112,6 +114,8 @@ def test_normal_upgrade_from_0016_keeps_existing_scenes(player, tmp_path):
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0016_visual_media'")
     upgrade_database(database)
     with sqlite3.connect(database) as db:
@@ -132,6 +136,8 @@ def test_restore_0017_backup_adds_report_columns(player, tmp_path, monkeypatch):
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0017_playback_lease'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0017_playback_lease')

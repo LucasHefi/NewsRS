@@ -11,7 +11,7 @@ import json
 import math
 import re
 from typing import Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
@@ -44,6 +44,7 @@ class JobSpec:
     max_attempts: int = 1
     style: str = ""
     steps: int = 8
+    retry_of_job_id: str | None = None
 
     def __post_init__(self):
         if (not isinstance(self.lyric_revision_id, str) or not 1 <= len(self.lyric_revision_id) <= 36
@@ -57,6 +58,12 @@ class JobSpec:
                 or type(self.steps) is not int or not 1 <= self.steps <= 64
                 or (self.engine == "yue2" and not 5 <= self.duration_seconds <= 120)):
             raise ValueError("Neplatné parametry úlohy.")
+        if self.retry_of_job_id is not None:
+            try:
+                if str(UUID(self.retry_of_job_id)) != self.retry_of_job_id:
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError):
+                raise ValueError("Neplatný identifikátor původní úlohy.") from None
 
     def fingerprint(self) -> str:
         values = {"lyric_revision_id": self.lyric_revision_id, "engine": self.engine, "model": self.model,
@@ -65,6 +72,8 @@ class JobSpec:
         # parameters existed, so migration does not break idempotency.
         if self.style or self.steps != 8:
             values.update(style=self.style, steps=self.steps)
+        if self.retry_of_job_id is not None:
+            values["retry_of_job_id"] = self.retry_of_job_id
         return sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -72,6 +81,7 @@ class JobSpec:
 class JobSnapshot:
     id: str
     lyric_revision_id: str
+    retry_of_job_id: str | None
     engine: str
     model: str
     style: str
@@ -139,6 +149,15 @@ class JobQueue:
                 if existing.request_hash != fingerprint:
                     raise JobConflict("Identifikátor již patří jinému požadavku.")
                 return _snapshot(existing), False
+            if spec.retry_of_job_id is not None:
+                parent = session.get(GenerationJob, spec.retry_of_job_id)
+                if parent is None or parent.status not in {"interrupted", "failed"}:
+                    raise JobConflict("Opakovat lze pouze přerušenou nebo neúspěšnou úlohu.")
+                if any((getattr(parent, name) != getattr(spec, name)) for name in
+                       ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "steps")):
+                    raise JobConflict("Zadání opakování neodpovídá původní úloze.")
+                if session.scalar(select(GenerationJob.id).where(GenerationJob.retry_of_job_id == parent.id)) is not None:
+                    raise JobConflict("Tato úloha už má opakování; najdete jej ve frontě.")
             pending = session.scalar(select(func.count()).select_from(GenerationJob).where(
                 GenerationJob.status.in_(["queued", "running", "cancel_requested"])))
             if pending >= 20:
@@ -150,7 +169,7 @@ class JobQueue:
                 raise JobConflict("Text nebo jeho zdroj již není aktuálně schválený.")
             now = self.clock()
             job = GenerationJob(idempotency_key=key, request_hash=fingerprint,
-                lyric_revision_id=lyric.id, engine=spec.engine, model=spec.model,
+                lyric_revision_id=lyric.id, retry_of_job_id=spec.retry_of_job_id, engine=spec.engine, model=spec.model,
                 style=spec.style, steps=spec.steps,
                 duration_seconds=spec.duration_seconds, seed=spec.seed, status="queued", attempt=0,
                 max_attempts=spec.max_attempts, created_at=now, updated_at=now)

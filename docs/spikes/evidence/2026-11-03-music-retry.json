@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-03",
+  "schema": "0025_job_retries",
+  "flatpak_file": "newsrs-prototype_20261103.6_x86_64.flatpak",
+  "flatpak_bytes": 11246472,
+  "flatpak_sha256": "7fd42b7b80206d8072219a945df5d7a9e21da3f06b465fb8b2edc6d41385d8af",
+  "deb_file": "newsrs-prototype_0.0.0~prototype20261103.7_amd64.deb",
+  "deb_bytes": 11543668,
+  "deb_sha256": "21315830b9949598e0819222bde28823ea9d7dbbcf96c28532faf8fa978c5daf",
+  "frontend_asset_sha256": "2f108beeea3f414b4e07d72db8c093b2e1539f4f046e16a0b18285b220c9832f",
+  "local_package_smokes": {
+    "disposable_flatpak_and_extracted_deb": true,
+    "frontend_asset_hash_matches": true,
+    "real_desktop_installation": false
+  },
+  "gpu_crash_and_retry": {
+    "probe": "tools/probes/flatpak_bundle_gpu.py --run-synthetic-gpu --kill-companion-during-generation --retry-after-recovery",
+    "actual_flatpak_and_separate_host_companion": true,
+    "synthetic_input_and_disposable_database": true,
+    "synthetic_model_license_acknowledgment": true,
+    "studio_files_explicitly_mounted_read_only": true,
+    "own_companion_killed_during_own_engine": true,
+    "engine_exited": true,
+    "parent_status_at_stop": "running",
+    "parent_status_after_recovery": "interrupted",
+    "recovery_seconds_after_kill": 31.45,
+    "track_published_before_retry": false,
+    "explicit_retry_created": true,
+    "retry_link_preserved": true,
+    "retry_status": "succeeded",
+    "published_tracks": 1,
+    "retry_audio_sha256": "c633f598d532488a55626b779fce0ab03e55dca983fbac3a79fb1cefc5b4cb43",
+    "elapsed_seconds": 88.3,
+    "companion_stopped": true
+  },
+  "validation": {
+    "backend_suite": "559 passed, 8 skipped",
+    "updated_retry_tests": "7 passed",
+    "frontend_build": "passed",
+    "browser": "One synthetic interrupted job explicitly retried; new queued job and parent link visible. Model and license validation were mocked; no GPU used in this UI test.",
+    "backup": "Current retry links preserved; 0024 backup and database with a real test job upgraded without invented link; older-schema restore tests passed."
+  },
+  "limitations": [
+    "One real GPU crash/retry run; no proof for every crash, concurrent host or hardware profile, power failure, OBS, livestream or Windows.",
+    "The probe mounted the user's existing engine and model folders read-only explicitly and removed its temporary data.",
+    "Existing 0024 databases need a deliberate backup and explicit migration; upgrade is not automatic and no user database was migrated.",
+    "Automatically retrying or reconstructing unrecorded audio remains out of scope; orphaned results require separate review.",
+    "No system installation, license decision, model-rights determination or release."
+  ]
+}

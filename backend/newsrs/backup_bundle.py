@@ -32,9 +32,10 @@ from newsrs.plugin_generation_schema import STATEMENTS as PLUGIN_GENERATION_SCHE
 from newsrs.visual_overlay_schema import STATEMENTS as VISUAL_OVERLAY_SCHEMA
 from newsrs.feed_conflict_schema import STATEMENT as FEED_CONFLICT_SCHEMA
 from newsrs.feed_conflict_record_schema import STATEMENTS as FEED_CONFLICT_RECORD_SCHEMA
+from newsrs.job_retry_schema import STATEMENTS as JOB_RETRY_SCHEMA
 
-SCHEMA = '0024_feed_conflict_records'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records'}
+SCHEMA = '0025_job_retries'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -178,7 +179,7 @@ def create_backup(data_dir: Path, destination: Path):
         db_snapshot = work / 'newsrs.sqlite3'
         try:
             backup_database(database, db_snapshot)
-            if SCHEMA in {'0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records'}:
+            if int(SCHEMA[:4]) >= 17:
                 # Playback is a live, process-owned state and must never be
                 # resurrected when an archive is restored elsewhere.
                 with closing(sqlite3.connect(db_snapshot)) as db:
@@ -290,29 +291,32 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         db.execute('BEGIN IMMEDIATE')
         if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(source_schema,)]:
             raise BackupError('Verze databáze neodpovídá soupisu zálohy.')
-        if source_schema == '0013_model_settings':
+        version = int(source_schema[:4])
+        if version < 14:
             db.execute("ALTER TABLE lyric_generations ADD COLUMN provider VARCHAR(16) NOT NULL DEFAULT 'local' "
                        "CONSTRAINT ck_lyric_generations_provider CHECK (provider IN ('local', 'openai', 'anthropic'))")
-        if source_schema in {'0013_model_settings', '0014_lyric_providers'}:
+        if version < 15:
             for statement in STREAM_SCHEMA:
                 db.execute(statement)
-        for statement in VISUAL_SCHEMA if source_schema not in VISUAL_SCHEMAS else ():
+        for statement in VISUAL_SCHEMA if version < 16 else ():
             db.execute(statement)
-        for statement in PLAYBACK_SCHEMA if source_schema not in {'0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts'} else ():
+        for statement in PLAYBACK_SCHEMA if version < 17 else ():
             db.execute(statement)
-        for statement in PLAYBACK_REPORT_SCHEMA if source_schema not in {'0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts'} else ():
+        for statement in PLAYBACK_REPORT_SCHEMA if version < 18 else ():
             db.execute(statement)
-        for statement in VISUAL_TRANSITION_SCHEMA if source_schema not in {'0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts'} else ():
+        for statement in VISUAL_TRANSITION_SCHEMA if version < 19 else ():
             db.execute(statement)
-        for statement in LYRIC_SOURCES_SCHEMA if source_schema not in {'0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts'} else ():
+        for statement in LYRIC_SOURCES_SCHEMA if version < 20 else ():
             db.execute(statement)
-        for statement in PLUGIN_GENERATION_SCHEMA if source_schema not in {'0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts'} else ():
+        for statement in PLUGIN_GENERATION_SCHEMA if version < 21 else ():
             db.execute(statement)
-        for statement in VISUAL_OVERLAY_SCHEMA if source_schema not in {'0022_visual_overlays', '0023_feed_conflicts'} else ():
+        for statement in VISUAL_OVERLAY_SCHEMA if version < 22 else ():
             db.execute(statement)
-        if source_schema != '0023_feed_conflicts':
+        if version < 23:
             db.execute(FEED_CONFLICT_SCHEMA)
-        for statement in FEED_CONFLICT_RECORD_SCHEMA:
+        for statement in FEED_CONFLICT_RECORD_SCHEMA if version < 24 else ():
+            db.execute(statement)
+        for statement in JOB_RETRY_SCHEMA if version < 25 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

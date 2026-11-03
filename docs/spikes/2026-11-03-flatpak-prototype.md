@@ -1,5 +1,7 @@
 # Místní Flatpak prototyp — 3. 11. 2026
 
+Nejnovější lokální zkušební sestavy data/build/newsrs-prototype_20261103.6_x86_64.flatpak (11 246 472 B, SHA-256 7fd42b7b80206d8072219a945df5d7a9e21da3f06b465fb8b2edc6d41385d8af) a data/build/newsrs-prototype_0.0.0~prototype20261103.7_amd64.deb (11 543 668 B, SHA-256 21315830b9949598e0819222bde28823ea9d7dbbcf96c28532faf8fa978c5daf) obsahují výslovné opakování přerušené nebo neúspěšné hudební úlohy. Databázová revize 0025 vyžaduje před použitím existujících dat ověřenou zálohu a výslovnou migraci; balíky ji nespouštějí automaticky. Celý zkušební postup pád → obnova → ruční opakování → jediný zapsaný WAV na GPU je popsán v [evidenci](evidence/2026-11-03-music-retry.json). Skutečná instalace a OBS nejsou tímto ověřeny.
+
 ## Zotavení po pádu a novější balíky
 
 Při další zkoušce s fiktivní úlohou zůstala po celou dobu spuštěná aplikace z Flatpaku včetně svého běžného procesu kontroly fronty. Test násilně ukončil výhradně vlastní hostitelský spouštěč během běhu vlastního enginu. Sledovaný engine skončil; po přibližně 31,32 s od ukončení hlásilo API aplikace úlohu jako přerušenou a hostitelský dohled jako nedostupný; nevznikl záznam skladby. Čas zahrnuje čekání na skutečné vypršení oprávnění, periodickou kontrolu a načtení výsledku. Neproběhlo automatické opakování. Jde o jeden scénář, nikoli záruku pro všechny pády či výpadek napájení. Model a engine byly připojené jen pro čtení; použité potvrzení podmínek modelu bylo pouze testovací.

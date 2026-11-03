@@ -201,6 +201,8 @@ def test_0015_backup_is_upgraded_without_visual_files(visual_client, tmp_path, m
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0015_stream_profiles'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0015_stream_profiles')
@@ -250,6 +252,8 @@ def test_previous_scene_database_and_backup_upgrade_to_cut(visual_client, tmp_pa
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0018_playback_report'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0018_playback_report')

@@ -123,6 +123,8 @@ def test_restore_older_0014_archive_migrates_to_current_schema(stream_client, tm
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0014_lyric_providers'")
     archive = tmp_path / 'old.zip'
     latest = backup_bundle.SCHEMA

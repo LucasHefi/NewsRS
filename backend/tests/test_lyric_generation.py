@@ -391,6 +391,8 @@ def test_old_backup_restore_upgrades_generation_provenance(setup_generation, mon
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0013_model_settings'")
     archive = tmp_path / 'older.zip'
     current_schema = backup_bundle.SCHEMA
@@ -426,6 +428,8 @@ def test_previous_schema_backup_preserves_single_source(setup_generation, monkey
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0019_visual_transition'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0019_visual_transition')

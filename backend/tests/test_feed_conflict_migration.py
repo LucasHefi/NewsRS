@@ -18,6 +18,8 @@ def test_old_backup_and_database_get_unknown_conflict_status(tmp_path, monkeypat
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0022_visual_overlays'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0022_visual_overlays')
@@ -60,6 +62,8 @@ def test_0023_backup_upgrades_without_fabricating_observations(tmp_path, monkeyp
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
         db.execute('DROP TABLE feed_conflict_records')
+        db.execute('DROP INDEX uq_generation_jobs_retry_of')
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0023_feed_conflicts'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0023_feed_conflicts')

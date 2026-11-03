@@ -229,13 +229,16 @@ class GenerationJob(Base):
         CheckConstraint("progress IS NULL OR (progress >= 0 AND progress <= 1)", name="ck_jobs_progress"),
         CheckConstraint("(status IN ('running', 'cancel_requested') AND lease_token IS NOT NULL AND lease_until IS NOT NULL) OR (status NOT IN ('running', 'cancel_requested') AND lease_token IS NULL AND lease_until IS NULL)", name="ck_jobs_lease"),
         CheckConstraint("(status = 'succeeded' AND result_id IS NOT NULL) OR (status != 'succeeded' AND result_id IS NULL)", name="ck_jobs_result"),
+        CheckConstraint("retry_of_job_id IS NULL OR retry_of_job_id != id", name="ck_jobs_retry_not_self"),
         Index("ix_jobs_status_created", "status", "created_at", "id"),
+        Index("uq_generation_jobs_retry_of", "retry_of_job_id", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     lyric_revision_id: Mapped[str] = mapped_column(ForeignKey("lyric_revisions.id", ondelete="RESTRICT"), nullable=False)
+    retry_of_job_id: Mapped[str | None] = mapped_column(ForeignKey("generation_jobs.id"))
     engine: Mapped[str] = mapped_column(String(16), nullable=False)
     model: Mapped[str] = mapped_column(String(200), nullable=False)
     style: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")

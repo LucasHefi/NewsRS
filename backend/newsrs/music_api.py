@@ -8,7 +8,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.model_catalog import license_acknowledged
-from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, MusicModelPreference
+from newsrs.models import GenerationJob, LyricDocument, LyricRevision, MusicArtifact, MusicModelPreference
 from newsrs.music_runtime import managed_engine_state, selected_runtime
 from newsrs.music_watch_status import observe as observe_external_worker
 from newsrs.yue_worker import WorkerError, verified_files
@@ -56,6 +56,8 @@ class MusicRequest(BaseModel):
 class MusicJobView(BaseModel):
     id: str
     lyric_revision_id: str
+    retry_of_job_id: str | None
+    retry_job_id: str | None
     title: str
     status: Literal["queued", "running", "cancel_requested", "interrupted", "failed", "cancelled", "succeeded"]
     model: str
@@ -67,11 +69,22 @@ class MusicJobView(BaseModel):
     result_id: str | None
 
 
-def _view(session: Session, job: GenerationJob) -> MusicJobView:
+class RetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    request_key: str = Field(min_length=36, max_length=36)
+
+    @field_validator("request_key")
+    @classmethod
+    def canonical_id(cls, value):
+        return MusicRequest.canonical_id(value)
+
+
+def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None) -> MusicJobView:
     lyric = session.get(LyricRevision, job.lyric_revision_id)
     artifact = session.get(MusicArtifact, job.result_id) if job.status == 'succeeded' and job.result_id else None
     actual_duration = artifact.frames / artifact.sample_rate if artifact and artifact.job_id == job.id and artifact.sample_rate > 0 else None
     return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title,
+        retry_of_job_id=job.retry_of_job_id, retry_job_id=retry_job_id,
         status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps,
         actual_duration_seconds=actual_duration, progress=job.progress, failure_code=job.failure_code, result_id=job.result_id)
 
@@ -116,7 +129,9 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
 def list_jobs(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
               session: Session = Depends(session_for_request)):
     jobs = list(session.scalars(select(GenerationJob).order_by(GenerationJob.created_at.desc(), GenerationJob.id).offset(offset).limit(limit)))
-    return [_view(session, job) for job in jobs]
+    children = dict(session.execute(select(GenerationJob.retry_of_job_id, GenerationJob.id)
+        .where(GenerationJob.retry_of_job_id.in_([job.id for job in jobs]))).all()) if jobs else {}
+    return [_view(session, job, children.get(job.id)) for job in jobs]
 
 
 @router.get("/jobs/active")
@@ -134,18 +149,23 @@ def get_job_by_request(request_key: str, session: Session = Depends(session_for_
     job = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == request_key))
     if job is None:
         raise HTTPException(status_code=404, detail="Požadavek nebyl nalezen.")
-    return _view(session, job)
+    child = session.scalar(select(GenerationJob.id).where(GenerationJob.retry_of_job_id == job.id))
+    return _view(session, job, child)
 
 
 @router.post("/jobs")
 def create_job(data: MusicRequest, session: Session = Depends(session_for_request)):
+    return _create_job(data, session)
+
+
+def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | None = None):
     mode = worker_mode()
     document = session.get(LyricDocument, data.lyric_document_id)
     lyric = session.get(LyricRevision, data.lyric_revision_id)
     if document is None or lyric is None or lyric.document_id != document.id:
         raise HTTPException(status_code=409, detail="Text nebyl nalezen nebo se změnil.")
     spec = JobSpec(data.lyric_revision_id, "yue2", "yue2-3b-q8_0", data.duration_seconds,
-                   data.seed, style=data.style, steps=data.steps)
+                   data.seed, style=data.style, steps=data.steps, retry_of_job_id=retry_of_job_id)
     existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
     if existing:
         if existing.request_hash != spec.fingerprint():
@@ -153,7 +173,6 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
         return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False, "worker_mode": mode}
     if not license_acknowledged(session):
         raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
-    source = session.get(ArticleRevision, document.article_revision_id)
     if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
             or not _document_sources_confirmed(session, document)):
         raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
@@ -183,6 +202,29 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
         except OSError:
             pass
     return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started, "worker_mode": mode}
+
+
+@router.post("/jobs/{job_id}/retry")
+def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(session_for_request)):
+    parent = session.get(GenerationJob, job_id)
+    if parent is None:
+        raise HTTPException(404, "Úloha nebyla nalezena.")
+    if parent.status not in {"interrupted", "failed"} or parent.engine != "yue2" or parent.model != "yue2-3b-q8_0":
+        raise HTTPException(409, "Opakovat lze pouze přerušenou nebo neúspěšnou podporovanou úlohu.")
+    lyric = session.get(LyricRevision, parent.lyric_revision_id)
+    if lyric is None:
+        raise HTTPException(409, "Původní text nebyl nalezen.")
+    existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
+    child = session.scalar(select(GenerationJob.id).where(GenerationJob.retry_of_job_id == parent.id))
+    if child is not None and existing is None:
+        raise HTTPException(409, "Tato úloha už má opakování; najdete jej ve frontě.")
+    try:
+        request = MusicRequest(request_key=data.request_key, lyric_document_id=lyric.document_id,
+                               lyric_revision_id=lyric.id, style=parent.style, duration_seconds=parent.duration_seconds,
+                               steps=parent.steps, seed=parent.seed)
+    except ValidationError:
+        raise HTTPException(409, "Původní zadání už není podporované.") from None
+    return _create_job(request, session, retry_of_job_id=parent.id)
 
 
 @router.post("/worker/start")
