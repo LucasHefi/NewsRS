@@ -362,6 +362,19 @@ class MusicArtifact(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class Vst3ParameterSetting(Base):
+    __tablename__ = 'vst3_parameter_settings'
+    __table_args__ = (UniqueConstraint('snapshot_signature', 'class_id', 'name_key'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_key: Mapped[str] = mapped_column(String(360), nullable=False)
+    snapshot_signature: Mapped[str] = mapped_column(String(64), nullable=False)
+    class_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    parameters_json: Mapped[str] = mapped_column(Text, nullable=False)
+    tail_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
 class Vst3Derivation(Base):
     __tablename__ = 'vst3_derivations'
     artifact_id: Mapped[str] = mapped_column(ForeignKey('music_artifacts.id', ondelete='RESTRICT'), primary_key=True)

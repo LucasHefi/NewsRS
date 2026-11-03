@@ -49,6 +49,7 @@ def test_previous_schema_upgrade_and_backup_keep_scene(visual_client, tmp_path, 
         db.execute('ALTER TABLE vst3_publications DROP COLUMN tail_seconds')
         db.execute('ALTER TABLE vst3_derivations DROP COLUMN parameters_json')
         db.execute('ALTER TABLE vst3_publications DROP COLUMN parameters_json')
+        db.execute('DROP TABLE vst3_parameter_settings')
         db.execute('DROP TABLE visual_scene_text_layers')
         db.execute("UPDATE alembic_version SET version_num='0032_vst3_publications'")
     latest = backup_bundle.SCHEMA

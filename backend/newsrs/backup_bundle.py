@@ -44,9 +44,11 @@ from newsrs.visual_text_layer_schema import STATEMENTS as VISUAL_TEXT_LAYER_SCHE
 from newsrs.vst3_parameter_schema import STATEMENTS as VST3_PARAMETER_SCHEMA
 from newsrs.vst3_tail_schema import STATEMENTS as VST3_TAIL_SCHEMA
 from newsrs.vst3_parameters import decode_parameters
+from newsrs.vst3_settings_schema import STATEMENTS as VST3_SETTINGS_SCHEMA, MAX_SETTINGS, MAX_PER_EFFECT, clean_name
 
-SCHEMA = '0035_vst3_tail'
+SCHEMA = '0036_vst3_settings'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
+VISUAL_SCHEMAS.add(SCHEMA)
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -83,6 +85,40 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 36:
+                if db.execute('''SELECT 1 FROM vst3_parameter_settings WHERE typeof(id)!='text' OR length(id)!=36
+                    OR typeof(name)!='text' OR length(name) NOT BETWEEN 1 AND 120
+                    OR typeof(name_key)!='text' OR length(name_key) NOT BETWEEN 1 AND 360
+                    OR typeof(snapshot_signature)!='text' OR length(snapshot_signature)!=64
+                    OR typeof(class_id)!='text' OR length(class_id)!=32
+                    OR typeof(parameters_json)!='text' OR length(parameters_json)>8192
+                    OR typeof(tail_seconds)!='integer' OR tail_seconds NOT BETWEEN 0 AND 10
+                    OR typeof(created_at)!='text' OR length(created_at) NOT BETWEEN 20 AND 32 LIMIT 1''').fetchone():
+                    raise BackupError('Uložené VST3 nastavení není platné.')
+                rows = db.execute('SELECT id,name,name_key,snapshot_signature,class_id,parameters_json,tail_seconds,created_at FROM vst3_parameter_settings LIMIT ?', (MAX_SETTINGS + 1,)).fetchall()
+                if len(rows) > MAX_SETTINGS:
+                    raise BackupError('Příliš mnoho uložených VST3 nastavení.')
+                counts = {}; seen = set()
+                for identifier, name, key, signature, class_id, parameters, tail, created in rows:
+                    try:
+                        if (not _uuid(identifier) or not isinstance(name, str) or clean_name(name) != name or key != name.casefold()
+                                or not isinstance(signature, str) or re.fullmatch('[a-f0-9]{64}', signature) is None
+                                or not isinstance(class_id, str) or re.fullmatch('[A-F0-9]{32}', class_id) is None
+                                or type(tail) is not int or not 0 <= tail <= 10 or not isinstance(created, str)):
+                            raise ValueError()
+                        timestamp = datetime.fromisoformat(created.replace('Z', '+00:00'))
+                        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                            raise ValueError()
+                        decode_parameters(parameters)
+                    except (ValueError, TypeError, OverflowError):
+                        raise BackupError('Uložené VST3 nastavení není platné.') from None
+                    combination = (signature, class_id); counts[combination] = counts.get(combination, 0) + 1
+                    identity = (*combination, key)
+                    if identity in seen:
+                        raise BackupError('Duplicitní název VST3 nastavení.')
+                    seen.add(identity)
+                    if counts[combination] > MAX_PER_EFFECT:
+                        raise BackupError('Příliš mnoho nastavení jednoho VST3 efektu.')
             if int(expected_schema[:4]) >= 35:
                 for table in ('vst3_derivations', 'vst3_publications'):
                     if db.execute(f'''SELECT 1 FROM {table} d
@@ -500,6 +536,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         for statement in VST3_PARAMETER_SCHEMA if version < 34 else ():
             db.execute(statement)
         for statement in VST3_TAIL_SCHEMA if version < 35 else ():
+            db.execute(statement)
+        for statement in VST3_SETTINGS_SCHEMA if version < 36 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

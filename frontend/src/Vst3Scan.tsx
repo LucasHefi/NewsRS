@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AudioLines } from 'lucide-react'
 import { apiRequest } from './api'
+import { Vst3ParameterSettings } from './Vst3ParameterSettings'
 
 type VstClass = { class_id: string; name: string; vendor: string; version: string }
 type VstParameter = { id: number; steps: number; flags: number; default: number; current: number; title: string; unit: string; editable: boolean }
@@ -218,6 +219,9 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
           </li>)}</ul><div className="feed-actions"><button type="button" disabled={!!phase || parameterPage === 0} onClick={() => setParameterPage(page => page - 1)}>Předchozí parametry</button><span>Strana {parameterPage + 1} z {Math.ceil(matchingParameters.length / parameterPageSize)}</span><button type="button" disabled={!!phase || (parameterPage + 1) * parameterPageSize >= matchingParameters.length} onClick={() => setParameterPage(page => page + 1)}>Další parametry</button></div></>}</>}
           {changedParameters.length > 128 && <p role="alert" className="error-message">Najednou lze změnit nejvýše 128 parametrů.</p>}
         </details>}
+        {parameters && current && <Vst3ParameterSettings key={`${signature}:${selected}`} signature={signature} classId={selected}
+          parameters={parameters} overrides={changedParameters} tailSeconds={tailSeconds} disabled={!!phase}
+          onApply={(values, tail) => { setParameterValues(values); setTailSeconds(tail); clearPreview(); setError('') }} />}
         <label htmlFor="vst3-track">Skladba pro náhled</label>
         <select id="vst3-track" value={trackId} disabled={!!phase} onChange={event => { setTrackId(event.target.value); clearPreview() }}>
           <option value="">Vyberte skladbu</option>

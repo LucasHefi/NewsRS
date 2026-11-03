@@ -89,6 +89,7 @@ def test_old_database_and_backup_gain_empty_parameter_provenance(prepared, tmp_p
     copy = local.post('/api/v1/vst3/render', json={**data, 'request_id': str(uuid4())}).json()['artifact_id']
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE vst3_parameter_settings')
         db.execute('ALTER TABLE vst3_derivations DROP COLUMN tail_seconds')
         db.execute('ALTER TABLE vst3_publications DROP COLUMN tail_seconds')
         db.execute('ALTER TABLE vst3_derivations DROP COLUMN parameters_json')
