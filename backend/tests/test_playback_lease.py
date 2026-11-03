@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 from concurrent.futures import ThreadPoolExecutor
 import sqlite3
 from types import SimpleNamespace
@@ -84,6 +86,7 @@ def test_restore_0016_backup_keeps_visual_media_and_adds_empty_lease(player, tmp
         db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
@@ -112,6 +115,7 @@ def test_normal_upgrade_from_0016_keeps_existing_scenes(player, tmp_path):
         db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
@@ -134,6 +138,7 @@ def test_restore_0017_backup_adds_report_columns(player, tmp_path, monkeypatch):
         db.execute('ALTER TABLE playlist_playback_lease DROP COLUMN reported_entry_id')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')

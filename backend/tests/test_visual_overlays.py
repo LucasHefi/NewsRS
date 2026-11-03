@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 import sqlite3
 
 import pytest
@@ -42,6 +44,7 @@ def test_previous_schema_upgrade_and_backup_restore_keep_scene(visual_client, tm
         db.execute('DROP TABLE visual_scene_overlays')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')

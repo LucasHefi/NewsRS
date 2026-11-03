@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 from hashlib import sha256
 import shutil
 import sqlite3
@@ -136,6 +138,7 @@ def test_backup_from_previous_schema_is_upgraded(setup_generation, tmp_path, mon
         db.execute('DROP TABLE plugin_generations')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')

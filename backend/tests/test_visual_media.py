@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 import base64
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -199,6 +201,7 @@ def test_0015_backup_is_upgraded_without_visual_files(visual_client, tmp_path, m
             db.execute(f'DROP TABLE {table}')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
@@ -250,6 +253,7 @@ def test_previous_scene_database_and_backup_upgrade_to_cut(visual_client, tmp_pa
         db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')

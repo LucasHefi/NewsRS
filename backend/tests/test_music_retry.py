@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
@@ -154,6 +156,7 @@ def test_0024_backup_and_database_upgrade_without_inventing_retry(tmp_path, monk
     parent, _ = queue.enqueue(str(uuid4()), spec)
     engine.dispose()
     with sqlite3.connect(path) as database:
+        remove_feed_assignment_schema(database)
         database.execute('DROP INDEX uq_generation_jobs_retry_of')
         database.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         database.execute("UPDATE alembic_version SET version_num='0024_feed_conflict_records'")

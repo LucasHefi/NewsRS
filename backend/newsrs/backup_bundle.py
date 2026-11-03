@@ -33,9 +33,11 @@ from newsrs.visual_overlay_schema import STATEMENTS as VISUAL_OVERLAY_SCHEMA
 from newsrs.feed_conflict_schema import STATEMENT as FEED_CONFLICT_SCHEMA
 from newsrs.feed_conflict_record_schema import STATEMENTS as FEED_CONFLICT_RECORD_SCHEMA
 from newsrs.job_retry_schema import STATEMENTS as JOB_RETRY_SCHEMA
+from newsrs.feed_conflict_assignment_schema import STATEMENTS as FEED_ASSIGNMENT_SCHEMA
+from newsrs.feed_conflict_assignment_schema import assignment_guard
 
-SCHEMA = '0025_job_retries'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries'}
+SCHEMA = '0026_feed_assignments'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -72,6 +74,32 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 26:
+                invalid_assignment = db.execute('''SELECT 1 FROM feed_conflict_records c
+                    LEFT JOIN feed_conflict_assignments x ON x.id=c.active_assignment_id AND x.conflict_id=c.id
+                    WHERE c.active_assignment_id IS NOT NULL AND (c.ignored_at IS NULL OR x.id IS NULL)
+                    UNION ALL
+                    SELECT 1 FROM feed_conflict_assignments x
+                    JOIN feed_conflict_records c ON c.id=x.conflict_id
+                    JOIN articles a ON a.id=x.article_id
+                    JOIN article_revisions p ON p.id=x.previous_revision_id
+                    JOIN article_revisions n ON n.id=x.result_revision_id
+                    WHERE a.feed_id!=c.feed_id OR p.article_id!=a.id OR n.article_id!=a.id LIMIT 1''').fetchone()
+                if invalid_assignment:
+                    raise BackupError('Databáze obsahuje neplatné přiřazení zprávy.')
+                for snapshot_text, article_id, previous_id, result_id, guard in db.execute('''SELECT
+                    c.snapshot,x.article_id,x.previous_revision_id,x.result_revision_id,x.guard_fingerprint
+                    FROM feed_conflict_assignments x JOIN feed_conflict_records c ON c.id=x.conflict_id'''):
+                    try:
+                        snapshot = json.loads(snapshot_text)
+                        candidate = next(c for c in snapshot['candidates'] if c['id'] == article_id)
+                        if candidate['revision_id'] != previous_id:
+                            raise ValueError
+                        candidate['revision_id'] = result_id
+                        if assignment_guard(snapshot) != guard:
+                            raise ValueError
+                    except (ValueError, TypeError, KeyError, StopIteration, AttributeError, RecursionError):
+                        raise BackupError('Databáze obsahuje neplatné přiřazení zprávy.') from None
             rows = db.execute('''SELECT a.id, a.size_bytes, a.sha256, j.status, j.result_id
                 FROM music_artifacts AS a LEFT JOIN generation_jobs AS j ON j.id=a.job_id ORDER BY a.id LIMIT ?''', (MAX_ASSETS + 1,)).fetchall()
             if len(rows) > MAX_ASSETS:
@@ -320,6 +348,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         for statement in FEED_CONFLICT_RECORD_SCHEMA if version < 24 else ():
             db.execute(statement)
         for statement in JOB_RETRY_SCHEMA if version < 25 else ():
+            db.execute(statement)
+        for statement in FEED_ASSIGNMENT_SCHEMA if version < 26 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

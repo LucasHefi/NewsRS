@@ -1,0 +1,8 @@
+"""Construct older test databases by removing newer, unused schema additions."""
+
+
+def remove_feed_assignment_schema(database):
+    database.execute('DROP TRIGGER feed_conflict_records_valid_assignment')
+    database.execute('DROP TRIGGER feed_conflict_records_assignment_insert')
+    database.execute('ALTER TABLE feed_conflict_records DROP COLUMN active_assignment_id')
+    database.execute('DROP TABLE feed_conflict_assignments')

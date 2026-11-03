@@ -78,6 +78,20 @@ class FeedConflictRecord(Base):
     first_seen: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     ignored_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    active_assignment_id: Mapped[str | None] = mapped_column(String(36))
+
+
+class FeedConflictAssignment(Base):
+    __tablename__ = 'feed_conflict_assignments'
+    __table_args__ = (Index('ix_feed_conflict_assignments_guard', 'guard_fingerprint'),
+                      CheckConstraint("length(guard_fingerprint)=64 AND guard_fingerprint NOT GLOB '*[^0-9a-f]*'"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    conflict_id: Mapped[str] = mapped_column(ForeignKey('feed_conflict_records.id', ondelete='RESTRICT'), nullable=False)
+    article_id: Mapped[str] = mapped_column(ForeignKey('articles.id', ondelete='RESTRICT'), nullable=False)
+    previous_revision_id: Mapped[str] = mapped_column(ForeignKey('article_revisions.id', ondelete='RESTRICT'), nullable=False)
+    result_revision_id: Mapped[str] = mapped_column(ForeignKey('article_revisions.id', ondelete='RESTRICT'), nullable=False)
+    guard_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
 
 
 class FeedConflictDecision(Base):

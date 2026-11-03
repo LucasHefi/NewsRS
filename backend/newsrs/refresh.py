@@ -10,7 +10,7 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import get_feed, session_for_request
-from newsrs.feed_conflicts import record_conflict, time_text
+from newsrs.feed_conflicts import assigned_observation_keys, record_conflict, time_text
 from newsrs.article_revisions import ensure_current_revision
 from newsrs.models import Article, ArticleDecision, Feed, utc_now
 from newsrs.rss_fetch import FetchError, fetch_feed
@@ -118,9 +118,12 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             comparisons.append(Article.url == entry.url)
         existing_matches.append(list(session.scalars(select(Article).where(Article.feed_id == feed_id, or_(*comparisons)))))
     batch_conflicts = _batch_conflicts(parsed, existing_matches)
+    assigned_keys = assigned_observation_keys(session, feed_id)
     for index, entry in enumerate(parsed):
         matches = existing_matches[index]
-        if len(matches) > 1 or index in batch_conflicts:
+        assignment_overlap = any((kind, value) in assigned_keys for kind, value in (
+            ('identity_key', entry.identity_key), ('external_id', entry.external_id), ('url', entry.url)) if value)
+        if len(matches) > 1 or index in batch_conflicts or assignment_overlap:
             # Preserve the ambiguous input and matched revisions; a user can
             # explicitly skip only this exact observation, without merging.
             conflicts += int(record_conflict(session, feed_id, entry, matches, observed_at,
@@ -141,7 +144,7 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
                               title=entry.title, summary=entry.summary, published_at=entry.published_at)
             session.add(article)
             added += 1
-        # Make each result visible to subsequent duplicate checks in this transaction.
+        # The revision needs the persisted article identifier.
         session.flush()
         current = ensure_current_revision(session, article)
         if matches and article.id not in new_ids and current.id != previous.id:

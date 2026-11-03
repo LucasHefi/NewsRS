@@ -4,8 +4,9 @@ import { apiRequest } from './api'
 type Candidate = { id: string; revision_id: string; title: string; url: string | null; external_id: string | null; matched_by: string[] }
 type Revision = { id: string; sequence: number; title: string; summary: string | null; url: string | null; external_id: string | null; published_at: string | null; inferred: boolean }
 type Item = { title: string; summary: string | null; url: string | null; external_id: string | null; published_at: string | null }
-type Comparison = { captured: Revision; current: Revision; changed_since_capture: boolean; decision: 'selected' | 'deferred' | 'rejected' | null; decision_stale: boolean }
-type Conflict = { id: string; state: 'pending' | 'skipped'; first_seen: string; last_seen: string; skipped_at: string | null;
+type Proposal = { available: boolean; latest_observation: boolean; candidates_unchanged: boolean; blocked_url: boolean; blocked_external_id: boolean; result: Item }
+type Comparison = { captured: Revision; current: Revision; changed_since_capture: boolean; decision: 'selected' | 'deferred' | 'rejected' | null; decision_stale: boolean; assignment_proposal: Proposal }
+type Conflict = { id: string; state: 'pending' | 'skipped' | 'assigned'; first_seen: string; last_seen: string; skipped_at: string | null; assignment: { article_id: string; revision_id: string; created_at: string } | null;
   snapshot: { item: Item; candidates: Candidate[];
     batch_peers?: { count: number; items: { title: string; matched_by: string[] }[] } } }
 type Page = { items: Conflict[]; next_offset: number | null }
@@ -18,15 +19,16 @@ function VersionDetails({ item }: { item: Item }) {
     {item.url && <p>Adresa: <code>{item.url}</code></p>}</>
 }
 
-function CandidateComparison({ feedId, conflictId, candidate, incoming }: { feedId: string; conflictId: string; candidate: Candidate; incoming: Item }) {
+function CandidateComparison({ feedId, conflictId, candidate, incoming, canAssign, busy, onAssign }: { feedId: string; conflictId: string; candidate: Candidate; incoming: Item; canAssign: boolean; busy: boolean; onAssign: (revisionId: string) => void }) {
   const [open, setOpen] = useState(false)
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [confirming, setConfirming] = useState(false)
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
-    setComparison(null); setError('')
+    setComparison(null); setError(''); setConfirming(false)
     const url = '/api/v1/feeds/' + encodeURIComponent(feedId) + '/conflicts/' + encodeURIComponent(conflictId) + '/candidates/' + encodeURIComponent(candidate.id)
     void apiRequest(url, { signal: controller.signal, cache: 'no-store' })
       .then(response => response.json()).then((data: Comparison) => { if (!controller.signal.aborted) setComparison(data) })
@@ -44,18 +46,26 @@ function CandidateComparison({ feedId, conflictId, candidate, incoming }: { feed
       <p>Současné rozhodnutí: {decision}{comparison.decision_stale ? ' · vztahuje se ke staršímu znění' : ''}.</p>
       {comparison.changed_since_capture && <section className="lyric-comparison-source" aria-label="Současné znění zprávy"><h4>Zpráva se od zachycení změnila · současná verze {comparison.current.sequence}</h4><VersionDetails item={comparison.current} /></section>}
       <p>Stav odpovídá okamžiku načtení porovnání.</p><button type="button" className="subtle-button enabled-button" onClick={() => setAttempt(value => value + 1)}>Obnovit porovnání</button>
+      {canAssign && (comparison.assignment_proposal.available ? confirming ? <div className="delete-confirm" role="group" aria-label={'Potvrzení přiřazení ke zprávě ' + candidate.title}>
+        <h4>Nové znění vybrané zprávy</h4><VersionDetails item={comparison.assignment_proposal.result} />
+        {comparison.assignment_proposal.blocked_url && <p>Adresa z příchozí položky patří jiné zprávě; v novém znění nebude uvedena.</p>}
+        {comparison.assignment_proposal.blocked_external_id && <p>Identifikátor z příchozí položky patří jiné zprávě; v novém znění nebude uveden.</p>}
+        <p>Ostatní zprávy zůstanou beze změny. Při změně obsahu bude nutné dřívější výběr zprávy potvrdit znovu. Starší znění zůstane v historii.</p>
+        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => onAssign(comparison.captured.id)}>Potvrdit přiřazení</button><button type="button" disabled={busy} onClick={() => setConfirming(false)}>Zrušit</button></div>
+      </div> : <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => setConfirming(true)}>Přiřadit k této zprávě</button> : <p>Přiřazení není nyní dostupné. Podklady se změnily nebo položka nebyla v posledním načtení; načtěte zdroj a porovnání znovu.</p>)}
     </>)}
   </div>
 }
 
-export function FeedConflicts({ feedId, onCount }: { feedId: string; onCount: (value: number | null) => void }) {
+export function FeedConflicts({ feedId, onCount, onArticlesChanged }: { feedId: string; onCount: (value: number | null) => void; onArticlesChanged: () => void }) {
   const [open, setOpen] = useState(false)
-  const [state, setState] = useState<'pending' | 'skipped'>('pending')
+  const [state, setState] = useState<'pending' | 'skipped' | 'assigned'>('pending')
   const [offset, setOffset] = useState(0)
   const [page, setPage] = useState<Page | null>(null)
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
@@ -67,7 +77,7 @@ export function FeedConflicts({ feedId, onCount }: { feedId: string; onCount: (v
   }, [open, feedId, state, offset, version])
   async function decide(conflict: Conflict) {
     if (busy) return
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setNotice('')
     try {
       const response = await apiRequest(`/api/v1/feeds/${encodeURIComponent(feedId)}/conflicts/${encodeURIComponent(conflict.id)}/decision`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -80,12 +90,26 @@ export function FeedConflicts({ feedId, onCount }: { feedId: string; onCount: (v
       setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnovte seznam; rozhodnutí se mohlo uložit.' : err instanceof Error ? err.message : 'Rozhodnutí se nepodařilo uložit.')
     } finally { setBusy(false) }
   }
+  async function assign(conflict: Conflict, candidate: Candidate, revisionId: string) {
+    if (busy) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const url = '/api/v1/feeds/' + encodeURIComponent(feedId) + '/conflicts/' + encodeURIComponent(conflict.id) + '/assign'
+      const response = await apiRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ article_id: candidate.id, expected_revision_id: revisionId }) })
+      const result: { last_refresh_conflicts: number | null } = await response.json()
+      onCount(result.last_refresh_conflicts); onArticlesChanged(); setVersion(value => value + 1)
+      setNotice('Položka byla přiřazena. Zkontrolujte nové znění a případně potvrďte výběr zprávy znovu.')
+    } catch (err) {
+      setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnovte seznam; přiřazení se mohlo uložit.' : err instanceof Error ? err.message : 'Přiřazení se nepodařilo uložit.')
+    } finally { setBusy(false) }
+  }
   return <div className="feed-conflicts">
     <button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt sporné položky' : 'Prověřit sporné položky'}</button>
     {open && <div>
-      <p>Položky se stejnými identifikátory a adresami mohou odpovídat různým zprávám nebo se lišit v jedné odpovědi zdroje. Přeskočení platí jen pro uvedenou podobu a zaznamená se; původní zprávy se neslučují ani nemění. Změněná položka může vyžadovat nové posouzení.</p>
-      <div className="feed-actions"><button type="button" aria-pressed={state === 'pending'} disabled={busy} onClick={() => { setState('pending'); setOffset(0) }}>K prověření</button><button type="button" aria-pressed={state === 'skipped'} disabled={busy} onClick={() => { setState('skipped'); setOffset(0) }}>Přeskočené</button></div>
+      <p>Položky se stejnými identifikátory a adresami mohou odpovídat různým zprávám nebo se lišit v jedné odpovědi zdroje. Přeskočení platí jen pro uvedenou podobu. Přiřazení vytvoří znění vybrané zprávy a zaznamená rozhodnutí; jiné zprávy se neslučují. Změněná položka může vyžadovat nové posouzení.</p>
+      <div className="feed-actions"><button type="button" aria-pressed={state === 'pending'} disabled={busy} onClick={() => { setState('pending'); setOffset(0) }}>K prověření</button><button type="button" aria-pressed={state === 'skipped'} disabled={busy} onClick={() => { setState('skipped'); setOffset(0) }}>Přeskočené</button><button type="button" aria-pressed={state === 'assigned'} disabled={busy} onClick={() => { setState('assigned'); setOffset(0) }}>Přiřazené</button></div>
       {error && <p role="alert" className="error-message">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {!page && !error ? <p role="status">Načítání sporných položek…</p> : page && !page.items.length ? <p>Žádné položky v této části.</p> : null}
       {page && <ul className="article-list">{page.items.map(item => <li key={item.id}>
         <strong>{item.snapshot.item.title}</strong><p>Zachyceno {new Date(item.first_seen).toLocaleString('cs-CZ')}; naposledy viděno {new Date(item.last_seen).toLocaleString('cs-CZ')}.</p>
@@ -93,7 +117,8 @@ export function FeedConflicts({ feedId, onCount }: { feedId: string; onCount: (v
         {item.snapshot.item.url && <p>Adresa položky: <code>{item.snapshot.item.url}</code></p>}
         {item.snapshot.item.summary && <p className="prompt-instruction">{item.snapshot.item.summary}</p>}
         {item.snapshot.batch_peers && <><p>Ve stejné odpovědi zdroje nalezeno dalších podob: {item.snapshot.batch_peers.count}. Při tomto načtení nebyly lišící se podoby automaticky uloženy jako zprávy.</p><ul>{item.snapshot.batch_peers.items.map((peer, index) => <li key={index}><strong>{peer.title}</strong> · shoda: {peer.matched_by.map(key => reason[key] ?? key).join(', ')}</li>)}</ul>{item.snapshot.batch_peers.count > item.snapshot.batch_peers.items.length && <p>Další podoby nejsou v tomto přehledu vypsané.</p>}</>}
-        {item.snapshot.candidates.length ? <><p>Odpovídající uložené verze v době zachycení:</p><ul>{item.snapshot.candidates.map(candidate => <li key={candidate.id}><strong>{candidate.title}</strong> · shoda: {candidate.matched_by.map(key => reason[key] ?? key).join(', ')}{candidate.url && <p>Adresa: <code>{candidate.url}</code></p>}{candidate.external_id && <p>Identifikátor: <code>{candidate.external_id}</code></p>}<CandidateComparison feedId={feedId} conflictId={item.id} candidate={candidate} incoming={item.snapshot.item} /></li>)}</ul></> : <p>V době zachycení nebyla nalezena odpovídající uložená zpráva.</p>}
+        {item.snapshot.candidates.length ? <><p>Odpovídající uložené verze v době zachycení:</p><ul>{item.snapshot.candidates.map(candidate => <li key={candidate.id}><strong>{candidate.title}</strong> · shoda: {candidate.matched_by.map(key => reason[key] ?? key).join(', ')}{candidate.url && <p>Adresa: <code>{candidate.url}</code></p>}{candidate.external_id && <p>Identifikátor: <code>{candidate.external_id}</code></p>}<CandidateComparison feedId={feedId} conflictId={item.id} candidate={candidate} incoming={item.snapshot.item} canAssign={state === 'pending'} busy={busy} onAssign={revisionId => void assign(item, candidate, revisionId)} /></li>)}</ul></> : <p>V době zachycení nebyla nalezena odpovídající uložená zpráva.</p>}
+        {item.assignment && <p>Přiřazeno ke zprávě: {item.snapshot.candidates.find(candidate => candidate.id === item.assignment?.article_id)?.title ?? 'uložená zpráva'}. Vrácení k prověření ponechá již vytvořené znění beze změny.</p>}
         <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void decide(item)}>{state === 'pending' ? 'Přeskočit tuto podobu' : 'Vrátit k prověření'}</button>
       </li>)}</ul>}
       {page && <div className="feed-actions"><button type="button" disabled={busy || offset === 0} onClick={() => setOffset(value => Math.max(0, value - 50))}>Předchozí</button><span>Strana {Math.floor(offset / 50) + 1}</span><button type="button" disabled={busy || page.next_offset === null} onClick={() => { if (page.next_offset !== null) setOffset(page.next_offset) }}>Další</button></div>}

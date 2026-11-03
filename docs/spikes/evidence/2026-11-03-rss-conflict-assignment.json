@@ -1,0 +1,75 @@
+{
+  "date": "2026-11-03",
+  "scope": "Explicit RSS conflict assignment to an existing candidate; isolated prototype",
+  "sha256": {
+    "backend/newsrs/feed_conflicts.py": "80332c0c095d05674b6be8a15880c822f1aeb7f2aeceded7d12e5dea01dc0687",
+    "backend/newsrs/feed_conflict_assignment_schema.py": "a4db2c2cf438e47017ed7d30788fa650d032aeea51193156719f25026fa6ca7a",
+    "backend/newsrs/migrations/versions/0026_feed_conflict_assignments.py": "9dd5585946cbf162a6286fc86530ef22faecf3461b23ff1e0ba887335f4f7ad0",
+    "backend/newsrs/refresh.py": "4b5c8b7efc9416ca4b70a7a760f995d438c45b07af104e46844cfe4c4a2f5c7b",
+    "backend/newsrs/backup_bundle.py": "4cd0248f36eab1c7040958d2cf2e78910d7a4177bbe98b6e3860a524426eb447",
+    "backend/tests/test_feed_conflicts.py": "be5106f7bb55e2be5fa4ed5bf287f77fdac1ba615a7d929c107910c5296b7502",
+    "frontend/src/FeedConflicts.tsx": "526930c83bb9fc46fbdf94d5bcbd12233aec3be32d53e97cea21a2bb23bf443d",
+    "frontend/src/main.tsx": "22fe77e9a0d94b50e060132a79e0f62f39906f552ef5b8ef93bcd559d83b7955",
+    "frontend/dist/assets/index-HuhiCmKF.js": "f78f1147a89256bc37f1f651f1244b694bc14d8a717bc7477f21898349d3246c",
+    "data/build/newsrs-prototype_0.0.0~prototype20261103.19_amd64.deb": "6806ba64d15a0dee7c3f7c84a05d5e75bb55b54d42a42c42047ab08ccdc190ab",
+    "data/build/newsrs-prototype_20261103.18_x86_64.flatpak": "bc80cf2361760d82927adf5b0356d071c91ecade53e2d7625abf0dd0de8d53d8"
+  },
+  "tests": {
+    "backend_before_concurrency_test": "622 passed, 8 skipped",
+    "later_targeted": "3 passed, including concurrent assignment",
+    "frontend": "TypeScript and Vite build passed",
+    "behavior": [
+      "both candidates selectable when GUID and URL belong to different records",
+      "foreign-owned URL or identifier is omitted with preview",
+      "other article unchanged; earlier selection becomes stale after change",
+      "identical reviewed observation stays assigned on refresh",
+      "changed identity overlap is reviewed even when only another article matches",
+      "batch peer remains for review",
+      "stale or absent observation is rejected",
+      "concurrent assignments produce one decision and one revision",
+      "immutable assignment and verified backup/restore",
+      "prior 0025 backup and database migrate without losing decisions",
+      "corrupt pointer and tampered guard rejected by backup"
+    ],
+    "browser": "IAB with disposable synthetic feeds: preview, warning, assignment, stale selection, assigned list and repeat refresh; final UI build separately checked successful notice"
+  },
+  "deb_smoke": {
+    "package_sha256": "6806ba64d15a0dee7c3f7c84a05d5e75bb55b54d42a42c42047ab08ccdc190ab",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "bc80cf2361760d82927adf5b0356d071c91ecade53e2d7625abf0dd0de8d53d8",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "limitations": [
+    "No merge of existing articles",
+    "No assignment when there is no existing candidate",
+    "Later overlapping identities can require additional review",
+    "Packaged GUI was not clicked independently",
+    "No Windows, real OBS, external platforms or real feed was tested for assignment"
+  ]
+}

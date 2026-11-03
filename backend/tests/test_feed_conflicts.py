@@ -1,5 +1,6 @@
 import sqlite3
 import tracemalloc
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -181,6 +182,168 @@ def test_candidate_comparison_preserves_captured_revision_and_shows_current_chan
     backup_bundle.restore_backup(archive, restored)
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
     assert client.get(url).json() == comparison
+
+
+@pytest.mark.parametrize('target_title,blocked_field,expected_url,expected_external', [
+    ('Prvni', 'blocked_url', None, 'one'),
+    ('Druha', 'blocked_external_id', 'https://example.org/2', None),
+])
+def test_assign_conflict_is_audited_preserves_other_article_and_reuses_only_exact_evidence(
+        setup, tmp_path, monkeypatch, target_title, blocked_field, expected_url, expected_external):
+    client, feed, current, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    before = client.get('/api/v1/articles').json()
+    target = next(a for a in before if a['title'] == target_title)
+    other = next(a for a in before if a['id'] != target['id'])
+    assert client.post(f"/api/v1/articles/{target['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    candidate = next(c for c in conflict['snapshot']['candidates'] if c['id'] == target['id'])
+    base = path + '/conflicts/' + conflict['id']
+    preview = client.get(base + '/candidates/' + target['id']).json()['assignment_proposal']
+    assert preview['available'] and preview[blocked_field]
+    assert preview['result']['url'] == expected_url and preview['result']['external_id'] == expected_external
+    request = {'article_id': target['id'], 'expected_revision_id': candidate['revision_id']}
+    assigned = client.post(base + '/assign', json=request)
+    assert assigned.status_code == 200 and assigned.json()['state'] == 'assigned'
+    changed = client.get('/api/v1/articles', params={'article_id': target['id']}).json()[0]
+    assert changed['title'] == 'Sporna' and changed['summary'] == 'Obsah'
+    assert changed['url'] == expected_url and changed['decision_stale'] is True
+    assert client.get('/api/v1/articles', params={'article_id': other['id']}).json() == [other]
+    assert client.get(path + '/conflicts?state=assigned').json()['items'][0]['assignment']['article_id'] == target['id']
+    assert client.post(base + '/assign', json=request).status_code == 409
+    with sqlite3.connect(database) as db:
+        db.execute('PRAGMA foreign_keys=ON')
+        row = db.execute('SELECT previous_revision_id,result_revision_id FROM feed_conflict_assignments').fetchone()
+        assert row == (candidate['revision_id'], assigned.json()['revision_id'])
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute('DELETE FROM feed_conflict_assignments')
+    repeat = client.post(path + '/refresh').json()
+    assert repeat['conflicts'] == 0 and repeat['changed'] == 0
+    assert client.get('/api/v1/articles', params={'article_id': target['id']}).json() == [changed]
+    archive = tmp_path / 'assigned.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored-assigned'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert client.get(path + '/conflicts?state=assigned').json()['items'][0]['id'] == conflict['id']
+    assert client.post(path + '/refresh').json()['conflicts'] == 0
+    assert client.post(base + '/decision', json={'action': 'reopen', 'expected_state': 'assigned'}).json()['state'] == 'pending'
+    assert client.get('/api/v1/articles', params={'article_id': target['id']}).json() == [changed]
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+
+
+def test_assignment_refuses_changed_or_missing_observation_without_mutation(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    candidate = conflict['snapshot']['candidates'][0]
+    request = {'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}
+    current['body'] = INITIAL
+    assert client.post(path + '/refresh').status_code == 200
+    before = client.get('/api/v1/articles').json()
+    response = client.post(path + '/conflicts/' + conflict['id'] + '/assign', json=request)
+    assert response.status_code == 409
+    assert client.get('/api/v1/articles').json() == before
+    assert client.get(path + '/conflicts').json()['items'][0]['id'] == conflict['id']
+
+
+def test_concurrent_assignments_make_only_one_revision_and_decision(setup):
+    client, feed, _, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    candidate = conflict['snapshot']['candidates'][0]
+    url = path + '/conflicts/' + conflict['id'] + '/assign'
+    payload = {'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(lambda _: client.post(url, json=payload).status_code, range(2)))
+    assert sorted(statuses) == [200, 409]
+    with sqlite3.connect(database) as db:
+        assert db.execute('SELECT count(*) FROM feed_conflict_assignments').fetchone() == (1,)
+        assert db.execute('SELECT count(*) FROM article_revisions WHERE article_id=?', (candidate['id'],)).fetchone() == (2,)
+
+
+def test_changing_assigned_source_reopens_review(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    candidate = conflict['snapshot']['candidates'][0]
+    base = path + '/conflicts/' + conflict['id']
+    assert client.post(base + '/assign', json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
+    current['body'] = CONFLICT.replace(b'Obsah', b'Jiny obsah')
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    assert client.get(path + '/conflicts').json()['items'][0]['id'] != conflict['id']
+
+
+def test_assigned_identity_does_not_silently_rematch_after_the_url_changes(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    candidate = next(c for c in conflict['snapshot']['candidates'] if c['title'] == 'Druha')
+    base = path + '/conflicts/' + conflict['id']
+    assert client.post(base + '/assign', json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
+    before = client.get('/api/v1/articles').json()
+    # The new URL no longer matches Druha; the GUID alone matches Prvni.
+    # It must not be silently applied to Prvni after the user chose Druha.
+    current['body'] = b'''<rss><channel><item><guid>one</guid><title>Changed</title>
+      <link>https://example.org/new</link></item></channel></rss>'''
+    result = client.post(path + '/refresh').json()
+    assert result['conflicts'] == 1 and result['updated'] == 0
+    assert client.get('/api/v1/articles').json() == before
+    pending = client.get(path + '/conflicts').json()['items']
+    assert len(pending) == 1 and pending[0]['snapshot']['item']['title'] == 'Changed'
+
+
+def test_assign_one_of_two_batch_variants_preserves_other_for_review(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel>
+      <item><guid>one</guid><title>Varianta A</title></item>
+      <item><guid>one</guid><title>Varianta B</title></item>
+      </channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    conflicts = client.get(path + '/conflicts').json()['items']
+    selected = next(c for c in conflicts if c['snapshot']['item']['title'] == 'Varianta A')
+    candidate = selected['snapshot']['candidates'][0]
+    assert client.post(path + '/conflicts/' + selected['id'] + '/assign',
+                       json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
+    result = client.post(path + '/refresh').json()
+    assert result['conflicts'] == 1 and result['updated'] == 0
+    pending = client.get(path + '/conflicts').json()['items']
+    assert any(c['snapshot']['item']['title'] == 'Varianta B' for c in pending)
+    assert client.get('/api/v1/articles', params={'article_id': candidate['id']}).json()[0]['title'] == 'Varianta A'
+
+
+def test_backup_rejects_corrupt_active_assignment_pointer(setup, tmp_path):
+    client, feed, _, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    with sqlite3.connect(database) as db:
+        db.execute('DROP TRIGGER feed_conflict_records_valid_assignment')
+        db.execute('UPDATE feed_conflict_records SET ignored_at=?, active_assignment_id=? WHERE id=?',
+                   ('2026-11-03T00:00:00.000000Z', '00000000-0000-0000-0000-000000000000', conflict['id']))
+    with pytest.raises(backup_bundle.BackupError, match='neplatné přiřazení'):
+        backup_bundle.create_backup(tmp_path, tmp_path / 'corrupt-assignment.zip')
+
+
+def test_backup_rejects_tampered_assignment_evidence(setup, tmp_path):
+    client, feed, _, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    candidate = conflict['snapshot']['candidates'][0]
+    assert client.post(path + '/conflicts/' + conflict['id'] + '/assign',
+                       json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
+    with sqlite3.connect(database) as db:
+        db.execute('DROP TRIGGER feed_conflict_assignments_no_update')
+        db.execute("UPDATE feed_conflict_assignments SET guard_fingerprint=?", ('0' * 64,))
+    with pytest.raises(backup_bundle.BackupError, match='neplatné přiřazení'):
+        backup_bundle.create_backup(tmp_path, tmp_path / 'tampered-assignment.zip')
 
 
 def test_late_duplicate_identity_does_not_change_selected_article(setup):

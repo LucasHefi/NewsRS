@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Event
@@ -389,6 +391,7 @@ def test_old_backup_restore_upgrades_generation_provenance(setup_generation, mon
         db.execute('ALTER TABLE lyric_generations DROP COLUMN provider')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
@@ -426,6 +429,7 @@ def test_previous_schema_backup_preserves_single_source(setup_generation, monkey
         db.execute('DROP TABLE lyric_generation_sources')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')

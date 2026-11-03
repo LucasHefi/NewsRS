@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 from contextlib import nullcontext
 import fcntl
 import os
@@ -26,6 +28,7 @@ def previous_database(tmp_path, monkeypatch, with_audio=False, with_active_job=F
         assert queue.claim(lease_seconds=30)
     engine.dispose()
     with sqlite3.connect(path) as db:
+        remove_feed_assignment_schema(db)
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0024_feed_conflict_records'")
@@ -150,6 +153,7 @@ def test_active_lyric_generation_prevents_upgrade(setup_generation, monkeypatch)
     assert client.post('/api/v1/lyric-generations', json=payload).json()['status'] == 'completed'
     with sqlite3.connect(path) as db:
         db.execute("UPDATE lyric_generations SET status='running', document_id=NULL")
+        remove_feed_assignment_schema(db)
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
         db.execute("UPDATE alembic_version SET version_num='0024_feed_conflict_records'")

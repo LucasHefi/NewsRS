@@ -1,3 +1,5 @@
+from previous_schema import remove_feed_assignment_schema
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import sqlite3
@@ -121,6 +123,7 @@ def test_restore_older_0014_archive_migrates_to_current_schema(stream_client, tm
         db.execute('DROP TABLE stream_profiles')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
         db.execute('DROP TABLE feed_conflict_decisions')
+        remove_feed_assignment_schema(db)
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
