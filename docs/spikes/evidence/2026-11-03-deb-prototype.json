@@ -1,0 +1,36 @@
+{
+  "report_created_utc": "2026-11-03T05:50:56.389669+00:00",
+  "package_name": "newsrs-prototype_0.0.0~prototype20261103_amd64.deb",
+  "package_bytes": 11538328,
+  "package_sha256": "7b4f303509d742f1067fc7cc8bf0220e34f74317515d5d21f323bceb5d1a6200",
+  "environment": "Ubuntu 26.04.1 amd64, Python 3.14.4, dpkg-deb 1.23.7",
+  "built_from": {
+    "tools/build_linux_deb.py": "13a1eac4e596847b4af481f668490411c8c5580ec3226dcceff65a40c3e9a4e1",
+    "backend/requirements.txt": "9d50886816ec90877a8d6dbca144c57d3c701a9aab9bc75b9c0ad7cde3ad283d",
+    "frontend/package-lock.json": "861c42be9daa0e9b3beaadc3fc500100e3bbb370ad50a88696d4949fdf7f0c7a",
+    "backend/newsrs/local_ui.py": "73e31986a43e71e77807d1ab9b064136a64af430083a10508a1ae4185f31cdd1",
+    "frontend/dist/index.html": "7b3cc80a66e91579a54cc5cbf6454f706b17d05d62c84de1d93c4ca12cb9ff22"
+  },
+  "bundled_python_distributions": 46,
+  "bundled_frontend_license_files": 4,
+  "metadata_default_dependency_conflicts": 0,
+  "test_scope": {
+    "package_extracted": true,
+    "packaged_source_and_web_match_workspace": true,
+    "packaged_runtime_matches_browser_test_build_excluding_bytecode": true,
+    "separate_database_initialized": true,
+    "frontend_and_health_http_200": true,
+    "browser_real_public_rss_items_loaded": 30,
+    "browser_selected_article_survived_restart": true,
+    "corrupted_wheel_hash_rejected": true,
+    "corrupted_wheel_created_package": false,
+    "synthetic_dpkg_unpack_in_user_namespace": true,
+    "synthetic_dpkg_remove_in_user_namespace": true,
+    "synthetic_user_marker_survived_remove": true,
+    "unprivileged_unpack_without_user_namespace": "failed to set ownership; no system install",
+    "configured_in_clean_os": false,
+    "real_system_install": false,
+    "real_system_upgrade": false,
+    "flatpak_windows_gpu_obs_vst_verified": false
+  }
+}

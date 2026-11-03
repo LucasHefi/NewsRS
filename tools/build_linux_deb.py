@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Build a local-only Ubuntu 26.04 amd64 DEB prototype from an offline wheelhouse.
+
+No system installation, migration, model download or release is performed.
+The application license and third-party distribution review are undecided.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+
+PROJECT = Path(__file__).resolve().parents[1]
+VERSION = '0.0.0~prototype20261103'
+CONTROL = f'''Package: newsrs-prototype
+Version: {VERSION}
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: NewsRS local prototype <newsrs@invalid>
+Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6
+Description: Local NewsRS prototype for Ubuntu 26.04 amd64
+ Browser interface and backend, for local testing only.
+ Application license and redistribution review are undecided.
+'''
+LAUNCHER = '''#!/bin/sh
+set -eu
+command_name=${1:-}
+case "$command_name" in
+  init|serve) shift ;;
+  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve' >&2; exit 2 ;;
+esac
+if [ "$#" -ne 0 ]; then
+  printf '%s\\n' 'Tento prototyp nepřijímá další argumenty.' >&2
+  exit 2
+fi
+bin_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+prefix=$(dirname -- "$bin_dir")
+export PYTHONPATH="$prefix/lib/newsrs-prototype/python"
+export PYTHONNOUSERSITE=1
+export PYTHONUTF8=1
+if [ "$command_name" = init ]; then
+  exec /usr/bin/python3.14 -s -m newsrs.migrate
+fi
+exec /usr/bin/python3.14 -s -m newsrs.local_ui --web-dir "$prefix/share/newsrs-prototype/web"
+'''
+NOTICE = '''NewsRS local package prototype; application license is not yet decided.
+Not a release. Do not redistribute this prototype until applicable rights,
+third-party license terms and package completeness have been reviewed.
+Third-party distribution metadata and included license files are in the
+corresponding *.dist-info directories under /usr/lib/newsrs-prototype/python.
+Frontend dependency license files and lockfiles are included in this directory.
+Model weights, music engines and user data are not included.
+'''
+FRONTEND_LIBRARIES = ('react', 'react-dom', 'scheduler', 'lucide-react')
+
+
+def safe_tree(root: Path) -> None:
+    """Do not follow symlinks or copy devices, sockets or FIFOs into a package."""
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError('Vstupní složka není běžný adresář.')
+    for current, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
+            path = Path(current) / name
+            mode = path.lstat().st_mode
+            if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                raise ValueError(f'Vstup obsahuje nepovolený typ souboru: {path}')
+
+
+def build(wheelhouse: Path, output: Path) -> None:
+    if sys.version_info[:2] != (3, 14) or sys.platform != 'linux' or os.uname().machine != 'x86_64':
+        raise ValueError('Tento prototyp se sestavuje pouze na Linuxu x86_64 s Pythonem 3.14.')
+    os_release = platform.freedesktop_os_release()
+    if os_release.get('ID') != 'ubuntu' or os_release.get('VERSION_ID') != '26.04':
+        raise ValueError('Tento prototyp je omezený na Ubuntu 26.04.')
+    wheels = wheelhouse.expanduser().resolve(strict=True)
+    if not wheels.is_dir():
+        raise ValueError('Adresář s wheel balíčky neexistuje.')
+    output = output.expanduser().absolute()
+    if output.exists() or output.is_symlink() or not output.parent.is_dir():
+        raise ValueError('Výstup už existuje nebo jeho složka není dostupná.')
+    source = PROJECT / 'backend/newsrs'
+    web = PROJECT / 'frontend/dist'
+    if not (web / 'index.html').is_file():
+        raise ValueError('Chybí sestavený frontend/dist.')
+    safe_tree(source)
+    safe_tree(web)
+    lock_path = PROJECT / 'frontend/package-lock.json'
+    frontend_licenses = []
+    try:
+        lock = json.loads(lock_path.read_text(encoding='utf-8'))['packages']
+        for name in FRONTEND_LIBRARIES:
+            library = PROJECT / 'frontend/node_modules' / name
+            metadata = library / 'package.json'
+            license_path = library / 'LICENSE'
+            if library.is_symlink() or metadata.is_symlink() or license_path.is_symlink():
+                raise ValueError(f'Symbolický odkaz ve frontendové závislosti: {name}')
+            installed = json.loads(metadata.read_text(encoding='utf-8'))['version']
+            if installed != lock['node_modules/' + name]['version'] or not license_path.is_file():
+                raise ValueError(f'Frontendová závislost nesouhlasí s lock souborem: {name}')
+            frontend_licenses.append((name, installed, license_path))
+    except (KeyError, TypeError) as error:
+        raise ValueError('Frontendový lock soubor nebo metadata nejsou úplná.') from error
+    with tempfile.TemporaryDirectory(prefix='newsrs-deb-build-') as directory:
+        stage = Path(directory) / 'stage'
+        metadata = stage / 'DEBIAN'
+        python_dir = stage / 'usr/lib/newsrs-prototype/python'
+        web_dir = stage / 'usr/share/newsrs-prototype/web'
+        bin_dir = stage / 'usr/bin'
+        doc_dir = stage / 'usr/share/doc/newsrs-prototype'
+        for path in (metadata, python_dir, bin_dir, doc_dir):
+            path.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check',
+                        '--no-input', '--no-index', '--find-links', str(wheels), '--only-binary=:all:',
+                        '--require-hashes', '--ignore-installed', '--no-deps', '--no-compile', '--target', str(python_dir),
+                        '-r', str(PROJECT / 'backend/requirements.txt')], check=True)
+        # Entry-point scripts emitted by pip contain build-machine paths; the
+        # package invokes its own launcher and does not ship those scripts.
+        pip_bin = python_dir / 'bin'
+        if pip_bin.is_symlink():
+            raise ValueError('Nepovolený symbolický odkaz v závislostech.')
+        if pip_bin.exists():
+            shutil.rmtree(pip_bin)
+        safe_tree(python_dir)
+        shutil.copytree(source, python_dir / 'newsrs', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        shutil.copytree(web, web_dir)
+        (metadata / 'control').write_text(CONTROL, encoding='utf-8')
+        launcher = bin_dir / 'newsrs-prototype'
+        launcher.write_text(LAUNCHER, encoding='utf-8')
+        launcher.chmod(0o755)
+        (doc_dir / 'PROTOTYPE.txt').write_text(NOTICE, encoding='utf-8')
+        shutil.copyfile(PROJECT / 'backend/requirements.txt', doc_dir / 'python-requirements.lock.txt')
+        shutil.copyfile(lock_path, doc_dir / 'frontend-package-lock.json')
+        licenses_dir = doc_dir / 'frontend-licenses'
+        licenses_dir.mkdir()
+        for name, version, license_path in frontend_licenses:
+            shutil.copyfile(license_path, licenses_dir / f'{name}-{version}.txt')
+        staged_package = Path(directory) / 'package.deb'
+        subprocess.run(['dpkg-deb', '--root-owner-group', '--build', str(stage), str(staged_package)], check=True)
+        # Exclusive creation prevents accidental replacement of any existing file.
+        with output.open('xb') as target, staged_package.open('rb') as source_file:
+            shutil.copyfileobj(source_file, target)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--wheelhouse', type=Path, required=True, help='Předem připravené ověřené wheel soubory.')
+    parser.add_argument('--output', type=Path, required=True, help='Nový soubor .deb, který ještě neexistuje.')
+    args = parser.parse_args()
+    try:
+        build(args.wheelhouse, args.output)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f'Sestavení se nezdařilo: {error}', file=sys.stderr)
+        return 1
+    print(f'Místní prototyp vytvořen: {args.output}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
