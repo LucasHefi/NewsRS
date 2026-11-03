@@ -3,6 +3,7 @@ import { Bell } from 'lucide-react'
 import { apiRequest } from './api'
 import { obsAlert } from './obsAlert'
 import type { ObsState } from './obsMonitor'
+import { compareAlertLevels, notificationText, type AlertLevels } from './localNotifications'
 
 type Issue = { key: 'disk' | 'feeds' | 'jobs' | 'gpu_temperature'; severity: 'critical' | 'warning'; count: number; available_bytes?: number; highest_celsius?: number }
 type Snapshot = { observed_at: string; gpu_observed_at: string | null; issues: Issue[]; checks: { disk: 'available' | 'unknown'; obs: 'not_monitored'; gpu: 'available' | 'partial' | 'unknown' } }
@@ -23,6 +24,10 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const [open, setOpen] = useState(false)
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [notifications, setNotifications] = useState(false)
+  const [notificationBusy, setNotificationBusy] = useState(false)
+  const [notificationError, setNotificationError] = useState('')
+  const previousLevels = useRef<AlertLevels | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -42,6 +47,41 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
     return () => { controller.abort(); window.clearTimeout(timer) }
   }, [])
   const obsMessage = obsAlert(obs)
+  useEffect(() => {
+    if (!notifications) { previousLevels.current = null; return }
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+      setNotifications(false); setNotificationError('Oprávnění k systémovým upozorněním není dostupné.'); return
+    }
+    const issueLevel = (key: Issue['key']) => snapshot?.issues.find(issue => issue.key === key)?.severity ?? 'ok'
+    const gpuLevel = issueLevel('gpu_temperature')
+    const current: AlertLevels = {
+      backend: state === 'loading' ? 'unknown' : state === 'error' ? 'warning' : 'ok',
+      disk: state !== 'ready' || !snapshot || snapshot.checks.disk !== 'available' ? 'unknown' : issueLevel('disk'),
+      feeds: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('feeds'),
+      jobs: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('jobs'),
+      gpu_temperature: state !== 'ready' || !snapshot ? 'unknown' : snapshot.issues.some(issue => issue.key === 'gpu_temperature') ? (snapshot.checks.gpu === 'partial' && gpuLevel === 'warning' && previousLevels.current?.gpu_temperature === 'critical' ? 'unknown' : gpuLevel) : snapshot.checks.gpu !== 'available' ? 'unknown' : 'ok',
+      obs: obsMessage ? 'warning' : (obs.phase === 'watching' || obs.phase === 'snapshot') && obs.snapshot ? 'ok' : 'unknown',
+    }
+    if (previousLevels.current === null) { previousLevels.current = current; return }
+    const { next, changes } = compareAlertLevels(previousLevels.current, current)
+    previousLevels.current = next
+    if (changes.length) {
+      try { const notice = notificationText(changes); new Notification(notice.title, { body: notice.body, tag: 'newsrs-sledovane-stavy' }) }
+      catch { setNotifications(false); setNotificationError('Systémové upozornění se nepodařilo zobrazit. Zkontrolujte nastavení prohlížeče.') }
+    }
+  }, [notifications, snapshot, state, obsMessage, obs.phase, obs.snapshot])
+  async function enableNotifications() {
+    if (!window.isSecureContext || typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
+      setNotificationError('Systémová upozornění nejsou v tomto prohlížeči dostupná.'); return
+    }
+    setNotificationBusy(true); setNotificationError('')
+    try {
+      const permission = await Notification.requestPermission()
+      if (permission === 'granted') { previousLevels.current = null; setNotifications(true) }
+      else setNotificationError('Prohlížeč systémová upozornění nepovolil.')
+    } catch { setNotificationError('Oprávnění se nepodařilo získat. Zkontrolujte nastavení prohlížeče.') }
+    finally { setNotificationBusy(false) }
+  }
   const count = (snapshot?.issues.length ?? 0) + (obsMessage ? 1 : 0)
   const unknownDisk = state === 'ready' && snapshot?.checks.disk === 'unknown'
   const unknownGpu = state === 'ready' && snapshot?.checks.gpu !== 'available'
@@ -64,6 +104,10 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       {snapshot?.checks.gpu === 'unknown' && <p>Teplota NVIDIA GPU není dostupná; jiné typy GPU se zatím nesledují.</p>}
       {snapshot?.checks.gpu === 'partial' && <p>Některé teploty NVIDIA GPU nejsou dostupné.</p>}
       {snapshot?.gpu_observed_at && <p className="alerts-meta">Měření GPU: {new Date(snapshot.gpu_observed_at).toLocaleString('cs-CZ')}.</p>}
+      <h3>Systémová upozornění</h3>
+      <p>Volitelně zobrazovat změny v prohlížeči. Fungují pouze při otevřené této kartě a povolených oznámeních; počáteční stav se neoznamuje. Upozornění obsahují jen druh stavu, nikoli názvy zdrojů nebo údaje ze zpráv. Doručení řídí prohlížeč a operační systém.</p>
+      {notifications ? <button type="button" className="subtle-button enabled-button" onClick={() => { setNotifications(false); setNotificationError('') }}>Vypnout systémová upozornění</button> : <button type="button" className="subtle-button enabled-button" disabled={notificationBusy} onClick={() => void enableNotifications()}>Zapnout systémová upozornění</button>}
+      {notifications && <p role="status">Systémová upozornění jsou zapnutá pro tuto kartu.</p>}{notificationError && <p role="alert" className="error-message">{notificationError}</p>}
       <p className="alerts-meta">Teplota GPU: upozornění od 85 °C, kritické od 95 °C; jde o orientační pevné prahy, ne mez výrobce. OBS sledujeme jen po zapnutí kontroly ve Streamu. Upozornění jsou aktuální přehled, nikoli historie.</p>
     </section>}
   </div>
