@@ -352,6 +352,29 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
  return {'decoded_seconds':round(len(values)/48000,2),'rms':round(rms,5),'tone_to_side_ratio':round(target/side,2),
          'media_state':state,'recording_stopped':True,'audio_ok':len(values)>48000 and rms>0.02 and target/side>3}
 
+async def configure_synthetic_stream(port,password,receiver_port):
+ if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')!='1' or not 1024<=receiver_port<=65535:raise RuntimeError('stream isolation required')
+ async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
+  hello=await _receive(ws);auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
+  token=_token(password,auth['salt'],auth['challenge'])
+  await _send(ws,{'op':1,'d':{'rpcVersion':1,'authentication':token,'eventSubscriptions':0}})
+  if (await _receive(ws)).get('op')!=2:raise RuntimeError('identify')
+  async def call(kind,data=None):
+   if kind not in ('GetStreamStatus','SetVideoSettings','SetProfileParameter','SetStreamServiceSettings','GetStreamServiceSettings'):raise RuntimeError('request not allowed')
+   request={'requestType':kind,'requestId':kind}
+   if data is not None:request['requestData']=data
+   await _send(ws,{'op':6,'d':request});reply=await _receive(ws);body=_dictionary(reply.get('d'))
+   if reply.get('op')!=7 or body.get('requestId')!=kind or _dictionary(body.get('requestStatus')).get('result') is not True:raise RuntimeError('stream setup rejected: '+kind)
+   return _dictionary(body.get('responseData',{}))
+  if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('unexpected active stream')
+  await call('SetVideoSettings',{'baseWidth':640,'baseHeight':360,'outputWidth':640,'outputHeight':360,'fpsNumerator':15,'fpsDenominator':1})
+  for category,name,value in [('Output','Mode','Simple'),('SimpleOutput','StreamEncoder','x264'),('SimpleOutput','VBitrate','400'),('SimpleOutput','ABitrate','96')]:
+   await call('SetProfileParameter',{'parameterCategory':category,'parameterName':name,'parameterValue':value})
+  server=f'rtmp://127.0.0.1:{receiver_port}/live';key='newsrs-synthetic'
+  await call('SetStreamServiceSettings',{'streamServiceType':'rtmp_custom','streamServiceSettings':{'server':server,'key':key}})
+  service=await call('GetStreamServiceSettings'); settings=_dictionary(service.get('streamServiceSettings'))
+  if service.get('streamServiceType')!='rtmp_custom' or settings.get('server')!=server or settings.get('key')!=key:raise RuntimeError('synthetic stream settings mismatch')
+
 def private_window_titles():
  import ctypes
  x=ctypes.CDLL('libX11.so.6');x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=ctypes.c_void_p
@@ -374,7 +397,7 @@ def private_window_titles():
     if children:x.XFree(children)
  try:visit(x.XDefaultRootWindow(display),0)
  finally:x.XCloseDisplay(display)
- return names[:30]
+ return [name for name in names if name][:30]
 
 def png_chunk(kind,data):return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
 synthetic=b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',struct.pack('>IIBBBBB',64,36,8,6,0,0,0))+png_chunk(b'IDAT',zlib.compress((b'\x00'+bytes([240,32,32,255])*64)*36))+png_chunk(b'IEND',b'')
@@ -383,7 +406,7 @@ if not decoder_self_test or decoder_self_test['red_pixels']!=2304:raise RuntimeE
 config=json.loads(sys.stdin.readline())
 root=Path('/work/home/newsrs-synthetic');root.mkdir(mode=0o700)
 monkeypatch=MonkeyPatch()
-agent=None;bridge=None;audio_bridge=None;playlist_server=None;product_server=None;playlist_requests=[];playlist_denials=[];tone_job_ids=[];audio_activation=None;product_revoked_status=None;product_segment_url=None;managed_started=False;managed_stopped=None
+agent=None;bridge=None;audio_bridge=None;receiver=None;playlist_server=None;product_server=None;playlist_requests=[];playlist_denials=[];tone_job_ids=[];audio_activation=None;product_revoked_status=None;product_segment_url=None;managed_started=False;managed_stopped=None
 visual_token=secrets.token_urlsafe(32);audio_token=secrets.token_urlsafe(32);playlist_token=secrets.token_urlsafe(32)
 def ready_line(process):
  ready,_,_=select.select([process.stdout],[],[],10)
@@ -550,6 +573,37 @@ try:
   product_video={'changed':changed.get('outcome'),'restored':restored.get('outcome'),
                  'before':first['video'],'after':changed.get('video'),'restored_video':restored.get('video')}
   if restored.get('outcome') not in ('applied','unchanged') or restored.get('video')!=old:raise RuntimeError('video restore failed')
+ product_stream=None
+ if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')=='1':
+  with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as s:
+   s.bind(('127.0.0.1',0));receiver_port=s.getsockname()[1]
+  receiver=subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-v','error','-listen','1','-i',f'rtmp://127.0.0.1:{receiver_port}/live/newsrs-synthetic',
+      '-map','0:v:0','-progress','pipe:1','-f','null','-'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,close_fds=True)
+  for _ in range(100):
+   if receiver.poll() is not None:raise RuntimeError('synthetic receiver exited')
+   lines=Path('/proc/net/tcp').read_text().splitlines()[1:]
+   if any(line.split()[1].endswith(':'+format(receiver_port,'04X')) and line.split()[3]=='0A' for line in lines):break
+   time.sleep(.05)
+  else:raise RuntimeError('synthetic receiver unavailable')
+  asyncio.run(configure_synthetic_stream(config['port'],config['password'],receiver_port))
+  credentials={'port':config['port'],'password':config['password']}
+  def control(action):
+   preview=client.post('/api/v1/obs/stream-control/preview',json={**credentials,'action':action})
+   if preview.status_code!=200 or not preview.json().get('ticket'):raise RuntimeError('stream preview failed: '+str(preview.status_code))
+   result=client.post('/api/v1/obs/stream-control/execute',json={**credentials,'action':action,'ticket':preview.json()['ticket'],'confirmed':True})
+   if result.status_code!=200:raise RuntimeError('stream operation failed: '+str(result.status_code))
+   return result.json()
+  started=control('start')
+  if started.get('outcome')!='observed' or started.get('status',{}).get('active') is not True:raise RuntimeError('synthetic stream did not start: '+str(started.get('outcome'))+' windows: '+str([w for w in private_window_titles() if w]))
+  time.sleep(3)
+  stopped=control('stop')
+  if stopped.get('outcome')!='observed' or stopped.get('status',{}).get('active') is not False:raise RuntimeError('synthetic stream did not stop: '+str(stopped.get('outcome')))
+  try:progress,errors=receiver.communicate(timeout=8)
+  except subprocess.TimeoutExpired:raise RuntimeError('synthetic receiver did not finish')
+  frames=[int(line.split('=',1)[1]) for line in progress.decode('ascii','replace').splitlines() if line.startswith('frame=') and line.split('=',1)[1].strip().isdigit()]
+  product_stream={'start':started['outcome'],'stop':stopped['outcome'],'receiver_exit':receiver.returncode,
+                  'received_frames':max(frames,default=0),'stream_inactive_after':not stopped['status']['active']}
+  if receiver.returncode!=0 or product_stream['received_frames']<=0:raise RuntimeError('synthetic receiver received no frames')
  setup_ok=(bridge_image_matches and status_check_ok and audio.status_code==200 and audio_value.get('outcome')=='audio_unsupported' and visual.status_code==200 and visual_value.get('outcome')=='created')
  pixels=observed.get('pixels') or {};color=observed.get('color_control') or {}
  render_ok=(pixels.get('red_pixels',0)>2000 and color.get('red_pixels',0)>2000 and observed.get('output_active_after') is False)
@@ -572,7 +626,7 @@ try:
    with socket.create_connection(('127.0.0.1',int(base.rsplit(':',1)[1])),timeout=2):managed_stopped=False
   except OSError:pass
   managed_started=False
- print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'product_video':product_video,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
+ print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'product_video':product_video,'product_stream':product_stream,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
                    'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],
                    'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_trace':product_trace,'managed_stopped':managed_stopped,
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
@@ -583,7 +637,7 @@ finally:
  if managed_started:client.post('/api/v1/obs/hls-bridge/stop')
  if playlist_server:playlist_server.shutdown();playlist_server.server_close()
  if product_server:product_server.shutdown();product_server.server_close()
- for process in (audio_bridge,bridge,agent):
+ for process in (receiver,audio_bridge,bridge,agent):
   if process and process.poll() is None:
    process.terminate()
    try:process.wait(timeout=3)
@@ -610,6 +664,8 @@ if os.environ.get('RUN_NEWSRS_AUDIO_PLAYLIST')=='1' and os.environ.get('RUN_NEWS
  raise SystemExit('Playlist requires isolated audio; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO')=='1' and (os.environ.get('RUN_NEWSRS_INTEGRATION')!='1' or os.environ.get('RUN_BROWSER_SOFTWARE')!='1'):
  raise SystemExit('Audio requires isolated software integration; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')=='1' and (os.environ.get('RUN_NEWSRS_INTEGRATION')!='1' or os.environ.get('RUN_BROWSER_SOFTWARE')!='1'):
+ raise SystemExit('Stream test requires isolated software integration; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1' and not (all(result.get(k) is True for k in ('backend_exists','packages_exist','visual_exists')) and all(result.get(k) is False for k in ('backend_writable','packages_writable','visual_writable'))):
  raise SystemExit('Read-only application mounts failed; OBS was not launched.')
 os.chmod('/work/runtime',0o700)
@@ -623,7 +679,7 @@ config=Path(env['XDG_CONFIG_HOME'])/'obs-studio/plugin_config/obs-websocket/conf
 config.parent.mkdir(parents=True,mode=0o700)
 if env.get('RUN_BROWSER_SOFTWARE')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/global.ini').write_text('[General]\nBrowserHWAccel=false\n')
-if env.get('RUN_NEWSRS_AUDIO')=='1':
+if env.get('RUN_NEWSRS_AUDIO')=='1' or env.get('RUN_NEWSRS_STREAM_CONTROL')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')
  output=Path('/work/home/synthetic-recordings');output.mkdir(mode=0o700)
  profile=Path(env['XDG_CONFIG_HOME'])/'obs-studio/basic/profiles/Untitled';profile.mkdir(parents=True,mode=0o700)
@@ -685,6 +741,8 @@ with log.open('wb') as logfile:
   if env.get('RUN_NEWSRS_AUDIO')=='1' and not out.get('integration',{}).get('audio_test_ok'):
    out['audio_diagnostics']=[line.replace(password,'[redacted]')[:400] for line in log.read_text(errors='replace').splitlines() if any(word in line.lower() for word in ('record','ffmpeg','encoder','error','audio','output','x264','mux','fail'))][-50:]
    out['audio_log_tail']=[line.replace(password,'[redacted]')[:400] for line in log.read_text(errors='replace').splitlines()[-100:]]
+  if env.get('RUN_NEWSRS_STREAM_CONTROL')=='1' and not out.get('integration',{}).get('ok'):
+   out['stream_diagnostics']=[line.replace(password,'[redacted]').replace('newsrs-synthetic','[synthetic]')[:400] for line in log.read_text(errors='replace').splitlines() if any(word in line.lower() for word in ('stream','ffmpeg','encoder','error','output','x264','rtmp','fail'))][-50:]
 print(json.dumps(out,sort_keys=True))
 """
 
@@ -718,8 +776,8 @@ def prepare_vst_fixture(root):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-stream-control|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     version = sys.argv[1:] == ['--obs-version']
@@ -728,12 +786,13 @@ def main():
     vst_managed = sys.argv[1:] == ['--obs-vst-managed']
     vst = sys.argv[1:] == ['--obs-vst'] or vst_managed or vst_negative
     video_apply = sys.argv[1:] == ['--obs-video-apply']
+    stream_control = sys.argv[1:] == ['--obs-stream-control']
     product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']) or managed_audio
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'])
     audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke or product_audio
     audio_playlist = sys.argv[1:] == ['--obs-audio-playlist'] or audio_playlist_ts
     audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or vst
-    software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply
+    software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply or stream_control
     integration = sys.argv[1:] == ['--obs-integration'] or software
     smoke = sys.argv[1:] == ['--obs-smoke'] or integration
     app_check = sys.argv[1:] == ['--app-check']
@@ -804,6 +863,7 @@ def main():
                 if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
                 if vst_managed: cmd += ['--setenv','RUN_NEWSRS_VST_MANAGED','1']
                 if video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
+                if stream_control: cmd += ['--setenv','RUN_NEWSRS_STREAM_CONTROL','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                                    text=True,timeout=100 if smoke else 15,close_fds=True,check=not vst_negative)

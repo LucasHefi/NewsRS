@@ -132,3 +132,14 @@ def test_vst_fixture_rejects_changed_binary_and_symlink(tmp_path, monkeypatch):
     first.unlink(); first.symlink_to(tmp_path / 'elsewhere')
     with pytest.raises(OSError):
         probe.prepare_vst_fixture(target)
+
+
+@pytest.mark.parametrize('integration,software', [(None, '1'), ('1', None), (None, None)])
+def test_stream_test_requires_verified_software_integration(monkeypatch, integration, software):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_STREAM_CONTROL', '1')
+    for name, value in [('RUN_NEWSRS_INTEGRATION', integration), ('RUN_BROWSER_SOFTWARE', software)]:
+        if value is None: monkeypatch.delenv(name, raising=False)
+        else: monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit, match='Stream test requires isolated software integration'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
