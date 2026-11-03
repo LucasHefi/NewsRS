@@ -111,15 +111,34 @@ def connect(port, password):
     return sock
 
 
+class ObsRequestError(RuntimeError):
+    def __init__(self, request, code):
+        super().__init__(f'OBS {request} failed with code {code}')
+        self.code = code
+
+
 def call(sock, request, data=None):
     payload = {'requestType': request, 'requestId': request}
     if data is not None:
         payload['requestData'] = data
     send(sock, {'op': 6, 'd': payload})
     reply = receive(sock)
-    if reply.get('op') != 7 or reply['d']['requestId'] != request or not reply['d']['requestStatus']['result']:
-        raise RuntimeError(f'OBS {request} failed: {reply}')
+    if reply.get('op') != 7 or reply['d']['requestId'] != request:
+        raise RuntimeError(f'Unexpected OBS {request} response')
+    if not reply['d']['requestStatus']['result']:
+        raise ObsRequestError(request, reply['d']['requestStatus'].get('code'))
     return reply['d'].get('responseData', {})
+
+
+def wait_until_ready(sock):
+    for _ in range(100):
+        try:
+            return call(sock, 'GetVersion')
+        except ObsRequestError as error:
+            if error.code != 207:
+                raise
+            time.sleep(.1)
+    raise RuntimeError('OBS did not finish loading its initial profile')
 
 
 def inspect_product(client, port, password):
@@ -308,7 +327,7 @@ def main():
             else:
                 raise RuntimeError('OBS did not become ready')
             with sock:
-                version = call(sock, 'GetVersion')
+                version = wait_until_ready(sock)
                 if version.get('obsVersion') != '33.0.1':
                     raise RuntimeError('Unexpected OBS version')
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:

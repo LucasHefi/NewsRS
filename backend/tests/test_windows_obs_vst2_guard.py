@@ -26,6 +26,25 @@ def test_requires_hosted_windows_runner(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
+def test_only_retries_readiness_status_on_read_only_request(monkeypatch):
+    probe = load_probe(monkeypatch)
+    calls = []
+    def fake_call(_sock, request):
+        calls.append(request)
+        if len(calls) < 3:
+            raise probe.ObsRequestError(request, 207)
+        return {'obsVersion': '33.0.1'}
+    monkeypatch.setattr(probe, 'call', fake_call)
+    monkeypatch.setattr(probe.time, 'sleep', lambda _n: None)
+    assert probe.wait_until_ready(None) == {'obsVersion': '33.0.1'}
+    assert calls == ['GetVersion'] * 3
+    def reject(_sock, request):
+        raise probe.ObsRequestError(request, 500)
+    monkeypatch.setattr(probe, 'call', reject)
+    with pytest.raises(probe.ObsRequestError):
+        probe.wait_until_ready(None)
+
+
 @pytest.mark.parametrize('failure', ['wrong_directory', 'wrong_plugin', 'wrong_bitcrusher', 'wrong_ffmpeg', 'missing_archive_verification'])
 def test_stops_before_obs_on_unverified_test_inputs(tmp_path, monkeypatch, failure):
     probe = load_probe(monkeypatch)
