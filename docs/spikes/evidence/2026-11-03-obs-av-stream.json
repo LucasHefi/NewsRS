@@ -1,0 +1,426 @@
+{
+  "date": "2026-11-03",
+  "description": "Repeated synthetic OBS video and approved playlist audio streamed to an isolated local RTMP receiver",
+  "sha256": {
+    "tools/probes/obs_runtime_isolation.py": "e37b1cebe7b58ca2e61a4782a5d3861ea0250becebb3e0e3179e3552400f60f6",
+    "backend/newsrs/obs_stream_control.py": "abe8dcf0786acd86ffbb118d51e58ba21720ff6c9cae16bf3ae188f6e76716f4",
+    "backend/newsrs/obs_scene.py": "2bac6cae9a77ec45781079cf5e091aba0f679aaf80f66a193e14e4dfd09e5ee6",
+    "backend/newsrs/hls_supervisor.py": "08b330101f1461ed19437bc85149a5d0b39df03833d54942a4d43a50be83f810",
+    "backend/newsrs/sandbox_hls_bridge.py": "035a6f986143048f6dd90d825bef70dc44dbf21ffd40c35866dd81a98a0b7000",
+    "frontend/visual-dist/visual.js": "4a074136bee595b47fe85b49b9447d8074dc1e1c8e0a9f9ee01afbc10a3ce633"
+  },
+  "runs": [
+    {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": false,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: false"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "integration": {
+          "audio_bridge_matches": true,
+          "audio_outcome": "audio_unsupported",
+          "audio_recording": {
+            "audio_ok": true,
+            "decoded_seconds": 9.86,
+            "frequency_windows": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1740.89,
+                5.38
+              ],
+              [
+                4079.66,
+                0.03
+              ],
+              [
+                4087.63,
+                0.07
+              ],
+              [
+                4084.97,
+                0.05
+              ],
+              [
+                2348.86,
+                1604.92
+              ],
+              [
+                0.06,
+                4080.58
+              ],
+              [
+                0.02,
+                4086.83
+              ],
+              [
+                0.02,
+                4082.4
+              ]
+            ],
+            "media_state": "OBS_MEDIA_STATE_ENDED",
+            "recording_stopped": true,
+            "revocation_test": false,
+            "rms": 0.15884
+          },
+          "audio_test_ok": true,
+          "bridge_image_matches": true,
+          "browser_active": true,
+          "browser_showing": true,
+          "color_control": {
+            "mean_rgba": [
+              240.0,
+              32.0,
+              32.0,
+              255.0
+            ],
+            "red_pixels": 2304
+          },
+          "decoder_self_test": 2304,
+          "managed_stopped": true,
+          "ok": true,
+          "output_active_after": false,
+          "pixels": {
+            "mean_rgba": [
+              240.0,
+              32.0,
+              32.0,
+              255.0
+            ],
+            "red_pixels": 2304
+          },
+          "playlist_denials": [],
+          "playlist_entries": 2,
+          "playlist_request_offsets": [],
+          "playlist_test_requests": [],
+          "product_revoked_status": null,
+          "product_stream": {
+            "av_capture": {
+              "audio_order_ok": true,
+              "audio_seconds": 10.97,
+              "frequency_windows": [
+                [
+                  1205.48,
+                  3.33
+                ],
+                [
+                  4081.34,
+                  0.07
+                ],
+                [
+                  4088.35,
+                  0.05
+                ],
+                [
+                  4082.35,
+                  0.04
+                ],
+                [
+                  2881.07,
+                  1073.53
+                ],
+                [
+                  0.13,
+                  4081.33
+                ],
+                [
+                  0.09,
+                  4083.33
+                ],
+                [
+                  0.07,
+                  4083.39
+                ],
+                [
+                  0.11,
+                  2992.35
+                ],
+                [
+                  0.0,
+                  0.0
+                ]
+              ],
+              "red_pixels": 2304,
+              "video_ok": true
+            },
+            "received_frames": 166,
+            "receiver_exit": 0,
+            "start": "observed",
+            "stop": "observed",
+            "stream_inactive_after": true
+          },
+          "product_trace": [],
+          "product_video": null,
+          "render_ok": true,
+          "setup_ok": true,
+          "status_check_ok": true,
+          "video_before": {
+            "fpsDenominator": 1,
+            "fpsNumerator": 15,
+            "outputHeight": 360,
+            "outputWidth": 640
+          },
+          "visual_outcome": "created"
+        },
+        "integration_exit_code": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "visual_exists": true,
+      "visual_writable": false,
+      "x_entries": [
+        "X87"
+      ]
+    },
+    {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": false,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: false"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "integration": {
+          "audio_bridge_matches": true,
+          "audio_outcome": "audio_unsupported",
+          "audio_recording": {
+            "audio_ok": true,
+            "decoded_seconds": 9.86,
+            "frequency_windows": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1600.32,
+                0.38
+              ],
+              [
+                4080.78,
+                0.08
+              ],
+              [
+                4088.34,
+                0.07
+              ],
+              [
+                4084.87,
+                0.08
+              ],
+              [
+                2485.44,
+                1467.83
+              ],
+              [
+                0.11,
+                4082.14
+              ],
+              [
+                0.1,
+                4084.46
+              ],
+              [
+                0.03,
+                4084.73
+              ]
+            ],
+            "media_state": "OBS_MEDIA_STATE_ENDED",
+            "recording_stopped": true,
+            "revocation_test": false,
+            "rms": 0.15876
+          },
+          "audio_test_ok": true,
+          "bridge_image_matches": true,
+          "browser_active": true,
+          "browser_showing": true,
+          "color_control": {
+            "mean_rgba": [
+              240.0,
+              32.0,
+              32.0,
+              255.0
+            ],
+            "red_pixels": 2304
+          },
+          "decoder_self_test": 2304,
+          "managed_stopped": true,
+          "ok": true,
+          "output_active_after": false,
+          "pixels": {
+            "mean_rgba": [
+              240.0,
+              32.0,
+              32.0,
+              255.0
+            ],
+            "red_pixels": 2304
+          },
+          "playlist_denials": [],
+          "playlist_entries": 2,
+          "playlist_request_offsets": [],
+          "playlist_test_requests": [],
+          "product_revoked_status": null,
+          "product_stream": {
+            "av_capture": {
+              "audio_order_ok": true,
+              "audio_seconds": 10.9,
+              "frequency_windows": [
+                [
+                  1567.58,
+                  3.73
+                ],
+                [
+                  4081.41,
+                  0.1
+                ],
+                [
+                  4087.31,
+                  0.04
+                ],
+                [
+                  4085.41,
+                  0.03
+                ],
+                [
+                  2520.85,
+                  1431.94
+                ],
+                [
+                  0.05,
+                  4082.09
+                ],
+                [
+                  0.06,
+                  4084.17
+                ],
+                [
+                  0.01,
+                  4084.53
+                ],
+                [
+                  5.19,
+                  2627.04
+                ],
+                [
+                  0.0,
+                  0.0
+                ]
+              ],
+              "red_pixels": 2304,
+              "video_ok": true
+            },
+            "received_frames": 165,
+            "receiver_exit": 0,
+            "start": "observed",
+            "stop": "observed",
+            "stream_inactive_after": true
+          },
+          "product_trace": [],
+          "product_video": null,
+          "render_ok": true,
+          "setup_ok": true,
+          "status_check_ok": true,
+          "video_before": {
+            "fpsDenominator": 1,
+            "fpsNumerator": 15,
+            "outputHeight": 360,
+            "outputWidth": 640
+          },
+          "visual_outcome": "created"
+        },
+        "integration_exit_code": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "visual_exists": true,
+      "visual_writable": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  ]
+}

@@ -143,3 +143,16 @@ def test_stream_test_requires_verified_software_integration(monkeypatch, integra
         else: monkeypatch.setenv(name, value)
     with pytest.raises(SystemExit, match='Stream test requires isolated software integration'):
         exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+@pytest.mark.parametrize('stream,managed', [('1', None), (None, '1')])
+def test_combined_stream_requires_managed_audio_and_stream_isolation(monkeypatch, stream, managed):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    for name in ('RUN_NEWSRS_INTEGRATION','RUN_BROWSER_SOFTWARE','RUN_NEWSRS_AUDIO',
+                 'RUN_NEWSRS_AUDIO_PLAYLIST','RUN_NEWSRS_AUDIO_HLS_TS','RUN_NEWSRS_AUDIO_PRODUCT','RUN_NEWSRS_AV_STREAM'):
+        monkeypatch.setenv(name, '1')
+    for name, value in [('RUN_NEWSRS_STREAM_CONTROL',stream), ('RUN_NEWSRS_AUDIO_MANAGED',managed)]:
+        if value is None: monkeypatch.delenv(name, raising=False)
+        else: monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit, match='Combined stream requires isolated managed audio'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
