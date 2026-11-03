@@ -1,0 +1,33 @@
+{
+  "ok": true,
+  "bundle_sha256": "24b1b4afeab64a1003c4348eebf27b8d85e6c54ccf5e540e62e04e390bdccc88",
+  "deb_sha256": "7b30583847459d9ff78cc20b4284e37e42670a4744fc650b9339b30a94d4699b",
+  "flatpak_queued": true,
+  "host_worker_separate": true,
+  "companion_started_from_deb": true,
+  "model": "yue2-3b-q6_k",
+  "variant_downloaded_in_disposable_data": true,
+  "engine_reported_vulkan0": true,
+  "owned_gpu_memory_reported_mb_samples": [
+    1704,
+    2608,
+    2049,
+    2050,
+    2050,
+    2055,
+    2055,
+    1799,
+    1802,
+    1830,
+    1830
+  ],
+  "saw_working": true,
+  "audio_sha256": "febeba7a93c89d2da37a01f846915a93675322f7f2887cdce1c7688742dd5420",
+  "audio_bytes": 1919788,
+  "elapsed_seconds": 75.16,
+  "channels": 2,
+  "sample_rate": 48000,
+  "sample_width": 2,
+  "frames": 479936,
+  "companion_stopped": true
+}

@@ -48,6 +48,14 @@ V [GPU zkoušce](../../tools/probes/flatpak_bundle_gpu.py) skutečné API z bal�
 
 Neběželo OBS, fyzické audio ani živé vysílání. Nejde o ověření standardní instalace na čistém systému, automatického hostitelského procesu, běžného zpřístupnění modelů, delšího provozu ani Windows. NEWSRS-005 a NEWSRS-039 zůstávají otevřené. [Strojová evidence](evidence/2026-11-03-flatpak-prototype.json).
 
+## Q5 a Q6 přes Flatpak a hostitelský worker — 3. 11. 2026
+
+V oddělené instalaci Flatpaku `data/build/newsrs-prototype_20261103.48_x86_64.flatpak` se pomocí jeho API zařadila vždy jedna desetisekundová úloha s fiktivním textem. Externí dohled z rozbaleného DEB `data/build/newsrs-prototype_0.0.0~prototype20261103.50_amd64.deb` je předal hostitelskému workeru, který pro každou zvolenou variantu vytvořil nový WAV. API Flatpaku načetlo dokončenou skladbu a její SHA-256 souhlasil s hostitelským souborem. Výsledek měl pokaždé 479 936 stereo snímků při 48 kHz; dohled po zkoušce skončil. Q5 takto prošla dvakrát a Q6 jednou. Přesné součty balíků a jednotlivých výstupů jsou v evidenci [Q5](evidence/2026-11-03-flatpak-q5-gpu.json), [opakované Q5](evidence/2026-11-03-flatpak-q5-gpu-recheck.json) a [Q6](evidence/2026-11-03-flatpak-q6-gpu.json).
+
+U opakované Q5 a Q6 test zjišťoval GPU paměť pouze pro vlastní proces enginu; jeho příslušnost k testovacímu dohledu byla před měřením ověřena a po dobu odečtu se hlídal stabilní identifikátor procesu. `nvidia-smi pmon` vykázal při vzorkování nejvýše 2 456 MB pro Q5 a 2 608 MB pro Q6; jde o nejvyšší **zachycené** hodnoty přidělené paměti, nikoli zaručené skutečné špičky nebo měření vytížení GPU. Engine ve výpisu uvedl `Vulkan0`. Testovací počítač hlásil NVIDIA GeForce RTX 3070 s ovladačem 595.99.02. Význam procesního údaje o paměti popisuje [dokumentace NVIDIA](https://docs.nvidia.com/deploy/nvidia-smi/index.html#process-monitoring).
+
+Váhy Q5 a Q6 stáhla před zahájením testovací sonda do dočasných dat a ověřila je proti připnutým součtům; VAE zkopírovala z místní instalace. Flatpak měl síť v této zkoušce vypnutou a potřebné složky mu byly výslovně připojeny. Potvrzení podmínek existovalo pouze v testovací databázi a všechny testovací kopie byly po dokončení odstraněny. GPU používal hostitelský worker, nikoli samotný Flatpak. Neproběhla běžná instalace, spuštění OBS, poslech ani živé vysílání; zkouška neověřuje dlouhý provoz, současnou zátěž OBS, jiné počítače či Windows. Úkoly NEWSRS-005, 021 a 046 zůstávají otevřené.
+
 
 ## HLS v oddělené instalaci Flatpaku — 3. 11. 2026
 

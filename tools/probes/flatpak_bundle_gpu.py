@@ -12,12 +12,16 @@ from pathlib import Path
 import re
 import select
 import signal
+import shutil
 import subprocess
 import tempfile
 import time
 from unittest.mock import patch
 from uuid import uuid4
 import wave
+from threading import Event
+
+import httpx
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -26,7 +30,8 @@ from flatpak_host_worker_smoke import ENQUEUE, READ, STATUS
 from newsrs.db import create_sqlite_engine
 from newsrs.main import app
 from newsrs.migrate import upgrade_database
-from newsrs.model_catalog import LICENSE_URL, REPOSITORY, REVISION
+from newsrs.model_catalog import FILES, MODEL_IDS, LICENSE_URL, REPOSITORY, REVISION
+from newsrs.model_downloads import download_one, managed_directory_fd
 from newsrs.models import ModelLicenseAcknowledgment
 from newsrs.music_runtime import selected_runtime
 from newsrs.music_watch_status import observe
@@ -139,6 +144,28 @@ def checked_file(path: Path, digest: str) -> Path:
     return path
 
 
+def owned_gpu_memory_reported_mb(pid: int) -> int | None:
+    """Return GPU-0 memory only for our verified descendant; never report other processes."""
+    try:
+        result = subprocess.run(['nvidia-smi', 'pmon', '-i', '0', '-c', '1', '-s', 'm'],
+                                capture_output=True, text=True, timeout=5, check=True)
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            if len(fields) >= 4 and fields[0] == '0' and fields[1] == str(pid) and fields[3].isdecimal():
+                return int(fields[3])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def main():
     signal.signal(signal.SIGTERM, terminate_with_cleanup)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -147,6 +174,11 @@ def main():
     parser.add_argument('--deb', type=Path, required=True)
     parser.add_argument('--deb-sha256', required=True)
     parser.add_argument('--run-synthetic-gpu', action='store_true')
+    parser.add_argument('--model', choices=tuple(MODEL_IDS), default='yue2-3b-q8_0')
+    parser.add_argument('--download-variant-to-test-data', action='store_true',
+                        help='Download the chosen non-Q8 weights into disposable test data.')
+    parser.add_argument('--measure-own-gpu-memory', action='store_true',
+                        help='Sample GPU memory only for the test-owned engine process.')
     parser.add_argument('--long-run', action='store_true',
                         help='Use a longer synthetic task for concurrent integration measurements.')
     parser.add_argument('--kill-companion-during-generation', action='store_true',
@@ -158,6 +190,8 @@ def main():
     args = parser.parse_args()
     if not args.run_synthetic_gpu:
         parser.error('Explicitní --run-synthetic-gpu je nutný pro spuštění modelu na GPU.')
+    if (args.model != 'yue2-3b-q8_0') != args.download_variant_to_test_data:
+        parser.error('Non-Q8 test requires --download-variant-to-test-data; it is not used for Q8.')
     if args.retry_after_recovery and not args.kill_companion_during_generation:
         parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
     if args.reject_source_during_generation and (args.kill_companion_during_generation or not args.long_run):
@@ -221,7 +255,26 @@ esac
                     session.add(ModelLicenseAcknowledgment(repository=REPOSITORY, revision=REVISION,
                                 license_id='cc-by-nc-4.0', license_url=LICENSE_URL))
                     session.commit()
-                runtime = selected_runtime()
+                if args.download_variant_to_test_data:
+                    directory_fd = managed_directory_fd()
+                    try:
+                        filesystem = os.fstatvfs(directory_fd)
+                        required = MODEL_IDS[args.model].size + FILES[1].size + 128 * 1024 * 1024
+                        if filesystem.f_bavail * filesystem.f_frsize < required:
+                            raise RuntimeError('V dočasném prostoru není dost místa na variantu a rezervu.')
+                        local_vae = real_home / '.local/share/localhost-recording-studio/models/yue2-3b/gguf' / FILES[1].name
+                        managed_vae = test_data/'models'/'yue2-gguf'/REVISION/FILES[1].name
+                        shutil.copyfile(local_vae, managed_vae); managed_vae.chmod(0o600)
+                        if file_sha256(managed_vae) != FILES[1].sha256:
+                            raise RuntimeError('Testovací VAE neodpovídá připnutému součtu.')
+                        with httpx.Client(follow_redirects=False, timeout=httpx.Timeout(30, connect=10)) as http:
+                            download_one(http, directory_fd, MODEL_IDS[args.model], Event(), lambda *_: None)
+                    finally:
+                        os.close(directory_fd)
+                    chosen = client.post('/api/v1/models/select', json={'source':'managed', 'model':args.model, 'expected_revision':0})
+                    if chosen.status_code != 200:
+                        raise RuntimeError('Zkušební zdroj modelu nelze vybrat.')
+                runtime = selected_runtime(args.model)
                 if runtime is None or runtime.model.parent != runtime.vae.parent:
                     raise RuntimeError('Známý lokální engine a model nejsou dostupné.')
                 base = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
@@ -248,6 +301,8 @@ esac
                            'lyric_revision_id': lyric['current']['id'], 'style': 'Czech language, melodic pop',
                            'duration_seconds': 45 if args.long_run else 10,
                            'steps': 64 if args.long_run else 8, 'seed': 42}
+                if args.model != 'yue2-3b-q8_0':
+                    request['model'] = args.model
                 created = subprocess.run([*base, ENQUEUE, json.dumps(request, ensure_ascii=False)], env=flatpak_env,
                                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
                 result = json.loads(created.stdout)
@@ -271,10 +326,36 @@ esac
                 kill_time = None
                 source_rejected = False
                 source_stop_seconds = None
+                gpu_memory = []
+                next_gpu_sample = 0.0
+                observed_vulkan = False
                 while time.monotonic() < deadline:
                     if watcher.poll() is not None:
                         raise RuntimeError('Externí dohled skončil před dokončením.')
                     job = next(item for item in client.get('/api/v1/music/jobs').json() if item['id'] == job_id)
+                    if job['status'] == 'running':
+                        logs = list((test_data / 'music-staging').glob(f'{job_id}-*/worker.log'))
+                        if len(logs) == 1:
+                            try:
+                                observed_vulkan |= b'[Load] LM backend: Vulkan0' in logs[0].read_bytes()
+                            except OSError:
+                                pass
+                        if args.measure_own_gpu_memory and time.monotonic() >= next_gpu_sample:
+                            next_gpu_sample = time.monotonic() + 2
+                            pid = engine_descendant(watcher.pid)
+                            if pid is not None:
+                                try:
+                                    pidfd = os.pidfd_open(pid)
+                                except ProcessLookupError:
+                                    pidfd = None
+                                if pidfd is not None:
+                                    try:
+                                        if engine_descendant(watcher.pid) == pid and not select.select([pidfd], [], [], 0)[0]:
+                                            value = owned_gpu_memory_reported_mb(pid)
+                                            if value is not None and not select.select([pidfd], [], [], 0)[0]:
+                                                gpu_memory.append(value)
+                                    finally:
+                                        os.close(pidfd)
                     if job['status'] == 'running' and not saw_working:
                         probe = subprocess.run([*base, STATUS], env=flatpak_env, stdin=subprocess.DEVNULL,
                                                capture_output=True, text=True, timeout=20, check=True)
@@ -432,8 +513,15 @@ esac
                     received = json.loads(read.stdout)
                     if not saw_working or not received['ok'] or received['sha256'] != audio_hash:
                         raise RuntimeError('Výsledek mezi prostředími nesouhlasí.')
+                    if job['model'] != args.model:
+                        raise RuntimeError('Výsledná úloha nemá zvolenou variantu modelu.')
+                    if args.measure_own_gpu_memory and (not observed_vulkan or not any(v > 0 for v in gpu_memory)):
+                        raise RuntimeError('Nepodařilo se doložit Vulkan0 a paměť vlastního GPU procesu.')
                     summary = {'ok': True, 'bundle_sha256': args.bundle_sha256, 'deb_sha256': args.deb_sha256,
                                'flatpak_queued': True, 'host_worker_separate': True, 'companion_started_from_deb': True,
+                               'model': args.model, 'variant_downloaded_in_disposable_data': args.download_variant_to_test_data,
+                               'engine_reported_vulkan0': observed_vulkan,
+                               'owned_gpu_memory_reported_mb_samples': gpu_memory,
                                'saw_working': saw_working, 'audio_sha256': audio_hash, 'audio_bytes': audio.stat().st_size,
                                'elapsed_seconds': round(time.monotonic() - start, 2), **metadata}
             finally:
