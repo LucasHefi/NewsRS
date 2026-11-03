@@ -47,6 +47,46 @@ def wait_for(test, timeout=30):
     raise RuntimeError('Timed out waiting for test state')
 
 
+def verify_windows_metrics():
+    from newsrs.windows_metrics import program_files, system_directory
+    status, raw = request(BASE + '/api/v1/system/metrics')
+    if status != 200: raise RuntimeError('Windows metrics endpoint failed')
+    metrics = json.loads(raw)
+    cpu = metrics['cpu']; memory = metrics['memory']['values']; network = metrics['network']
+    if cpu['source'] != 'Windows GetSystemTimes' or not isinstance(cpu['utilization_percent'], (float, int)) or not 0 <= cpu['utilization_percent'] <= 100:
+        raise RuntimeError('Windows CPU measurement was unavailable or invalid')
+    if metrics['memory']['source'] != 'Windows GlobalMemoryStatusEx' or not memory or not 0 <= memory['available_bytes'] <= memory['total_bytes']:
+        raise RuntimeError('Windows memory measurement was unavailable or invalid')
+    if network['source'] != 'Windows GetIfTable2' or not isinstance(network['interfaces'], list) or not network['interfaces']:
+        raise RuntimeError('Windows network measurement was unavailable or empty')
+    if any(not isinstance(item['interface'], str) or not item['interface'] or
+           any(value is not None and (type(value) is not int or value < 0) for value in
+               (item['receive_bytes_per_second'], item['send_bytes_per_second'])) for item in network['interfaces']):
+        raise RuntimeError('Windows network counters were invalid')
+    if metrics['thermal']['sensors'] is not None:
+        raise RuntimeError('Unsupported temperature sensors must remain unknown')
+    if system_directory() is None or program_files() is None:
+        raise RuntimeError('Windows system folders were not detected')
+    # Independently cross-check physical RAM against GetPerformanceInfo.
+    class Performance(ctypes.Structure):
+        _fields_ = [('cb', ctypes.c_uint32)] + [(name, ctypes.c_size_t) for name in
+            ('commit_total', 'commit_limit', 'commit_peak', 'physical_total', 'physical_available', 'system_cache',
+             'kernel_total', 'kernel_paged', 'kernel_nonpaged', 'page_size')] + [(name, ctypes.c_uint32) for name in
+            ('handle_count', 'process_count', 'thread_count')]
+    performance = Performance(); performance.cb = ctypes.sizeof(performance)
+    psapi = ctypes.WinDLL('psapi.dll', winmode=0x00000800)
+    get = psapi.GetPerformanceInfo; get.argtypes = [ctypes.POINTER(Performance), ctypes.c_uint32]; get.restype = ctypes.c_int32
+    if not get(ctypes.byref(performance), performance.cb): raise RuntimeError('Independent memory query failed')
+    independent_total = performance.physical_total * performance.page_size
+    if abs(independent_total - memory['total_bytes']) > 16 * 1024 * 1024:
+        raise RuntimeError('Physical memory differs from independent Windows API')
+    alerts = json.loads(request(BASE + '/api/v1/alerts')[1])
+    if alerts['checks']['disk'] != 'available': raise RuntimeError('Windows disk availability was not measured')
+    print(json.dumps({'windows_cpu_measured': True, 'windows_memory_matches_independent_api': True,
+                      'windows_network_interfaces': len(network['interfaces']), 'windows_disk_available': True,
+                      'gpu_detected': metrics['gpu']['devices'] is not None}), flush=True)
+
+
 def stop(process, *, tree=False):
     if process and process.poll() is None:
         if tree:
@@ -190,6 +230,7 @@ def main():
             with log_path.open('wb') as log:
                 application = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
                 wait_for(lambda: app_ready(application))
+                verify_windows_metrics()
                 alias_env = {**env, 'NEWSRS_DATA_DIR': str(root / 'Data česká').upper()}
                 duplicate = subprocess.run(command, env=alias_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
                 if duplicate.returncode != 2 or 'už s touto databází běží' not in duplicate.stderr.decode('utf-8', errors='replace'):
@@ -212,6 +253,8 @@ def main():
                 browser = Browser(root)
                 browser.run('POST', '/url', {'url': BASE + '/'})
                 browser.element('aside[aria-label="Hlavní navigace"]')
+                browser.element('progress[aria-label="CPU"]')
+                browser.element('progress[aria-label="RAM · odhad využití"]')
                 browser.click('aside nav li:nth-child(2) button')
                 browser.fill('#feed-title', 'Testovací český zdroj')
                 browser.fill('#feed-url', RSS)

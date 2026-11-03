@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import math
 import os
+import shutil
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import text
@@ -20,8 +21,7 @@ GPU_CRITICAL_C = 95
 
 def disk_available() -> int | None:
     try:
-        info = os.statvfs(default_database_path().parent)
-        available = info.f_bavail * info.f_frsize
+        available = shutil.disk_usage(default_database_path().parent).free
         return available if available >= 0 else None
     except (AttributeError, OSError, ValueError, OverflowError):
         return None

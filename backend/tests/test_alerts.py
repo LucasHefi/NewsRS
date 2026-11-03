@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import sqlite3
+from types import SimpleNamespace
 
 from test_job_queue import fixture_queue
 
@@ -66,6 +67,12 @@ def test_disk_unavailable_does_not_fabricate_zero(monkeypatch):
         raise OSError('device unavailable')
     monkeypatch.setattr(alerts.os, 'statvfs', fail)
     assert alerts.disk_available() is None
+
+
+def test_disk_uses_cross_platform_available_space(tmp_path, monkeypatch):
+    monkeypatch.setattr(alerts, 'default_database_path', lambda: tmp_path / 'newsrs.sqlite3')
+    monkeypatch.setattr(alerts.shutil, 'disk_usage', lambda path: SimpleNamespace(free=123456) if path == tmp_path else None)
+    assert alerts.disk_available() == 123456
 
 
 def test_gpu_thresholds_partial_data_and_recovery(tmp_path, monkeypatch):

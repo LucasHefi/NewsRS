@@ -5,6 +5,7 @@ from io import StringIO
 import math
 from pathlib import Path
 import subprocess
+import sys
 from threading import Lock
 import time
 from typing import Any
@@ -137,12 +138,22 @@ def parse_gpus(raw: str) -> list[dict] | None:
         return None
 
 
-def read_gpus() -> list[dict] | None:
+def read_gpus(executable: Path | None = None) -> list[dict] | None:
+    executable = executable or NVIDIA_SMI
     try:
-        if not NVIDIA_SMI.is_file(): return None
-        result = subprocess.run([str(NVIDIA_SMI), '--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu',
+        if not executable.is_file(): return None
+        if sys.platform == 'win32':
+            from newsrs.windows_metrics import system_directory
+            directory = system_directory()
+            if directory is None: return None
+            environment = {'SystemRoot': str(directory.parent), 'PATH': str(directory)}
+            options = {'creationflags': subprocess.CREATE_NO_WINDOW}
+        else:
+            environment = {'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'}
+            options = {}
+        result = subprocess.run([str(executable), '--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu',
             '--format=csv,noheader,nounits'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=2, check=False, env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'})
+            timeout=2, check=False, env=environment, **options)
         if result.returncode or len(result.stdout) > 65536: return None
         return parse_gpus(result.stdout.decode('utf-8', 'strict'))
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
@@ -169,6 +180,8 @@ def read_thermal() -> tuple[list[dict] | None, bool]:
 
 
 def collect() -> dict[str, Any]:
+    if sys.platform == 'win32':
+        return collect_windows()
     # NVIDIA is sampled first so the timestamp following the CPU window is close
     # to both measurements; driver absence is a normal unavailable result.
     gpus = read_gpus()
@@ -190,6 +203,28 @@ def collect() -> dict[str, Any]:
                     'truncated': first_network is not None and second_network is not None and len(first_network.keys() | second_network.keys()) > 32,
                     'source': '/proc/net/dev'},
         'thermal': {'sensors': thermal, 'truncated': thermal_truncated, 'source': '/sys/class/thermal'}}
+
+
+def collect_windows() -> dict[str, Any]:
+    from newsrs import windows_metrics
+    executable = windows_metrics.nvidia_smi()
+    gpus = read_gpus(executable) if executable is not None else None
+    first_cpu = windows_metrics.cpu_times()
+    first_network = windows_metrics.network()
+    start = time.monotonic()
+    time.sleep(SAMPLE_SECONDS)
+    second_cpu = windows_metrics.cpu_times()
+    second_network = windows_metrics.network()
+    elapsed = time.monotonic() - start
+    memory = windows_metrics.memory()
+    return {'observed_at': datetime.now(timezone.utc).isoformat(), 'sample_seconds': round(elapsed, 3),
+        'cpu': {'utilization_percent': cpu_percent(first_cpu, second_cpu), 'source': 'Windows GetSystemTimes'},
+        'memory': {'values': memory, 'source': 'Windows GlobalMemoryStatusEx'},
+        'gpu': {'devices': gpus, 'source': 'Windows nvidia-smi (systémová složka nebo Program Files)'},
+        'network': {'interfaces': network_rates(first_network, second_network, elapsed),
+                    'truncated': first_network is not None and second_network is not None and len(first_network.keys() | second_network.keys()) > 32,
+                    'source': 'Windows GetIfTable2'},
+        'thermal': {'sensors': None, 'truncated': False, 'source': 'Windows: nepodporováno'}}
 
 
 class Collector:
