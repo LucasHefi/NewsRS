@@ -1,3 +1,4 @@
+import { ActivityPanel } from './ActivityPanel'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Archive } from 'lucide-react'
 import { apiRequest } from './api'
@@ -59,6 +60,7 @@ export function SettingsPanel() {
   return <>
     <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Spravujte přístup ke službám a zálohy dat.</p></div>
     <ProviderCredentials />
+    <ActivityPanel />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div>
       <div className="article-content"><p>Záloha obsahuje databázi, texty, zaznamenané skladby a importované obrázky a videa. Neobsahuje systémovou klíčenku, stažené modely, engine ani rozpracované soubory. Není šifrovaná a může obsahovat soukromý obsah; uložte ji na vhodné místo.</p>
         <p>Záloha se nejdříve uloží do místní datové složky aplikace. Odtud si ji můžete stáhnout jinam; aplikace je zatím automaticky nemaže. Obnovení vytvoří novou složku a nepřepíše běžící data.</p>

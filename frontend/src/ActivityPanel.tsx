@@ -1,0 +1,70 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { History } from 'lucide-react'
+import { apiRequest } from './api'
+
+type Category = 'all' | 'article' | 'lyric' | 'music' | 'playlist'
+type Event = { id: string; at: string; kind: 'article' | 'lyric' | 'music_job' | 'music_review' | 'playlist'; subject_id: string | null; action: string; sequence: number | null; title: string | null }
+type Page = { events: Event[]; next_cursor: string | null }
+const actions: Record<Event['kind'], Record<string, string>> = {
+  article: { selected: 'Zpráva vybrána', rejected: 'Zpráva zamítnuta', deferred: 'Zpráva odložena' },
+  lyric: { draft: 'Uložen návrh textu', approved: 'Text schválen' },
+  music_job: { queued: 'Hudební úloha zařazena', started: 'Generování spuštěno', succeeded: 'Generování dokončeno',
+    failed: 'Generování selhalo', cancelled: 'Generování zrušeno', cancel_requested: 'Požádáno o zrušení generování',
+    interrupted: 'Generování přerušeno', cancel_unconfirmed: 'Zrušení generování nepotvrzeno', source_changed: 'Zdroj generování se změnil' },
+  music_review: { approved: 'Skladba schválena', rejected: 'Skladba zamítnuta', draft: 'Skladba vrácena mezi návrhy' },
+  playlist: { added: 'Skladba přidána do playlistu', removed: 'Skladba odebrána z playlistu', reordered: 'Pořadí playlistu změněno' },
+}
+function isPage(value: unknown): value is Page {
+  if (!value || typeof value !== 'object' || !('events' in value) || !Array.isArray(value.events) || value.events.length > 30 || !('next_cursor' in value) || !(value.next_cursor === null || typeof value.next_cursor === 'string')) return false
+  return value.events.every((event: unknown) => {
+    if (!event || typeof event !== 'object') return false
+    const row = event as Event
+    return typeof row.id === 'string' && typeof row.at === 'string' && Number.isFinite(Date.parse(row.at)) &&
+      Object.hasOwn(actions, row.kind) && typeof row.action === 'string' && (row.title === null || typeof row.title === 'string') &&
+      (row.subject_id === null || typeof row.subject_id === 'string') && (row.sequence === null || typeof row.sequence === 'number')
+  })
+}
+
+export function ActivityPanel() {
+  const [open, setOpen] = useState(false)
+  const [category, setCategory] = useState<Category>('all')
+  const [events, setEvents] = useState<Event[]>([])
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef<AbortController | null>(null)
+  const sequence = useRef(0)
+  const load = useCallback(async (next: string | null, append: boolean) => {
+    request.current?.abort()
+    const controller = new AbortController(); request.current = controller
+    const serial = ++sequence.current
+    setLoading(true); setError('')
+    if (!append) { setEvents([]); setCursor(null) }
+    try {
+      const params = new URLSearchParams({ category, limit: '30' })
+      if (next) params.set('cursor', next)
+      const response = await apiRequest(`/api/v1/activity?${params}`, { signal: controller.signal, cache: 'no-store' })
+      const data: unknown = await response.json()
+      if (!isPage(data)) throw new Error('Odpověď serveru není platná.')
+      if (!controller.signal.aborted && serial === sequence.current) {
+        setEvents(previous => append ? [...previous, ...data.events] : data.events)
+        setCursor(data.next_cursor)
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && serial === sequence.current) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Historii nelze načíst.')
+    } finally { if (!controller.signal.aborted && serial === sequence.current) { setLoading(false); request.current = null } }
+  }, [category])
+  useEffect(() => {
+    if (open) void load(null, false)
+    return () => { sequence.current++; request.current?.abort(); request.current = null }
+  }, [open, load])
+  return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><History size={20} aria-hidden /><h2>Historie práce</h2></div><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt' : 'Zobrazit'}</button></div>
+    {open && <div className="article-content"><p>Uložená rozhodnutí o zprávách a skladbách, verze textů, události hudebních úloh a změny playlistu. Nejde o úplný bezpečnostní audit: aplikace zatím nezaznamenává identity uživatelů, přístupy ani všechny změny nastavení. Údaje vycházejí z místní databáze a mohou obsahovat názvy zpráv a textů.</p>
+      <label htmlFor="activity-category">Zobrazit</label> <select id="activity-category" value={category} onChange={event => setCategory(event.target.value as Category)}><option value="all">Všechny události</option><option value="article">Rozhodnutí o zprávách</option><option value="lyric">Texty</option><option value="music">Generování a schvalování skladeb</option><option value="playlist">Playlist</option></select>{' '}
+      <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => void load(null, false)}>Obnovit historii</button>
+      {loading && <p role="status">Načítání historie…</p>}{error && <p role="alert" className="error-message">{error}</p>}
+      {!loading && !error && !events.length ? <p>Zatím nejsou zaznamenány žádné události v této kategorii.</p> : <ol className="article-list">{events.map(event => <li key={`${event.kind}:${event.id}`}><strong>{actions[event.kind][event.action] ?? 'Další uložená událost'}</strong>{event.title && <> · {event.title}</>}<br /><time dateTime={event.at}>{new Date(event.at).toLocaleString('cs-CZ')}</time>{event.sequence !== null && <> · pořadí {event.sequence}</>}{event.subject_id && <> · ID {event.subject_id.slice(0, 8)}</>}{event.kind === 'article' && event.title === null && <> · původní znění není známo</>}</li>)}</ol>}
+      {cursor && <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => void load(cursor, true)}>Načíst starší události</button>}
+    </div>}
+  </section>
+}
