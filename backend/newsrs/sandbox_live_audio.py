@@ -17,9 +17,10 @@ from sandbox_playback_lease import LeaseProblem
 
 FRAMES = 4800  # Write 100 ms at a time; encoder and client buffers add latency.
 CHECK_SECONDS = 1.0
+MAX_SKIPPED_IDENTITIES = 1000
 
 
-def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules, status_token, bridge_error, lease):
+def stream_live(handler, initial, snapshot, audio, compatible, live_rules, status_token, bridge_error, lease):
     server = handler.server
     command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
                '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
@@ -32,13 +33,14 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
 
     def feed():
         revision, entries = initial
-        index = 0
         current = None
         identity = None
         repeat = False
         skip_invalid = False
         skipped = set()
         retry_after = {}
+        consumed = set()
+        deferred = set()
         played_any = False
         next_check = 0.0
         deadline = time.monotonic()
@@ -48,28 +50,40 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
             nonlocal revision, entries, repeat, skip_invalid
             repeat, skip_invalid = live_rules(server)
             candidate = snapshot(server, allow_empty=True, allow_invalid=True)
-            if not append_compatible(revision, entries, candidate):
+            if not compatible(revision, entries, candidate):
                 raise ValueError('playlist changed')
             revision, entries = candidate
             if not skip_invalid and any(not row[3] for row in entries):
                 raise ValueError('playlist contains invalid entries')
+            active_ids = {row[0] for row in entries}
+            consumed.intersection_update(active_ids)
+            deferred.intersection_update(active_ids)
+            for identifier in list(retry_after):
+                if identifier not in active_ids:
+                    del retry_after[identifier]
+
+        def current_row():
+            return next((row for row in entries if identity is not None and row[0] == identity[0]), None)
 
         def check_audio():
             if identity is None:
                 return True
-            if not entries[index][3]:
+            row = current_row()
+            if row is None or not row[3] or row[1] != identity[1]:
                 return False
             try:
                 _, etag, length = audio(server, identity[0], identity[1], head=True)
             except bridge_error as error:
-                if skip_invalid and error.status in (404, 409):
+                if error.status in (404, 409):
                     return False
                 raise
             return (etag, length) == identity[2:]
 
         def mark_skipped(identifier):
             nonlocal phase
-            skipped.add(identifier)
+            if len(skipped) < MAX_SKIPPED_IDENTITIES:
+                skipped.add(identifier)
+            deferred.add(identifier)
             # Avoid a busy loop if every entry is invalid, while permitting
             # transiently unavailable or repaired files to be retried.
             retry_after[identifier] = time.monotonic() + CHECK_SECONDS
@@ -79,50 +93,79 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
         def playable(row):
             return row[3] and retry_after.get(row[0], 0.0) <= time.monotonic()
 
+        def removed():
+            return identity is not None and current_row() is None
+
+        def end_current():
+            nonlocal current, identity, phase
+            if current is not None:
+                current.close()
+            current = None; identity = None; phase = 'starting'
+
         try:
             while not stop.is_set():
                 now = time.monotonic()
                 if now >= next_check:
                     refresh()
                     next_check = time.monotonic() + CHECK_SECONDS
-                    if identity is not None and not check_audio():
-                        if not skip_invalid:
+                    if removed():
+                        end_current()
+                    elif identity is not None and not check_audio():
+                        # A concurrent removal can land after the snapshot but
+                        # before HEAD. Recheck before classifying it as damage.
+                        refresh()
+                        if removed():
+                            end_current()
+                        elif not skip_invalid:
                             raise ValueError('audio changed')
-                        current.close(); current = None
-                        mark_skipped(identity[0]); identity = None
-                        phase = 'starting'; index += 1
-                if current is None and entries and index >= len(entries):
-                    # With repeat, one pass is traversed at most once before
-                    # waiting. Without repeat, retry only if no track has yet
-                    # played and every original candidate was skipped.
-                    if (repeat or (skip_invalid and not played_any and skipped)) and any(playable(row) for row in entries):
-                        index = 0
-                if current is None and index < len(entries):
-                    identifier, frames, _, valid = entries[index]
-                    if skip_invalid and not playable(entries[index]):
-                        mark_skipped(identifier); index += 1
+                        else:
+                            mark_skipped(identity[0]); end_current()
+                if current is None:
+                    candidates = [row for row in entries if row[0] not in consumed and row[0] not in deferred]
+                    if not candidates and entries and (repeat or (skip_invalid and not played_any)) and any(playable(row) for row in entries):
+                        if repeat:
+                            consumed.clear()
+                        deferred.clear()
+                        candidates = [row for row in entries if row[0] not in consumed]
+                else:
+                    candidates = []
+                if current is None and candidates:
+                    row = candidates[0]
+                    identifier, frames, _, valid = row
+                    if skip_invalid and not playable(row):
+                        mark_skipped(identifier)
                         continue
                     if not valid:
                         raise ValueError('playlist entry is invalid')
                     try:
                         data, etag, length = audio(server, identifier, frames)
                     except bridge_error as error:
-                        if not skip_invalid or error.status not in (404, 409):
+                        if error.status not in (404, 409):
                             raise
                         refresh()
+                        if not any(row[0] == identifier for row in entries):
+                            continue
                         if not skip_invalid:
                             raise
-                        mark_skipped(identifier); index += 1
+                        mark_skipped(identifier)
                         continue
                     identity = (identifier, frames, etag, length)
                     refresh()
+                    if removed():
+                        identity = None; data = None
+                        continue
                     if not check_audio():
+                        refresh()
+                        if removed():
+                            identity = None; data = None
+                            continue
                         if not skip_invalid:
                             raise ValueError('audio changed')
-                        mark_skipped(identifier); identity = None; data = None; index += 1
+                        mark_skipped(identifier); identity = None; data = None
                         continue
                     current = wave.open(io.BytesIO(data), 'rb')
                     data = None
+                    consumed.add(identifier)
                     played_any = True
                     # A slow file read must not make later audio race ahead.
                     deadline = max(deadline, time.monotonic())
@@ -130,14 +173,15 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
                     try:
                         lease.report(identity[0] if identity is not None else None)
                     except LeaseProblem as error:
-                        if error.kind != 'not_playable' or identity is None or not skip_invalid:
+                        if error.kind != 'not_playable' or identity is None:
                             raise
                         refresh()
+                        if removed():
+                            end_current(); next_check = 0.0
+                            continue
                         if not skip_invalid:
                             raise
-                        current.close(); current = None
-                        mark_skipped(identity[0]); identity = None
-                        index += 1; next_check = 0.0
+                        mark_skipped(identity[0]); end_current(); next_check = 0.0
                         continue
                 if current is None:
                     waiting = 'waiting_invalid' if entries and skipped and not any(playable(row) for row in entries) else 'waiting'
@@ -151,11 +195,7 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules
                         phase = 'sending'
                     chunk = current.readframes(FRAMES)
                     if not chunk:
-                        current.close()
-                        current = None
-                        identity = None
-                        phase = 'starting'
-                        index += 1
+                        end_current()
                         # Recheck at every boundary; the UI can change the rule
                         # or append an item while the preceding track plays.
                         next_check = 0.0

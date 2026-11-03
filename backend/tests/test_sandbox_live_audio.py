@@ -44,6 +44,122 @@ def constant_track(tmp_path, queue, lyric_id, name, sample, seconds=1):
     return job.id
 
 
+def make_live_sequence(tmp_path, client, first, entry):
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, first).lyric_revision_id
+        queue = JobQueue(engine)
+        tracks = [constant_track(tmp_path, queue, lyric_id, 'editing-' + str(i), i, 4 if i == 1 else 1) for i in range(1, 5)]
+        assert client.post(f'/api/v1/playlist/entries/{entry}/remove', json={'expected_revision': 1}).status_code == 200
+        ids = []
+        for index, track in enumerate(tracks, 2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            if index < 5:
+                result = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':index})
+                assert result.status_code == 201
+                ids.append(result.json()['entries'][-1]['id'])
+        return tracks, ids
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+@pytest.mark.parametrize('coordinate', [False, True])
+def test_live_playlist_reorder_remove_and_add_without_replaying(prepared, tmp_path, pcm_encoder, coordinate):
+    path, entry, _, first, client, env = prepared
+    tracks, ids = make_live_sequence(tmp_path, client, first, entry)
+    process, port = start_hls(path, env, pcm_encoder, coordinate=coordinate)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        assert client.put('/api/v1/playlist/order', json={'entry_ids':[ids[2], ids[0], ids[1]],'expected_revision':5}).status_code == 200
+        assert client.post(f'/api/v1/playlist/entries/{ids[1]}/remove',json={'expected_revision':6}).status_code == 200
+        assert client.post('/api/v1/playlist/entries',json={'artifact_id':tracks[3],'expected_revision':7}).status_code == 201
+        assert response.read(4 * 192000 - 400) == b'\1\0\1\0' * (4 * 48000 - 100)
+        assert response.read(192000) == b'\3\0\3\0' * 48000
+        assert response.read(192000) == b'\4\0\4\0' * 48000
+        assert response.read(19200) == bytes(19200)
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase'] == 'waiting'
+        if coordinate:
+            assert client.get('/api/v1/playback/lease/current').json() == {'reported': None}
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+@pytest.mark.parametrize('coordinate', [False, True])
+def test_removing_current_track_advances_without_closing_stream(prepared, tmp_path, pcm_encoder, coordinate):
+    path, entry, _, first, client, env = prepared
+    _, ids = make_live_sequence(tmp_path, client, first, entry)
+    process, port = start_hls(path, env, pcm_encoder, coordinate=coordinate)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        assert client.post(f'/api/v1/playlist/entries/{ids[0]}/remove',json={'expected_revision':5}).status_code == 200
+        preceding = 0
+        while preceding < 4 * 192000:
+            block = response.read(400)
+            if block == b'\2\0\2\0' * 100:
+                break
+            assert block == b'\1\0\1\0' * 100
+            preceding += len(block)
+        else:
+            pytest.fail('removed current track did not advance')
+        assert response.read(192000 - 400) == b'\2\0\2\0' * (48000 - 100)
+        assert response.read(192000) == b'\3\0\3\0' * 48000
+        assert response.read(19200) == bytes(19200)
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase'] == 'waiting'
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_removing_all_tracks_waits_and_new_track_resumes(prepared, tmp_path, pcm_encoder):
+    path, entry, _, first, client, env = prepared
+    tracks, ids = make_live_sequence(tmp_path, client, first, entry)
+    process, port = start_hls(path, env, pcm_encoder, coordinate=True)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        for revision, identifier in enumerate(ids, 5):
+            assert client.post(f'/api/v1/playlist/entries/{identifier}/remove', json={'expected_revision': revision}).status_code == 200
+        previous = 0
+        while previous < 4 * 192000:
+            block = response.read(400)
+            if block == bytes(400): break
+            assert block == b'\1\0\1\0' * 100
+            previous += len(block)
+        else: pytest.fail('stream did not enter silent wait')
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id': tracks[3], 'expected_revision': 8}).status_code == 201
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            block = response.read(400)
+            if block == b'\4\0\4\0' * 100: break
+            assert block == bytes(400)
+        else: pytest.fail('new track did not resume the same stream')
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase'] == 'sending'
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+def test_live_snapshot_rejects_rollback_or_changed_identity():
+    from newsrs.sandbox_hls_bridge import live_playlist_compatible
+    a = ('a', 10, 0, True); b = ('b', 20, 10, True)
+    assert live_playlist_compatible(3, (a, b), (4, (('b', 20, 0, True), ('a', 10, 20, True))))
+    assert live_playlist_compatible(3, (a, b), (4, (b,)))
+    assert live_playlist_compatible(3, (a, b), (3, (('a', 10, 0, False), b)))
+    assert not live_playlist_compatible(3, (a, b), (2, (a, b)))
+    assert not live_playlist_compatible(3, (a, b), (3, (b, a)))
+    assert not live_playlist_compatible(3, (a, b), (4, (('a', 11, 0, True), b)))
+
+
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
 def test_live_stream_waits_in_silence_and_plays_newly_approved_track(prepared, tmp_path, pcm_encoder):
     path, _, _, track, client, env = prepared
@@ -281,8 +397,9 @@ def test_skip_corrupt_file_plays_following_track_without_sending_bad_audio(prepa
         playlist=client.get('/api/v1/playlist').json()
         ids=[item['id'] for item in playlist['entries']]
         assert client.put('/api/v1/playlist/order',json={'entry_ids':ids[::-1],'expected_revision':playlist['revision']}).status_code == 200
-        assert len(response.read()) < 400000
-        assert json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase']=='failed'
+        assert response.read(192000 - 400) == b'\3\0\3\0' * (48000 - 100)
+        assert response.read(19200) == bytes(19200)
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase']=='waiting'
     finally:
         if connection is not None: connection.close()
         stop_process(process)

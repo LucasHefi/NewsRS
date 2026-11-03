@@ -15,6 +15,9 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import urllib.request
 
 import flatpak_hls_smoke as hls
 
@@ -135,6 +138,7 @@ def arguments():
     parser.add_argument('--live-audio', action='store_true', help='Record the packaged continuous audio stream instead of the HLS snapshot.')
     parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
+    parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
@@ -148,6 +152,8 @@ def arguments():
         parser.error('Repeat experiment requires live audio.')
     if args.skip and (not args.live_audio or args.repeat):
         parser.error('Skip experiment requires live audio and excludes repeat.')
+    if args.edit and (not args.live_audio or args.skip or args.repeat or args.visual):
+        parser.error('Edit experiment requires live audio without repeat, skip or visual.')
     if args.visual and (not args.live_audio or args.control_audio or args.skip):
         parser.error('Visual experiment requires live audio and excludes skip.')
     args.bundle=args.bundle.resolve(strict=True)
@@ -239,6 +245,34 @@ def inner(args):
 """
             if anchor not in runner:raise RuntimeError('Skip coordination fixture mismatch.')
             runner=runner.replace(anchor,before+anchor,1)
+        if args.edit:
+            old="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
+            setup="""   for number,left,right in ((2,880,990),(3,660,440)):
+    extra,_=queue.enqueue('flatpak-edit-'+str(number),JobSpec(lyric['current']['id'],'yue2','synthetic',10,42))
+    extra_lease=queue.claim();extra_file=folder/(extra.id+'.wav')
+    with wave.open(str(extra_file),'wb') as out:
+     out.setparams((2,2,48000,0,'NONE','not compressed'))
+     extra_pcm=b''.join(struct.pack('<hh',int(8192*math.sin(2*math.pi*left*i/48000)),int(8192*math.sin(2*math.pi*right*i/48000))) for i in range(48000))
+     out.writeframes(extra_pcm*6)
+    extra_file.chmod(0o600);extra_raw=extra_file.read_bytes()
+    queue.finish_artifact(extra.id,extra_lease.token,hashlib.sha256(extra_raw).hexdigest(),{'bytes':len(extra_raw),'frames':288000,'sample_rate':48000,'channels':2,'sample_width':2})
+    check(client.post(f'/api/v1/tracks/{extra.id}/decisions',json={'decision':'approved','expected_sequence':0}),201)
+    check(client.post('/api/v1/playlist/entries',json={'artifact_id':extra.id,'expected_revision':number-1}),201)
+   edit_ids=[item['id'] for item in check(client.get('/api/v1/playlist'))['entries']]
+   if len(edit_ids)!=3:raise RuntimeError('Unexpected edit fixture')
+"""
+            if old not in runner or "'revision':1,'entries':1" not in runner or 'len(paths)!=1' not in runner:
+                raise RuntimeError('Edit fixture mismatch.')
+            runner=runner.replace(old,setup+old,1).replace("'revision':1,'entries':1", "'revision':3,'entries':3",1).replace('len(paths)!=1','len(paths)!=3',1)
+            runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'edit_first':edit_ids[0],",1)
+            anchor="    if sys.stdin.readline().strip()!='revoke':raise RuntimeError('Invalid test control')"
+            before="""    if sys.stdin.readline().strip()!='edit':raise RuntimeError('Invalid edit control')
+    reordered=check(client.put('/api/v1/playlist/order',json={'entry_ids':[edit_ids[0],edit_ids[2],edit_ids[1]],'expected_revision':3}))
+    check(client.post('/api/v1/playlist/entries/'+edit_ids[1]+'/remove',json={'expected_revision':reordered['revision']}))
+    print(json.dumps({'phase':'edited','reordered':True,'removed':True}),flush=True)
+"""
+            if anchor not in runner:raise RuntimeError('Edit coordination fixture mismatch.')
+            runner=runner.replace(anchor,before+anchor,1)
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
         command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
         process=None
@@ -278,6 +312,18 @@ def inner(args):
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
+                if args.edit:
+                    old="   await asyncio.sleep(8)"
+                    if old not in experiment or "round(mag(1,660),2)])" not in experiment:
+                        raise RuntimeError('Edit OBS fixture mismatch.')
+                    experiment=experiment.replace(old,"   await asyncio.sleep(16)",1)
+                    experiment=experiment.replace("round(mag(1,660),2)])", "round(mag(1,660),2),round(mag(0,880),2),round(mag(1,990),2)])",1)
+                    experiment=experiment.replace('for i,(l440,l660,r440,r660) in enumerate(windows)', 'for i,(l440,l660,r440,r660,_,_) in enumerate(windows)',1)
+                    experiment=experiment.replace("  if not good:raise RuntimeError('stereo tones missing from recording')", """  swapped=[i for i,(l440,l660,r440,r660,_,_) in enumerate(windows) if l660>300 and r440>300 and l660>4*l440 and r440>4*r660]
+  removed=[i for i,(_,_,_,_,l880,r990) in enumerate(windows) if l880>300 and r990>300]
+  if not good or not swapped or removed or min(good)>=min(swapped):raise RuntimeError('Edited playlist tones missing or out of order')
+""",1)
+                    experiment=experiment.replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'following_swapped_windows':swapped,'removed_tone_windows':removed,",1)
                 if args.repeat:
                     old="   await asyncio.sleep(8)"
                     new="   await asyncio.sleep(2)\n   import urllib.request\n   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n   if live_status.get('phase')!='sending' or not live_status.get('entry_id'):raise RuntimeError('Live status mismatch')\n   await asyncio.sleep(12)"
@@ -308,8 +354,29 @@ def inner(args):
 """.replace('VISUAL_PORT',str(visual_port))
                     if delay not in experiment or "'visual_red_pixels':visual_red," not in experiment:raise RuntimeError('Visual title fixture mismatch.')
                     experiment=experiment.replace(delay,delay+after,1).replace("'visual_red_pixels':visual_red,", "'visual_red_pixels':visual_red,'visual_title_red_pixels':title_red,'reported_title':visual_report['reported']['title'],",1)
+                edit_result=[]
+                def edit_when_playing():
+                    try:
+                        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                        deadline=time.monotonic()+30
+                        while time.monotonic()<deadline:
+                            with opener.open(f'http://127.0.0.1:{port}/live/status',timeout=3) as response:
+                                status=json.loads(response.read())
+                            if status.get('phase')=='sending' and status.get('entry_id')==ready['edit_first']:
+                                process.stdin.write('edit\n');process.stdin.flush()
+                                edit_result.append(hls.read_event(process,timeout=20));return
+                            time.sleep(.1)
+                        edit_result.append({'error':'first synthetic track not observed'})
+                    except Exception as error:
+                        edit_result.append({'error':str(error)})
+                edit_thread=threading.Thread(target=edit_when_playing,daemon=True) if args.edit else None
+                if edit_thread:edit_thread.start()
                 child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
                                      stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
+                if edit_thread:
+                    edit_thread.join(timeout=5)
+                    if edit_thread.is_alive() or edit_result!=[{'phase':'edited','reordered':True,'removed':True}]:
+                        raise RuntimeError('Synthetic playlist edit failed: '+str(edit_result))
                 if child.returncode:
                     print(child.stderr[-4000:],file=sys.stderr)
                     print(child.stdout[-10000:],file=sys.stderr)
@@ -325,7 +392,7 @@ def inner(args):
                 process.stdin.write('stop\n');process.stdin.flush()
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
-                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,
+                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'playlist_edit_test':args.edit,
                     'packaged_visual_test':args.visual,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
@@ -352,6 +419,7 @@ def main():
         if args.live_audio:command.append('--live-audio')
         if args.repeat:command.append('--repeat')
         if args.skip:command.append('--skip')
+        if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
 

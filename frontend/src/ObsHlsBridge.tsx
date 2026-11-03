@@ -149,6 +149,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
 
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
+    {live && <p>V průběžném toku se po změně pořadí další neodehrané skladby vybírají podle aktuálního playlistu. Odebrání právě zpracovávané skladby se projeví při další kontrole; zvuk načtený do OBS už nelze odvolat.</p>}
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>
     {live && status?.status === 'running' && <div><p role="status">{!liveCheck ? 'Načítám stav průběžného toku…' : liveCheck.state !== 'ready' ? 'Stav průběžného toku není dostupný.' :
       liveCheck.phase === 'idle' ? 'K průběžnému toku není připojen žádný posluchač.' :
@@ -158,7 +159,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
       liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
       liveCheck.phase === 'busy' ? 'Playlist už používá jiný přehrávač NewsRS. Nejprve ho zastavte a pak zdroj v OBS znovu zapněte.' :
       'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
-      {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Přeskočené různé skladby v tomto připojení: {liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
+      {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Přeskočené různé skladby v tomto připojení: {liveCheck.skipped >= 1000 ? 'alespoň ' : ''}{liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
       <p>Stav pochází z mostu a může mít zpoždění. Nepotvrzuje, že posluchačem je OBS ani že je zvuk slyšet nebo vysílán.</p></div>}
     {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">FFmpeg dostupný aplikaci</option><option value="flatpak_runtime">Flatpak runtime 26.08 (Linux x86_64)</option></select>
       {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pole ponechte prázdné, pokud je FFmpeg dostupný aplikaci. Ve Flatpaku se hledá uvnitř jeho prostředí.</p></> : <p>Na hostiteli použije nainstalovaný freedesktop runtime 26.08. V NewsRS Flatpaku použije FFmpeg z jeho ověřeného runtime 26.08. Tento způsob je experimentální.</p>}

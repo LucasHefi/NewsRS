@@ -241,10 +241,18 @@ def append_compatible(revision, entries, current):
             and current_entries[:len(entries)] == entries)
 
 
-def live_append_compatible(revision, entries, current):
+def live_playlist_compatible(revision, entries, current):
+    """Allow versioned edits while refusing rollback or changed track identity."""
     current_revision, current_entries = current
-    return append_compatible(revision, tuple(row[:3] for row in entries),
-                             (current_revision, tuple(row[:3] for row in current_entries)))
+    if current_revision < revision:
+        return False
+    old = tuple((row[0], row[1]) for row in entries)
+    new = tuple((row[0], row[1]) for row in current_entries)
+    if current_revision == revision:
+        return old == new
+    previous_frames = dict(old)
+    return all(identifier not in previous_frames or previous_frames[identifier] == frames
+               for identifier, frames in new)
 
 
 class HlsHandler(Handler):
@@ -290,7 +298,7 @@ class HlsHandler(Handler):
                         lease.acquire()
                     if self.server.stopping.is_set():
                         return self.error_response(503)
-                    return stream_live(self, initial, snapshot, audio, live_append_compatible, live_rules, token, BridgeError, lease)
+                    return stream_live(self, initial, snapshot, audio, live_playlist_compatible, live_rules, token, BridgeError, lease)
                 except LeaseProblem as error:
                     self.server.update_live(token, 'busy' if error.kind == 'busy' else 'failed')
                     return self.error_response(409 if error.kind == 'busy' else 502)

@@ -340,6 +340,25 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
      with urllib.request.urlopen(product_segment_url,timeout=5):product_revoked_status=200
     except urllib.error.HTTPError as error:product_revoked_status=error.code
    await asyncio.sleep(8)
+  elif os.environ.get('RUN_NEWSRS_AUDIO_LIVE_EDIT')=='1':
+   import urllib.request
+   expected_entries=client.get('/api/v1/playlist').json()['entries']
+   if len(expected_entries)!=3:raise RuntimeError('synthetic live edit fixture mismatch')
+   first_id,second_id,third_id=[item['id'] for item in expected_entries]
+   for _ in range(80):
+    with urllib.request.urlopen(base+'/live/status',timeout=5) as response:live_status=json.loads(response.read())
+    if live_status.get('phase')=='sending' and live_status.get('entry_id')==first_id:break
+    await asyncio.sleep(.1)
+   else:raise RuntimeError('first synthetic tone did not start')
+   playlist=client.get('/api/v1/playlist').json()
+   changed=client.put('/api/v1/playlist/order',json={'entry_ids':[first_id,third_id,second_id],'expected_revision':playlist['revision']})
+   if changed.status_code!=200:raise RuntimeError('synthetic reorder failed')
+   removed=client.post(f'/api/v1/playlist/entries/{second_id}/remove',json={'expected_revision':changed.json()['revision']})
+   if removed.status_code!=200:raise RuntimeError('synthetic removal failed')
+   product_append_result={'reordered':True,'removed_upcoming':True}
+   await asyncio.sleep(10)
+   with urllib.request.urlopen(base+'/live/status',timeout=5) as response:live_status=json.loads(response.read())
+   if live_status.get('phase')=='failed':raise RuntimeError('live stream failed after playlist edit')
   elif os.environ.get('RUN_NEWSRS_AUDIO_LIVE_SKIP')=='1':
    await asyncio.sleep(1)
    revoked=client.post(f'/api/v1/tracks/{tone_job_ids[1]}/decisions',json={'decision':'rejected','expected_sequence':1})
@@ -460,7 +479,10 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
   second=[i for i,row in enumerate(windows) if row[1]>500 and row[1]>3*max(row[:1]+row[2:])]
   revoke=os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1'
   correct=bool(first and not second) if revoke else bool(first and second and min(first)<min(second))
-  if os.environ.get('RUN_NEWSRS_AUDIO_LIVE_SKIP')=='1':
+  if os.environ.get('RUN_NEWSRS_AUDIO_LIVE_EDIT')=='1':
+   third=[i for i,row in enumerate(windows) if row[2]>500 and row[2]>3*max(row[:2])]
+   correct=bool(first and not second and third and min(first)<min(third))
+  elif os.environ.get('RUN_NEWSRS_AUDIO_LIVE_SKIP')=='1':
    third=[i for i,row in enumerate(windows) if row[2]>500 and row[2]>3*max(row[:2])]
    correct=bool(first and not second and third and min(first)<min(third))
   elif os.environ.get('RUN_NEWSRS_AUDIO_LIVE_REPEAT')=='1':
@@ -663,7 +685,7 @@ try:
     out.setnchannels(2);out.setsampwidth(2);out.setframerate(48000);out.writeframes(one_second*seconds)
    tone.chmod(0o600);raw=tone.read_bytes()
    queue.finish_artifact(job.id,lease.token,hashlib.sha256(raw).hexdigest(),{'bytes':len(raw),'frames':48000*seconds,'sample_rate':48000,'channels':2,'sample_width':2})
-   if append_test and frequency==880 and os.environ.get('RUN_NEWSRS_AUDIO_LIVE_SKIP')!='1':
+   if append_test and frequency==880 and os.environ.get('RUN_NEWSRS_AUDIO_LIVE_SKIP')!='1' and os.environ.get('RUN_NEWSRS_AUDIO_LIVE_EDIT')!='1':
     pending_append_track=job.id;continue
    if client.post(f'/api/v1/tracks/{job.id}/decisions',json={'decision':'approved','expected_sequence':0}).status_code!=201:raise RuntimeError('tone approval failed')
    added=client.post('/api/v1/playlist/entries',json={'artifact_id':job.id,'expected_revision':revision})
@@ -759,7 +781,7 @@ try:
   elif product_test:
    with urllib.request.urlopen(bridge_url,timeout=5) as response:manifest=response.read().decode('ascii').splitlines()
    segment_paths=[line for line in manifest if line.startswith('/hls/')]
-   if len(segment_paths)!=(1 if pipeline_test else 3 if os.environ.get('RUN_NEWSRS_AUDIO_LIVE_SKIP')=='1' else 2):raise RuntimeError('unexpected synthetic manifest')
+   if len(segment_paths)!=(1 if pipeline_test else 3 if (os.environ.get('RUN_NEWSRS_AUDIO_LIVE_SKIP')=='1' or os.environ.get('RUN_NEWSRS_AUDIO_LIVE_EDIT')=='1') else 2):raise RuntimeError('unexpected synthetic manifest')
    product_segment_url=base+segment_paths[-1]
    audio_url=base+'/live/audio.ts' if os.environ.get('RUN_NEWSRS_AUDIO_LIVE')=='1' else bridge_url
  asset_url=f'http://127.0.0.1:{page_port}/api/v1/visual/assets/{image["id"]}/content?cycle=0'
@@ -1199,8 +1221,8 @@ def main():
             info = (pipeline_snapshot/name).lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 32*1024*1024:
                 raise ValueError('Unsafe snapshot file.')
-    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-direct-vst-dialog'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-text-layers'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-managed-visual-live-title'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-direct-vst-dialog|--obs-integration|--obs-integration-software|--obs-text-layers|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-audio-hls-append|--obs-audio-live|--obs-audio-live-revoke|--obs-audio-live-repeat|--obs-audio-live-skip|--obs-audio-live-title|--obs-audio-live-title-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
+    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-direct-vst-dialog'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-text-layers'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-edit'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-managed-visual-live-title'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-direct-vst-dialog|--obs-integration|--obs-integration-software|--obs-text-layers|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-audio-hls-append|--obs-audio-live|--obs-audio-live-revoke|--obs-audio-live-repeat|--obs-audio-live-skip|--obs-audio-live-edit|--obs-audio-live-title|--obs-audio-live-title-managed|--obs-managed-visual-live-title|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     broker_test = sys.argv[1:] == ['--obs-broker']
@@ -1219,10 +1241,11 @@ def main():
     stream_control = sys.argv[1:] == ['--obs-stream-control'] or av_stream
     text_layers = sys.argv[1:] == ['--obs-text-layers']
     append_audio = sys.argv[1:] == ['--obs-audio-hls-append']
-    live_audio = sys.argv[1:] in (['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title']) or title_managed
+    live_audio = sys.argv[1:] in (['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-edit'], ['--obs-audio-live-title']) or title_managed
     live_title = sys.argv[1:] == ['--obs-audio-live-title'] or title_managed
     live_repeat = sys.argv[1:] == ['--obs-audio-live-repeat'] or live_title
     live_skip = sys.argv[1:] == ['--obs-audio-live-skip']
+    live_edit = sys.argv[1:] == ['--obs-audio-live-edit']
     product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']) or managed_audio or append_audio or live_audio
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'], ['--obs-audio-live-revoke'])
     audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke or product_audio
@@ -1308,6 +1331,7 @@ def main():
                 if live_repeat: cmd += ['--setenv','RUN_NEWSRS_AUDIO_LIVE_REPEAT','1']
                 if live_title: cmd += ['--setenv','RUN_NEWSRS_AUDIO_LIVE_TITLE','1']
                 if live_skip: cmd += ['--setenv','RUN_NEWSRS_AUDIO_LIVE_SKIP','1']
+                if live_edit: cmd += ['--setenv','RUN_NEWSRS_AUDIO_LIVE_EDIT','1']
                 if product_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PRODUCT','1']
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
                 if visual_managed: cmd += ['--setenv','RUN_NEWSRS_VISUAL_MANAGED','1']
