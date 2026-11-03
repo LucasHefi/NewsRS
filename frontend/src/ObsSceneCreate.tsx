@@ -1,11 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { apiRequest } from './api'
 import { ObsHlsBridge } from './ObsHlsBridge'
+import type { ObsSceneTarget } from './ObsSceneControl'
 
 type Result = { outcome: string; scene_name: string; input_name: string; audio_name?: string; playlist_revision?: number; playlist_entries?: number; width?: number; height?: number }
 
 /** An explicit, one-shot request; no automatic retries after uncertain writes. */
-export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { sceneId: string; showCurrent: boolean; onCreatedAudio: (name: string | null, port: number | null) => void }) {
+export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio, onCreatedScene }: { sceneId: string; showCurrent: boolean; onCreatedAudio: (name: string | null, port: number | null) => void; onCreatedScene: (target: ObsSceneTarget | null) => void }) {
   const [port, setPort] = useState('4455')
   const [password, setPassword] = useState('')
   const [includeAudio, setIncludeAudio] = useState(false)
@@ -24,7 +25,7 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { scene
     if (location.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(location.hostname) || !location.port) {
       setError('Obrazový výstup musí běžet na místní HTTP adrese s uvedeným portem.'); return
     }
-    active.current = true; setBusy(true); setError(''); setResult(null)
+    active.current = true; setBusy(true); setError(''); setResult(null); onCreatedScene(null)
     const secret = password; setPassword('')
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 18000)
@@ -40,6 +41,8 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { scene
           typeof value.outcome !== 'string' || typeof value.scene_name !== 'string' || typeof value.input_name !== 'string') throw new Error('Odpověď nebyla platná.')
       setResult(value as Result)
       if (value.outcome === 'created') {
+        const soundName=includeAudio && 'audio_name' in value && typeof value.audio_name==='string' ? value.audio_name : null
+        onCreatedScene({sceneName:value.scene_name,audioName:soundName,audioPort:soundName ? Number(audioPort || visualPort || location.port) : null,audioKind:soundName ? audioKind : null,obsPort:Number(port)})
         if (includeAudio && audioKind === 'vlc' && 'audio_name' in value && typeof value.audio_name === 'string') onCreatedAudio(value.audio_name, Number(audioPort || visualPort || location.port))
         else onCreatedAudio(null, null)
       }
@@ -59,20 +62,20 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { scene
   }
   return <form className="feed-form" onSubmit={event => void submit(event)}>
     <h3>Vytvořit obrazovou scénu v OBS</h3>
-    <p>Experimentální přímé místní připojení. Po stisknutí vznikne nová scéna a nový zdroj prohlížeče v aktuální kolekci OBS. Aplikace neposílá příkaz ke změně aktivní scény ani spuštění streamu. Skutečné OBS ani přístup z jeho Flatpaku zatím nebyly ověřeny.</p>
+    <p>Experimentální přímé místní připojení. Po stisknutí vznikne nová scéna a nový zdroj prohlížeče v aktuální kolekci OBS. Vytvoření samo nepřepne scénu ani nespustí stream; ovládání scény je níže. Běžné spuštění OBS Flatpaku zatím nebylo ověřeno.</p>
     <p>OBS musí mít zapnutý WebSocket s heslem a dostupný zdroj prohlížeče. Ověřte správný port: jiná místní služba se může za OBS vydávat. Obraz zůstane závislý na běžící místní aplikaci.</p>
     <label htmlFor="obs-visual-port">Port místního obrazového mostu (volitelné)</label><input id="obs-visual-port" type="number" min={1} max={65535} value={visualPort} disabled={busy} onChange={event => setVisualPort(event.target.value)} /><p>Vyplňte jen pro experimentální obrazový most běžící ve stejném síťovém prostoru jako OBS. Jinak zůstane zdrojem port této aplikace.</p>
     <label className="visual-output-option"><input type="checkbox" checked={includeAudio} disabled={busy} onChange={event => setIncludeAudio(event.target.checked)} /> Připravit také vypnutý zvukový zdroj playlistu</label>
     {includeAudio && <><label htmlFor="obs-audio-kind">Druh zvukového zdroje</label><select id="obs-audio-kind" value={audioKind} disabled={busy} onChange={event => setAudioKind(event.target.value as 'vlc' | 'hls')}><option value="vlc">VLC</option><option value="hls">FFmpeg s HLS mostem (experimentální)</option></select>
       {audioKind === 'vlc' ? <p>OBS musí podporovat zdroj VLC. Pořadí je snímek v okamžiku vytvoření; pozdější změny lze ručně aktualizovat níže.</p> : <><p>Most kontroluje playlist při dalším načtení. OBS ale může skladby načíst předem, takže již načtený zvuk může pokračovat i po změně nebo odvolání schválení. Po změně ověřte stav v OBS a zdroj znovu zapněte. Tento způsob je experimentální.</p><ObsHlsBridge onPort={port => setAudioPort(port === null ? '' : String(port))} /></>}
-      <p>Před použitím zapněte zdroj v OBS a ověřte zvuk. Nepřehrávejte současně playlist v NewsRS. Zdroj nehlásí právě hrající skladbu pro titulek ve scéně.</p>
+      <p>Před použitím zapněte zdroj níže nebo v OBS a ověřte zvuk. Nepřehrávejte současně playlist v NewsRS. Zdroj nehlásí právě hrající skladbu pro titulek ve scéně.</p>
       <label htmlFor="obs-audio-port">Port {audioKind === 'hls' ? 'HLS mostu' : 'místního audio mostu (volitelné)'}</label><input id="obs-audio-port" type="number" min={1} max={65535} required={audioKind === 'hls'} value={audioPort} disabled={busy} onChange={event => setAudioPort(event.target.value)} /><p>Most musí běžet ve stejném síťovém prostoru jako OBS. U VLC může prázdné pole použít port obrazového výstupu.</p></>}
     <label htmlFor="obs-scene-port">Port WebSocketu OBS</label><input id="obs-scene-port" type="number" required min={1} max={65535} value={port} disabled={busy} onChange={event => setPort(event.target.value)} />
     <label htmlFor="obs-scene-password">Heslo WebSocketu OBS</label><input id="obs-scene-password" type="password" required maxLength={1024} autoComplete="off" spellCheck={false} value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
     <button type="submit" className="subtle-button enabled-button" disabled={busy || !password}>Vytvořit novou scénu v OBS</button>
     {busy && <p role="status">Vytvářím scénu…</p>}
     {error && <p role="alert" className="error-message">{error} Název pokusu: NewsRS scéna {attempt.replaceAll('-', '')}.</p>}
-    {result && <div role="status"><p>{messages[result.outcome] ?? 'Výsledek není známý. Zkontrolujte OBS.'}</p><p>Scéna: {result.scene_name}<br />Obraz: {result.input_name}{result.audio_name && <><br />Zvuk: {result.audio_name}{result.playlist_revision !== undefined && ` · playlist verze ${result.playlist_revision} · skladeb ${result.playlist_entries}`}</>}</p>{result.audio_name && result.outcome === 'created' && <p>OBS potvrdilo vytvoření zvukového zdroje s vypnutou položkou. Před použitím jej v OBS zapněte a ověřte, zda přehrává správné skladby.</p>}</div>}
-    {(result || error) && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => { setAttempt(crypto.randomUUID()); setResult(null); setError(''); setPassword('') }}>Připravit nový pokus</button>}
+    {result && <div role="status"><p>{messages[result.outcome] ?? 'Výsledek není známý. Zkontrolujte OBS.'}</p><p>Scéna: {result.scene_name}<br />Obraz: {result.input_name}{result.audio_name && <><br />Zvuk: {result.audio_name}{result.playlist_revision !== undefined && ` · playlist verze ${result.playlist_revision} · skladeb ${result.playlist_entries}`}</>}</p>{result.audio_name && result.outcome === 'created' && <p>OBS potvrdilo vytvoření zvukového zdroje s vypnutou položkou. Před použitím ji zapněte a ověřte správné skladby.</p>}</div>}
+    {(result || error) && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => { setAttempt(crypto.randomUUID()); setResult(null); setError(''); setPassword(''); onCreatedScene(null) }}>Připravit nový pokus</button>}
   </form>
 }

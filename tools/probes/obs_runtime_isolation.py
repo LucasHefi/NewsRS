@@ -187,7 +187,8 @@ async def observe(port,password,scene_name,input_name,audio_url=None,product_aud
    return _dictionary(body.get('responseData',{}))
   if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('output active')
   video=await call('GetVideoSettings')
-  await call('SetCurrentProgramScene',{'sceneName':scene_name})
+  if os.environ.get('RUN_NEWSRS_AV_STREAM')!='1':
+   await call('SetCurrentProgramScene',{'sceneName':scene_name})
   active=await call('GetSourceActive',{'sourceName':input_name})
   count=None
   for _ in range(16):
@@ -264,7 +265,10 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
   await asyncio.sleep(1)
   active_initial=(await call('GetRecordStatus'))['outputActive']
   audio_activation=time.monotonic()
-  await call('SetSceneItemEnabled',{'sceneName':scene_name,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
+  if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1':
+   product_scene_control('audio_on')
+  else:
+   await call('SetSceneItemEnabled',{'sceneName':scene_name,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
   if vst_test:
    await asyncio.sleep(2)
    await set_vst(True)
@@ -376,7 +380,7 @@ async def configure_synthetic_stream(port,password,receiver_port):
   if service.get('streamServiceType')!='rtmp_custom' or settings.get('server')!=server or settings.get('key')!=key:raise RuntimeError('synthetic stream settings mismatch')
 
 async def set_synthetic_item(port,password,scene_name,source_name,enabled):
- if os.environ.get('RUN_NEWSRS_AV_STREAM')!='1' or not scene_name.startswith('NewsRS scéna ') or not (source_name.startswith('NewsRS zvuk ') or source_name=='NewsRS synthetic color control'):
+ if os.environ.get('RUN_NEWSRS_AV_STREAM')!='1' or not scene_name.startswith('NewsRS scéna ') or source_name!='NewsRS synthetic color control' or enabled is not False:
   raise RuntimeError('synthetic scene required')
  async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
   hello=await _receive(ws);auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
@@ -453,6 +457,15 @@ def ready_line(process):
  line=process.stdout.readline().strip()
  if not line or any(token in line for token in (visual_token,audio_token,playlist_token)):raise RuntimeError('service failed')
  return line
+def product_scene_control(action):
+ credentials={'port':config['port'],'password':config['password'],'scene_name':visual_value['scene_name'],'action':action,
+              'audio_name':visual_value['audio_name'],'audio_port':int(base.rsplit(':',1)[1]),'audio_kind':'hls'}
+ preview=client.post('/api/v1/obs/scene-control/preview',json=credentials)
+ if preview.status_code!=200 or not preview.json().get('ticket'):raise RuntimeError('scene control preview failed: '+str(preview.status_code)+' '+str(preview.json().get('outcome')))
+ response=client.post('/api/v1/obs/scene-control/execute',json={**credentials,'ticket':preview.json()['ticket'],'confirmed':True})
+ if response.status_code!=200 or response.json().get('outcome') not in ('changed','unchanged'):
+  raise RuntimeError('scene control failed: '+str(response.status_code)+' '+str(response.json().get('outcome')))
+ return response.json()['outcome']
 try:
  client, scene, playlist=fixture_playlist_scene(root,monkeypatch)
  image=client.post('/api/v1/visual/assets',content=synthetic,headers={'Content-Type':'application/octet-stream','X-NewsRS-Title':'Synthetic'}).json()
@@ -589,6 +602,9 @@ try:
  visual=client.post('/api/v1/obs/create-visual-scene',json=body);visual_value=visual.json()
  snapshot=client.post('/api/v1/obs/check',json={'port':config['port'],'password':config['password']})
  status_data=snapshot.json() if snapshot.status_code==200 else {}
+ if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1':
+  if visual.status_code!=200 or visual_value.get('outcome')!='created':raise RuntimeError('synthetic scene creation failed')
+  scene_control_result=product_scene_control('scene')
  observed={}
  if visual.status_code==200 and visual_value.get('outcome')=='created':
   try:observed=asyncio.run(asyncio.wait_for(observe(config['port'],config['password'],visual_value['scene_name'],visual_value['input_name'],audio_url,visual_value.get('audio_name') if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' else None),timeout=35))
@@ -621,7 +637,7 @@ try:
   av_stream=os.environ.get('RUN_NEWSRS_AV_STREAM')=='1'
   if av_stream:
    if not visual_value.get('audio_name') or not managed_started:raise RuntimeError('managed audio source unavailable')
-   asyncio.run(set_synthetic_item(config['port'],config['password'],visual_value['scene_name'],visual_value['audio_name'],False))
+   audio_off_result=product_scene_control('audio_off')
    asyncio.run(set_synthetic_item(config['port'],config['password'],visual_value['scene_name'],'NewsRS synthetic color control',False))
   with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as s:
    s.bind(('127.0.0.1',0));receiver_port=s.getsockname()[1]
@@ -646,7 +662,7 @@ try:
   started=control('start')
   if started.get('outcome')!='observed' or started.get('status',{}).get('active') is not True:raise RuntimeError('synthetic stream did not start: '+str(started.get('outcome'))+' windows: '+str([w for w in private_window_titles() if w]))
   if av_stream:
-   asyncio.run(set_synthetic_item(config['port'],config['password'],visual_value['scene_name'],visual_value['audio_name'],True))
+   audio_on_result=product_scene_control('audio_on')
    time.sleep(11)
   else:time.sleep(3)
   stopped=control('stop')
@@ -659,6 +675,7 @@ try:
   if receiver.returncode!=0 or product_stream['received_frames']<=0:raise RuntimeError('synthetic receiver received no frames')
   if av_stream:
    received=inspect_synthetic_capture(capture);product_stream['av_capture']=received
+   product_stream['scene_control']=scene_control_result;product_stream['audio_off_control']=audio_off_result;product_stream['audio_on_control']=audio_on_result
    if not received['audio_order_ok'] or not received['video_ok']:raise RuntimeError('synthetic stream audio/video mismatch: '+str(received))
  setup_ok=(bridge_image_matches and status_check_ok and audio.status_code==200 and audio_value.get('outcome')=='audio_unsupported' and visual.status_code==200 and visual_value.get('outcome')=='created')
  pixels=observed.get('pixels') or {};color=observed.get('color_control') or {}
