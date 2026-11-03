@@ -1,0 +1,43 @@
+name: Windows OBS VST2 check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  obs-vst2:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Prepare verified portable OBS and VST2
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP/newsrs-obs-vst2"
+          if (Test-Path $root) { throw 'Test directory already exists' }
+          New-Item -ItemType Directory $root | Out-Null
+          $obsArchive = "$root/obs.zip"
+          $dpfArchive = "$root/dpf.zip"
+          Invoke-WebRequest -Uri 'https://github.com/obsproject/obs-studio/releases/download/33.0.1/OBS-Studio-33.0.1-Windows-x64.zip' -OutFile $obsArchive
+          if ((Get-FileHash -Algorithm SHA256 $obsArchive).Hash -ne '0d9436451c2d772b33428e3fdae9776f071895c335de17283176306fb72651d3') { throw 'Unexpected OBS archive hash' }
+          Expand-Archive -Path $obsArchive -DestinationPath "$root/obs"
+          Set-Content -Encoding ascii "$root/verified-obs-archive.sha256" '0d9436451c2d772b33428e3fdae9776f071895c335de17283176306fb72651d3'
+          Invoke-WebRequest -Uri 'https://github.com/DISTRHO/DPF-Plugins/releases/download/v1.7/DPF-Plugins-v1.7-win64.zip' -OutFile $dpfArchive
+          if ((Get-FileHash -Algorithm SHA256 $dpfArchive).Hash -ne 'fdc609e0936e9c999395b9ddd98a9a72739cb672d8838ab71849469aee50ad98') { throw 'Unexpected DPF archive hash' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($dpfArchive)
+          try {
+            $entries = @($zip.Entries | Where-Object FullName -eq 'DPF-Plugins-v1.7/3BandEQ-vst.dll')
+            if ($entries.Count -ne 1 -or $entries[0].Length -ne 1072640) { throw 'Unexpected VST2 archive entry' }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], "$root/3BandEQ-vst.dll")
+          } finally { $zip.Dispose() }
+          if ((Get-FileHash -Algorithm SHA256 "$root/3BandEQ-vst.dll").Hash -ne '1d97d46f6faef872a4003ed7118a8451c6f1be1d83560726a73fd56a124cb504') { throw 'Unexpected VST2 DLL hash' }
+      - name: Test portable OBS with a synthetic audio source
+        shell: pwsh
+        run: |
+          py -3.14 tools/probes/windows_obs_vst2.py "$env:RUNNER_TEMP/newsrs-obs-vst2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

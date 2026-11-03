@@ -1,0 +1,48 @@
+import hashlib
+import importlib.util
+from pathlib import Path
+import sys
+
+import pytest
+
+
+PROBES = Path(__file__).resolve().parents[2] / 'tools' / 'probes'
+
+
+def load_probe(monkeypatch):
+    monkeypatch.syspath_prepend(str(PROBES))
+    spec = importlib.util.spec_from_file_location('windows_obs_vst2_probe', PROBES / 'windows_obs_vst2.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_requires_hosted_windows_runner(tmp_path, monkeypatch):
+    probe = load_probe(monkeypatch)
+    monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
+    monkeypatch.setattr(sys, 'argv', ['probe', str(tmp_path)])
+    with pytest.raises(SystemExit, match='disposable GitHub-hosted Windows'):
+        probe.main()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('failure', ['wrong_directory', 'wrong_plugin', 'missing_archive_verification'])
+def test_stops_before_obs_on_unverified_test_inputs(tmp_path, monkeypatch, failure):
+    probe = load_probe(monkeypatch)
+    root = tmp_path / 'newsrs-obs-vst2'
+    executable = root / 'obs/bin/64bit/obs64.exe'
+    executable.parent.mkdir(parents=True)
+    executable.write_bytes(b'fake OBS')
+    plugin = root / '3BandEQ-vst.dll'
+    plugin.write_bytes(b'fake plugin')
+    monkeypatch.setenv('RUNNER_TEMP', str(tmp_path))
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    monkeypatch.setenv('RUNNER_ENVIRONMENT', 'github-hosted')
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(sys, 'argv', ['probe', str(tmp_path if failure == 'wrong_directory' else root)])
+    monkeypatch.setattr(probe.subprocess, 'Popen', lambda *a, **kw: pytest.fail('OBS must not start'))
+    if failure == 'missing_archive_verification':
+        monkeypatch.setattr(probe, 'PLUGIN_SHA', hashlib.sha256(b'fake plugin').hexdigest())
+    with pytest.raises((RuntimeError, FileNotFoundError)):
+        probe.main()
+    assert not (root / 'obs/portable_mode.txt').exists()

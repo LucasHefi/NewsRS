@@ -1,0 +1,5 @@
+# Zkouška OBS a VST2 na Windows
+
+Ručně spouštěná úloha `.github/workflows/windows-obs-vst2-check.yml` připravuje v jednorázovém GitHub-hosted Windows prostředí přenosné OBS 33.0.1 a VST2 3 Band EQ z balíku DISTRHO DPF-Plugins v1.7. Oba veřejné archivy a vybraný soubor pluginu ověřuje kontrolními součty před spuštěním. Test vytváří dočasný profil OBS i syntetický stereo WAV, nastaví nové náhodné heslo a posílá požadavky jen po ověření, že místní port vlastní jeho nově spuštěný proces OBS. Zjišťuje načtení konkrétního souboru DLL do procesu, stav filtru a aktivitu zdroje; nepoužívá účet streamovací služby ani uživatelův profil. Po skončení ukončí vlastní proces; prostředí a data jsou dočasná.
+
+Samotný skript ani kontrola proměnných prostředí nejsou bezpečnostní izolací pro libovolný nedůvěryhodný plugin nebo běh na uživatelově počítači. Zkouška spoléhá na jednorázový hostovaný počítač. Před zveřejněním či distribucí je nutné zvlášť posoudit původ a licence OBS i pluginu. Výsledek každého běhu je nutné zaznamenat jednotlivě; příprava testu neprokazuje jeho úspěch, průchod zvuku efektem ani funkčnost aplikace na Windows.
