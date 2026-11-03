@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select, text
@@ -29,6 +29,8 @@ from newsrs.models import Feed, GenerationJob, LyricDocument
 from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
 from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get_playlist,
                              playlist_audio, remove_entry, reorder)
+from newsrs.playback_lease import current_report
+from newsrs.visual_media import _scene, asset_content
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
 app.state.unix_listener = False
@@ -36,7 +38,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost
 TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
           'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
-          'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN'}
+          'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN'}
 
 
 @app.middleware('http')
@@ -108,6 +110,19 @@ def lyrics_permission(request: Request):
 
 def jobs_permission(request: Request):
     _authorized(request, 'jobs')
+
+
+def visual_permission(request: Request):
+    _authorized(request, 'visual')
+
+
+def visual_scene_id() -> str:
+    configured = os.environ.get('NEWSRS_AGENT_VISUAL_SCENE_ID', '')
+    try:
+        if str(UUID(configured)) != configured: raise ValueError
+    except (ValueError, AttributeError):
+        raise HTTPException(503, 'Obrazová scéna není nastavena.') from None
+    return configured
 
 
 class LyricListItem(BaseModel):
@@ -215,6 +230,39 @@ def agent_reorder(data: Reorder, session: Session = Depends(session_for_request)
 @app.api_route('/api/v1/playlist/entries/{entry_id}/audio', methods=['GET', 'HEAD'], dependencies=[Depends(audio_permission)])
 def read_audio(entry_id: str, request: Request, session: Session = Depends(session_for_request)):
     return playlist_audio(entry_id, request, session)
+
+
+@app.get('/api/v1/visual/scenes/{scene_id}', dependencies=[Depends(visual_permission)])
+def read_visual_scene(scene_id: str, session: Session = Depends(session_for_request)):
+    configured = visual_scene_id()
+    if scene_id != configured: raise HTTPException(404, 'Scéna nebyla nalezena.')
+    session.execute(text('BEGIN'))
+    return _scene(session, configured)
+
+
+@app.api_route('/api/v1/visual/assets/{asset_id}/content', methods=['GET', 'HEAD'], dependencies=[Depends(visual_permission)])
+def read_visual_asset(asset_id: str, request: Request, session: Session = Depends(session_for_request)):
+    configured = visual_scene_id()
+    _canonical_id(asset_id)
+    session.execute(text('BEGIN'))
+    belongs = session.execute(text('''SELECT 1 FROM visual_scenes s JOIN visual_scene_items i
+        ON i.scene_id=s.id AND i.sequence=s.current_revision WHERE s.id=:scene AND i.asset_id=:asset LIMIT 1'''),
+        {'scene': configured, 'asset': asset_id}).first()
+    if not belongs: raise HTTPException(404, 'Médium není součástí scény.')
+    result = asset_content(asset_id, request, session)
+    session.rollback()
+    if request.method == 'HEAD':
+        os.close(result.fd)
+        return Response(status_code=result.status_code, headers=dict(result.headers))
+    return result
+
+
+@app.get('/api/v1/playback/lease/current', dependencies=[Depends(visual_permission)])
+def read_visual_current(response: Response, session: Session = Depends(session_for_request)):
+    visual_scene_id()
+    allow = os.environ.get('NEWSRS_AGENT_VISUAL_NOW_PLAYING', '0')
+    if allow not in ('0', '1'): raise HTTPException(503, 'Zobrazení skladby není správně nastaveno.')
+    return current_report(response, session) if allow == '1' else {'reported': None}
 
 
 if __name__ == '__main__':

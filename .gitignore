@@ -16,6 +16,7 @@ __pycache__/
 node_modules/
 target/
 dist/
+visual-dist/
 build/
 
 # User data, model weights, media, and databases
