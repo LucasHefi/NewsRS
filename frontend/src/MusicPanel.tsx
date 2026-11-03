@@ -10,7 +10,7 @@ type Lyric = { id: string; current: { id: string; title: string; status: 'draft'
 type WorkerStatus = { state: 'recent' | 'stale' | 'offline' | 'unknown'; phase: 'waiting' | 'working' | 'error' | null; age_seconds: number | null }
 type Runtime = { detected: boolean; variants: { model: string; variant: string; detected: boolean }[]; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean; worker_mode: 'local' | 'external'; external_worker: WorkerStatus | null }
 type Job = { id: string; title: string; engine: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; actual_duration_seconds?: number | null; steps: number; progress: number | null; progress_stage?: 'nar_steps' | null; failure_code: string | null; result_id: string | null; retry_of_job_id: string | null; retry_job_id: string | null }
-type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean; vst3_derivation?: { source_artifact_id: string; source_decision_sequence: number; class_id: string; latency_samples: number; clipped_samples: number; snapshot_signature: string; parameters: { id: number; value: number }[]; recovered: boolean } | null }
+type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; requested_duration_seconds?: number | null; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean; vst3_derivation?: { source_artifact_id: string; source_decision_sequence: number; class_id: string; latency_samples: number; clipped_samples: number; snapshot_signature: string; parameters: { id: number; value: number }[]; recovered: boolean } | null }
 type Playlist = { revision: number; entries: { artifact_id: string }[] }
 type TrackDecision = { sequence: number; decision: Track['status']; created_at: string }
 const trackLabels: Record<Track['status'], string> = { draft: 'Návrh', approved: 'Schváleno', rejected: 'Zamítnuto' }
@@ -18,6 +18,10 @@ const keyName = 'newsrs-last-music-request'
 const jobLabels: Record<Job['status'], string> = { queued: 'Čeká ve frontě', running: 'Rozpracováno', cancel_requested: 'Čeká na zastavení', interrupted: 'Přerušeno', failed: 'Chyba', cancelled: 'Zrušeno', succeeded: 'Dokončeno' }
 const failures: Record<string, string> = { low_memory: 'Není dost volné paměti GPU.', worker_error: 'Hudební proces se nepodařilo dokončit.', invalid_output: 'Výstupní zvuk není platný.', source_changed: 'Text nebo zdroj se mezitím změnil.', cancel_unconfirmed: 'Zastavení nebylo potvrzeno.', restore_interrupted: 'Úloha byla při obnově bezpečně přerušena.' }
 function durationLabel(seconds: number): string { return seconds > 0 && seconds < 0.01 ? '<0,01' : seconds.toLocaleString('cs-CZ', { maximumFractionDigits: 2 }) }
+function durationDifference(actual: number, requested: number | null | undefined): string | null {
+  if (typeof requested !== 'number' || !Number.isFinite(requested) || !Number.isFinite(actual) || Math.abs(actual - requested) < 1) return null
+  return `Oproti zadání je skladba o ${durationLabel(Math.abs(actual - requested))} s ${actual < requested ? 'kratší' : 'delší'}.`
+}
 function lastRequest(): string { try { return sessionStorage.getItem(keyName) || '' } catch { return '' } }
 function workerStatus(status: WorkerStatus | null | undefined): string {
   if (status?.state === 'offline') return 'Externí dohled pro tuto datovou složku není spuštěný.'
@@ -291,6 +295,7 @@ function TrackRow({ track, busy, decide, addToPlaylist }: { track: Track; busy: 
   const [historyBusy, setHistoryBusy] = useState(false)
   const historyRequest = useRef(0)
   const pageSize = 20
+  const difference = durationDifference(track.duration_seconds, track.requested_duration_seconds)
   async function readHistory(nextPage: number) {
     const request = ++historyRequest.current
     setHistoryBusy(true); setHistoryError('')
@@ -304,7 +309,8 @@ function TrackRow({ track, busy, decide, addToPlaylist }: { track: Track; busy: 
   }
   useEffect(() => { historyRequest.current++; setHistory(null); setHistoryBusy(false) }, [track.decision_sequence])
   return <li><div className="feed-row-title"><strong>{track.title}</strong><span className="tag">{trackLabels[track.status]}</span></div>
-    <p>{Math.round(track.duration_seconds)} s · {track.vst3_derivation ? 'Upravená kopie VST3' : track.model} · {track.source_title}: {track.article_title}</p>
+    <p>Skutečná délka {durationLabel(track.duration_seconds)} s{typeof track.requested_duration_seconds === 'number' && Number.isFinite(track.requested_duration_seconds) && ` · požadováno ${durationLabel(track.requested_duration_seconds)} s`} · {track.vst3_derivation ? 'Upravená kopie VST3' : track.model} · {track.source_title}: {track.article_title}</p>
+    {difference && <p>{difference}</p>}
     {track.vst3_derivation && <details><summary>Původ upravené kopie</summary><p>Původní skladba: {track.vst3_derivation.source_artifact_id} · schválení č. {track.vst3_derivation.source_decision_sequence}</p><p>Třída efektu: {track.vst3_derivation.class_id} · otisk hostitele a efektu: {track.vst3_derivation.snapshot_signature}</p><p>Změněné normalizované hodnoty parametrů: {track.vst3_derivation.parameters.length ? track.vst3_derivation.parameters.map(item => `${item.id}: ${item.value}`).join(', ') : 'žádné'}. Identifikátory i převod na jednotky určuje efekt.</p><p>Vyrovnané zpoždění: {track.vst3_derivation.latency_samples} vzorků · oříznutých vzorků: {track.vst3_derivation.clipped_samples}. Jde o předem zpracovanou kopii.</p>{track.vst3_derivation.recovered && <p>Kopie byla po přerušení obnovena z místního záznamu; před schválením ověřte její zvuk a původ.</p>}</details>}
     {(!track.source_current || !track.lyric_current) && <p className="error-message">Původní skladba, zdroj nebo schválený text se od vytvoření změnily.</p>}
     {track.file_present ? <audio controls preload="none" onError={() => setAudioError(true)} onCanPlay={() => setAudioError(false)} aria-label={`Přehrát skladbu ${track.title}`} src={`/api/v1/tracks/${encodeURIComponent(track.id)}/audio`} /> : <p className="error-message">Zvukový soubor není dostupný.</p>}

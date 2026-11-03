@@ -20,6 +20,7 @@ def test_render_creates_unapproved_copy_and_tracks_source_approval(prepared, tmp
     assert list(temp_root.iterdir()) == [] and not list(folder.glob('.vst3-*.tmp'))
     tracks = {item['id']: item for item in setup.get('/api/v1/tracks').json()}
     assert tracks[copied]['status'] == 'draft'
+    assert tracks[copied]['requested_duration_seconds'] is None
     assert tracks[copied]['vst3_derivation']['source_artifact_id'] == original
     assert tracks[copied]['source_current'] and tracks[copied]['lyric_current']
     assert setup.get('/api/v1/playlist').json()['entries'] == []

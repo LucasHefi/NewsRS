@@ -486,6 +486,7 @@ def test_tracks_playback_ranges_and_integrity(tmp_path, monkeypatch):
     assert len(tracks) == 1 and tracks[0]["title"] == "Píseň" and tracks[0]["status"] == "draft"
     # The requested ten seconds may differ from the generated WAV length.
     assert tracks[0]["duration_seconds"] == pytest.approx(100 / 48000)
+    assert tracks[0]["requested_duration_seconds"] == 10
     job_view = client.get('/api/v1/music/jobs/by-request/track-test').json()
     assert job_view['duration_seconds'] == 10
     assert job_view['actual_duration_seconds'] == pytest.approx(100 / 48000)

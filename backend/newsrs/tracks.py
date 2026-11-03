@@ -169,7 +169,9 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
         derivation = session.get(Vst3Derivation, artifact.id) if job.engine == 'vst3' else None
         result.append({"id": artifact.id, "title": lyric.title, "model": job.model,
                        "status": decision.decision if decision else "draft", "decision_sequence": decision.sequence if decision else 0,
-                       "duration_seconds": artifact.frames / artifact.sample_rate, "created_at": artifact.created_at,
+                       "duration_seconds": artifact.frames / artifact.sample_rate,
+                       "requested_duration_seconds": job.duration_seconds if job.engine != 'vst3' else None,
+                       "created_at": artifact.created_at,
                        "source_title": document.source_title, "article_title": article.title, "file_present": present,
                        "source_current": source_current, "lyric_current": lyric_current,
                        "vst3_derivation": ({"source_artifact_id": derivation.source_artifact_id,
