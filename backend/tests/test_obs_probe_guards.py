@@ -314,6 +314,13 @@ def test_vst3_sdk_realtime_requires_opt_in(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_vst3_sdk_state_requires_opt_in(tmp_path):
+    result = subprocess.run(['/bin/sh', str(PROBES / 'vst3_sdk_state.sh')],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and '--run-synthetic-vst3-state' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_vst3_sdk_jack_recovery_requires_opt_in(tmp_path):
     result = subprocess.run(['/bin/sh', str(PROBES / 'vst3_sdk_jack_recovery.sh')],
                             cwd=tmp_path, capture_output=True, text=True, timeout=5)
@@ -324,6 +331,7 @@ def test_vst3_sdk_jack_recovery_requires_opt_in(tmp_path):
 @pytest.mark.parametrize(('script_name', 'flag'), [
     ('vst3_sdk_realtime.sh', '--run-synthetic-vst3'),
     ('vst3_sdk_jack_recovery.sh', '--run-synthetic-vst3-recovery'),
+    ('vst3_sdk_state.sh', '--run-synthetic-vst3-state'),
 ])
 def test_vst3_sdk_rejects_changed_archives_before_extraction(tmp_path, script_name, flag):
     import shutil
