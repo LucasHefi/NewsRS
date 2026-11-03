@@ -1,0 +1,49 @@
+{
+  "date": "2026-11-03",
+  "scope": "Explicit, local check of the playlist manifest produced by the running NewsRS HLS bridge",
+  "behavior": {
+    "states": ["ready", "not_ready", "unavailable", "stopped", "changed"],
+    "ready_reports": ["playlist revision", "entry count"],
+    "does_not_encode_audio": true,
+    "does_not_control_obs": true,
+    "bounded_manifest_bytes": 262144,
+    "discard_if_bridge_replaced_or_stopped": true
+  },
+  "tests": {
+    "backend_full_suite": "691 passed, 8 skipped",
+    "targeted": "27 passed, 2 skipped",
+    "coverage": "Actual temporary bridge with approved, rejected and empty playlists; malformed responses; loopback access and bridge replacement.",
+    "browser": "Actual local application and bridge with a synthetic approved track and fake FFmpeg; a ready result changed to not_ready after the track was rejected. The bridge was stopped afterward."
+  },
+  "packaged_deb_real_ffmpeg": {
+    "probe": "tools/probes/deb_hls_smoke.py",
+    "package": "data/build/newsrs-prototype_20261103.27_amd64.deb",
+    "sha256": "fc8f010233e21e66260282fab476a24be58da5c4712a9d42b3a72455fb770f97",
+    "ffmpeg": "Installed freedesktop Flatpak runtime 26.08, executed on the host",
+    "track": "One-second synthetic stereo tone in a disposable database",
+    "playlist_check_ready_and_revoked": true,
+    "playlist_check_stopped": true,
+    "segment_bytes": 30832,
+    "segment_sha256": "21802f73469024aa4f51d385e94cf68c95b0ae4110d63f16a5342fbb448fea08",
+    "decoded_stereo_frames": 49152,
+    "temporary_launcher_removed": true,
+    "listener_closed": true
+  },
+  "package_startup": {
+    "deb_sha256": "fc8f010233e21e66260282fab476a24be58da5c4712a9d42b3a72455fb770f97",
+    "flatpak": "data/build/newsrs-prototype_20261103.25_x86_64.flatpak",
+    "flatpak_sha256": "0056b50c98bc787a3da05c0b7160ae7a0aa7c4a8536dd20e92577f1bed20f94d",
+    "ui_javascript_sha256": "afb268984ac78a523ba39157e6cab05f9701a582ddf8aa1894f6957c9b621329",
+    "deb_vst3_scan_checked": true,
+    "flatpak_vst3_unavailable_checked": true,
+    "package_dialogs_and_browser_simulated": true,
+    "system_installation": false
+  },
+  "limitations": [
+    "A valid manifest describes only the state at the time of the check; the playlist may change immediately afterward.",
+    "The check does not prove full audio integrity, codec conversion, OBS connectivity, actual playback or streaming.",
+    "The real FFmpeg test used a synthetic track and an extracted DEB; no real OBS instance was used.",
+    "The Flatpak check verified startup and UI assets, not HLS operation inside the Flatpak.",
+    "Previously buffered audio cannot be recalled; Windows and external streaming platforms remain unverified."
+  ]
+}

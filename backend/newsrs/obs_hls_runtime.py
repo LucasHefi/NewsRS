@@ -1,5 +1,6 @@
 """User-controlled local lifecycle for the experimental HLS audio bridge."""
 import ipaddress
+import http.client
 import io
 import json
 import math
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import queue
+import re
 import select
 import shutil
 import subprocess
@@ -15,6 +17,7 @@ import sys
 import tempfile
 import threading
 from typing import Literal
+from uuid import UUID
 import wave
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -24,6 +27,68 @@ from newsrs.db import default_database_path
 from newsrs.ffmpeg_audio import hls_encode_command
 
 router = APIRouter(prefix='/api/v1/obs/hls-bridge', tags=['obs'])
+_MANIFEST_LIMIT = 256 * 1024
+_SEGMENT = re.compile(r'/hls/(0|[1-9][0-9]{0,15})/(0|[1-9][0-9]{0,3})/([0-9a-f-]{36})\.ts\Z', re.ASCII)
+
+
+def _manifest_summary(raw: bytes):
+    """Summarize only the exact local HLS manifest shape produced by NewsRS."""
+    lines = raw.decode('ascii').splitlines()
+    if not lines or lines[0] != '#EXTM3U' or lines[-1] != '#EXT-X-ENDLIST' or len(lines) > 2100:
+        raise ValueError('invalid manifest')
+    revision = None
+    seen = set()
+    count = 0
+    previous = ''
+    for line in lines[1:]:
+        if not line:
+            raise ValueError('invalid manifest')
+        if not line.startswith('#'):
+            match = _SEGMENT.fullmatch(line)
+            if match is None or not previous.startswith('#EXTINF:'):
+                raise ValueError('invalid segment')
+            segment_revision, index = int(match[1]), int(match[2])
+            identifier = match[3]
+            duration = float(previous.removeprefix('#EXTINF:').rstrip(','))
+            if (segment_revision > 2**53 - 1 or index != count or str(UUID(identifier)) != identifier
+                    or identifier in seen or not math.isfinite(duration) or duration <= 0):
+                raise ValueError('invalid segment')
+            if revision is None:
+                revision = segment_revision
+            if revision != segment_revision:
+                raise ValueError('mixed revisions')
+            seen.add(identifier)
+            count += 1
+            if count > 1000:
+                raise ValueError('too many segments')
+        previous = line
+    if count == 0:
+        raise ValueError('empty manifest')
+    return {'state': 'ready', 'revision': revision, 'entries': count}
+
+
+def _inspect_manifest(port: int):
+    """Fetch the bridge's own playlist; never request or encode audio."""
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=4)
+    try:
+        connection.request('GET', '/hls/index.m3u8', headers={'Host': f'127.0.0.1:{port}', 'Connection': 'close'})
+        response = connection.getresponse()
+        if response.status == 409:
+            return {'state': 'not_ready'}
+        length = response.headers.get_all('Content-Length', [])
+        if (response.status != 200 or response.getheader('Transfer-Encoding') is not None
+                or response.getheader('Content-Type', '').split(';', 1)[0].strip().lower() != 'application/vnd.apple.mpegurl'
+                or len(length) != 1 or not re.fullmatch(r'[0-9]{1,6}', length[0])
+                or not 0 < int(length[0]) <= _MANIFEST_LIMIT):
+            return {'state': 'unavailable'}
+        raw = response.read(int(length[0]) + 1)
+        if len(raw) != int(length[0]):
+            return {'state': 'unavailable'}
+        return _manifest_summary(raw)
+    except (OSError, http.client.HTTPException, UnicodeError, ValueError, OverflowError):
+        return {'state': 'unavailable'}
+    finally:
+        connection.close()
 
 
 class StartInput(BaseModel):
@@ -191,6 +256,19 @@ class HlsManager:
         with self._lock:
             return self._status()
 
+    def check_manifest(self):
+        with self._lock:
+            status = self._status()
+            if status['status'] != 'running':
+                return {'state': 'stopped'}
+            process, port = self._process, self._port
+        result = _inspect_manifest(port)
+        with self._lock:
+            self._status()
+            if self._process is not process or self._port != port:
+                return {'state': 'changed'}
+        return result
+
     def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system'):
         if not sys.platform.startswith('linux'):
             raise HTTPException(409, 'Automatické spuštění mostu je zatím dostupné pouze na Linuxu.')
@@ -278,6 +356,12 @@ manager = HlsManager()
 def bridge_status(request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
     return manager.status()
+
+
+@router.get('/check-playlist')
+def check_bridge_playlist(request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'no-store'
+    return manager.check_manifest()
 
 
 @router.post('/start')

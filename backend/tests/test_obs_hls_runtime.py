@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from newsrs.main import app
-from newsrs.obs_hls_runtime import HlsManager, manager
+from newsrs.obs_hls_runtime import HlsManager, manager, _inspect_manifest, _manifest_summary
 from newsrs.obs_hls_runtime import verify_ffmpeg, flatpak_ffmpeg_wrapper
 from test_job_queue import fixture_queue
 from test_playlist import make_track
@@ -71,6 +71,82 @@ def test_start_use_stop_and_validation(configured):
     assert bridge_request(port, 'GET', segment)[:2] == (200, b'synthetic-ts')
     assert client.post('/api/v1/obs/hls-bridge/stop').json() == {'status':'stopped','port':None}
     assert port_closed(port)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
+def test_playlist_check_reads_real_manifest_and_reflects_revocation(configured):
+    client, encoder, tmp_path = configured
+    marker = tmp_path / 'encoder-used'
+    encoder.write_text('#!/usr/bin/python3\nimport sys\nfrom pathlib import Path\n'
+                       'if "-version" in sys.argv: sys.exit(0)\n'
+                       f'Path({str(marker)!r}).touch()\n'
+                       'sys.stdin.buffer.read()\nsys.stdout.buffer.write(b"synthetic-ts")\n')
+    assert client.get('/api/v1/obs/hls-bridge/check-playlist').json() == {'state': 'stopped'}
+    assert client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder)}).status_code == 200
+    result = client.get('/api/v1/obs/hls-bridge/check-playlist')
+    assert result.json() == {'state':'ready', 'revision':1, 'entries':1}
+    assert result.headers['cache-control'] == 'no-store' and not marker.exists()
+    entry = client.get('/api/v1/playlist').json()['entries'][0]
+    track = entry['artifact_id']
+    assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
+    assert client.get('/api/v1/obs/hls-bridge/check-playlist').json() == {'state':'not_ready'}
+    assert client.post(f"/api/v1/playlist/entries/{entry['id']}/remove", json={'expected_revision':1}).status_code == 200
+    assert client.get('/api/v1/obs/hls-bridge/check-playlist').json() == {'state':'not_ready'}
+    remote = TestClient(app, client=('203.0.113.8', 12345))
+    assert remote.get('/api/v1/obs/hls-bridge/check-playlist').status_code == 403
+    assert client.get('/api/v1/obs/hls-bridge/check-playlist', headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
+    assert not marker.exists()
+
+
+def test_manifest_summary_rejects_mixed_or_untrusted_content():
+    first = '00000000-0000-4000-8000-000000000001'
+    second = '00000000-0000-4000-8000-000000000002'
+    def document(paths):
+        return ('#EXTM3U\n#EXT-X-VERSION:3\n' +
+                ''.join('#EXTINF:1.000000,\n' + path + '\n' for path in paths) + '#EXT-X-ENDLIST\n').encode()
+    assert _manifest_summary(document([f'/hls/12/0/{first}.ts',f'/hls/12/1/{second}.ts'])) == {
+        'state':'ready','revision':12,'entries':2}
+    for paths in ([f'/hls/12/0/{first}.ts',f'/hls/13/1/{second}.ts'],
+                  [f'/hls/12/0/{first}.ts',f'/hls/12/1/{first}.ts'],
+                  [f'http://evil.invalid/hls/12/0/{first}.ts'],
+                  [f'/hls/12/1/{first}.ts'], []):
+        with pytest.raises(ValueError): _manifest_summary(document(paths))
+
+
+def test_check_discards_result_if_bridge_changes(monkeypatch):
+    class Process:
+        def poll(self): return None
+    instance = HlsManager()
+    instance._process, instance._port = Process(), 12345
+    def changed(_port):
+        instance._process = Process()
+        return {'state':'ready','revision':1,'entries':1}
+    monkeypatch.setattr('newsrs.obs_hls_runtime._inspect_manifest', changed)
+    assert instance.check_manifest() == {'state':'changed'}
+
+
+@pytest.mark.parametrize('status,content_type,length,body', [
+    (200, 'text/plain', ['5'], b'hello'),
+    (200, 'application/vnd.apple.mpegurl', ['300000'], b''),
+    (200, 'application/vnd.apple.mpegurl', ['5', '5'], b'hello'),
+    (200, 'application/vnd.apple.mpegurl', ['5'], b'ab'),
+    (200, 'application/vnd.apple.mpegurl', ['5'], b'\xffabcd'),
+    (302, 'application/vnd.apple.mpegurl', ['5'], b'hello'),
+])
+def test_bridge_check_rejects_bad_http_response(monkeypatch, status, content_type, length, body):
+    class Response:
+        headers = None
+        def __init__(self): self.status = status; self.headers = self
+        def get_all(self, name, default): return length if name == 'Content-Length' else default
+        def getheader(self, name, default=None):
+            return content_type if name == 'Content-Type' else default
+        def read(self, _amount): return body
+    class Connection:
+        def request(self, *_args, **_kwargs): pass
+        def getresponse(self): return Response()
+        def close(self): pass
+    monkeypatch.setattr('newsrs.obs_hls_runtime.http.client.HTTPConnection', lambda *_a, **_k: Connection())
+    assert _inspect_manifest(12345) == {'state':'unavailable'}
 
 
 def test_ffmpeg_version_alone_is_not_enough(configured, monkeypatch):

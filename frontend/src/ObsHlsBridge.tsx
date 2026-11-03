@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from './api'
 
 type Status = { status: 'running' | 'stopped'; port: number | null }
+type PlaylistCheck = { state: 'ready'; revision: number; entries: number } |
+  { state: 'stopped' | 'changed' | 'not_ready' | 'unavailable' }
 
 /** Explicitly start a local service; it is not started on page load. */
 export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void }) {
@@ -10,6 +12,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
   const [ffmpegSource, setFfmpegSource] = useState<'system' | 'flatpak_runtime'>('system')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [playlistCheck, setPlaylistCheck] = useState<PlaylistCheck | null>(null)
   const active = useRef(false)
   const mounted = useRef(false)
   const sequence = useRef(0)
@@ -19,6 +22,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
 
   function invalidate() {
     setStatus(null)
+    setPlaylistCheck(null)
     if (lastPort.current !== null) { lastPort.current = null; onPortRef.current(null) }
   }
 
@@ -29,7 +33,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
       (value.status === 'stopped' && value.port !== null)) throw new Error('Stav mostu není platný.')
     const next = value as Status
     setStatus(next)
-    if (next.port !== lastPort.current) { lastPort.current = next.port; onPortRef.current(next.port) }
+    if (next.port !== lastPort.current) { setPlaylistCheck(null); lastPort.current = next.port; onPortRef.current(next.port) }
   }
 
   useEffect(() => {
@@ -52,7 +56,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
 
   async function change(action: 'start' | 'stop') {
     if (active.current) return
-    active.current = true; sequence.current++; setBusy(true); setError('')
+    active.current = true; sequence.current++; setBusy(true); setError(''); setPlaylistCheck(null)
     try {
       const response = await apiRequest(`/api/v1/obs/hls-bridge/${action}`, action === 'start'
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allow_local_clients: true, ffmpeg_source: ffmpegSource, ffmpeg_path: ffmpegSource === 'system' ? ffmpeg.trim() || null : null }) }
@@ -67,6 +71,26 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
     } finally { active.current = false; if (mounted.current) setBusy(false) }
   }
 
+  async function checkPlaylist() {
+    if (active.current || status?.status !== 'running') return
+    active.current = true; const request = ++sequence.current
+    setBusy(true); setError(''); setPlaylistCheck(null)
+    try {
+      const response = await apiRequest('/api/v1/obs/hls-bridge/check-playlist', { cache: 'no-store' })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('state' in value) ||
+          !['ready', 'stopped', 'changed', 'not_ready', 'unavailable'].includes(String(value.state)))
+        throw new Error('Odpověď kontroly není platná.')
+      if (value.state === 'ready' && (!('revision' in value) || !Number.isSafeInteger(value.revision) ||
+          Number(value.revision) < 0 || !('entries' in value) || !Number.isInteger(value.entries) ||
+          Number(value.entries) < 1 || Number(value.entries) > 1000))
+        throw new Error('Odpověď kontroly není platná.')
+      if (mounted.current && request === sequence.current) setPlaylistCheck(value as PlaylistCheck)
+    } catch {
+      if (mounted.current && request === sequence.current) setError('Playlist přes most nelze ověřit.')
+    } finally { active.current = false; if (mounted.current) setBusy(false) }
+  }
+
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>
@@ -74,6 +98,14 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
       {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pokud je FFmpeg dostupný v systému, pole ponechte prázdné.</p></> : <p>Spustí FFmpeg přímo v místním systému ze souborů nainstalovaného prostředí freedesktop 26.08. Tento způsob je experimentální a vyžaduje dostupný Flatpak runtime.</p>}
       <p>Před spuštěním se ověří převod krátkého umělého stereo zvuku.</p></>}
     <button type="button" className="subtle-button enabled-button" disabled={busy || !status} onClick={() => void change(status?.status === 'running' ? 'stop' : 'start')}>{status?.status === 'running' ? 'Ukončit místní most' : 'Spustit místní most'}</button>
+    {status?.status === 'running' && <div><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkPlaylist()}>Zkontrolovat playlist v mostu</button>
+      {playlistCheck && <p role="status">{playlistCheck.state === 'ready'
+        ? 'Při poslední kontrole most nabídl playlist verze ' + playlistCheck.revision + '; skladeb: ' + playlistCheck.entries + '.'
+        : playlistCheck.state === 'not_ready' ? 'Most playlist odmítl. Zkontrolujte, zda není prázdný a zda jsou všechny skladby a zdroje platné a odpovídají limitům.'
+        : playlistCheck.state === 'changed' ? 'Most se během kontroly změnil. Zkuste kontrolu znovu.'
+        : playlistCheck.state === 'stopped' ? 'Most už není spuštěný.'
+        : 'Playlist přes most není dostupný.'}</p>}
+      <p>Kontrola ověřuje seznam v okamžiku načtení, nikoli převod zvuku ani přehrávání v OBS. Po změně playlistu je nutné stav znovu ověřit.</p></div>}
     {busy && <p role="status">Měním stav mostu…</p>}{error && <p role="alert" className="error-message">{error}</p>}
   </div>
 }

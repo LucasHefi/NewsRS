@@ -53,6 +53,12 @@ Ověření na Linuxu 7.0.0-42 a OBS Flatpak runtime 33.0.1 / FFmpeg 8.1.3: v jed
 
 Nejde o test OBS, jeho VLC zdroje, bezpečné spuštění OBS ve stejném sandboxu, úplnou izolaci, kontinuitu přehrávání nebo stream. Pro obraz vznikl samostatný [experimentální most](2026-11-03-obrazovy-most.md), který však spojení s reálným OBS zatím nedokazuje. Dosavadní blokace testovacích spouštěčů OBS trvá; NEWSRS-005, 024, 035 a 038 zůstávají OPEN. Opakování: `NEWSRS_TEST_FLATPAK=1 PYTHONPATH=backend .venv/bin/pytest -q backend/tests/test_sandbox_audio_bridge.py -k flatpak`.
 
+## Kontrola playlistu v běžícím mostu — 3. 11. 2026
+
+V části Stream lze u běžícího místního HLS mostu výslovně zvolit **Zkontrolovat playlist v mostu**. Backend se ze stejného síťového prostoru dotáže přímo na jeho seznam, ověří tvar odpovědi a při úspěchu zobrazí verzi playlistu a počet skladeb. Když most seznam odmítne, aplikace upozorní na možný prázdný playlist, neplatné schválení nebo překročené limity; nedostupný nebo mezitím změněný most hlásí zvlášť. Kontrola nezačne převádět audio a nic nemění v OBS. Pokud se most v průběhu kontroly zastaví nebo nahradí, výsledek staré kontroly se zahodí.
+
+Výsledek platí pro okamžik dotazu a po změně playlistu je třeba kontrolu zopakovat. Seznam neověřuje úplnou integritu ani převod všech zvukových souborů, nedokazuje, že jej OBS dokáže načíst nebo že právě vysílá, a neodvolá již přednačtený zvuk. Na dočasné databázi s umělou skladbou a testovacím FFmpegem prošlo v prohlížeči zobrazení platného seznamu i odmítnutí po zamítnutí skladby. Další zkouška používá rozbalený DEB a skutečný FFmpeg z runtime: kontroluje seznam před převodem i po odvolání zdroje, dále skutečný syntetický zvukový segment a ukončení mostu. [Evidence](evidence/2026-11-03-hls-playlist-check.json). Skutečné OBS, platformní účty, dlouhodobý provoz a Windows se touto změnou neověřují; NEWSRS-005 a 024–025 zůstávají OPEN.
+
 ## Změny playlistu s odděleným oprávněním — 3. 11. 2026
 
 Volitelný `NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN` je šesté samostatné oprávnění, vždy s jinou hodnotou než ostatní tokeny. Bez něj služba změny playlistu odmítá; čtecí token k zápisu neopravňuje a zápisový token neumožňuje číst celý playlist. Vytvoří se stejným generátorem jako ostatní tokeny a musí být bezpečně předán jak procesu služby, tak výslovně oprávněnému MCP klientovi. Pro získání aktuální verze a identifikátorů potřebuje klient navíc čtecí token playlistu.

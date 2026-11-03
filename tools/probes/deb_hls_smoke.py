@@ -66,6 +66,8 @@ try:
   if playlist['entries'][0]['artifact_id']!=job.id: raise RuntimeError('Wrong playlist item')
   started=check(client.post('/api/v1/obs/hls-bridge/start',json={'allow_local_clients':True,'ffmpeg_source':'flatpak_runtime'}))
   if started['status']!='running' or manager._ffmpeg_temp is None: raise RuntimeError('Bridge did not start')
+  if check(client.get('/api/v1/obs/hls-bridge/check-playlist'))!={'state':'ready','revision':1,'entries':1}:
+   raise RuntimeError('Bridge playlist check did not report the approved entry')
   port=started['port']; wrapper=Path(manager._ffmpeg_temp.name)/'ffmpeg';temporary=wrapper.parent
   try:
    with httpx.Client(trust_env=False,timeout=30) as http:
@@ -84,9 +86,13 @@ try:
     check(client.post(f"/api/v1/articles/{article['id']}/decision",json={'decision':'rejected'}))
     if http.get(base+paths[0]).status_code!=409 or http.get(base+'/hls/index.m3u8').status_code!=409:
      raise RuntimeError('Revoked source still available')
+    if check(client.get('/api/v1/obs/hls-bridge/check-playlist'))!={'state':'not_ready'}:
+     raise RuntimeError('Bridge playlist check did not reflect revocation')
    segment_digest=hashlib.sha256(segment.content).hexdigest()
   finally:
    if check(client.post('/api/v1/obs/hls-bridge/stop'))['status']!='stopped':raise RuntimeError('Bridge did not stop')
+  if check(client.get('/api/v1/obs/hls-bridge/check-playlist'))!={'state':'stopped'}:
+   raise RuntimeError('Stopped bridge was not reported')
   if temporary.exists():raise RuntimeError('Temporary launcher was not removed')
   try:
    with socket.create_connection(('127.0.0.1',port),timeout=.5): raise RuntimeError('Bridge listener still reachable')
@@ -94,7 +100,8 @@ try:
   print(json.dumps({'ok':True,'packaged_web_ui_served':True,'new_ffmpeg_choice_in_bundle':True,
     'synthetic_audio':True,'flatpak_runtime_ffmpeg':True,'manifest_ok':True,
     'segment_sha256':segment_digest,'segment_bytes':len(segment.content),'decoded_stereo_frames':len(decoded)//4,
-    'source_revocation_blocks_new_requests':True,'temporary_launcher_removed':True,'listener_closed':True}))
+    'source_revocation_blocks_new_requests':True,'playlist_check_ready_and_revoked':True,
+    'playlist_check_stopped':True,'temporary_launcher_removed':True,'listener_closed':True}))
 finally:
  manager.close();engine.dispose()
 '''
