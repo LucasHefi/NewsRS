@@ -142,7 +142,8 @@ def record_audio(sock, root, process, bitcrush, ffmpeg):
                                  ('SimpleOutput', 'RecEncoder', 'x264'), ('SimpleOutput', 'RecFormat2', 'mkv')]:
         call(sock, 'SetProfileParameter', {'parameterCategory': section, 'parameterName': name, 'parameterValue': value})
     output = root / 'recordings'
-    output.mkdir()
+    if not output.is_dir():
+        raise RuntimeError('Test recording directory was not prepared')
     call(sock, 'SetRecordDirectory', {'recordDirectory': str(output)})
     if Path(call(sock, 'GetRecordDirectory')['recordDirectory']).resolve() != output.resolve():
         raise RuntimeError('Unexpected test recording directory')
@@ -229,6 +230,14 @@ def main():
         raise RuntimeError('OBS profile was not fresh')
     (config / 'plugin_config/obs-websocket').mkdir(parents=True)
     (config / 'user.ini').write_text('[General]\nFirstRun=true\n')
+    output = root / 'recordings'
+    output.mkdir()
+    profile = config / 'basic/profiles/Untitled'
+    profile.mkdir(parents=True)
+    (profile / 'basic.ini').write_text(
+        '[General]\nName=Untitled\n[Output]\nMode=Simple\n[SimpleOutput]\n'
+        f'FilePath={output}\nRecQuality=Small\nRecEncoder=x264\nRecAudioEncoder=aac\n'
+        'RecTracks=1\nRecFormat2=mkv\n')
     for name in ('appdata', 'localappdata'):
         (root / name).mkdir()
     sound = root / 'synthetic.wav'
