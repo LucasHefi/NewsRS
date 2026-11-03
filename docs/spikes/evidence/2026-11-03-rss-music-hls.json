@@ -1,0 +1,46 @@
+{
+  "date": "2026-11-03",
+  "scope": "Synthetic RSS fixture through isolated local Qwen CPU, YuE2 GPU worker, same temporary approved playlist, local HLS bridge and independent FFmpeg verification; no OBS or streaming.",
+  "probe_sha256": "f672e16c72c3d3ee632e48373c3a662c899756acdfdcdcb270794bc221a16f48",
+  "ffmpeg": "freedesktop Flatpak runtime 26.08, FFmpeg 8.1.3, invoked by temporary host-side dynamic-loader wrapper",
+  "run": {
+    "ok": true,
+    "rss_fetch": "synthetic_fixture",
+    "text_model": "qwen2.5:7b-instruct",
+    "text_service": "isolated_cpu_ollama_read_only_models",
+    "lyric": "Fiktivní zpráva prohlásí, že město otevřelo novou knihovnu.",
+    "source_and_prompt_match": true,
+    "generated_draft_then_approved": true,
+    "music_worker": "external_yue2_gpu",
+    "music_job_succeeded": true,
+    "track_draft_then_approved": true,
+    "playlist_audio_matches_artifact": true,
+    "source_rejection_blocks_new_audio_request": true,
+    "audio_sha256": "9729dccff36567015b21e0b5784f338121ad5e2159d394537829c0fc42cf649f",
+    "hls": {
+      "segment_matches_independent_encoding": true,
+      "segment_sha256": "a41dd0ba669fc1fd8d9e0dd79afb09468a6dcca22aa717d82ec1cf54b5bdfc03",
+      "segment_bytes": 304748,
+      "decoded_stereo_frames": 481280,
+      "decoded_nonzero": true,
+      "revoked_manifest_status": 409,
+      "revoked_segment_status": 409
+    },
+    "audio_bytes": 1919788,
+    "frames": 479936,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width": 2,
+    "peak_pcm16": 32767,
+    "full_scale_samples": 11,
+    "total_samples": 959872,
+    "elapsed_seconds": 47.6
+  },
+  "limitations": [
+    "One local machine and one synthetic test; no real source, platform account, OBS, audio device, production Flatpak or Windows.",
+    "Audio and lyric approvals and model acknowledgment are fixtures in a disposable database, not user decisions or proof of rights.",
+    "AAC and MPEG-TS are lossy; encoded bytes matched the independent encoding, not the source WAV.",
+    "Revocation blocks new requests, not audio already buffered by a client.",
+    "The local HLS listener was stopped and test database, artifacts and temporary services were discarded."
+  ]
+}

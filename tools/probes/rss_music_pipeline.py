@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,6 +29,7 @@ from newsrs.main import app
 from newsrs.migrate import upgrade_database
 from newsrs.music_watch_status import observe
 from newsrs.rss_fetch import FeedResponse
+from newsrs.ffmpeg_audio import hls_encode_command
 
 
 def check(response, status=200):
@@ -48,11 +50,62 @@ def stop(process):
             process.wait(timeout=10)
 
 
+def test_hls(client, audio, article_id, ffmpeg_path=None):
+    """Exercise the actual local HLS bridge and reject a revoked source."""
+    ffmpeg = ffmpeg_path or shutil.which('ffmpeg')
+    if not ffmpeg:
+        raise RuntimeError('FFmpeg was not found.')
+    ffmpeg = str(Path(ffmpeg).resolve(strict=True))
+    started = check(client.post('/api/v1/obs/hls-bridge/start', json={
+        'allow_local_clients': True, 'ffmpeg_path': ffmpeg}))
+    if started['status'] != 'running':
+        raise RuntimeError('HLS bridge did not start.')
+    base = f"http://127.0.0.1:{started['port']}"
+    try:
+        with httpx.Client(trust_env=False, timeout=120) as http:
+            manifest = http.get(base + '/hls/index.m3u8')
+            if manifest.status_code != 200:
+                raise RuntimeError('HLS manifest unavailable.')
+            segments = [line for line in manifest.text.splitlines() if line.startswith('/hls/')]
+            if len(segments) != 1:
+                raise RuntimeError('Unexpected HLS playlist.')
+            segment = http.get(base + segments[0])
+            if segment.status_code != 200:
+                raise RuntimeError('Generated track HLS segment unavailable.')
+            reference = subprocess.run(hls_encode_command(ffmpeg, 0), input=audio,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=True)
+            if reference.stdout != segment.content:
+                raise RuntimeError('HLS segment did not match an independent encoding of the generated WAV.')
+            decoded = subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
+                '-f', 'mpegts', '-i', 'pipe:0', '-map', '0:a:0', '-ac', '2', '-ar', '48000',
+                '-f', 's16le', 'pipe:1'], input=segment.content, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=30, check=True).stdout
+            pcm = array('h'); pcm.frombytes(decoded)
+            if len(decoded) % 4 or len(pcm) < 96000 or not any(pcm):
+                raise RuntimeError('Decoded HLS segment did not contain stereo audio.')
+            check(client.post(f'/api/v1/articles/{article_id}/decision', json={'decision': 'rejected'}))
+            manifest_after = http.get(base + '/hls/index.m3u8').status_code
+            segment_after = http.get(base + segments[0]).status_code
+            if manifest_after != 409 or segment_after != 409:
+                raise RuntimeError('HLS bridge did not reject the invalidated source.')
+            return {'segment_matches_independent_encoding': True,
+                    'segment_sha256': hashlib.sha256(segment.content).hexdigest(),
+                    'segment_bytes': len(segment.content), 'decoded_stereo_frames': len(decoded) // 4,
+                    'decoded_nonzero': True, 'revoked_manifest_status': manifest_after,
+                    'revoked_segment_status': segment_after}
+    finally:
+        stopped = check(client.post('/api/v1/obs/hls-bridge/stop'))
+        if stopped['status'] != 'stopped':
+            raise RuntimeError('HLS bridge did not stop.')
+
+
 def main():
     if not __debug__:
         raise RuntimeError('This probe requires Python assertions; do not run with -O.')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-gpu', action='store_true')
+    parser.add_argument('--test-hls', action='store_true', help='Also run the local HLS bridge on generated audio.')
+    parser.add_argument('--ffmpeg', type=Path, help='Absolute FFmpeg executable path for the optional HLS check.')
     parser.add_argument('--ollama-install', type=Path, required=True)
     parser.add_argument('--ollama-models', type=Path, required=True)
     parser.add_argument('--text-model', required=True)
@@ -185,7 +238,9 @@ def main():
                             audio_info['full_scale_samples'] = sum(abs(value) >= 32767 for value in samples)
                             audio_info['total_samples'] = len(samples)
                             assert audio_info['peak_pcm16'] > 0
-                        check(client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'rejected'}))
+                        hls_result = test_hls(client, audio.content, article['id'], args.ffmpeg) if args.test_hls else None
+                        if not args.test_hls:
+                            check(client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'rejected'}))
                         revoked = check(client.get('/api/v1/playlist'))['entries'][0]
                         assert not revoked['source_current']
                         assert client.get(f"/api/v1/playlist/entries/{entry['id']}/audio").status_code == 409
@@ -195,6 +250,7 @@ def main():
                                   'music_worker': 'external_yue2_gpu', 'music_job_succeeded': True,
                                   'track_draft_then_approved': True, 'playlist_audio_matches_artifact': True,
                                   'source_rejection_blocks_new_audio_request': True, 'audio_sha256': digest,
+                                  'hls': hls_result,
                                   'audio_bytes': len(audio.content), **audio_info, 'elapsed_seconds': round(time.monotonic()-started, 2)}
                 print(json.dumps(report, ensure_ascii=False))
             finally:
