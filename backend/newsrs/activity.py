@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from newsrs.feeds import session_for_request
 from newsrs.models import (ArticleDecision, ArticleRevision, FeedConflictAssignment, FeedConflictDecision,
                            FeedConflictRecord, GenerationJob, GenerationJobEvent,
-                           LyricRevision, MusicArtifact, PlaylistEvent, TrackDecision)
+                           LyricRevision, MusicArtifact, PlaylistEvent, PlaylistPlaybackEvent, TrackDecision)
 from newsrs.tracks import _canonical
 
 router = APIRouter(prefix='/api/v1/activity', tags=['activity'])
@@ -49,6 +49,11 @@ def _sources():
                     .join(LyricRevision, GenerationJob.lyric_revision_id == LyricRevision.id)),
         ('playlist', PlaylistEvent, PlaylistEvent.artifact_id, PlaylistEvent.action,
          PlaylistEvent.revision, None, lambda q: q),
+        ('playback', PlaylistPlaybackEvent, PlaylistPlaybackEvent.artifact_id, literal('reported'),
+         literal(None), LyricRevision.title,
+         lambda q: q.join(MusicArtifact, PlaylistPlaybackEvent.artifact_id == MusicArtifact.id)
+                    .join(GenerationJob, MusicArtifact.job_id == GenerationJob.id)
+                    .join(LyricRevision, GenerationJob.lyric_revision_id == LyricRevision.id)),
     )
 
 KINDS = {source[0] for source in _sources()}
@@ -92,7 +97,7 @@ def activity(response: Response, category: Category = 'all', limit: int = Query(
     session.execute(text('BEGIN'))
     collected = []
     for kind, model, subject, action, sequence, title, join in _sources():
-        group = 'music' if kind.startswith('music_') else 'article' if kind in ('feed_conflict', 'feed_assignment') else kind
+        group = 'music' if kind.startswith('music_') else 'article' if kind in ('feed_conflict', 'feed_assignment') else 'playlist' if kind == 'playback' else kind
         if category != 'all' and category != group:
             continue
         columns = [model.id, model.created_at, subject, action, sequence]

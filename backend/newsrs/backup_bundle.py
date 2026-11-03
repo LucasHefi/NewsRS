@@ -36,9 +36,10 @@ from newsrs.job_retry_schema import STATEMENTS as JOB_RETRY_SCHEMA
 from newsrs.feed_conflict_assignment_schema import STATEMENTS as FEED_ASSIGNMENT_SCHEMA
 from newsrs.feed_conflict_assignment_schema import assignment_guard, creation_guard
 from newsrs.playlist_rules_schema import STATEMENT as PLAYLIST_RULES_SCHEMA
+from newsrs.playback_history_schema import STATEMENTS as PLAYBACK_HISTORY_SCHEMA
 
-SCHEMA = '0028_playlist_rules'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules'}
+SCHEMA = '0029_playback_history'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -75,6 +76,17 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 29:
+                for identifier, entry, artifact, created in db.execute(
+                        'SELECT id, entry_id, artifact_id, created_at FROM playlist_playback_events'):
+                    try:
+                        stamp = datetime.fromisoformat(created.replace('Z', '+00:00'))
+                        valid_time = (stamp.tzinfo is not None and
+                                      stamp.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z') == created)
+                    except (ValueError, TypeError, AttributeError, OverflowError):
+                        valid_time = False
+                    if not (_uuid(identifier) and _uuid(entry) and _uuid(artifact) and valid_time):
+                        raise BackupError('Historie přehrávání obsahuje neplatný záznam.')
             if int(expected_schema[:4]) >= 28:
                 rules = db.execute('SELECT id, repeat, skip_invalid, revision FROM playlist_rules LIMIT 2').fetchall()
                 if (len(rules) > 1 or any(identifier != 'main' or type(repeat) is not int or repeat not in (0, 1)
@@ -372,6 +384,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         if version < 28:
             db.execute(PLAYLIST_RULES_SCHEMA)
+        for statement in PLAYBACK_HISTORY_SCHEMA if version < 29 else ():
+            db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 

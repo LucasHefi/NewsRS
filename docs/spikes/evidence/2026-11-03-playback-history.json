@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-03",
+  "feature": "Browser playback reports in local work history",
+  "database_revision": "0029_playback_history",
+  "validation": {
+    "backend_suite": {"passed": 714, "skipped": 8},
+    "playback_lease_javascript": {"passed": 10},
+    "playlist_rules_javascript": {"passed": 9},
+    "frontend_build": "passed",
+    "browser_with_disposable_silent_tracks": ["start", "next", "previous", "pause and resume", "history and playlist filter"],
+    "specific_backend_checks": ["duplicate and concurrent reports", "pause and resume", "invalid and reused identifiers", "legacy client", "removed entry", "pagination", "backup and restore", "0028 migration and older backup", "malformed backup rejection"],
+    "deb_smoke": "passed with disposable data, fake desktop dialogs and browser, and VST3 scan",
+    "flatpak_smoke": "passed in a disposable user installation with fake dialogs and browser; VST3 availability reported as unsupported"
+  },
+  "local_only_prototypes": {
+    "deb": {"path": "data/build/newsrs-prototype_0.0.0~prototype20261103.34_amd64.deb", "sha256": "332bc359df624aa94b1f280726d87d46d3a26364664674482eef8e05de5697bf"},
+    "flatpak": {"path": "data/build/newsrs-prototype_20261103.32_x86_64.flatpak", "sha256": "1d0024a433b3c64625c542ca714d65432b0cb3aa517922198a95f46915b6e010"}
+  },
+  "limitations": ["Reported starts can be missed and do not establish audible sound, listening, completion or streaming", "The history is not a security audit", "Windows and actual platform streams not tested", "Packages are prototypes; application licensing and redistribution review remain undecided"]
+}

@@ -6,12 +6,12 @@ import secrets
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
-from newsrs.models import LyricDocument, LyricRevision, PlaylistEntry
+from newsrs.models import LyricDocument, LyricRevision, PlaylistEntry, PlaylistPlaybackEvent
 from newsrs.playlist import _file_present, _valid_source
 from newsrs.tracks import _canonical, _latest_decision, _track
 
@@ -28,13 +28,20 @@ class LeaseRequest(BaseModel):
 
 class PlaybackReport(LeaseRequest):
     entry_id: str | None = None
+    play_id: str | None = None
 
-    @field_validator('entry_id')
+    @field_validator('entry_id', 'play_id')
     @classmethod
     def valid_entry(cls, value):
         if value is not None and not _canonical(value):
             raise ValueError('Neplatná položka playlistu.')
         return value
+
+    @model_validator(mode='after')
+    def play_requires_entry(self):
+        if self.play_id and not self.entry_id:
+            raise ValueError('Záznam přehrávání vyžaduje položku playlistu.')
+        return self
 
 
 def _lease(session):
@@ -86,6 +93,12 @@ def heartbeat(data: PlaybackReport, response: Response, session: Session = Depen
         session.commit()
         raise HTTPException(409, 'Skladba již není v playlistu nebo vyžaduje kontrolu.',
                             headers={'Cache-Control': 'no-store', 'X-NewsRS-Playback-Error': 'not_playable'})
+    if data.play_id:
+        existing = session.get(PlaylistPlaybackEvent, data.play_id)
+        if existing and (existing.entry_id != entry.id or existing.artifact_id != entry.artifact_id):
+            raise HTTPException(409, 'Záznam přehrávání neodpovídá skladbě.', headers={'Cache-Control': 'no-store'})
+        if existing is None:
+            session.add(PlaylistPlaybackEvent(id=data.play_id, entry_id=entry.id, artifact_id=entry.artifact_id))
     session.execute(text('UPDATE playlist_playback_lease SET expires_unix=:expires, reported_entry_id=:entry, reported_at=:reported_at WHERE id=1'),
                     {'expires': now + TTL_SECONDS, 'entry': entry.id if entry else None, 'reported_at': now if entry else None})
     session.commit()

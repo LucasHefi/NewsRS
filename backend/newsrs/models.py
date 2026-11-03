@@ -393,6 +393,17 @@ class PlaylistRules(Base):
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class PlaylistPlaybackEvent(Base):
+    """A browser report, not proof of audible playback or streaming."""
+    __tablename__ = 'playlist_playback_events'
+    __table_args__ = (CheckConstraint('length(id) = 36'), CheckConstraint('length(entry_id) = 36'),
+                      Index('ix_playlist_playback_events_created', 'created_at', 'id'))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    entry_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    artifact_id: Mapped[str] = mapped_column(ForeignKey('music_artifacts.id', ondelete='RESTRICT'), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
 class PlaylistPlaybackLease(Base):
     __tablename__ = 'playlist_playback_lease'
     __table_args__ = (CheckConstraint('id = 1'), CheckConstraint('length(token_hash) = 64'),

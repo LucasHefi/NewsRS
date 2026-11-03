@@ -117,6 +117,7 @@ def test_0026_upgrade_preserves_existing_assignment_and_replay(tmp_path, monkeyp
     assert client.post(path + '/conflicts/' + conflict['id'] + '/assign',
                        json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE playlist_playback_events')
         db.execute('DROP TABLE playlist_rules')
         db.execute("UPDATE alembic_version SET version_num='0026_feed_assignments'")
     archive = tmp_path / 'old26.zip'

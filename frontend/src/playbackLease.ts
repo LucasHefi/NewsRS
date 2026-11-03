@@ -7,6 +7,7 @@ const validDuration = (value: unknown): value is number => Number.isInteger(valu
 export class PlaybackLease {
   private token: string | null = null
   private entryId: string | null = null
+  private playId: string | null = null
   private timer: Timer | null = null
   private controller: AbortController | null = null
   private closed = false
@@ -50,14 +51,15 @@ export class PlaybackLease {
     const token = this.token
     if (!token || this.closed) return
     const reported = this.entryId
+    const playId = this.playId
     const controller = new AbortController(); this.controller = controller
     try {
       const response = await this.deps.request('/api/v1/playback/lease/heartbeat', {
         method: 'POST', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, entry_id: reported }),
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, entry_id: reported, play_id: playId }),
       })
       if (response.status === 409 && response.headers.get('X-NewsRS-Playback-Error') === 'not_playable') {
-        if (!this.closed && this.token === token && reported !== this.entryId) {
+        if (!this.closed && this.token === token && (reported !== this.entryId || playId !== this.playId)) {
           this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, 0)
           return
         }
@@ -67,7 +69,7 @@ export class PlaybackLease {
       const body: unknown = await response.json()
       if (!body || typeof body !== 'object' || !('valid_for_seconds' in body) || !validDuration(body.valid_for_seconds)) throw new Error('invalid')
       if (!this.closed && this.token === token) {
-        if (reported !== this.entryId) this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, 0)
+        if (reported !== this.entryId || playId !== this.playId) this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, 0)
         else this.queue(body.valid_for_seconds)
       }
     } catch (error) {
@@ -78,7 +80,9 @@ export class PlaybackLease {
   }
   reportPlaying(entryId: string | null) {
     if (this.closed || !this.token || this.entryId === entryId) return
+    const playId = entryId === null ? null : crypto.randomUUID()
     this.entryId = entryId
+    this.playId = playId
     if (this.controller) return
     if (this.timer !== null) this.deps.cancel(this.timer)
     this.timer = null
@@ -89,7 +93,7 @@ export class PlaybackLease {
     if (this.timer !== null) this.deps.cancel(this.timer)
     this.timer = null
     this.controller?.abort(); this.controller = null
-    const token = this.token; this.token = null; this.entryId = null
+    const token = this.token; this.token = null; this.entryId = null; this.playId = null
     if (token) this.releaseToken(token)
   }
 }

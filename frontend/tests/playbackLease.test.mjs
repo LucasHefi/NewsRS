@@ -100,3 +100,21 @@ test('a pause during an in-flight playback report sends the latest state next', 
   assert.equal(JSON.parse(h.calls[2][1].body).entry_id, null)
   h.lease.close()
 })
+
+test('restarting the same entry during a pending report creates a distinct playback report', async () => {
+  let finish
+  const h = harness([ok({ token, valid_for_seconds: 20 }), () => new Promise(resolve => { finish = resolve }),
+    ok({ valid_for_seconds: 20 }), ok({ valid_for_seconds: 20 }), ok({ released: true })])
+  const entry = '01234567-89ab-cdef-0123-456789abcdef'
+  await h.lease.acquire(); h.lease.reportPlaying(entry)
+  const first = JSON.parse(h.calls[1][1].body)
+  assert.match(first.play_id, /^[0-9a-f-]{36}$/)
+  h.lease.reportPlaying(null); h.lease.reportPlaying(entry)
+  finish(ok({ valid_for_seconds: 20 })); await tick()
+  assert.equal(h.timers[0].ms, 0); h.run(); await tick()
+  const second = JSON.parse(h.calls[2][1].body)
+  assert.equal(second.entry_id, entry); assert.notEqual(second.play_id, first.play_id)
+  h.run(); await tick()
+  assert.equal(JSON.parse(h.calls[3][1].body).play_id, second.play_id)
+  h.lease.close()
+})
