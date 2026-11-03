@@ -135,6 +135,7 @@ def arguments():
     parser.add_argument('--live-audio', action='store_true', help='Record the packaged continuous audio stream instead of the HLS snapshot.')
     parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
+    parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -147,6 +148,8 @@ def arguments():
         parser.error('Repeat experiment requires live audio.')
     if args.skip and (not args.live_audio or args.repeat):
         parser.error('Skip experiment requires live audio and excludes repeat.')
+    if args.visual and (not args.live_audio or args.control_audio or args.skip):
+        parser.error('Visual experiment requires live audio and excludes skip.')
     args.bundle=args.bundle.resolve(strict=True)
     if not re.fullmatch('[a-f0-9]{64}',args.expected_sha256) or hashlib.sha256(args.bundle.read_bytes()).hexdigest()!=args.expected_sha256:
         parser.error('Bundle hash does not match.')
@@ -191,6 +194,22 @@ def inner(args):
         if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):raise RuntimeError('Unsafe test installation.')
         runner=hls.RUNNER.replace('out.writeframes(pcm)','out.writeframes(pcm*6)').replace("'frames':48000,", "'frames':288000,")
         if runner==hls.RUNNER or "'frames':288000," not in runner:raise RuntimeError('Test fixture mismatch.')
+        if args.visual:
+            anchor="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
+            setup="""   import struct,zlib
+   def chunk(kind,data):
+    return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+   png=b'\\x89PNG\\r\\n\\x1a\\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b'\\x00\\xf0\\x20\\x20'))+chunk(b'IEND',b'')
+   visual_asset=check(client.post('/api/v1/visual/assets',content=png,headers={'Content-Type':'application/octet-stream','X-NewsRS-Title':'Synthetic'}),201)
+   visual_scene=check(client.post('/api/v1/visual/scenes',json={'name':'Synthetic','items':[{'asset_id':visual_asset['id'],'fit':'cover','duration_seconds':60}]}),201)
+   visual_started=check(client.post('/api/v1/obs/visual-bridge/start',json={'scene_id':visual_scene['id'],'allow_local_clients':True,'allow_current':True}))
+   if visual_started['status']!='running':raise RuntimeError('Packaged visual bridge did not start')
+"""
+            if anchor not in runner or "'phase':'ready','port':port," not in runner:raise RuntimeError('Visual fixture mismatch.')
+            runner=runner.replace(anchor,setup+anchor,1).replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'visual_port':visual_started['port'],'visual_scene':visual_scene['id'],",1)
+            stop_anchor="   if check(client.post('/api/v1/obs/hls-bridge/stop'))['status']!='stopped':raise RuntimeError('Bridge did not stop')"
+            if stop_anchor not in runner:raise RuntimeError('Visual stop fixture mismatch.')
+            runner=runner.replace(stop_anchor,"   if check(client.post('/api/v1/obs/visual-bridge/stop'))['status']!='stopped':raise RuntimeError('Visual bridge did not stop')\n"+stop_anchor,1)
         if args.repeat:
             old="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
             new="   check(client.put('/api/v1/playlist/rules',json={'repeat':True,'skip_invalid':False,'expected_revision':0}))\n"+old
@@ -238,6 +257,24 @@ def inner(args):
                     if skip_ready.get('phase')!='skip_ready' or not re.fullmatch('[0-9a-f-]{36}',str(skip_ready.get('entry_id'))):
                         raise RuntimeError('Skip setup failed.')
                 experiment=OBS_EXPERIMENT
+                if args.visual:
+                    visual_port=ready.get('visual_port'); visual_scene=ready.get('visual_scene')
+                    if type(visual_port) is not int or not 1<=visual_port<=65535 or not re.fullmatch('[0-9a-f-]{36}',str(visual_scene)):
+                        raise RuntimeError('Invalid packaged visual setup.')
+                    experiment=experiment.replace("'SetRecordDirectory','GetRecordDirectory','StartRecord'", "'SetRecordDirectory','GetRecordDirectory','GetSourceScreenshot','StartRecord'",1)
+                    anchor="  source=await call('CreateInput',{'sceneName':scene,'inputName':'Synthetic HLS'"
+                    visual="""  await call('CreateInput',{'sceneName':scene,'inputName':'Synthetic visual','inputKind':'browser_source',
+   'inputSettings':{'url':'http://127.0.0.1:VISUAL_PORT/?newsrs_visual_scene=VISUAL_SCENE&now_playing=1','width':640,'height':360},'sceneItemEnabled':True})
+  await asyncio.sleep(5)
+  import base64
+  screenshot=await call('GetSourceScreenshot',{'sourceName':'Synthetic visual','imageFormat':'png','imageWidth':64,'imageHeight':36})
+  encoded=base64.b64decode(screenshot['imageData'].split(',',1)[1],validate=True)
+  rgba=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-f','image2pipe','-i','pipe:0','-frames:v','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],input=encoded,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10,check=True).stdout
+  visual_red=sum(1 for i in range(0,len(rgba),4) if rgba[i]>200 and rgba[i+1]<70 and rgba[i+2]<70 and rgba[i+3]>200)
+  if len(rgba)!=64*36*4 or visual_red<2000:raise RuntimeError('Packaged visual scene did not render')
+""".replace('VISUAL_PORT',str(visual_port)).replace('VISUAL_SCENE',visual_scene)
+                    if anchor not in experiment or "'matching_stereo_windows':good," not in experiment:raise RuntimeError('Visual OBS fixture mismatch.')
+                    experiment=experiment.replace(anchor,visual+anchor,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'visual_red_pixels':visual_red,",1)
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
@@ -257,6 +294,20 @@ def inner(args):
                     if old not in experiment or old_good not in experiment or "'matching_stereo_windows':good," not in experiment:
                         raise RuntimeError('Skip OBS fixture mismatch.')
                     experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
+                if args.visual:
+                    delay='   await asyncio.sleep(12)' if args.repeat else '   await asyncio.sleep(8)'
+                    after="""
+   import urllib.request
+   with urllib.request.urlopen('http://127.0.0.1:VISUAL_PORT/api/v1/playback/lease/current',timeout=5) as response: visual_report=json.loads(response.read())
+   if not visual_report.get('reported') or not visual_report['reported'].get('title'):raise RuntimeError('Packaged current track missing')
+   screenshot=await call('GetSourceScreenshot',{'sourceName':'Synthetic visual','imageFormat':'png','imageWidth':64,'imageHeight':36})
+   encoded=base64.b64decode(screenshot['imageData'].split(',',1)[1],validate=True)
+   rgba=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-f','image2pipe','-i','pipe:0','-frames:v','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],input=encoded,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10,check=True).stdout
+   title_red=sum(1 for i in range(0,len(rgba),4) if rgba[i]>200 and rgba[i+1]<70 and rgba[i+2]<70 and rgba[i+3]>200)
+   if len(rgba)!=64*36*4 or title_red>=visual_red-10:raise RuntimeError('Packaged current track was not visible in OBS')
+""".replace('VISUAL_PORT',str(visual_port))
+                    if delay not in experiment or "'visual_red_pixels':visual_red," not in experiment:raise RuntimeError('Visual title fixture mismatch.')
+                    experiment=experiment.replace(delay,delay+after,1).replace("'visual_red_pixels':visual_red,", "'visual_red_pixels':visual_red,'visual_title_red_pixels':title_red,'reported_title':visual_report['reported']['title'],",1)
                 child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
                                      stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
                 if child.returncode:
@@ -275,6 +326,7 @@ def inner(args):
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,
+                    'packaged_visual_test':args.visual,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
@@ -300,6 +352,7 @@ def main():
         if args.live_audio:command.append('--live-audio')
         if args.repeat:command.append('--repeat')
         if args.skip:command.append('--skip')
+        if args.visual:command.append('--visual')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
 
 if __name__=='__main__':

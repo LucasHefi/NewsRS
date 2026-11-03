@@ -31,6 +31,7 @@ from newsrs.stream_profiles import router as stream_profiles_router
 from newsrs.obs_status import router as obs_status_router
 from newsrs.obs_scene import router as obs_scene_router
 from newsrs.obs_hls_runtime import router as obs_hls_runtime_router, manager as hls_runtime_manager
+from newsrs.obs_visual_runtime import router as obs_visual_runtime_router, manager as visual_runtime_manager
 from newsrs.obs_video_apply import router as obs_video_apply_router
 from newsrs.obs_vst import router as obs_vst_router
 from newsrs.vst3_api import router as vst3_router
@@ -53,6 +54,7 @@ async def lifespan(_app):
         stop.set()
         music_stop.set()
         await asyncio.to_thread(hls_runtime_manager.close)
+        await asyncio.to_thread(visual_runtime_manager.close)
         await asyncio.to_thread(model_download_manager.close)
         await asyncio.to_thread(thread.join, 20)
         await asyncio.to_thread(music_thread.join, 10)
@@ -85,6 +87,7 @@ app.include_router(obs_stream_control_router)
 app.include_router(obs_scene_control_router)
 app.include_router(obs_scene_router)
 app.include_router(obs_hls_runtime_router)
+app.include_router(obs_visual_runtime_router)
 app.include_router(obs_playlist_sync_router)
 app.include_router(system_metrics_router)
 app.include_router(visual_media_router)

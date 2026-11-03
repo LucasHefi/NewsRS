@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { apiRequest } from './api'
 import { ObsHlsBridge } from './ObsHlsBridge'
+import { ObsVisualBridge } from './ObsVisualBridge'
 import type { ObsSceneTarget } from './ObsSceneControl'
 
 type Result = { outcome: string; scene_name: string; input_name: string; audio_name?: string; playlist_revision?: number; playlist_entries?: number; width?: number; height?: number }
@@ -13,11 +14,13 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio, onCreated
   const [audioKind, setAudioKind] = useState<'vlc' | 'hls' | 'live'>('vlc')
   const [audioPort, setAudioPort] = useState('')
   const [visualPort, setVisualPort] = useState('')
+  const [visualPortBinding, setVisualPortBinding] = useState<{ sceneId: string; showCurrent: boolean } | null>(null)
   const [attempt, setAttempt] = useState(() => crypto.randomUUID())
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Result | null>(null)
   const [error, setError] = useState('')
   const active = useRef(false)
+  const effectiveVisualPort = visualPortBinding && (visualPortBinding.sceneId !== sceneId || visualPortBinding.showCurrent !== showCurrent) ? '' : visualPort
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (active.current || !password) return
@@ -33,7 +36,7 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio, onCreated
       const response = await apiRequest('/api/v1/obs/create-visual-scene', {
         method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ port: Number(port), password: secret, visual_scene_id: sceneId,
-          operation_id: attempt, page_port: visualPort ? Number(visualPort) : Number(location.port), show_current: showCurrent, include_playlist_audio: includeAudio,
+          operation_id: attempt, page_port: effectiveVisualPort ? Number(effectiveVisualPort) : Number(location.port), show_current: showCurrent, include_playlist_audio: includeAudio,
           audio_port: includeAudio && audioPort ? Number(audioPort) : null, audio_kind: includeAudio ? audioKind : 'vlc' }),
       })
       const value: unknown = await response.json()
@@ -42,8 +45,8 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio, onCreated
       setResult(value as Result)
       if (value.outcome === 'created') {
         const soundName=includeAudio && 'audio_name' in value && typeof value.audio_name==='string' ? value.audio_name : null
-        onCreatedScene({sceneName:value.scene_name,audioName:soundName,audioPort:soundName ? Number(audioPort || visualPort || location.port) : null,audioKind:soundName ? audioKind : null,obsPort:Number(port)})
-        if (includeAudio && audioKind === 'vlc' && 'audio_name' in value && typeof value.audio_name === 'string') onCreatedAudio(value.audio_name, Number(audioPort || visualPort || location.port))
+        onCreatedScene({sceneName:value.scene_name,audioName:soundName,audioPort:soundName ? Number(audioPort || effectiveVisualPort || location.port) : null,audioKind:soundName ? audioKind : null,obsPort:Number(port)})
+        if (includeAudio && audioKind === 'vlc' && 'audio_name' in value && typeof value.audio_name === 'string') onCreatedAudio(value.audio_name, Number(audioPort || effectiveVisualPort || location.port))
         else onCreatedAudio(null, null)
       }
     } catch (err) {
@@ -64,7 +67,8 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio, onCreated
     <h3>Vytvořit obrazovou scénu v OBS</h3>
     <p>Experimentální přímé místní připojení. Po stisknutí vznikne nová scéna a nový zdroj prohlížeče v aktuální kolekci OBS. Vytvoření samo nepřepne scénu ani nespustí stream; ovládání scény je níže. Běžné spuštění OBS Flatpaku zatím nebylo ověřeno.</p>
     <p>OBS musí mít zapnutý WebSocket s heslem a dostupný zdroj prohlížeče. Ověřte správný port: jiná místní služba se může za OBS vydávat. Obraz zůstane závislý na běžící místní aplikaci.</p>
-    <label htmlFor="obs-visual-port">Port místního obrazového mostu (volitelné)</label><input id="obs-visual-port" type="number" min={1} max={65535} value={visualPort} disabled={busy} onChange={event => setVisualPort(event.target.value)} /><p>Vyplňte jen pro experimentální obrazový most běžící ve stejném síťovém prostoru jako OBS. Jinak zůstane zdrojem port této aplikace.</p>
+    <ObsVisualBridge sceneId={sceneId} showCurrent={showCurrent} onPort={value => { setVisualPort(value === null ? '' : String(value)); setVisualPortBinding(value === null ? null : { sceneId, showCurrent }) }} />
+    <label htmlFor="obs-visual-port">Port místního obrazového mostu (volitelné)</label><input id="obs-visual-port" type="number" min={1} max={65535} value={effectiveVisualPort} disabled={busy} onChange={event => { setVisualPortBinding(null); setVisualPort(event.target.value) }} /><p>Po spuštění místního obrazového mostu se jeho port vyplní. Pro jiný most jej lze zadat ručně; oba musí běžet ve stejném síťovém prostoru jako OBS. Prázdné pole použije port této aplikace.</p>
     <label className="visual-output-option"><input type="checkbox" checked={includeAudio} disabled={busy} onChange={event => setIncludeAudio(event.target.checked)} /> Připravit také vypnutý zvukový zdroj playlistu</label>
     {includeAudio && <><label htmlFor="obs-audio-kind">Druh zvukového zdroje</label><select id="obs-audio-kind" value={audioKind} disabled={busy} onChange={event => setAudioKind(event.target.value as 'vlc' | 'hls' | 'live')}><option value="vlc">VLC</option><option value="hls">FFmpeg s HLS mostem (experimentální)</option><option value="live">Průběžný zvukový tok (experimentální)</option></select>
       {audioKind === 'vlc' ? <p>OBS musí podporovat zdroj VLC. Pořadí je snímek v okamžiku vytvoření; pozdější změny lze ručně aktualizovat níže.</p> : <>{audioKind === 'hls' ? <p>Most kontroluje playlist při dalším načtení. Nově přidané skladby se do již načteného seznamu OBS nezařadí automaticky: po změně ověřte stav v OBS a zdroj znovu zapněte. Přehrávání přitom může začít od začátku. OBS také může skladby načíst předem, takže již načtený zvuk může pokračovat i po změně nebo odvolání schválení. Tento způsob je experimentální.</p> : <p>Tok začne od první skladby, po dohrání čeká tichem a přehraje nově přidané schválené skladby. Řídí se volbami opakování a přeskakování neplatných položek v playlistu. Při zapnutém přeskakování se po zjištění neplatné skladby pokusí pokračovat další; bez něj se zastaví. Již přijatý zvuk může OBS ještě přehrát. Povoluje jednoho posluchače. Při odebrání, změně pořadí nebo jiné chybě skončí a vyžaduje kontrolu a nové spuštění; znovu začne od první skladby. Funkce je experimentální a vyžaduje poslechovou kontrolu.</p>}<ObsHlsBridge live={audioKind === 'live'} onPort={port => setAudioPort(port === null ? '' : String(port))} /></>}

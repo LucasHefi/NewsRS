@@ -52,6 +52,7 @@ Na výše uvedené sestavě připravte vývojové závislosti podle README, sest
 
 ```sh
 npm --prefix frontend run build
+npm --prefix frontend run build:visual
 mkdir -p data/wheelhouse data/build
 .venv/bin/python -m pip --isolated download --require-hashes --only-binary=:all: \
   --index-url https://pypi.org/simple --dest data/wheelhouse -r backend/requirements.txt

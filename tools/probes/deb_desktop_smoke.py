@@ -33,6 +33,11 @@ def main():
     parser.add_argument('--expected-obs-scene-sha256')
     parser.add_argument('--expected-obs-scene-control-sha256')
     parser.add_argument('--expected-mcp-sha256')
+    parser.add_argument('--check-visual-bridge', action='store_true')
+    parser.add_argument('--expected-visual-runtime-sha256')
+    parser.add_argument('--expected-visual-supervisor-sha256')
+    parser.add_argument('--expected-visual-bridge-sha256')
+    parser.add_argument('--expected-visual-js-sha256')
     parser.add_argument('--vst3-host', type=Path)
     parser.add_argument('--vst3-host-sha256')
     parser.add_argument('--vst3-plugin', type=Path)
@@ -71,6 +76,9 @@ def main():
                                ('sandbox_playback_lease.py', args.expected_playback_bridge_sha256),
                                ('hls_supervisor.py', args.expected_supervisor_sha256),
                                ('playback_lease.py', args.expected_playback_lease_sha256),
+                               ('obs_visual_runtime.py', args.expected_visual_runtime_sha256),
+                               ('visual_supervisor.py', args.expected_visual_supervisor_sha256),
+                               ('sandbox_visual_bridge.py', args.expected_visual_bridge_sha256),
                                ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
                                ('obs_scene.py', args.expected_obs_scene_sha256),
                                ('obs_scene_control.py', args.expected_obs_scene_control_sha256),
@@ -79,6 +87,10 @@ def main():
                 source = extracted / 'usr/lib/newsrs-prototype/python/newsrs' / name
                 if not re.fullmatch('[a-f0-9]{64}', expected) or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
                     raise RuntimeError('Packaged agent source does not match.')
+        if args.expected_visual_js_sha256:
+            visual = extracted / 'usr/share/newsrs-prototype/visual/visual.js'
+            if not re.fullmatch('[a-f0-9]{64}', args.expected_visual_js_sha256) or hashlib.sha256(visual.read_bytes()).hexdigest() != args.expected_visual_js_sha256:
+                raise RuntimeError('Packaged visual output does not match.')
         if args.expected_tracks_sha256:
             source = extracted / 'usr/lib/newsrs-prototype/python/newsrs/tracks.py'
             if (not re.fullmatch('[a-f0-9]{64}', args.expected_tracks_sha256) or
@@ -141,6 +153,9 @@ esac
                 script_status, script = request(match.group(1).decode('ascii'))
                 assert script_status == 200 and hashlib.sha256(script).hexdigest() == args.expected_ui_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.check_visual_bridge:
+                from visual_bridge_smoke import start_visual_probe
+                visual_port = start_visual_probe(http, url)
             if all(vst):
                 payload = json.dumps({'host_path':str(host),'plugin_path':str(plugin),'confirmed':True}).encode()
                 scan = Request(url + '/api/v1/vst3/scan', data=payload, method='POST',
@@ -163,6 +178,10 @@ esac
             with socket.socket() as probe:
                 probe.settimeout(1)
                 assert probe.connect_ex(('127.0.0.1', port)) != 0, 'Service still listening'
+            if args.check_visual_bridge:
+                with socket.socket() as probe:
+                    probe.settimeout(1)
+                    assert probe.connect_ex(('127.0.0.1', visual_port)) != 0, 'Visual bridge still listening'
         finally:
             if process.poll() is None:
                 (root / 'stop').touch()
@@ -184,6 +203,8 @@ esac
             assert database.execute('SELECT version_num FROM alembic_version').fetchall() == [('old',)]
 
         print(json.dumps({'package_sha256': digest, 'desktop_file_valid': True,
+                          'visual_bridge_and_shutdown_checked': args.check_visual_bridge,
+                          'visual_sources_hash_checked': all((args.expected_visual_runtime_sha256, args.expected_visual_supervisor_sha256, args.expected_visual_bridge_sha256, args.expected_visual_js_sha256)),
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),
                           'agent_source_hash_checked': bool(args.expected_agent_sha256),

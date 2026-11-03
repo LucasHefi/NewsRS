@@ -548,7 +548,7 @@ if not decoder_self_test or decoder_self_test['red_pixels']!=2304:raise RuntimeE
 config=json.loads(sys.stdin.readline())
 root=Path('/work/home/newsrs-synthetic');root.mkdir(mode=0o700)
 monkeypatch=MonkeyPatch()
-agent=None;bridge=None;audio_bridge=None;receiver=None;playlist_server=None;product_server=None;playlist_requests=[];playlist_denials=[];tone_job_ids=[];audio_activation=None;product_revoked_status=None;product_segment_url=None;pending_append_track=None;product_append_result=None;live_source_control=None;managed_started=False;managed_stopped=None
+agent=None;bridge=None;audio_bridge=None;receiver=None;playlist_server=None;product_server=None;playlist_requests=[];playlist_denials=[];tone_job_ids=[];audio_activation=None;product_revoked_status=None;product_segment_url=None;pending_append_track=None;product_append_result=None;live_source_control=None;managed_started=False;managed_stopped=None;managed_visual_started=False;managed_visual_stopped=None
 visual_token=secrets.token_urlsafe(32);audio_token=secrets.token_urlsafe(32);playlist_token=secrets.token_urlsafe(32);playback_token=secrets.token_urlsafe(32)
 def ready_line(process):
  ready,_,_=select.select([process.stdout],[],[],10)
@@ -644,12 +644,19 @@ try:
  agent_code="import sys,runpy;sys.path[:0]=['/work/backend','/work/packages'];sys.argv=['newsrs.agent_audio_api','--unix'];runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"
  agent=subprocess.Popen(['/usr/bin/python3','-I','-S','-c',agent_code],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=agent_env,close_fds=True)
  socket_path=ready_line(agent)
- bridge_command=['/usr/bin/python3','-I','-S','/work/backend/newsrs/sandbox_visual_bridge.py','--socket',socket_path,
-                          '--dist','/work/visual','--scene-id',scene,'--allow-local-clients']
- if os.environ.get('RUN_NEWSRS_AUDIO_LIVE_TITLE')=='1':bridge_command.append('--allow-current')
- bridge=subprocess.Popen(bridge_command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,close_fds=True)
- bridge.stdin.write(visual_token+'\n');bridge.stdin.flush();bridge.stdin.close()
- bridge_info=json.loads(ready_line(bridge));page_port=int(bridge_info['url'].split(':')[2].split('/')[0])
+ if os.environ.get('RUN_NEWSRS_VISUAL_MANAGED')=='1':
+  monkeypatch.setenv('PYTHONPATH','/work/backend:/work/packages')
+  monkeypatch.setattr('newsrs.obs_visual_runtime.visual_assets_dir',lambda: Path('/work/visual'))
+  result=client.post('/api/v1/obs/visual-bridge/start',json={'scene_id':scene,'allow_local_clients':True,'allow_current':True})
+  if result.status_code!=200 or result.json().get('status')!='running':raise RuntimeError('managed visual bridge failed to start')
+  managed_visual_started=True;page_port=result.json()['port']
+ else:
+  bridge_command=['/usr/bin/python3','-I','-S','/work/backend/newsrs/sandbox_visual_bridge.py','--socket',socket_path,
+                           '--dist','/work/visual','--scene-id',scene,'--allow-local-clients']
+  if os.environ.get('RUN_NEWSRS_AUDIO_LIVE_TITLE')=='1':bridge_command.append('--allow-current')
+  bridge=subprocess.Popen(bridge_command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,close_fds=True)
+  bridge.stdin.write(visual_token+'\n');bridge.stdin.flush();bridge.stdin.close()
+  bridge_info=json.loads(ready_line(bridge));page_port=int(bridge_info['url'].split(':')[2].split('/')[0])
  if os.environ.get('RUN_NEWSRS_AUDIO')=='1':
   if os.environ.get('RUN_NEWSRS_AUDIO_MANAGED')=='1':
    monkeypatch.setenv('PYTHONPATH','/work/backend:/work/packages')
@@ -869,9 +876,16 @@ try:
    with socket.create_connection(('127.0.0.1',int(base.rsplit(':',1)[1])),timeout=2):managed_stopped=False
   except OSError:pass
   managed_started=False
- print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'product_video':product_video,'product_stream':product_stream,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
+ if managed_visual_started:
+  stopped=client.post('/api/v1/obs/visual-bridge/stop')
+  managed_visual_stopped=stopped.status_code==200 and stopped.json().get('status')=='stopped'
+  try:
+   with socket.create_connection(('127.0.0.1',page_port),timeout=2):managed_visual_stopped=False
+  except OSError:pass
+  managed_visual_started=False
+ print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False) and (managed_visual_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'product_video':product_video,'product_stream':product_stream,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
                    'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],
-                   'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_append_result':product_append_result,'live_source_control':live_source_control,'product_trace':product_trace,'managed_stopped':managed_stopped,
+                   'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_append_result':product_append_result,'live_source_control':live_source_control,'product_trace':product_trace,'managed_stopped':managed_stopped,'managed_visual_stopped':managed_visual_stopped,
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
 except Exception as error:
  message=str(error).replace(config['password'],'[redacted]').replace(visual_token,'[redacted]').replace(audio_token,'[redacted]').replace(playlist_token,'[redacted]').replace(playback_token,'[redacted]')
@@ -882,6 +896,7 @@ except Exception as error:
  print(json.dumps(failure,sort_keys=True))
 finally:
  if managed_started:client.post('/api/v1/obs/hls-bridge/stop')
+ if managed_visual_started:client.post('/api/v1/obs/visual-bridge/stop')
  if playlist_server:playlist_server.shutdown();playlist_server.server_close()
  if product_server:product_server.shutdown();product_server.server_close()
  for process in (receiver,audio_bridge,bridge,agent):
@@ -1130,7 +1145,7 @@ def main():
             info = (pipeline_snapshot/name).lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 32*1024*1024:
                 raise ValueError('Unsafe snapshot file.')
-    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-managed-visual-live-title'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
         print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-audio-hls-append|--obs-audio-live|--obs-audio-live-revoke|--obs-audio-live-repeat|--obs-audio-live-skip|--obs-audio-live-title|--obs-audio-live-title-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
@@ -1138,7 +1153,8 @@ def main():
     direct_test = sys.argv[1:] == ['--obs-direct-bridge']
     version = sys.argv[1:] == ['--obs-version']
     av_stream = sys.argv[1:] == ['--obs-av-stream'] or pipeline
-    title_managed = sys.argv[1:] == ['--obs-audio-live-title-managed']
+    visual_managed = sys.argv[1:] == ['--obs-managed-visual-live-title']
+    title_managed = sys.argv[1:] == ['--obs-audio-live-title-managed'] or visual_managed
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed'] or av_stream or title_managed
     vst_negative = sys.argv[1:] == ['--vst-negative-control']
     vst_managed = sys.argv[1:] == ['--obs-vst-managed']
@@ -1238,6 +1254,7 @@ def main():
                 if live_skip: cmd += ['--setenv','RUN_NEWSRS_AUDIO_LIVE_SKIP','1']
                 if product_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PRODUCT','1']
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
+                if visual_managed: cmd += ['--setenv','RUN_NEWSRS_VISUAL_MANAGED','1']
                 if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
                 if vst_managed: cmd += ['--setenv','RUN_NEWSRS_VST_MANAGED','1']
                 if video_apply and not agent_video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']

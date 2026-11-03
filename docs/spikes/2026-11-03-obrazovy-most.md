@@ -4,6 +4,14 @@ NEWSRS-005 a 025: výstup jedné uložené scény lze předat přes samostatné 
 
 ## Nastavení a rozsah
 
+### Spuštění z aplikace
+
+U uložené scény v části **Stream** lze zvolit, zda se má zobrazovat hlášená skladba, a v části pro vytvoření scény v OBS stisknout **Spustit obrazový most**. Aplikace vytvoří soukromé oprávnění a pomocný proces, jehož port se vyplní do formuláře pro OBS. Most je omezen na jednu scénu a místním procesům bez dalšího přihlášení zpřístupňuje její média; při zapnuté skladbě také její aktuálně hlášený název a zdroj. Změna scény nebo nastavení skladby vyžaduje most nejprve ukončit a znovu spustit. Po ukončení aplikace se most zastaví; při jeho ukončení přestane být výstup dostupný. Most nespouští OBS ani vysílání. Pokud si provozovatel přeje použít jiný most, může port vyplnit ručně; prázdné pole použije port aplikace.
+
+Na Linuxu má každá datová složka nejvýše jeden takto spravovaný obrazový most. Podporované jsou vývojový strom se sestaveným `frontend/visual-dist` a připravené prototypy DEB a Flatpak, které tento výstup obsahují. Při startu se ověřené soubory prezentace zkopírují do soukromé dočasné složky. To umožňuje i soubory balíku Flatpak nasazené přes pevné odkazy; samotný most nadále čte soubory s jediným odkazem. Změna zdrojového balíku po spuštění běžící statickou stránku nemění.
+
+### Ruční spuštění
+
 1. V důvěryhodném pracovním stromu sestavte stránku `npm --prefix frontend run build:visual`. Vzniklé soubory `frontend/visual-dist/visual-output.html`, `visual.js` a `visual.css` se neukládají do Gitu. Most při startu vyžaduje vlastníka aktuální UID nebo root, běžné soubory bez dalších pevných odkazů a bez možnosti zápisu skupinou a ostatními. Sestavení samo důvěryhodnost zdrojů a závislostí nedokazuje.
 2. V aplikaci založte scénu a zjistěte její UUID přes běžné místní API `GET /api/v1/visual/scenes` (zvolte konkrétní položku podle názvu). Toto vývojové API není chráněno níže uvedenými tokeny.
 3. Pro proces [odděleného místního API](2026-11-02-agent-audio-api.md) nastavte `NEWSRS_AGENT_VISUAL_SCENE_ID` na toto UUID a bezpečně vygenerovaný samostatný `NEWSRS_AGENT_VISUAL_TOKEN`. Token musí být jiný než každé další zapnuté oprávnění; vygenerovat jej lze `PYTHONPATH=backend .venv/bin/python -m newsrs.agent_audio_api --generate-token`. Nezapisujte hodnotu do příkazové historie, adresy ani repozitáře. API spusťte s `--unix` a poznamenejte si vypsanou cestu k socketu. Nenastavený, chybný nebo duplicitní token přístup nepovolí.
@@ -19,7 +27,7 @@ API při každém otevření kontroluje vlastnosti souboru, tedy i u samostatný
 
 **HTTP most nemá vlastní přihlášení.** `--allow-local-clients` výslovně potvrzuje, že stránku, vybranou scénu a její média mohou číst procesy schopné dosáhnout daného loopbacku a znající jejich adresy. Pokud je povolena skladba, platí to i pro její aktuální metadata. Kontrola hlaviček, socketu ani původu nenahrazuje autentizaci nebo izolaci vůči jinému procesu stejného uživatele. Vyhodnocení oprávnění je k okamžiku otevření média; probíhající přenos může po změně scény doběhnout. Most nevytváří šifrovaný vzdálený přístup ani audit a nezabezpečuje běžné API.
 
-Samostatný `flatpak run` zpravidla vytváří vlastní síťový prostor; dva nezávislé běhy proto automaticky nepropojí most s OBS. Most se nespouští automaticky a bezpečný společný běh se skutečným OBS ani jeho prohlížečový zdroj zatím nejsou dokončeny. Dosavadní omezení spouštění testovacího OBS dle [evidence integrací](2026-11-02-integrace.md) dál platí. Žádné živé vysílání ani synchronizace zvuku a obrazu nebyly ověřeny.
+Samostatný `flatpak run` může vytvářet vlastní síťový prostor; dva nezávislé běhy proto automaticky nemusí propojit most s OBS. Most se nespouští automaticky a musí být z OBS síťově dostupný. Spravovaný obrazový a průběžný zvukový most byly společně ověřeny v izolovaném skutečném OBS se syntetickými daty a odděleným profilem ([evidence](evidence/2026-11-03-managed-visual-obs.json)); postup neověřuje běžný profil, běžnou kombinaci dvou nezávislých Flatpaků, živé vysílání ani synchronizaci zvuku a obrazu. Dosavadní omezení starších spouštěčů dle [evidence integrací](2026-11-02-integrace.md) dál platí.
 
 ## Ověření
 
@@ -28,4 +36,6 @@ Samostatný `flatpak run` zpravidla vytváří vlastní síťový prostor; dva n
 - Ve stejném izolovaném runtime vytvořil FFmpeg malé umělé H.264 MP4 a následně jej dekódoval z mostu i přímo ze souboru; výsledné snímky se shodovaly. Nejde o ověření video kodeků v prohlížeči OBS.
 - Automatické testy používají oddělenou databázi a ověřují rozsah tokenů, změnu scény, část souboru, HEAD, vypnutá a zapnutá metadata, cookies a odmítnutí chybných odpovědí. Flatpak část se spouští výslovně: `NEWSRS_TEST_FLATPAK=1 PYTHONPATH=backend .venv/bin/pytest -q backend/tests/test_sandbox_visual_bridge.py -k flatpak`.
 
-Úkoly NEWSRS-005, 025, 035 a 038 zůstávají otevřené. Windows a vlastní instalační balíky nebyly tímto pokusem ověřeny.
+Pozdější ověření spravovaného mostu: uživatelský postup spuštění, změny volby titulku a vypnutí prošel ve skutečném prohlížeči s oddělenou databází ([evidence](evidence/2026-11-03-managed-visual-browser.json)). Místní zkušební DEB `.45` a Flatpak `.43` jej spustily se syntetickou scénou a při ukončení aplikace zavřely port; ověřena byla shoda sestaveného rozhraní a součástí mostu ([DEB](evidence/2026-11-03-managed-visual-deb.json), [Flatpak](evidence/2026-11-03-managed-visual-flatpak.json)). Zabalený Flatpak také poskytl syntetický obraz a stereo zvuk samostatnému OBS v soukromé síti; obraz v OBS byl ověřen podle barevných bodů a zvuk podle frekvencí v záznamu ([evidence](evidence/2026-11-03-managed-visual-flatpak-obs.json)). Při dalším běhu s opakováním rozhraní mostu hlásilo název skladby a obraz zdroje se změnil v oblasti titulku ([evidence](evidence/2026-11-03-managed-visual-flatpak-obs-title.json)); test nerozpoznával písmena a neověřoval synchronizaci titulku se zvukem. Nešlo o běžný uživatelský profil OBS ani vysílání. Backendová sada skončila 778 úspěšnými a 8 přeskočenými testy. Přístupnost a výkon větších médií, dlouhodobý provoz, Windows a cílové služby zůstávají otevřené.
+
+Úkoly NEWSRS-005, 025, 035 a 038 zůstávají otevřené.

@@ -22,6 +22,10 @@ from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 import warnings
 
+# The bridge is also run directly with Python's isolated mode.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from parent_death import stop_when_parent_exits
+
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 RANGE = re.compile(r'bytes=(\d{0,12})-(\d{0,12})\Z', re.ASCII)
 CONTENT_RANGE = re.compile(r'bytes (\d+)-(\d+)/(\d+)\Z', re.ASCII)
@@ -63,12 +67,12 @@ class UnixConnection(http.client.HTTPConnection):
             sock.close(); raise
 
 
-def static_file(folder: Path, name: str) -> bytes:
+def static_file(folder: Path, name: str, *, allow_hardlinks: bool = False) -> bytes:
     fd = os.open(folder / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         before = os.fstat(fd)
         if (not stat.S_ISREG(before.st_mode) or before.st_uid not in (0, os.getuid()) or before.st_mode & 0o022
-                or before.st_nlink != 1 or not 0 < before.st_size <= 2 * 1024**2):
+                or (not allow_hardlinks and before.st_nlink != 1) or not 0 < before.st_size <= 2 * 1024**2):
             raise OSError('unsafe static file')
         data = bytearray()
         while chunk := os.read(fd, min(65536, 2 * 1024**2 + 1 - len(data))):
@@ -303,10 +307,13 @@ def main():
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--allow-current', action='store_true')
     parser.add_argument('--allow-local-clients', required=True, action='store_true')
+    parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not sys.platform.startswith('linux') or not 0 <= args.port <= 65535 or not canonical(args.scene_id):
         parser.error('Vyžaduje Linux, platnou scénu a port.')
     try:
+        if args.parent_pid is not None:
+            stop_when_parent_exits(args.parent_pid)
         if sys.stdin.isatty():
             with warnings.catch_warnings():
                 warnings.simplefilter('error', getpass.GetPassWarning)
@@ -319,7 +326,7 @@ def main():
         checked_socket(args.socket)
         files = {name: static_file(args.dist, name) for name in ('visual-output.html', 'visual.js', 'visual.css')}
         server = BridgeServer(args.port, args.socket, token, args.scene_id, files, args.allow_current)
-    except (OSError, ValueError, UnicodeError, EOFError, getpass.GetPassWarning):
+    except (OSError, RuntimeError, ValueError, UnicodeError, EOFError, getpass.GetPassWarning):
         print('Obrazový most nelze bezpečně spustit.', file=sys.stderr); return 2
     print(json.dumps({'url': f'http://127.0.0.1:{server.server_port}/?newsrs_visual_scene={args.scene_id}', 'scope': 'visual-scene'}), flush=True)
     try: server.serve_forever(poll_interval=.2)

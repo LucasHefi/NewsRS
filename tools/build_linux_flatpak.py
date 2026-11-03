@@ -59,10 +59,14 @@ def build(wheelhouse: Path, output: Path) -> None:
         raise ValueError('Výstup už existuje nebo jeho složka není dostupná.')
     source = PROJECT / 'backend/newsrs'
     web = PROJECT / 'frontend/dist'
+    visual = PROJECT / 'frontend/visual-dist'
     if not (web / 'index.html').is_file():
         raise ValueError('Chybí sestavený frontend/dist.')
+    if not all((visual / name).is_file() for name in ('visual-output.html', 'visual.js', 'visual.css')):
+        raise ValueError('Chybí sestavený frontend/visual-dist.')
     safe_tree(source)
     safe_tree(web)
+    safe_tree(visual)
     lock_path = PROJECT / 'frontend/package-lock.json'
     lock = json.loads(lock_path.read_text(encoding='utf-8'))['packages']
     licenses = []
@@ -97,6 +101,7 @@ def build(wheelhouse: Path, output: Path) -> None:
         safe_tree(python_dir)
         shutil.copytree(source, python_dir / 'newsrs', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         shutil.copytree(web, app / 'share/newsrs/web')
+        shutil.copytree(visual, app / 'share/newsrs/visual')
         launcher = app / 'bin/newsrs-prototype'
         launcher.parent.mkdir(parents=True)
         launcher.write_text(LAUNCHER, encoding='utf-8')
