@@ -108,6 +108,7 @@ def test_one_watcher_per_private_data_directory_and_graceful_stop(tmp_path, monk
     watcher = subprocess.Popen(command, cwd=backend, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         import fcntl
+        from newsrs.music_watch_status import observe
         lock_path = tmp_path / '.music-watch.lock'
         for _ in range(100):
             if watcher.poll() is not None: pytest.fail('watcher stopped prematurely')
@@ -118,9 +119,15 @@ def test_one_watcher_per_private_data_directory_and_graceful_stop(tmp_path, monk
                     else: fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
             time.sleep(.05)
         else: pytest.fail('watcher lock not acquired')
+        for _ in range(100):
+            if observe(tmp_path)['state'] == 'recent': break
+            time.sleep(.05)
+        else: pytest.fail('watcher did not publish a recent status')
+        assert observe(tmp_path)['phase'] == 'waiting'
         duplicate = subprocess.run(command, cwd=backend, env=env, capture_output=True, timeout=10)
         assert duplicate.returncode == 2
         watcher.terminate(); assert watcher.wait(timeout=10) == 0
+        assert observe(tmp_path)['state'] == 'offline'
     finally:
         if watcher.poll() is None: watcher.kill(); watcher.wait(timeout=10)
         if watcher.stderr: watcher.stderr.close()
@@ -141,4 +148,31 @@ def test_watcher_rejects_unsafe_directory_and_symlink_lock(tmp_path, monkeypatch
         assert victim.read_text() == 'unchanged'
     finally:
         tmp_path.chmod(0o700)
+        engine.dispose()
+
+
+def test_short_status_lock_does_not_prevent_watcher_start(tmp_path, monkeypatch):
+    import fcntl
+    from newsrs.music_watch_status import observe
+    database, engine, *_ = fixture_queue(tmp_path, monkeypatch)
+    backend = Path(__file__).resolve().parents[1]
+    env = os.environ.copy(); env.update(NEWSRS_DATA_DIR=str(database.parent), PYTHONPATH=str(backend))
+    path = tmp_path / '.music-watch.lock'
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    command = [sys.executable, '-m', 'newsrs.music_watch', '--run', '--poll-seconds', '1']
+    watcher = subprocess.Popen(command, cwd=backend, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        time.sleep(.08)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        for _ in range(100):
+            if watcher.poll() is not None: pytest.fail('watcher rejected a short-lived lock')
+            if observe(tmp_path)['state'] == 'recent': break
+            time.sleep(.05)
+        else: pytest.fail('watcher did not start after lock release')
+        watcher.terminate(); assert watcher.wait(timeout=10) == 0
+    finally:
+        os.close(fd)
+        if watcher.poll() is None: watcher.kill(); watcher.wait(timeout=10)
+        if watcher.stderr: watcher.stderr.close()
         engine.dispose()

@@ -7,7 +7,7 @@ from threading import Thread
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.model_catalog import license_acknowledged
 from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicModelPreference
 from newsrs.music_runtime import managed_engine_state, selected_runtime
+from newsrs.music_watch_status import observe as observe_external_worker
 from newsrs.yue_worker import WorkerError, verified_files
 
 router = APIRouter(prefix="/api/v1/music", tags=["music"])
@@ -93,14 +94,17 @@ def worker_mode() -> Literal['local', 'external']:
 
 
 @router.get("/runtime")
-def runtime_status(session: Session = Depends(session_for_request)):
+def runtime_status(response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'no-store'
+    mode = worker_mode()
     preference = session.get(MusicModelPreference, 'main')
     runtime = selected_runtime()
     engine_state, _ = managed_engine_state()
     location = ("newsrs" if engine_state == "present" else "local_studio") if runtime is not None else None
     return {"detected": runtime is not None, "engine_location": location,
             "model": "yue2-3b-q8_0", "engine": "yue2",
-            "source": preference.source if preference else None, "worker_mode": worker_mode(),
+            "source": preference.source if preference else None, "worker_mode": mode,
+            "external_worker": observe_external_worker(default_database_path().parent) if mode == 'external' else None,
             "license_acknowledged": license_acknowledged(session),
             "message": "Před spuštěním se ověří přesné soubory; původ a licence vah zůstávají k posouzení."}
 

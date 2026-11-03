@@ -3,13 +3,16 @@ import argparse
 from contextlib import closing
 from datetime import datetime, timezone
 import fcntl
+import json
 import os
 from pathlib import Path
+import secrets
 import signal
 import sqlite3
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -25,6 +28,45 @@ class StopFlag:
             if remaining <= 0: break
             time.sleep(min(remaining, 0.25))
         return self.requested
+
+
+class Reporter:
+    def __init__(self, root: Path, token: str):
+        self.root, self.token = root, token
+        self.last = float('-inf')
+        self.phase = None
+
+    def __call__(self, phase: str) -> None:
+        now = time.monotonic()
+        if phase == self.phase and now - self.last < 2:
+            return
+        temporary = None
+        try:
+            fd, name = tempfile.mkstemp(prefix='.music-watch-status-', dir=self.root)
+            temporary = Path(name)
+            with os.fdopen(fd, 'w', encoding='ascii') as output:
+                json.dump({'instance': self.token, 'monotonic': now, 'phase': phase}, output, separators=(',', ':'))
+            os.replace(temporary, self.root / '.music-watch.status')
+            self.last, self.phase = now, phase
+        except OSError:
+            # Monitoring must not stop the worker; the API will show unknown.
+            pass
+        finally:
+            if temporary is not None:
+                try: temporary.unlink(missing_ok=True)
+                except OSError: pass
+
+
+def wait_reported(stop: StopFlag, seconds: float, report, phase: str) -> bool:
+    if report is None:
+        return stop.wait(seconds)
+    deadline = time.monotonic() + seconds
+    while not stop.is_set():
+        report(phase)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0: break
+        if stop.wait(min(2, remaining)): break
+    return stop.is_set()
 
 
 def pending(database: Path) -> bool:
@@ -47,7 +89,7 @@ def stop_worker(worker: subprocess.Popen) -> None:
         worker.wait(timeout=8)
 
 
-def watch(root: Path, stop: StopFlag, interval: int) -> None:
+def watch(root: Path, stop: StopFlag, interval: int, report=None) -> None:
     database = root / 'newsrs.sqlite3'
     delay = interval
     was_error = False
@@ -55,17 +97,19 @@ def watch(root: Path, stop: StopFlag, interval: int) -> None:
     env['NEWSRS_DATA_DIR'] = str(root)
     env['PYTHONPATH'] = str(Path(__file__).resolve().parents[1])
     while not stop.is_set():
+        if report: report('waiting')
         try:
             if not pending(database):
                 delay = interval
                 was_error = False
-                stop.wait(interval)
+                wait_reported(stop, interval, report, 'waiting')
                 continue
             worker = subprocess.Popen([sys.executable, '-m', 'newsrs.music_daemon'], stdin=subprocess.DEVNULL,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
             try:
-                while worker.poll() is None and not stop.wait(0.25):
-                    pass
+                while worker.poll() is None:
+                    if report: report('working')
+                    if stop.wait(0.25): break
                 if stop.is_set(): stop_worker(worker)
                 code = worker.wait()
             finally:
@@ -80,7 +124,7 @@ def watch(root: Path, stop: StopFlag, interval: int) -> None:
         if not was_error:
             print('Hudební frontu se nepodařilo zpracovat; další kontrola bude odložena.', file=sys.stderr, flush=True)
             was_error = True
-        stop.wait(delay)
+        wait_reported(stop, delay, report, 'error')
         delay = min(60, max(interval, delay * 2))
 
 
@@ -100,17 +144,26 @@ def main() -> int:
     fd = os.open(root / '.music-watch.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         lock = os.fstat(fd)
-        if not stat.S_ISREG(lock.st_mode) or lock.st_uid != os.getuid() or lock.st_mode & 0o077:
+        if not stat.S_ISREG(lock.st_mode) or lock.st_uid != os.getuid() or lock.st_mode & 0o077 or lock.st_nlink != 1:
             return 2
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print('Sledování této hudební fronty již běží.', file=sys.stderr)
-            return 2
+        for attempt in range(5):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if attempt == 4:
+                    print('Sledování této hudební fronty již běží.', file=sys.stderr)
+                    return 2
+                # A read-side status check may briefly hold the same lock.
+                time.sleep(0.05)
+        token = secrets.token_hex(16)
+        os.ftruncate(fd, 0)
+        if os.write(fd, token.encode('ascii')) != len(token):
+            raise OSError('Incomplete lock identity')
         stop = StopFlag()
         previous = {number: signal.signal(number, lambda _number, _frame: stop.set()) for number in (signal.SIGINT, signal.SIGTERM)}
         try:
-            watch(root, stop, args.poll_seconds)
+            watch(root, stop, args.poll_seconds, Reporter(root, token))
         finally:
             for number, handler in previous.items(): signal.signal(number, handler)
         return 0

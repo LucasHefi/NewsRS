@@ -28,6 +28,7 @@ from newsrs.migrate import upgrade_database
 from newsrs.model_catalog import LICENSE_URL, REPOSITORY, REVISION
 from newsrs.models import ModelLicenseAcknowledgment
 from newsrs.music_runtime import selected_runtime
+from newsrs.music_watch_status import observe
 from newsrs.rss_fetch import FeedResponse
 
 
@@ -37,12 +38,16 @@ from fastapi.testclient import TestClient
 from newsrs.main import app
 
 client = TestClient(app)
+status = client.get('/api/v1/music/runtime').json().get('external_worker')
+if not status or status.get('state') != 'recent':
+    print(json.dumps({'ok': False, 'reason': 'watcher_not_recent'}))
+    sys.exit(1)
 response = client.post('/api/v1/music/jobs', json=json.loads(sys.argv[1]))
 body = response.json()
 if response.status_code != 200 or not body.get('created') or body.get('worker_started') or body.get('status') != 'queued' or body.get('worker_mode') != 'external':
     print(json.dumps({'ok': False, 'http_status': response.status_code}))
     sys.exit(1)
-print(json.dumps({'ok': True, 'job_id': body['job_id'], 'worker_started': body['worker_started']}))
+print(json.dumps({'ok': True, 'job_id': body['job_id'], 'worker_started': body['worker_started'], 'watcher': status['state']}))
 '''
 
 READ = r'''
@@ -57,12 +62,21 @@ tracks = client.get('/api/v1/tracks').json()
 job = next((item for item in jobs if item['id'] == job_id), None)
 track = next((item for item in tracks if item['id'] == job_id), None)
 audio = client.get(f'/api/v1/tracks/{job_id}/audio')
+status = client.get('/api/v1/music/runtime').json().get('external_worker')
 ok = bool(job and job['status'] == 'succeeded' and job['result_id'] == job_id and track
           and track['status'] == 'draft' and track['file_present'] and audio.status_code == 200
-          and audio.content.startswith(b'RIFF'))
+          and audio.content.startswith(b'RIFF') and status and status['state'] == 'recent')
 print(json.dumps({'ok': ok, 'status': job['status'] if job else None,
-                  'bytes': len(audio.content), 'sha256': hashlib.sha256(audio.content).hexdigest()}))
+                  'bytes': len(audio.content), 'sha256': hashlib.sha256(audio.content).hexdigest(), 'watcher': status['state'] if status else None}))
 sys.exit(0 if ok else 1)
+'''
+
+STATUS = r'''
+import json
+from fastapi.testclient import TestClient
+from newsrs.main import app
+response = TestClient(app).get('/api/v1/music/runtime')
+print(json.dumps(response.json().get('external_worker')))
 '''
 
 
@@ -114,7 +128,13 @@ def main() -> int:
                        'NEWSRS_DATA_DIR': str(root), 'PYTHONPATH': str(backend)}
                 watcher = subprocess.Popen([sys.executable, '-m', 'newsrs.music_watch', '--run', '--poll-seconds', '1'],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+                summary = None
                 try:
+                    for _ in range(100):
+                        if watcher.poll() is not None: raise RuntimeError('Sledování fronty nelze spustit.')
+                        if observe(root)['state'] == 'recent': break
+                        time.sleep(0.05)
+                    else: raise RuntimeError('Sledování fronty neoznámilo stav.')
                     created = subprocess.run([*base, ENQUEUE, json.dumps(request, ensure_ascii=False)], stdin=subprocess.DEVNULL,
                                              capture_output=True, text=True, timeout=90, check=True)
                     result = json.loads(created.stdout)
@@ -122,11 +142,16 @@ def main() -> int:
                         raise RuntimeError('Úloha ve Flatpaku nezůstala bezpečně ve frontě.')
                     job_id = result['job_id']
                     deadline = time.monotonic() + 180
+                    saw_working = False
                     while time.monotonic() < deadline:
                         if watcher.poll() is not None:
                             raise RuntimeError('Sledování fronty skončilo před dokončením.')
                         jobs = client.get('/api/v1/music/jobs').json()
                         job = next(item for item in jobs if item['id'] == job_id)
+                        if job['status'] == 'running' and not saw_working:
+                            probe = subprocess.run([*base, STATUS], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, check=True)
+                            observed = json.loads(probe.stdout)
+                            saw_working = observed['state'] == 'recent' and observed['phase'] == 'working'
                         if job['status'] == 'succeeded': break
                         if job['status'] in ('failed', 'cancelled', 'interrupted'):
                             raise RuntimeError('Zkušební úloha nedoběhla: ' + job['status'])
@@ -141,17 +166,23 @@ def main() -> int:
                     read = subprocess.run([*base, READ, job_id], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                           timeout=40, check=True)
                     received = json.loads(read.stdout)
-                    if not received['ok'] or received['sha256'] != digest or received['bytes'] != audio.stat().st_size:
+                    if not saw_working or not received['ok'] or received['sha256'] != digest or received['bytes'] != audio.stat().st_size:
                         raise RuntimeError('Výsledek mezi prostředími nesouhlasí.')
-                    print(json.dumps({'ok': True, 'flatpak_queued': True, 'external_worker_mode': True,
+                    summary = {'ok': True, 'flatpak_queued': True, 'external_worker_mode': True,
                         'host_watcher_running': watcher.poll() is None, 'flatpak_read': received['ok'], 'bytes': received['bytes'],
-                        'sha256': digest, 'elapsed_seconds': round(time.monotonic() - started, 2), **metadata}, ensure_ascii=False))
+                        'flatpak_saw_working': saw_working, 'sha256': digest, **metadata}
                 finally:
                     if watcher.poll() is None:
                         watcher.terminate()
                         try: watcher.wait(timeout=12)
                         except subprocess.TimeoutExpired:
                             watcher.kill(); watcher.wait(timeout=8)
+                offline = subprocess.run([*base, STATUS], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, check=True)
+                if json.loads(offline.stdout)['state'] != 'offline':
+                    raise RuntimeError('Ukončení dohledu není ve Flatpaku viditelné.')
+                summary['flatpak_saw_offline'] = True
+                summary['elapsed_seconds'] = round(time.monotonic() - started, 2)
+                print(json.dumps(summary, ensure_ascii=False))
             finally:
                 engine.dispose()
     return 0

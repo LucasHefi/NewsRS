@@ -4,7 +4,8 @@ import { apiRequest } from './api'
 import { OrphanResults } from './OrphanResults'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
-type Runtime = { detected: boolean; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean; worker_mode: 'local' | 'external' }
+type WorkerStatus = { state: 'recent' | 'stale' | 'offline' | 'unknown'; phase: 'waiting' | 'working' | 'error' | null; age_seconds: number | null }
+type Runtime = { detected: boolean; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean; worker_mode: 'local' | 'external'; external_worker: WorkerStatus | null }
 type Job = { id: string; title: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; steps: number; progress: number | null; failure_code: string | null; result_id: string | null }
 type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type TrackDecision = { sequence: number; decision: Track['status']; created_at: string }
@@ -13,6 +14,15 @@ const keyName = 'newsrs-last-music-request'
 const jobLabels: Record<Job['status'], string> = { queued: 'Čeká ve frontě', running: 'Generuje se', cancel_requested: 'Čeká na zastavení', interrupted: 'Přerušeno', failed: 'Chyba', cancelled: 'Zrušeno', succeeded: 'Dokončeno' }
 const failures: Record<string, string> = { low_memory: 'Není dost volné paměti GPU.', worker_error: 'Hudební proces se nepodařilo dokončit.', invalid_output: 'Výstupní zvuk není platný.', source_changed: 'Text nebo zdroj se mezitím změnil.', cancel_unconfirmed: 'Zastavení nebylo potvrzeno.', restore_interrupted: 'Úloha byla při obnově bezpečně přerušena.' }
 function lastRequest(): string { try { return sessionStorage.getItem(keyName) || '' } catch { return '' } }
+function workerStatus(status: WorkerStatus | null | undefined): string {
+  if (status?.state === 'offline') return 'Externí dohled pro tuto datovou složku není spuštěný.'
+  if (status?.state === 'stale') return 'Externí dohled se delší dobu neozval; jeho aktuální stav není známý.'
+  if (status?.state === 'recent' && typeof status.age_seconds === 'number' && Number.isFinite(status.age_seconds) && status.age_seconds >= 0 && status.age_seconds <= 15) {
+    const phase = status.phase === 'waiting' ? 'čekal na úlohu' : status.phase === 'working' ? 'sledoval pracovní proces' : status.phase === 'error' ? 'hlásil problém při zpracování' : null
+    if (phase) return `Externí dohled ${phase}. Úspěch generování ověřte ve frontě.`
+  }
+  return 'Stav externího dohledu se nepodařilo zjistit.'
+}
 
 export function MusicPanel() {
   const [lyrics, setLyrics] = useState<Lyric[]>([])
@@ -28,6 +38,7 @@ export function MusicPanel() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [monitorError, setMonitorError] = useState('')
   const [lastKey, setLastKey] = useState(lastRequest)
   const [jobsPage, setJobsPage] = useState(0)
   const [tracksPage, setTracksPage] = useState(0)
@@ -39,6 +50,7 @@ export function MusicPanel() {
 
   const load = useCallback(async (signal?: AbortSignal, quiet = false) => {
     const sequence = ++loadSequence.current
+    const requestedAt = performance.now()
     if (!quiet) setLoading(true)
     try {
       const responses = await Promise.all([
@@ -49,10 +61,11 @@ export function MusicPanel() {
       const [texts, engine, pending, library] = await Promise.all(responses.map(response => response.json())) as [Lyric[], Runtime, Job[], Track[]]
       if (!Array.isArray(texts) || !Array.isArray(pending) || !Array.isArray(library)) throw new Error('Odpověď serveru není platná.')
       if (signal?.aborted || sequence !== loadSequence.current) return
-      setLyrics(texts.slice(0, 100)); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library)
+      if (engine.worker_mode === 'external' && performance.now() - requestedAt > 15000) engine.external_worker = { state: 'unknown', phase: null, age_seconds: null }
+      setLyrics(texts.slice(0, 100)); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library); setMonitorError('')
       setSelected(value => texts.slice(0, 100).some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
       if (!quiet) setError('')
-    } catch (err) { if (!signal?.aborted && !quiet && sequence === loadSequence.current) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Data nelze načíst.') }
+    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setMonitorError('Aktuální stav generování se nepodařilo načíst.') } }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
   }, [jobsPage, tracksPage, lyricsPage])
 
@@ -60,7 +73,11 @@ export function MusicPanel() {
     const controller = new AbortController()
     void load(controller.signal)
     const timer = window.setInterval(() => void load(controller.signal, true), 5000)
-    return () => { controller.abort(); window.clearInterval(timer) }
+    const visible = () => {
+      if (document.visibilityState === 'visible') { setRuntime(null); void load(controller.signal, true) }
+    }
+    document.addEventListener('visibilitychange', visible)
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', visible) }
   }, [load])
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -123,9 +140,10 @@ export function MusicPanel() {
     <div className="page-heading"><p className="eyebrow">TVORBA HUDBY</p><h1>Generování a skladby</h1><p>Vytvořte hudební návrh ze schváleného textu a poslechněte si výsledek.</p></div>
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><Music2 size={20} aria-hidden /><h2>Nová hudební úloha</h2></div><button className="subtle-button enabled-button" type="button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
       <form className="feed-form" onSubmit={event => void create(event)}>
-        {loading ? <p>Ověřuji dostupnost místní instalace…</p> : runtime?.detected ? <p>Byl nalezen engine YuE2 {runtime.engine_location === 'newsrs' ? 'v úložišti NewsRS' : 'v Local Recording Studio'} a modelové soubory {runtime.source === 'managed' ? 'v úložišti NewsRS' : 'v Local Recording Studio'}. Přesné soubory se ověří při spuštění. Tento postup je zatím vyzkoušen na Linuxu s NVIDIA RTX 3070. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Vybraný engine nebo modelové soubory zatím nebyly nalezeny. Zkontrolujte obrazovku Modely.</p>}
+        {loading ? <p>Ověřuji dostupnost místní instalace…</p> : !runtime ? <p>Stav enginu není dostupný.</p> : runtime.detected ? <p>Byl nalezen engine YuE2 {runtime.engine_location === 'newsrs' ? 'v úložišti NewsRS' : 'v Local Recording Studio'} a modelové soubory {runtime.source === 'managed' ? 'v úložišti NewsRS' : 'v Local Recording Studio'}. Přesné soubory se ověří při spuštění. Tento postup je zatím vyzkoušen na Linuxu s NVIDIA RTX 3070. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Vybraný engine nebo modelové soubory zatím nebyly nalezeny. Zkontrolujte obrazovku Modely.</p>}
         {runtime && !runtime.license_acknowledged && <p>Před generováním potvrďte seznámení s podmínkami modelu v části Modely.</p>}
-        {runtime?.worker_mode === 'external' && <p>Je nastaven externí pracovní proces. Jeho běh na hostiteli se zde zatím neověřuje.</p>}
+        {runtime?.worker_mode === 'external' && <><p role="status">{workerStatus(runtime.external_worker)}</p>{runtime.external_worker?.state === 'recent' && typeof runtime.external_worker.age_seconds === 'number' && Number.isFinite(runtime.external_worker.age_seconds) && runtime.external_worker.age_seconds >= 0 && runtime.external_worker.age_seconds <= 15 && <p>Při poslední kontrole byla zpráva stará {runtime.external_worker.age_seconds} s.</p>}</>}
+        {monitorError && <p role="alert" className="error-message">{monitorError}</p>}
         <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => setSelected(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
         <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { setSelected(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { setSelected(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
         {!approved.length && <p>Na této stránce není schválený text s aktuálním zdrojem. Vyberte jinou stránku nebo schvalte návrh v části Texty.</p>}
