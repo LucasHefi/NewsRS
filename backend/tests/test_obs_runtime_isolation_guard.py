@@ -37,3 +37,29 @@ def test_integration_requires_all_read_only_mount_checks(monkeypatch, field):
     result.pop(field)
     with pytest.raises(SystemExit, match='Read-only application mounts failed'):
         exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+@pytest.mark.parametrize('integration,software', [(None, None), ('1', None), (None, '1')])
+def test_audio_requires_isolated_software_integration(monkeypatch, integration, software):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setattr(subprocess, 'run', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_AUDIO', '1')
+    for key, value in [('RUN_NEWSRS_INTEGRATION', integration), ('RUN_BROWSER_SOFTWARE', software)]:
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+    with pytest.raises(SystemExit, match='Audio requires isolated software integration'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+@pytest.mark.parametrize('field', list(probe.EXPECTED))
+def test_audio_cannot_run_when_any_isolation_check_fails(monkeypatch, field):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setattr(subprocess, 'run', forbid_process)
+    for key in ('RUN_NEWSRS_AUDIO', 'RUN_NEWSRS_INTEGRATION', 'RUN_BROWSER_SOFTWARE'):
+        monkeypatch.setenv(key, '1')
+    result = dict(probe.EXPECTED)
+    result[field] = None
+    with pytest.raises(SystemExit, match='Isolation failed'):
+        exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
