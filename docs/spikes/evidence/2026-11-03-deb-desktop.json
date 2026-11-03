@@ -1,0 +1,29 @@
+{
+  "date": "2026-11-03",
+  "package": "newsrs-prototype_0.0.0~prototype20261103.3_amd64.deb",
+  "bytes": 11542462,
+  "sha256": "117db97e11f2173c5f5460bcdcbbefee3e61f6fea835e93f124c07971b65563c",
+  "target": "Ubuntu 26.04 amd64, Python 3.14",
+  "probe": "tools/probes/deb_desktop_smoke.py",
+  "results": {
+    "desktop_file_valid": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_desktop_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "desktop_probe_uses_fake_zenity_and_browser": true,
+    "system_installation": false
+  },
+  "tests": "15 passed: test_desktop_launcher.py, test_local_ui.py, test_build_linux_deb.py",
+  "isolated_zenity": "Actual question/info/error commands opened under private Xvfb using temporary HOME; timeout exit 5 for each. No user click or real browser was tested. Xvfb printed DRI3 warnings.",
+  "limitations": [
+    "The desktop entry was validated but not installed into a real desktop menu.",
+    "Actual browser launch and interactive user acceptance remain unverified.",
+    "No system installation or real package upgrade was performed.",
+    "The lock only prevents concurrent desktop launches, not the separate development serve command.",
+    "Closing the service does not necessarily stop a music worker or an OBS stream."
+  ]
+}

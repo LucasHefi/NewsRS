@@ -17,14 +17,14 @@ import tempfile
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = '0.0.0~prototype20261103.1'
+VERSION = '0.0.0~prototype20261103.3'
 CONTROL = f'''Package: newsrs-prototype
 Version: {VERSION}
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: NewsRS local prototype <newsrs@invalid>
-Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6
+Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6, zenity, xdg-utils
 Description: Local NewsRS prototype for Ubuntu 26.04 amd64
  Browser interface and backend, for local testing only.
  Application license and redistribution review are undecided.
@@ -33,8 +33,8 @@ LAUNCHER = '''#!/bin/sh
 set -eu
 command_name=${1:-}
 case "$command_name" in
-  init|serve) shift ;;
-  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve' >&2; exit 2 ;;
+  init|serve|desktop) shift ;;
+  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve | desktop' >&2; exit 2 ;;
 esac
 if [ "$#" -ne 0 ]; then
   printf '%s\\n' 'Tento prototyp nepřijímá další argumenty.' >&2
@@ -48,7 +48,19 @@ export PYTHONUTF8=1
 if [ "$command_name" = init ]; then
   exec /usr/bin/python3.14 -s -m newsrs.migrate
 fi
+if [ "$command_name" = desktop ]; then
+  exec /usr/bin/python3.14 -s -m newsrs.desktop_launcher --web-dir "$prefix/share/newsrs-prototype/web"
+fi
 exec /usr/bin/python3.14 -s -m newsrs.local_ui --web-dir "$prefix/share/newsrs-prototype/web"
+'''
+DESKTOP_ENTRY = '''[Desktop Entry]
+Type=Application
+Name=NewsRS (prototyp)
+Comment=Místní aplikace pro zprávy, hudbu a vysílání
+Exec=/usr/bin/newsrs-prototype desktop
+Icon=applications-multimedia
+Terminal=false
+Categories=AudioVideo;Audio;
 '''
 NOTICE = '''NewsRS local package prototype; application license is not yet decided.
 Not a release. Do not redistribute this prototype until applicable rights,
@@ -114,7 +126,8 @@ def build(wheelhouse: Path, output: Path) -> None:
         web_dir = stage / 'usr/share/newsrs-prototype/web'
         bin_dir = stage / 'usr/bin'
         doc_dir = stage / 'usr/share/doc/newsrs-prototype'
-        for path in (metadata, python_dir, bin_dir, doc_dir):
+        applications_dir = stage / 'usr/share/applications'
+        for path in (metadata, python_dir, bin_dir, doc_dir, applications_dir):
             path.mkdir(parents=True, exist_ok=True)
         subprocess.run([sys.executable, '-m', 'pip', '--isolated', 'install', '--disable-pip-version-check',
                         '--no-input', '--no-index', '--find-links', str(wheels), '--only-binary=:all:',
@@ -134,6 +147,7 @@ def build(wheelhouse: Path, output: Path) -> None:
         launcher = bin_dir / 'newsrs-prototype'
         launcher.write_text(LAUNCHER, encoding='utf-8')
         launcher.chmod(0o755)
+        (applications_dir / 'newsrs-prototype.desktop').write_text(DESKTOP_ENTRY, encoding='utf-8')
         (doc_dir / 'PROTOTYPE.txt').write_text(NOTICE, encoding='utf-8')
         shutil.copyfile(PROJECT / 'backend/requirements.txt', doc_dir / 'python-requirements.lock.txt')
         shutil.copyfile(lock_path, doc_dir / 'frontend-package-lock.json')

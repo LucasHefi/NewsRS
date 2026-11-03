@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Exercise an extracted DEB desktop launcher with disposable data and fake UI commands."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--package', type=Path, required=True)
+    parser.add_argument('--expected-sha256', required=True)
+    parser.add_argument('--run-synthetic-local', action='store_true')
+    args = parser.parse_args()
+    if not args.run_synthetic_local:
+        parser.error('Pass --run-synthetic-local to start the disposable local service.')
+    package = args.package.resolve(strict=True)
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
+    if not re.fullmatch('[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
+        parser.error('Package hash does not match.')
+
+    with tempfile.TemporaryDirectory(prefix='newsrs-deb-desktop-') as directory:
+        root = Path(directory)
+        extracted = root / 'extracted'
+        home = root / 'home'
+        commands = root / 'bin'
+        for path in (extracted, home, commands):
+            path.mkdir()
+        subprocess.run(['dpkg-deb', '--extract', str(package), str(extracted)], check=True)
+        desktop_file = extracted / 'usr/share/applications/newsrs-prototype.desktop'
+        subprocess.run(['desktop-file-validate', str(desktop_file)], check=True)
+        assert 'Exec=/usr/bin/newsrs-prototype desktop' in desktop_file.read_text()
+        zenity = commands / 'zenity'
+        zenity.write_text('''#!/bin/sh
+case "$1" in
+ --question) [ "$TEST_ANSWER" = yes ]; exit $?;;
+ --info) : > "$TEST_DIR/ready"; while [ ! -e "$TEST_DIR/stop" ]; do /bin/sleep 0.05; done; exit 0;;
+ --error) printf "%s" "$*" > "$TEST_DIR/error"; exit 0;;
+ *) exit 1;;
+esac
+''')
+        opener = commands / 'xdg-open'
+        opener.write_text('#!/bin/sh\nprintf "%s" "$1" > "$TEST_DIR/url"\n')
+        zenity.chmod(0o755)
+        opener.chmod(0o755)
+        data = root / 'data'
+        env = {'HOME': str(home), 'PATH': f'{commands}:/usr/bin:/bin', 'LANG': 'C.UTF-8',
+               'NEWSRS_DATA_DIR': str(data), 'TEST_DIR': str(root), 'TEST_ANSWER': 'no',
+               'PYTHONDONTWRITEBYTECODE': '1'}
+        launch = [str(extracted / 'usr/bin/newsrs-prototype'), 'desktop']
+        declined = subprocess.run(launch, env=env, capture_output=True, timeout=15)
+        assert declined.returncode == 0 and not data.exists(), 'Declined setup created data'
+
+        env['TEST_ANSWER'] = 'yes'
+        process = subprocess.Popen(launch, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                   text=True, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 25
+            while not (root / 'ready').exists() or not (root / 'url').exists():
+                if process.poll() is not None:
+                    error = (root / 'error').read_text() if (root / 'error').exists() else ''
+                    raise RuntimeError('Desktop startup failed: ' + error)
+                if time.monotonic() > deadline:
+                    raise RuntimeError('Desktop startup timed out')
+                time.sleep(0.05)
+            url = (root / 'url').read_text()
+            assert re.fullmatch(r'http://127\.0\.0\.1:\d+', url)
+            http = build_opener(ProxyHandler({}))
+
+            def request(path, origin=None):
+                payload = b'{}' if origin else None
+                headers = {'Content-Type': 'application/json', 'Origin': origin} if origin else {}
+                try:
+                    with http.open(Request(url + path, data=payload, headers=headers), timeout=5) as response:
+                        return response.status, response.read()
+                except HTTPError as error:
+                    return error.code, error.read()
+
+            status, page = request('/')
+            assert status == 200 and b'<html' in page.lower(), 'Packaged UI unavailable'
+            assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            assert request('/api/v1/feeds', url)[0] == 422
+            assert request('/api/v1/feeds', 'http://localhost:5173')[0] == 403
+            assert request('/api/v1/feeds', 'https://example.org')[0] == 403
+            duplicate = subprocess.run(launch, env=env, capture_output=True, timeout=15)
+            assert duplicate.returncode == 1 and 'už s touto databází běží' in (root / 'error').read_text()
+            (root / 'stop').touch()
+            _, stderr = process.communicate(timeout=45)
+            assert process.returncode == 0, stderr
+            port = int(url.rsplit(':', 1)[1])
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                assert probe.connect_ex(('127.0.0.1', port)) != 0, 'Service still listening'
+        finally:
+            if process.poll() is None:
+                (root / 'stop').touch()
+                try:
+                    process.wait(timeout=45)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=10)
+
+        old_data = root / 'old'
+        old_data.mkdir()
+        with sqlite3.connect(old_data / 'newsrs.sqlite3') as database:
+            database.execute('CREATE TABLE alembic_version(version_num TEXT)')
+            database.execute("INSERT INTO alembic_version VALUES ('old')")
+        env['NEWSRS_DATA_DIR'] = str(old_data)
+        old = subprocess.run(launch, env=env, capture_output=True, timeout=15)
+        assert old.returncode == 1 and 'nemá očekávané schéma' in (root / 'error').read_text()
+        with sqlite3.connect(old_data / 'newsrs.sqlite3') as database:
+            assert database.execute('SELECT version_num FROM alembic_version').fetchall() == [('old',)]
+
+        print(json.dumps({'package_sha256': digest, 'desktop_file_valid': True,
+                          'decline_creates_no_data': True, 'first_run_creates_database': True,
+                          'packaged_web_and_api': True, 'foreign_origins_refused': True,
+                          'second_instance_refused': True, 'desktop_stop_closes_port': True,
+                          'old_database_not_migrated': True, 'real_zenity_or_browser': False,
+                          'system_installation': False}, indent=2))
+
+
+if __name__ == '__main__':
+    main()

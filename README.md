@@ -37,7 +37,7 @@ Otevřete adresu `http://127.0.0.1:5173/`. Migrace vytvoří SQLite databázi ve
 
 Alternativně lze po `npm --prefix frontend run build` a výslovné přípravě databáze spustit sestavené rozhraní i API jedním příkazem `PYTHONPATH=backend .venv/bin/python -m newsrs.local_ui` a otevřít `http://127.0.0.1:18765/`. Příkaz databázi sám nevytváří ani nemigruje; před aktualizací existujících dat zkontrolujte zálohu. Jde o [místní vývojové spuštění](docs/spikes/2026-11-03-jednotne-lokalni-spusteni.md), nikoli instalátor nebo bezpečné vzdálené zpřístupnění.
 
-Pro Ubuntu 26.04 amd64 existuje také [místní DEB prototyp](docs/spikes/2026-11-03-deb-prototype.md). Byl zkoušen rozbalením a v dočasném odděleném kořeni; skutečná instalace, upgrade ani ostatní cílové systémy zatím ověřeny nejsou. Nejde o vydání aplikace.
+Pro Ubuntu 26.04 amd64 existuje také [místní DEB prototyp](docs/spikes/2026-11-03-deb-prototype.md), nově s položkou pro spuštění v nabídce aplikací a výslovným vytvořením databáze při prvním použití. Byl zkoušen rozbalením a v dočasném odděleném kořeni; skutečná instalace, uživatelské ověření nabídky a prohlížeče, upgrade ani ostatní cílové systémy zatím ověřeny nejsou. Nejde o vydání aplikace.
 
 Zprávy si uchovávají jednotlivá uložená znění a historii rozhodnutí. Pokud se znění změní, je potřeba rozhodnutí znovu potvrdit; do Přehledu se dostanou jen výběry potvrzené pro aktuální znění. Po ručním načtení se zobrazí počet změněných zpráv i výběrů, které je právě kvůli této obnově nutné znovu potvrdit. U databází vytvořených před zavedením verzování se předchozí rozhodnutí zachovají, ale původní schválené znění nelze zpětně určit, proto je aplikace označí k novému potvrzení. Historie je dostupná u každé zprávy.
 

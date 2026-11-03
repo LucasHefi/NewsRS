@@ -102,8 +102,10 @@ async def protect_browser_mutations(request, call_next):
     # The development UI is local; do not allow a different website to mutate it.
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin")
-        allowed = {"http://127.0.0.1:5173", "http://localhost:5173",
-                   "http://127.0.0.1:18765", "http://localhost:18765"}
+        desktop_origin = getattr(request.app.state, 'desktop_origin', None)
+        allowed = ({desktop_origin} if desktop_origin else
+                   {"http://127.0.0.1:5173", "http://localhost:5173",
+                    "http://127.0.0.1:18765", "http://localhost:18765"})
         if origin is not None and origin not in allowed:
             return JSONResponse(status_code=403, content={"detail": "Nepovolený původ požadavku"})
     return await call_next(request)
