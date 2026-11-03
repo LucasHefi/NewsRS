@@ -63,3 +63,27 @@ def test_audio_cannot_run_when_any_isolation_check_fails(monkeypatch, field):
     result[field] = None
     with pytest.raises(SystemExit, match='Isolation failed'):
         exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+def test_playlist_mode_requires_audio_isolation(monkeypatch):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_AUDIO_PLAYLIST', '1')
+    monkeypatch.delenv('RUN_NEWSRS_AUDIO', raising=False)
+    with pytest.raises(SystemExit, match='Playlist requires isolated audio'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+def test_segments_require_playlist_isolation(monkeypatch):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_AUDIO_HLS_TS', '1')
+    monkeypatch.delenv('RUN_NEWSRS_AUDIO_PLAYLIST', raising=False)
+    with pytest.raises(SystemExit, match='Segments require isolated playlist'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+def test_revocation_requires_segment_isolation(monkeypatch):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_AUDIO_REVOKE', '1')
+    monkeypatch.delenv('RUN_NEWSRS_AUDIO_HLS_TS', raising=False)
+    with pytest.raises(SystemExit, match='Revocation requires isolated segments'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})

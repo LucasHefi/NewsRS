@@ -4,8 +4,9 @@
 The default, negative-control and app-check modes do not launch OBS. The
 explicit OBS modes first run the same checks inside their own sandbox. The
 integration mode changes only its synthetic profile and never starts output.
-No user profile, portal, sound server, graphics device or host network is
-deliberately mounted.
+Explicit audio modes additionally record synthetic media to the disposable
+profile; they never start streaming. No user profile, portal, sound server,
+graphics device or host network is deliberately mounted.
 """
 import json
 import os
@@ -196,6 +197,7 @@ async def observe(port,password,scene_name,input_name,audio_url=None):
           'color_control':color,'audio_recording':audio_result,'output_active_after':(await call('GetStreamStatus'))['outputActive']}
 
 async def record_synthetic_audio(call,scene_name,audio_url,kinds):
+ global audio_activation
  if 'ffmpeg_source' not in kinds:raise RuntimeError('FFmpeg source unavailable')
  if (await call('GetStreamStatus'))['outputActive'] is not False or (await call('GetRecordStatus'))['outputActive'] is not False:raise RuntimeError('output unexpectedly active')
  output=Path('/work/home/synthetic-recordings');output.mkdir(mode=0o700,exist_ok=True)
@@ -205,16 +207,27 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds):
  await call('SetRecordDirectory',{'recordDirectory':str(output)})
  directory=(await call('GetRecordDirectory')).get('recordDirectory')
  if directory!=str(output):raise RuntimeError('record directory mismatch')
+ playlist_test=os.environ.get('RUN_NEWSRS_AUDIO_PLAYLIST')=='1'
+ settings={'is_local_file':False,'input':audio_url,'restart_on_activate':True,'close_when_inactive':True}
+ if playlist_test:
+  settings['input_format']='hls'
+  if os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')!='1':settings['ffmpeg_options']='allowed_extensions=wav extension_picky=0'
  source=await call('CreateInput',{'sceneName':scene_name,'inputName':'NewsRS synthetic tone','inputKind':'ffmpeg_source',
-             'inputSettings':{'is_local_file':False,'input':audio_url,'restart_on_activate':True,'close_when_inactive':True},'sceneItemEnabled':False})
+             'inputSettings':settings,'sceneItemEnabled':False})
  started=False;recorded=None;state=None;active_initial=None;active_later=None
  try:
   if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('stream active')
   await call('StartRecord');started=True
   await asyncio.sleep(1)
   active_initial=(await call('GetRecordStatus'))['outputActive']
+  audio_activation=time.monotonic()
   await call('SetSceneItemEnabled',{'sceneName':scene_name,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
-  await asyncio.sleep(4)
+  if os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1':
+   await asyncio.sleep(1)
+   revoked=client.post(f'/api/v1/tracks/{tone_job_ids[1]}/decisions',json={'decision':'rejected','expected_sequence':1})
+   if revoked.status_code!=201:raise RuntimeError('synthetic revocation failed')
+   await asyncio.sleep(8)
+  else:await asyncio.sleep(9 if playlist_test else 4)
   state=(await call('GetMediaInputStatus',{'inputName':'NewsRS synthetic tone'})).get('mediaState')
   active_later=(await call('GetRecordStatus'))['outputActive']
  finally:
@@ -241,6 +254,22 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds):
   for i,x in enumerate(values):
    phase=2*math.pi*freq*i/48000;real+=x*math.cos(phase);imag+=x*math.sin(phase)
   return math.hypot(real,imag)/max(1,len(values))
+ if playlist_test:
+  windows=[]
+  for start in range(0,len(values)-48000+1,48000):
+   chunk=values[start:start+48000];energies=[]
+   for frequency in (440,660):
+    real=imag=0.0
+    for i,x in enumerate(chunk):
+     phase=2*math.pi*frequency*i/48000;real+=x*math.cos(phase);imag+=x*math.sin(phase)
+    energies.append(math.hypot(real,imag)/48000)
+   windows.append([round(value,2) for value in energies])
+  first=[i for i,(a,b) in enumerate(windows) if a>500 and a>3*b]
+  second=[i for i,(a,b) in enumerate(windows) if b>500 and b>3*a]
+  revoke=os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1'
+  correct=bool(first and not second) if revoke else bool(first and second and min(first)<min(second))
+  return {'decoded_seconds':round(len(values)/48000,2),'rms':round(rms,5),'frequency_windows':windows,'media_state':state,
+          'recording_stopped':True,'revocation_test':revoke,'audio_ok':correct}
  target=magnitude(440);side=max(magnitude(380),magnitude(500),1e-9)
  return {'decoded_seconds':round(len(values)/48000,2),'rms':round(rms,5),'tone_to_side_ratio':round(target/side,2),
          'media_state':state,'recording_stopped':True,'audio_ok':len(values)>48000 and rms>0.02 and target/side>3}
@@ -276,7 +305,7 @@ if not decoder_self_test or decoder_self_test['red_pixels']!=2304:raise RuntimeE
 config=json.loads(sys.stdin.readline())
 root=Path('/work/home/newsrs-synthetic');root.mkdir(mode=0o700)
 monkeypatch=MonkeyPatch()
-agent=None;bridge=None;audio_bridge=None;visual_token=secrets.token_urlsafe(32);audio_token=secrets.token_urlsafe(32)
+agent=None;bridge=None;audio_bridge=None;playlist_server=None;playlist_requests=[];playlist_denials=[];tone_job_ids=[];audio_activation=None;visual_token=secrets.token_urlsafe(32);audio_token=secrets.token_urlsafe(32)
 def ready_line(process):
  ready,_,_=select.select([process.stdout],[],[],10)
  if not ready:raise RuntimeError('service timeout')
@@ -297,17 +326,21 @@ try:
   from newsrs.job_queue import JobQueue, JobSpec
   engine=create_sqlite_engine(root/'newsrs.sqlite3')
   with Session(engine) as session: lyric_id=session.get(GenerationJob,playlist['entries'][0]['artifact_id']).lyric_revision_id
-  queue=JobQueue(engine);job,_=queue.enqueue('synthetic-tone',JobSpec(lyric_id,'yue2','model',10,42));lease=queue.claim()
-  tone=root/'music-artifacts'/f'{job.id}.wav'
-  one_second=b''.join(struct.pack('<hh',int(8192*math.sin(2*math.pi*440*i/48000)),int(8192*math.sin(2*math.pi*440*i/48000))) for i in range(48000))
-  with wave.open(str(tone),'wb') as out:
-   out.setnchannels(2);out.setsampwidth(2);out.setframerate(48000);out.writeframes(one_second*10)
-  tone.chmod(0o600);raw=tone.read_bytes()
-  queue.finish_artifact(job.id,lease.token,hashlib.sha256(raw).hexdigest(),{'bytes':len(raw),'frames':480000,'sample_rate':48000,'channels':2,'sample_width':2})
-  if client.post(f'/api/v1/tracks/{job.id}/decisions',json={'decision':'approved','expected_sequence':0}).status_code!=201:raise RuntimeError('tone approval failed')
-  added=client.post('/api/v1/playlist/entries',json={'artifact_id':job.id,'expected_revision':playlist['revision']})
-  if added.status_code!=201:raise RuntimeError('tone playlist failed')
-  tone_entry=added.json()['entries'][-1]['id']
+  queue=JobQueue(engine);tones=[];revision=playlist['revision']
+  playlist_test=os.environ.get('RUN_NEWSRS_AUDIO_PLAYLIST')=='1'
+  for frequency in ((440,660) if playlist_test else (440,)):
+   seconds=4 if playlist_test else 10
+   job,_=queue.enqueue('synthetic-tone-'+str(frequency),JobSpec(lyric_id,'yue2','model',10,42));lease=queue.claim()
+   tone=root/'music-artifacts'/f'{job.id}.wav'
+   one_second=b''.join(struct.pack('<hh',int(8192*math.sin(2*math.pi*frequency*i/48000)),int(8192*math.sin(2*math.pi*frequency*i/48000))) for i in range(48000))
+   with wave.open(str(tone),'wb') as out:
+    out.setnchannels(2);out.setsampwidth(2);out.setframerate(48000);out.writeframes(one_second*seconds)
+   tone.chmod(0o600);raw=tone.read_bytes()
+   queue.finish_artifact(job.id,lease.token,hashlib.sha256(raw).hexdigest(),{'bytes':len(raw),'frames':48000*seconds,'sample_rate':48000,'channels':2,'sample_width':2})
+   if client.post(f'/api/v1/tracks/{job.id}/decisions',json={'decision':'approved','expected_sequence':0}).status_code!=201:raise RuntimeError('tone approval failed')
+   added=client.post('/api/v1/playlist/entries',json={'artifact_id':job.id,'expected_revision':revision})
+   if added.status_code!=201:raise RuntimeError('tone playlist failed')
+   revision=added.json()['revision'];tones.append((added.json()['entries'][-1]['id'],hashlib.sha256(raw).digest()));tone_job_ids.append(job.id)
  agent_env=dict(os.environ);agent_env['NEWSRS_AGENT_VISUAL_TOKEN']=visual_token;agent_env['NEWSRS_AGENT_VISUAL_SCENE_ID']=scene
  if os.environ.get('RUN_NEWSRS_AUDIO')=='1':agent_env['NEWSRS_AGENT_AUDIO_TOKEN']=audio_token
  agent_code="import sys,runpy;sys.path[:0]=['/work/backend','/work/packages'];sys.argv=['newsrs.agent_audio_api','--unix'];runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"
@@ -320,9 +353,56 @@ try:
  if os.environ.get('RUN_NEWSRS_AUDIO')=='1':
   audio_bridge=subprocess.Popen(['/usr/bin/python3','-I','-S','/work/backend/newsrs/sandbox_audio_bridge.py','--socket',socket_path,'--allow-local-clients'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,close_fds=True)
   audio_bridge.stdin.write(audio_token+'\n');audio_bridge.stdin.flush();audio_bridge.stdin.close()
-  audio_url=json.loads(ready_line(audio_bridge))['url']+f'/api/v1/playlist/entries/{tone_entry}/audio'
-  with urllib.request.urlopen(audio_url,timeout=5) as response:audio_bridge_matches=hashlib.sha256(response.read()).digest()==hashlib.sha256(raw).digest()
+  base=json.loads(ready_line(audio_bridge))['url']
+  tone_urls=[base+f'/api/v1/playlist/entries/{entry}/audio' for entry,_ in tones]
+  checks=[];tone_data=[]
+  for tone_url,(_,digest) in zip(tone_urls,tones):
+   with urllib.request.urlopen(tone_url,timeout=5) as response:
+    segment=response.read();tone_data.append(segment);checks.append(hashlib.sha256(segment).digest()==digest)
+  audio_bridge_matches=all(checks);audio_url=tone_urls[0]
   if not audio_bridge_matches:raise RuntimeError('audio bridge mismatch')
+  if playlist_test:
+   from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+   import threading
+   ts_test=os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')=='1';extension='ts' if ts_test else 'wav';segments=[]
+   if ts_test:
+    for index,segment in enumerate(tone_data):
+     encoded=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-f','wav','-i','pipe:0','-c:a','aac','-b:a','160k',
+                             '-muxdelay','0','-output_ts_offset',str(index*4),'-f','mpegts','pipe:1'],input=segment,
+                            stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,close_fds=True)
+     if encoded.returncode or not 0<len(encoded.stdout)<2*1024*1024:raise RuntimeError('synthetic segment encode failed')
+     segments.append(encoded.stdout)
+   class SyntheticPlaylistHandler(BaseHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def do_GET(self):
+     playlist_requests.append((self.path,time.monotonic()))
+     if self.path=='/test.m3u8':
+      content=(f'#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:4.0,\n/0.{extension}\n#EXTINF:4.0,\n/1.{extension}\n#EXT-X-ENDLIST\n').encode()
+      self.send_response(200);self.send_header('Content-Type','application/vnd.apple.mpegurl');self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
+     elif ts_test and self.path in ('/0.ts','/1.ts'):
+      index=int(self.path[1])
+      try:
+       with urllib.request.urlopen(tone_urls[index],timeout=5) as source:current=source.read()
+       if hashlib.sha256(current).digest()!=tones[index][1]:raise OSError('changed')
+       content=segments[index]
+       self.send_response(200);self.send_header('Content-Type','video/mp2t');self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
+      except urllib.error.HTTPError as error:
+       playlist_denials.append([self.path,error.code]);self.send_error(error.code if error.code in (404,409) else 502)
+      except OSError:
+       playlist_denials.append([self.path,502]);self.send_error(502)
+     elif self.path in ('/0.wav','/1.wav'):
+      req=urllib.request.Request(tone_urls[int(self.path[1])],headers={'Range':self.headers['Range']} if 'Range' in self.headers else {})
+      try:
+       with urllib.request.urlopen(req,timeout=5) as source:
+        content=source.read();self.send_response(source.status)
+        self.send_header('Content-Type','audio/wav');self.send_header('Content-Length',str(len(content)))
+        if source.getheader('Content-Range'):self.send_header('Content-Range',source.getheader('Content-Range'))
+        self.end_headers();self.wfile.write(content)
+      except OSError:pass
+     else:self.send_error(404)
+   playlist_server=ThreadingHTTPServer(('127.0.0.1',0),SyntheticPlaylistHandler)
+   threading.Thread(target=playlist_server.serve_forever,daemon=True).start()
+   audio_url=f'http://127.0.0.1:{playlist_server.server_port}/test.m3u8'
  asset_url=f'http://127.0.0.1:{page_port}/api/v1/visual/assets/{image["id"]}/content?cycle=0'
  for attempt in range(30):
   try:
@@ -344,14 +424,18 @@ try:
  setup_ok=(bridge_image_matches and audio.status_code==200 and audio_value.get('outcome')=='audio_unsupported' and visual.status_code==200 and visual_value.get('outcome')=='created')
  pixels=observed.get('pixels') or {};color=observed.get('color_control') or {}
  render_ok=(pixels.get('red_pixels',0)>2000 and color.get('red_pixels',0)>2000 and observed.get('output_active_after') is False)
- audio_ok=audio_url is None or (audio_bridge_matches and (observed.get('audio_recording') or {}).get('audio_ok') is True)
+ requested_paths=[path for path,_ in playlist_requests]
+ audio_ok=audio_url is None or (audio_bridge_matches and (observed.get('audio_recording') or {}).get('audio_ok') is True and (not playlist_server or all(f'/{i}.{extension}' in requested_paths for i in (0,1))))
+ if os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1':audio_ok=audio_ok and ['/1.ts',409] in playlist_denials
  print(json.dumps({'ok':setup_ok and render_ok and audio_ok,'setup_ok':setup_ok,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
                    'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],
-                   'bridge_image_matches':bridge_image_matches,**observed},sort_keys=True))
+                   'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,
+                   'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
 except Exception as error:
  message=str(error).replace(config['password'],'[redacted]').replace(visual_token,'[redacted]').replace(audio_token,'[redacted]')
  print(json.dumps({'ok':False,'error_type':type(error).__name__,'error_message':message[:200]},sort_keys=True))
 finally:
+ if playlist_server:playlist_server.shutdown();playlist_server.server_close()
  for process in (audio_bridge,bridge,agent):
   if process and process.poll() is None:
    process.terminate()
@@ -365,6 +449,12 @@ finally:
 SMOKE = r"""
 import signal, subprocess, secrets, time
 if not all(result.get(k)==value for k,value in EXPECTED.items()): raise SystemExit('Isolation failed; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')!='1':
+ raise SystemExit('Revocation requires isolated segments; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_PLAYLIST')!='1':
+ raise SystemExit('Segments require isolated playlist; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_AUDIO_PLAYLIST')=='1' and os.environ.get('RUN_NEWSRS_AUDIO')!='1':
+ raise SystemExit('Playlist requires isolated audio; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO')=='1' and (os.environ.get('RUN_NEWSRS_INTEGRATION')!='1' or os.environ.get('RUN_BROWSER_SOFTWARE')!='1'):
  raise SystemExit('Audio requires isolated software integration; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1' and not (all(result.get(k) is True for k in ('backend_exists','packages_exist','visual_exists')) and all(result.get(k) is False for k in ('backend_writable','packages_writable','visual_writable'))):
@@ -454,12 +544,15 @@ def location(ref):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-audio']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-audio]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     version = sys.argv[1:] == ['--obs-version']
-    audio = sys.argv[1:] == ['--obs-audio']
+    audio_revoke = sys.argv[1:] == ['--obs-audio-playlist-revoke']
+    audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke
+    audio_playlist = sys.argv[1:] == ['--obs-audio-playlist'] or audio_playlist_ts
+    audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist
     software = sys.argv[1:] == ['--obs-integration-software'] or audio
     integration = sys.argv[1:] == ['--obs-integration'] or software
     smoke = sys.argv[1:] == ['--obs-smoke'] or integration
@@ -512,6 +605,9 @@ def main():
                 if integration: cmd += ['--setenv','RUN_NEWSRS_INTEGRATION','1']
                 if software: cmd += ['--setenv','RUN_BROWSER_SOFTWARE','1']
                 if audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO','1']
+                if audio_playlist: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PLAYLIST','1']
+                if audio_playlist_ts: cmd += ['--setenv','RUN_NEWSRS_AUDIO_HLS_TS','1']
+                if audio_revoke: cmd += ['--setenv','RUN_NEWSRS_AUDIO_REVOKE','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                                    text=True,timeout=100 if smoke else 15,close_fds=True,check=True)
