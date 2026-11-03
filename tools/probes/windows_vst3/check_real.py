@@ -12,6 +12,67 @@ import sys
 from check import invoke
 
 
+def parameters(data):
+    if data[:8] != b'NRSV3P\x01\x00':
+        raise ValueError('Unexpected parameter list header')
+    count, = struct.unpack_from('<I', data, 8)
+    if count > 1024:
+        raise ValueError('Too many effect parameters')
+    position = 12
+    found = []
+    identifiers = set()
+    for _ in range(count):
+        identifier, steps, flags, default, current = struct.unpack_from('<Iiidd', data, position)
+        position += 28
+        if (identifier in identifiers or not 0 <= steps <= 1000000 or flags < 0
+                or not math.isfinite(default) or not 0 <= default <= 1
+                or not math.isfinite(current) or not 0 <= current <= 1):
+            raise ValueError('Invalid parameter metadata')
+        identifiers.add(identifier)
+        fields = []
+        for _ in range(2):
+            size, = struct.unpack_from('<I', data, position)
+            position += 4
+            if size > 1024 or position + size > len(data):
+                raise ValueError('Invalid parameter text')
+            value = data[position:position + size].decode('utf-8')
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+                raise ValueError('Invalid parameter text')
+            fields.append(value)
+            position += size
+        if not fields[0]:
+            raise ValueError('Missing parameter name')
+        found.append({'id': identifier, 'steps': steps, 'flags': flags,
+                      'default': default, 'current': current, 'title': fields[0], 'unit': fields[1]})
+    if position != len(data):
+        raise ValueError('Unexpected trailing parameter data')
+    return found
+
+
+def configured_output(host, plugin, identifier, audio_payload, frames, changes):
+    configuration = struct.pack('<I', len(changes))
+    configuration += b''.join(struct.pack('<Id', parameter, value) for parameter, value in changes)
+    result = invoke(host, plugin, '--configured=' + identifier, configuration + audio_payload)
+    if result.returncode:
+        raise RuntimeError(f'Configured processing failed ({result.returncode}): {result.stderr.decode(errors="replace")}')
+    if result.stdout[:8] != b'NRSV3\x03\x00\x00':
+        raise ValueError('Unexpected configured processing header')
+    latency, accepted = struct.unpack_from('<II', result.stdout, 8)
+    if accepted != len(changes):
+        raise ValueError('Parameter acknowledgement mismatch')
+    position = 16
+    output = []
+    for _ in range(frames // 512):
+        if struct.unpack_from('<I', result.stdout, position)[0] != 512:
+            raise ValueError('Unexpected configured block length')
+        position += 4
+        output.extend(struct.unpack_from('<1024f', result.stdout, position))
+        position += 4096
+    if position != len(result.stdout) or not all(math.isfinite(value) and abs(value) < 4 for value in output):
+        raise ValueError('Invalid configured stereo output')
+    return output, latency
+
+
 def main():
     if sys.platform != 'win32' or len(sys.argv) != 3:
         raise SystemExit('Run only on Windows with the freshly built host and verified test effect.')
@@ -58,10 +119,42 @@ def main():
     rms = [math.sqrt(sum(value * value for value in output[channel::2]) / frames) for channel in range(2)]
     if not all(value > 0.001 for value in rms):
         raise ValueError('Stereo output is silent')
+    metadata_result = invoke(host, plugin, '--parameters=' + identifier)
+    if metadata_result.returncode:
+        raise RuntimeError(f'Parameter scan failed ({metadata_result.returncode}): {metadata_result.stderr.decode(errors="replace")}')
+    metadata = parameters(metadata_result.stdout)
+    candidates = [p for p in metadata if p['steps'] == 0 and p['flags'] & 1
+                  and not p['flags'] & (2 | 16 | 32768)]
+    candidates.sort(key=lambda p: not any(word in p['title'].casefold() for word in ('gain', 'low', 'mid', 'high')))
+    if not candidates:
+        raise ValueError('No continuously adjustable automatable parameter')
+    baseline, baseline_latency = configured_output(host, plugin, identifier, payload, frames, [])
+    selected = None
+    for parameter in candidates[:32]:
+        value = 1.0 if parameter['current'] < 0.5 else 0.0
+        adjusted, adjusted_latency = configured_output(host, plugin, identifier, payload, frames,
+                                                        [(parameter['id'], value)])
+        difference = [math.sqrt(sum((a - b) ** 2 for a, b in zip(baseline[channel::2], adjusted[channel::2])) / frames)
+                      for channel in range(2)]
+        if max(difference) > 0.001:
+            selected = {'id': parameter['id'], 'title': parameter['title'], 'value': value,
+                        'previous_value': parameter['current'], 'difference_rms': difference,
+                        'adjusted_latency_samples': adjusted_latency}
+            break
+    if selected is None:
+        raise ValueError('No tested parameter measurably changed the synthetic audio')
+    unavailable = next(value for value in range(0xffffffff, 0, -1)
+                       if value not in {parameter['id'] for parameter in metadata})
+    invalid = invoke(host, plugin, '--configured=' + identifier,
+                     struct.pack('<IId', 1, unavailable, 0.5) + payload)
+    if invalid.returncode != 29:
+        raise ValueError('Unknown parameter was not rejected')
     print(json.dumps({'ok': True, 'name': strings[0], 'vendor': strings[1], 'version': strings[2],
                       'class_id': identifier, 'frames': frames, 'channels': 2,
                       'latency_samples': latency, 'output_rms': rms,
-                      'finite_bounded_output': True}))
+                      'finite_bounded_output': True, 'parameter_count': len(metadata),
+                      'configured_baseline_latency_samples': baseline_latency,
+                      'adjusted_parameter': selected, 'unknown_parameter_rejected': True}))
 
 
 if __name__ == '__main__':
