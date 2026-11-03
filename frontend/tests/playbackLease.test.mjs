@@ -6,14 +6,14 @@ const token = 'a'.repeat(43)
 const ok = value => new Response(JSON.stringify(value), { status: 200 })
 const tick = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)) }
 function harness(answers) {
-  const calls = [], timers = []; let lost = 0
+  const calls = [], timers = [], reasons = []; let lost = 0
   const deps = {
     request: (...args) => { calls.push(args); const answer = answers.shift(); return typeof answer === 'function' ? answer(...args) : Promise.resolve(answer) },
     schedule: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer },
     cancel: timer => { const index = timers.indexOf(timer); if (index >= 0) timers.splice(index, 1) },
   }
-  const lease = new PlaybackLease(() => { lost++ }, deps)
-  return { lease, calls, timers, lost: () => lost, run: () => timers.shift().fn() }
+  const lease = new PlaybackLease(reason => { lost++; reasons.push(reason) }, deps)
+  return { lease, calls, timers, reasons, lost: () => lost, run: () => timers.shift().fn() }
 }
 
 test('acquire, renew, and close release the same lease', async () => {
@@ -36,7 +36,28 @@ test('lost renewal stops player and releases token', async () => {
   const h = harness([ok({ token, valid_for_seconds: 20 }), new Response('{}', { status: 409 }), ok({ released: false })])
   await h.lease.acquire(); h.run(); await tick()
   assert.equal(h.lost(), 1); assert.equal(h.timers.length, 0)
+  assert.deepEqual(h.reasons, ['unavailable'])
   assert.equal(h.calls[2][0], '/api/v1/playback/lease/release')
+})
+
+test('revoked current entry stops playback with a distinct reason', async () => {
+  const denied = new Response('{}', { status: 409, headers: { 'X-NewsRS-Playback-Error': 'not_playable' } })
+  const h = harness([ok({ token, valid_for_seconds: 20 }), denied, ok({ released: true })])
+  await h.lease.acquire(); h.lease.reportPlaying('01234567-89ab-cdef-0123-456789abcdef'); await tick()
+  assert.deepEqual(h.reasons, ['not_playable']); assert.equal(h.timers.length, 0)
+})
+
+test('a revoked old report does not stop a new entry or a pause', async () => {
+  for (const next of ['11234567-89ab-cdef-0123-456789abcdef', null]) {
+    let finish
+    const h = harness([ok({ token, valid_for_seconds: 20 }), () => new Promise(resolve => { finish = resolve }), ok({ valid_for_seconds: 20 }), ok({ released: true })])
+    await h.lease.acquire(); h.lease.reportPlaying('01234567-89ab-cdef-0123-456789abcdef')
+    h.lease.reportPlaying(next)
+    finish(new Response('{}', { status: 409, headers: { 'X-NewsRS-Playback-Error': 'not_playable' } })); await tick()
+    assert.equal(h.lost(), 0); assert.equal(h.timers[0].ms, 0)
+    h.run(); await tick(); assert.equal(JSON.parse(h.calls[2][1].body).entry_id, next)
+    h.lease.close()
+  }
 })
 
 test('closing during acquisition releases any late token', async () => {

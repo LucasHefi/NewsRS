@@ -156,3 +156,36 @@ def test_current_report_is_fresh_fenced_and_respects_approval(tmp_path, monkeypa
         assert client.get('/api/v1/playback/lease/current').json() == {'reported': None}
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize('change', ['decision', 'source', 'lyric', 'removed', 'missing_file'])
+def test_heartbeat_rejects_revoked_playback_without_releasing_lease(tmp_path, monkeypatch, change):
+    _, engine, queue, spec, client, feed, _, xml, _ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        track = make_track(tmp_path, queue, spec, 'revoked')
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        entry = client.post('/api/v1/playlist/entries', json={'artifact_id': track, 'expected_revision': 0}).json()['entries'][0]['id']
+        token = client.post('/api/v1/playback/lease/acquire').json()['token']
+        report = lambda item: client.post('/api/v1/playback/lease/heartbeat', json={'token': token, 'entry_id': item})
+        assert report(entry).status_code == 200
+        assert client.get('/api/v1/playback/lease/current').json()['reported']['entry_id'] == entry
+        if change == 'decision':
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+        elif change == 'source':
+            xml[0] = b'<rss><channel><item><guid>1</guid><title>Changed</title></item></channel></rss>'
+            assert client.post(f'/api/v1/feeds/{feed["id"]}/refresh').status_code == 200
+        elif change == 'lyric':
+            lyric = client.get('/api/v1/lyrics').json()[0]
+            assert client.post(f'/api/v1/lyrics/{lyric["id"]}/revisions', json={'expected_revision_id': lyric['current']['id'], 'title': 'Nový text', 'body': 'Změna'}).status_code == 200
+        elif change == 'removed':
+            assert client.post(f'/api/v1/playlist/entries/{entry}/remove', json={'expected_revision': 1}).status_code == 200
+        else:
+            (tmp_path / 'music-artifacts' / f'{track}.wav').unlink()
+        assert client.get('/api/v1/playback/lease/current').json() == {'reported': None}
+        rejected = report(entry)
+        assert rejected.status_code == 409 and rejected.headers['x-newsrs-playback-error'] == 'not_playable'
+        assert rejected.headers['cache-control'] == 'no-store' and token not in rejected.text
+        assert client.post('/api/v1/playback/lease/acquire').status_code == 409
+        assert report(None).status_code == 200
+    finally:
+        engine.dispose()

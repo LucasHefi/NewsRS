@@ -11,7 +11,7 @@ export class PlaybackLease {
   private controller: AbortController | null = null
   private closed = false
   private readonly deps: Deps
-  constructor(private readonly lost: () => void, deps?: Deps) {
+  constructor(private readonly lost: (reason: 'not_playable' | 'unavailable') => void, deps?: Deps) {
     this.deps = deps ?? { request: (...args) => fetch(...args), schedule: (fn, ms) => setTimeout(fn, ms), cancel: timer => clearTimeout(timer) }
   }
   private releaseToken(token: string) {
@@ -56,6 +56,13 @@ export class PlaybackLease {
         method: 'POST', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, entry_id: reported }),
       })
+      if (response.status === 409 && response.headers.get('X-NewsRS-Playback-Error') === 'not_playable') {
+        if (!this.closed && this.token === token && reported !== this.entryId) {
+          this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, 0)
+          return
+        }
+        throw new Error('not_playable')
+      }
       if (!response.ok) throw new Error('expired')
       const body: unknown = await response.json()
       if (!body || typeof body !== 'object' || !('valid_for_seconds' in body) || !validDuration(body.valid_for_seconds)) throw new Error('invalid')
@@ -63,8 +70,8 @@ export class PlaybackLease {
         if (reported !== this.entryId) this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, 0)
         else this.queue(body.valid_for_seconds)
       }
-    } catch {
-      if (!this.closed && this.token === token) { this.close(); this.lost() }
+    } catch (error) {
+      if (!this.closed && this.token === token) { this.close(); this.lost(error instanceof Error && error.message === 'not_playable' ? 'not_playable' : 'unavailable') }
     } finally {
       if (this.controller === controller) this.controller = null
     }

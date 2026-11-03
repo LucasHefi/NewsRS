@@ -11,8 +11,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
-from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import ArticleRevision, LyricDocument, LyricRevision, PlaylistEntry
+from newsrs.models import LyricDocument, LyricRevision, PlaylistEntry
+from newsrs.playlist import _file_present, _valid_source
 from newsrs.tracks import _canonical, _latest_decision, _track
 
 router = APIRouter(prefix='/api/v1/playback/lease', tags=['playback'])
@@ -49,6 +49,14 @@ def _matches(row, value: str) -> bool:
     return bool(row and TOKEN.fullmatch(value) and compare_digest(row['token_hash'], _digest(value)))
 
 
+def _playable(session, entry) -> bool:
+    if entry is None:
+        return False
+    artifact, job = _track(session, entry.artifact_id)
+    decision = _latest_decision(session, artifact.id)
+    return bool(decision and decision.decision == 'approved' and all(_valid_source(session, job)) and _file_present(artifact))
+
+
 @router.post('/acquire')
 def acquire(response: Response, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
@@ -72,6 +80,12 @@ def heartbeat(data: PlaybackReport, response: Response, session: Session = Depen
     if not _matches(row, data.token) or row['expires_unix'] <= now:
         raise HTTPException(409, 'Oprávnění k přehrávání vypršelo.', headers={'Cache-Control': 'no-store'})
     entry = session.get(PlaylistEntry, data.entry_id) if data.entry_id else None
+    if data.entry_id and not _playable(session, entry):
+        session.execute(text('UPDATE playlist_playback_lease SET expires_unix=:expires, reported_entry_id=NULL, reported_at=NULL WHERE id=1'),
+                        {'expires': now + TTL_SECONDS})
+        session.commit()
+        raise HTTPException(409, 'Skladba již není v playlistu nebo vyžaduje kontrolu.',
+                            headers={'Cache-Control': 'no-store', 'X-NewsRS-Playback-Error': 'not_playable'})
     session.execute(text('UPDATE playlist_playback_lease SET expires_unix=:expires, reported_entry_id=:entry, reported_at=:reported_at WHERE id=1'),
                     {'expires': now + TTL_SECONDS, 'entry': entry.id if entry else None, 'reported_at': now if entry else None})
     session.commit()
@@ -100,15 +114,10 @@ def current_report(response: Response, session: Session = Depends(session_for_re
             or not 0 <= now - row['reported_at'] <= REPORT_VALID_SECONDS):
         return {'reported': None}
     entry = session.get(PlaylistEntry, row['reported_entry_id'])
-    if entry is None:
+    if not _playable(session, entry):
         return {'reported': None}
     artifact, job = _track(session, entry.artifact_id)
     lyric = session.get(LyricRevision, job.lyric_revision_id)
     document = session.get(LyricDocument, lyric.document_id)
-    article = session.get(ArticleRevision, document.article_revision_id)
-    decision = _latest_decision(session, artifact.id)
-    if (not decision or decision.decision != 'approved' or lyric.status != 'approved'
-            or _current(session, document.id).id != lyric.id or not _document_sources_confirmed(session, document)):
-        return {'reported': None}
     return {'reported': {'entry_id': entry.id, 'title': lyric.title,
                          'source_title': document.source_title, 'reported_at': row['reported_at']}}

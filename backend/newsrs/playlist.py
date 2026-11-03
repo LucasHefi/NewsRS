@@ -54,6 +54,14 @@ def _valid_source(session: Session, job: GenerationJob) -> tuple[bool, bool]:
     return _document_sources_confirmed(session, document), _current(session, document.id).id == lyric.id and lyric.status == "approved"
 
 
+def _file_present(artifact: MusicArtifact) -> bool:
+    try:
+        info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
+        return stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
+    except OSError:
+        return False
+
+
 def _view(session: Session, state: PlaylistState, limit: int | None = None, after: str | None = None):
     entries = []
     all_entries = _entries(session)
@@ -69,11 +77,7 @@ def _view(session: Session, state: PlaylistState, limit: int | None = None, afte
         article = session.get(ArticleRevision, document.article_revision_id)
         decision = _latest_decision(session, artifact.id)
         source_current, lyric_current = _valid_source(session, job)
-        try:
-            info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
-            present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
-        except OSError:
-            present = False
+        present = _file_present(artifact)
         entries.append({"id": entry.id, "artifact_id": artifact.id, "title": lyric.title,
                         "source_title": document.source_title, "article_title": article.title,
                         "duration_seconds": artifact.frames / artifact.sample_rate,
