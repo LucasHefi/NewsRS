@@ -1,7 +1,6 @@
 """User-confirmed local upgrade with a verified, restorable backup."""
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
-import fcntl
 import os
 from pathlib import Path
 import sqlite3
@@ -17,6 +16,7 @@ from newsrs import backup_bundle
 from newsrs.db import create_sqlite_engine
 from newsrs.local_ui_error import LocalUIError
 from newsrs.migrate import upgrade_on_connection
+from newsrs.music_lock import quiet_music
 
 
 def previous_revision(path: Path) -> str:
@@ -36,27 +36,6 @@ def previous_revision(path: Path) -> str:
         return revision
     except Exception:
         raise LocalUIError('Databáze nemá očekávané schéma nebo ji nelze bezpečně aktualizovat.') from None
-
-
-@contextmanager
-def quiet_music(root: Path):
-    """Exclude the known watcher and sandboxed music worker during migration."""
-    with ExitStack() as stack:
-        for name in ('.music-watch.lock', '.music-worker.lock'):
-            try:
-                fd = os.open(root / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-            except OSError:
-                raise LocalUIError('Zámek hudebního procesu nelze bezpečně otevřít.') from None
-            stack.callback(os.close, fd)
-            info = os.fstat(fd)
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                    or info.st_mode & 0o077 or info.st_nlink != 1):
-                raise LocalUIError('Zámek hudebního procesu není bezpečný.')
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise LocalUIError('Nejprve ukončete hudební proces NewsRS.') from None
-        yield
 
 
 def _private_backup_directory(root: Path) -> Path:

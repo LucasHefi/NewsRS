@@ -36,6 +36,83 @@ def test_migration_command_respects_desktop_lock_and_never_creates_database_whil
     assert path.is_file()
 
 
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux music lock protocol')
+@pytest.mark.parametrize('lock_name', ['.music-watch.lock', '.music-worker.lock'])
+def test_migration_command_rejects_running_music_without_changing_database(tmp_path, lock_name):
+    import fcntl
+    import hashlib
+    path = tmp_path / 'newsrs.sqlite3'
+    upgrade_database(path)
+    before = hashlib.sha256(path.read_bytes()).digest()
+    env = {**os.environ, 'NEWSRS_DATA_DIR': str(tmp_path), 'PYTHONUTF8': '1'}
+    fd = os.open(tmp_path / lock_name, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=env,
+                                capture_output=True, text=True, timeout=15)
+        assert result.returncode == 2
+        assert 'ukončete hudební proces' in result.stderr
+        assert hashlib.sha256(path.read_bytes()).digest() == before
+    finally:
+        os.close(fd)
+    result = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=env,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux music lock protocol')
+def test_migration_command_rejects_symlink_music_lock_without_touching_target(tmp_path):
+    target = tmp_path / 'unrelated'
+    target.write_text('unchanged')
+    (tmp_path / '.music-watch.lock').symlink_to(target)
+    env = {**os.environ, 'NEWSRS_DATA_DIR': str(tmp_path), 'PYTHONUTF8': '1'}
+    result = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=env,
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 2
+    assert target.read_text() == 'unchanged'
+    assert not (tmp_path / 'newsrs.sqlite3').exists()
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux music watcher')
+def test_migration_command_rejects_real_watcher_until_stopped(tmp_path):
+    import select
+    path = tmp_path / 'newsrs.sqlite3'
+    upgrade_database(path)
+    env = {**os.environ, 'NEWSRS_DATA_DIR': str(tmp_path), 'PYTHONUTF8': '1'}
+    read_fd, write_fd = os.pipe()
+    try:
+        watcher = subprocess.Popen(
+            [sys.executable, '-m', 'newsrs.music_watch', '--run', '--poll-seconds', '1',
+             '--ready-fd', str(write_fd)], env=env, pass_fds=(write_fd,),
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except BaseException:
+        os.close(read_fd)
+        os.close(write_fd)
+        raise
+    os.close(write_fd)
+    try:
+        ready, _, _ = select.select([read_fd], [], [], 15)
+        assert ready and os.read(read_fd, 1) == b'1', 'watcher did not become ready'
+        result = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=env,
+                                capture_output=True, text=True, timeout=15)
+        assert result.returncode == 2
+        assert 'ukončete hudební proces' in result.stderr
+    finally:
+        os.close(read_fd)
+        if watcher.poll() is None:
+            watcher.terminate()
+        try:
+            watcher.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            watcher.kill()
+            watcher.wait(timeout=10)
+        watcher.stderr.close()
+    assert watcher.returncode == 0
+    result = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=env,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
 def test_migration_is_repeatable_and_enforces_provenance(tmp_path):
     path = tmp_path / "newsrs.sqlite3"
     upgrade_database(path)

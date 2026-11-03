@@ -65,7 +65,7 @@ $env:PYTHONPATH = "$PWD\backend"
 .\.venv\Scripts\python.exe -m newsrs.local_ui
 ```
 
-Otevřete `http://127.0.0.1:18765/`. Příkaz migrace mění databázi; před aktualizací existujících dat ověřte zálohu. Windows vývojový spouštěč odmítne druhou svou instanci používající stejnou datovou složku na témže počítači. Stejný zámek používá také příkaz migrace; přímé spuštění samotného API, samostatný hudební proces ani přístup z jiného počítače jím chráněny nejsou. Omezený test není instalátorem ani ověřením Windows 11, celého řetězce nebo běžného ukončení. [Výsledek a omezení](docs/spikes/2026-11-03-jednotne-lokalni-spusteni.md).
+Otevřete `http://127.0.0.1:18765/`. Příkaz migrace mění databázi; před aktualizací existujících dat ověřte zálohu. Windows vývojový spouštěč odmítne druhou svou instanci používající stejnou datovou složku na témže počítači. Stejný zámek používá také příkaz migrace. Na Linuxu navíc odmítne běh při spuštěném hudebním dohledu nebo workeru NewsRS. Přímé spuštění samotného API, ostatní procesy ani přístup z jiného počítače tím chráněny nejsou. Omezený test není instalátorem ani ověřením Windows 11, celého řetězce nebo běžného ukončení. [Výsledek a omezení](docs/spikes/2026-11-03-jednotne-lokalni-spusteni.md).
 
 Pro Ubuntu 26.04 amd64 existuje také [místní DEB prototyp](docs/spikes/2026-11-03-deb-prototype.md), s položkou pro spuštění v nabídce aplikací a výslovným vytvořením databáze při prvním použití. Byl zkoušen rozbalením a v dočasném odděleném kořeni; skutečná instalace, uživatelské ověření nabídky a prohlížeče ani ostatní cílové systémy zatím ověřeny nejsou. Nejde o vydání aplikace.
 

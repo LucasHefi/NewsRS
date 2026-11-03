@@ -47,7 +47,12 @@ def main() -> int:
             # itself until the exclusive application lock is held.
             db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with desktop_lock(db_path):
-                upgrade_database(db_path)
+                if sys.platform.startswith('linux'):
+                    from newsrs.music_lock import quiet_music
+                    with quiet_music(db_path.parent):
+                        upgrade_database(db_path)
+                else:
+                    upgrade_database(db_path)
         else:
             upgrade_database(db_path)
     except LocalUIError as error:
