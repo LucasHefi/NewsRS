@@ -103,3 +103,32 @@ def test_managed_bridge_requires_product_isolation(monkeypatch):
     monkeypatch.delenv('RUN_NEWSRS_AUDIO_PRODUCT', raising=False)
     with pytest.raises(SystemExit, match='Managed bridge requires isolated product mode'):
         exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+@pytest.mark.parametrize('audio,mounts', [(None, True), ('1', None), ('1', False)])
+def test_vst_requires_verified_read_only_files_and_audio_isolation(monkeypatch, audio, mounts):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_VST', '1')
+    if audio is None:
+        monkeypatch.delenv('RUN_NEWSRS_AUDIO', raising=False)
+    else:
+        monkeypatch.setenv('RUN_NEWSRS_AUDIO', audio)
+    result = dict(probe.EXPECTED)
+    if mounts is not None:
+        result['vst_mounts_valid'] = mounts
+    with pytest.raises(SystemExit, match='VST requires verified read-only test files'):
+        exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+def test_vst_fixture_rejects_changed_binary_and_symlink(tmp_path, monkeypatch):
+    source = tmp_path / 'source'; source.mkdir()
+    target = tmp_path / 'target'; target.mkdir()
+    monkeypatch.setattr(probe, 'VST_FIXTURE_SOURCE', source)
+    first = source / 'compressor-stereo.so'
+    first.write_bytes(b'not-the-verified-plugin')
+    with pytest.raises(RuntimeError, match='hash mismatch'):
+        probe.prepare_vst_fixture(target)
+    (target / 'vst-fixture').rmdir()
+    first.unlink(); first.symlink_to(tmp_path / 'elsewhere')
+    with pytest.raises(OSError):
+        probe.prepare_vst_fixture(target)

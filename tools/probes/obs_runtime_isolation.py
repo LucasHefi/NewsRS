@@ -9,8 +9,10 @@ profile; they never start streaming. No user profile, portal, sound server,
 graphics device or host network is deliberately mounted.
 """
 import json
+import hashlib
 import os
 from pathlib import Path
+import stat
 import socket
 import subprocess
 import sys
@@ -19,7 +21,7 @@ import time
 
 
 CHECK = r'''
-import json, os, socket, struct
+import hashlib, json, os, socket, stat, struct
 from pathlib import Path
 root=Path('/work/home')
 result={
@@ -52,6 +54,20 @@ if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1':
  result['backend_exists']=Path('/work/backend/newsrs/main.py').is_file()
  result['packages_exist']=Path('/work/packages/fastapi').is_dir()
  result['visual_exists']=all((Path('/work/visual')/name).is_file() for name in ('visual-output.html','visual.js','visual.css'))
+if os.environ.get('RUN_NEWSRS_VST')=='1':
+ expected={'compressor-stereo.so':'95db3c8770ee71ab7bb568fc6c320da48320fadef995c3d2f14521bd855fc863',
+           'liblsp-plugins-vst2.so':'36ee44f71d06b28e737c6f4dc882ec4a96f40c78689fff766800748d4ea68a17'}
+ checks=[]
+ for name,digest in expected.items():
+  path=Path('/work/vst')/name
+  try:
+   info=path.lstat()
+   valid=stat.S_ISREG(info.st_mode) and not path.is_symlink() and hashlib.sha256(path.read_bytes()).hexdigest()==digest
+   try:fd=os.open(path,os.O_WRONLY);os.close(fd);readonly=False
+   except OSError:readonly=True
+   checks.append(valid and readonly)
+  except OSError:checks.append(False)
+ result['vst_mounts_valid']=all(checks)
 (root/'marker').write_text('synthetic')
 result['home_writable']=(root/'marker').read_text()=='synthetic'
 xdir=Path('/tmp/.X11-unix')
@@ -161,7 +177,8 @@ async def observe(port,password,scene_name,input_name,audio_url=None,product_aud
   async def call(kind,data=None):
    allowed=('GetStreamStatus','SetCurrentProgramScene','GetSourceScreenshot','GetSourceActive','GetInputKindList','CreateInput')
    audio_allowed=('GetRecordStatus','SetVideoSettings','SetProfileParameter','SetRecordDirectory','GetRecordDirectory','StartRecord','StopRecord','GetMediaInputStatus','SetSceneItemEnabled','GetSceneItemId')
-   if kind not in allowed and not (audio_url and kind in audio_allowed):raise RuntimeError('request not allowed')
+   vst_allowed=('CreateSourceFilter','GetSourceFilter','SetSourceFilterEnabled')
+   if kind not in allowed and not (audio_url and kind in audio_allowed) and not (audio_url and os.environ.get('RUN_NEWSRS_VST')=='1' and kind in vst_allowed):raise RuntimeError('request not allowed')
    request={'requestType':kind,'requestId':kind}
    if data is not None:request['requestData']=data
    await _send(ws,{'op':6,'d':request});reply=await _receive(ws)
@@ -217,6 +234,13 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
  else:
   source=await call('CreateInput',{'sceneName':scene_name,'inputName':source_name,'inputKind':'ffmpeg_source',
               'inputSettings':settings,'sceneItemEnabled':False})
+ vst_test=os.environ.get('RUN_NEWSRS_VST')=='1';vst_info=None
+ if vst_test:
+  await call('CreateSourceFilter',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterKind':'vst_filter',
+             'filterSettings':{'plugin_path':'/work/vst/compressor-stereo.so'}})
+  vst_info=await call('GetSourceFilter',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2'})
+  if vst_info.get('filterKind')!='vst_filter' or (vst_info.get('filterSettings') or {}).get('plugin_path')!='/work/vst/compressor-stereo.so':raise RuntimeError('unexpected VST filter')
+  await call('SetSourceFilterEnabled',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterEnabled':False})
  started=False;recorded=None;state=None;active_initial=None;active_later=None
  try:
   if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('stream active')
@@ -225,7 +249,13 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
   active_initial=(await call('GetRecordStatus'))['outputActive']
   audio_activation=time.monotonic()
   await call('SetSceneItemEnabled',{'sceneName':scene_name,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
-  if os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1':
+  if vst_test:
+   await asyncio.sleep(2)
+   await call('SetSourceFilterEnabled',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterEnabled':True})
+   await asyncio.sleep(3)
+   await call('SetSourceFilterEnabled',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterEnabled':False})
+   await asyncio.sleep(3)
+  elif os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1':
    await asyncio.sleep(1)
    revoked=client.post(f'/api/v1/tracks/{tone_job_ids[1]}/decisions',json={'decision':'rejected','expected_sequence':1})
    if revoked.status_code!=201:raise RuntimeError('synthetic revocation failed')
@@ -249,12 +279,37 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
  path=Path(recorded['outputPath']).resolve(strict=True)
  if path.parent!=output.resolve() or not path.is_file() or path.stat().st_size>100*1024*1024:raise RuntimeError('unexpected recording')
  decoded=Path('/work/home/synthetic-audio.pcm')
- ffmpeg=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:a:0','-ac','1','-ar','48000','-f','s16le',str(decoded)],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,close_fds=True)
+ ffmpeg=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:a:0','-ac','2' if vst_test else '1','-ar','48000','-f','s16le',str(decoded)],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,close_fds=True)
  if ffmpeg.returncode!=0:raise RuntimeError('recording audio decode failed')
  samples=decoded.read_bytes()
  if len(samples)%2:raise RuntimeError('invalid decoded samples')
  values=struct.unpack('<'+str(len(samples)//2)+'h',samples)
  rms=math.sqrt(sum(x*x for x in values)/max(1,len(values)))/32768
+ if vst_test:
+  channels=(values[0::2],values[1::2])
+  def window_info(channel,start,frequency):
+   part=channel[start*48000:(start+1)*48000]
+   if len(part)!=48000:return (0,0)
+   rms=math.sqrt(sum(x*x for x in part)/len(part))/32768
+   def mag(hz):
+    real=imag=0.0
+    for i,x in enumerate(part):
+     phase=2*math.pi*hz*i/48000;real+=x*math.cos(phase);imag+=x*math.sin(phase)
+    return math.hypot(real,imag)/len(part)
+   return (rms,mag(frequency)/max(mag(660 if frequency==440 else 440),1e-9))
+  before=[window_info(channel,2,freq) for channel,freq in zip(channels,(440,660))]
+  wet=[window_info(channel,4,freq) for channel,freq in zip(channels,(440,660))]
+  after=[window_info(channel,7,freq) for channel,freq in zip(channels,(440,660))]
+  maps=Path(f'/proc/{config["obs_pid"]}/maps').read_text(errors='replace')
+  mapped=all('/work/vst/'+name in maps for name in ('compressor-stereo.so','liblsp-plugins-vst2.so'))
+  effect=all(first[0]>0.05 and last[0]>0.05 and abs(first[0]-last[0])<first[0]*.15
+             and abs(first[0]-middle[0])>first[0]*.10 and min(first[1],middle[1],last[1])>3
+             for first,middle,last in zip(before,wet,after))
+  return {'decoded_seconds':round(len(values)/96000,2),'dry_before_rms':[round(v[0],5) for v in before],
+          'wet_rms':[round(v[0],5) for v in wet],'dry_after_rms':[round(v[0],5) for v in after],
+          'dominant_frequency_ratios':[[round(row[1],2) for row in phase] for phase in (before,wet,after)],
+          'vst_libraries_mapped':mapped,'filter_path_verified':True,
+          'media_state':state,'recording_stopped':True,'audio_ok':bool(mapped and effect)}
  # A synthetic 440 Hz sine should dominate nearby off-frequency energy.
  def magnitude(freq):
   real=imag=0.0
@@ -346,7 +401,9 @@ try:
    seconds=4 if playlist_test else 10
    job,_=queue.enqueue('synthetic-tone-'+str(frequency),JobSpec(lyric_id,'yue2','model',10,42));lease=queue.claim()
    tone=root/'music-artifacts'/f'{job.id}.wav'
-   one_second=b''.join(struct.pack('<hh',int(8192*math.sin(2*math.pi*frequency*i/48000)),int(8192*math.sin(2*math.pi*frequency*i/48000))) for i in range(48000))
+   amplitude=24576 if os.environ.get('RUN_NEWSRS_VST')=='1' else 8192
+   right_frequency=660 if os.environ.get('RUN_NEWSRS_VST')=='1' else frequency
+   one_second=b''.join(struct.pack('<hh',int(amplitude*math.sin(2*math.pi*frequency*i/48000)),int(amplitude*math.sin(2*math.pi*right_frequency*i/48000))) for i in range(48000))
    with wave.open(str(tone),'wb') as out:
     out.setnchannels(2);out.setsampwidth(2);out.setframerate(48000);out.writeframes(one_second*seconds)
    tone.chmod(0o600);raw=tone.read_bytes()
@@ -498,6 +555,8 @@ finally:
 SMOKE = r"""
 import signal, subprocess, secrets, time
 if not all(result.get(k)==value for k,value in EXPECTED.items()): raise SystemExit('Isolation failed; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_VST')=='1' and (os.environ.get('RUN_NEWSRS_AUDIO')!='1' or result.get('vst_mounts_valid') is not True):
+ raise SystemExit('VST requires verified read-only test files and audio isolation; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO_MANAGED')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')!='1':
  raise SystemExit('Managed bridge requires isolated product mode; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')!='1':
@@ -561,7 +620,7 @@ with log.open('wb') as logfile:
       'ffmpeg_source_available':values.get('ffmpeg_source_available'),'input_count':values.get('input_count')})
     if env.get('RUN_NEWSRS_INTEGRATION')=='1':
      trial=subprocess.run(['/usr/bin/python3','-I','-S','-c',NEWSRS_EXPERIMENT],
-           input=json.dumps({'port':port,'password':password})+'\n',stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+           input=json.dumps({'port':port,'password':password,'obs_pid':process.pid})+'\n',stdout=subprocess.PIPE,stderr=subprocess.PIPE,
            text=True,env=env,timeout=50,close_fds=True)
      out['integration_exit_code']=trial.returncode
      if trial.returncode==0 and password not in trial.stdout and password not in trial.stderr:
@@ -596,18 +655,41 @@ def location(ref):
     return path / 'files'
 
 
+VST_FIXTURE_SOURCE = Path('/tmp/newsrs-vst-spike/extracted/usr/lib/vst/lsp-plugins.vst')
+VST_FIXTURE_HASHES = {'compressor-stereo.so':'95db3c8770ee71ab7bb568fc6c320da48320fadef995c3d2f14521bd855fc863',
+                      'liblsp-plugins-vst2.so':'36ee44f71d06b28e737c6f4dc882ec4a96f40c78689fff766800748d4ea68a17'}
+
+
+def prepare_vst_fixture(root):
+    """Copy only the two exact, previously verified test binaries."""
+    target = root / 'vst-fixture'; target.mkdir(mode=0o700)
+    for name, digest in VST_FIXTURE_HASHES.items():
+        fd = os.open(VST_FIXTURE_SOURCE / name, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 20 * 1024 * 1024:
+                raise RuntimeError('Invalid VST test file.')
+            data = stream.read(20 * 1024 * 1024 + 1)
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise RuntimeError('VST test file hash mismatch.')
+        path = target / name; path.write_bytes(data); path.chmod(0o400)
+    return target
+
+
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     version = sys.argv[1:] == ['--obs-version']
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed']
+    vst_negative = sys.argv[1:] == ['--vst-negative-control']
+    vst = sys.argv[1:] == ['--obs-vst'] or vst_negative
     product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']) or managed_audio
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'])
     audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke or product_audio
     audio_playlist = sys.argv[1:] == ['--obs-audio-playlist'] or audio_playlist_ts
-    audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist
+    audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or vst
     software = sys.argv[1:] == ['--obs-integration-software'] or audio
     integration = sys.argv[1:] == ['--obs-integration'] or software
     smoke = sys.argv[1:] == ['--obs-smoke'] or integration
@@ -617,6 +699,13 @@ def main():
     mesa = location('org.freedesktop.Platform.GL.default/x86_64/26.08')
     with tempfile.TemporaryDirectory(prefix='newsrs-obs-runtime-check-') as temporary:
         root = Path(temporary); x11 = root / 'x11'; x11.mkdir(mode=0o700)
+        vst_fixture = prepare_vst_fixture(root) if vst else None
+        if vst_negative:
+            altered = vst_fixture / 'compressor-stereo.so'
+            altered.chmod(0o600)
+            with altered.open('r+b') as stream:
+                first = stream.read(1); stream.seek(0); stream.write(bytes([first[0] ^ 1]))
+            altered.chmod(0o400)
         leak = root / 'leak.txt'; leak.write_text('synthetic-test-only')
         display = ['bwrap','--die-with-parent','--unshare-all','--new-session','--uid','0','--gid','0',
                    '--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib',
@@ -651,6 +740,10 @@ def main():
                     cmd += ['--ro-bind',str(project/'backend'),'/work/backend',
                             '--ro-bind',str(project/'.venv/lib/python3.14/site-packages'),'/work/packages']
                 if integration: cmd += ['--ro-bind',str(project/'frontend/visual-dist'),'/work/visual']
+                if vst:
+                    cmd += ['--dir','/work/vst']
+                    for name in ('compressor-stereo.so','liblsp-plugins-vst2.so'):
+                        cmd += ['--ro-bind',str(vst_fixture/name),'/work/vst/'+name]
                 cmd += ['--clearenv','--setenv','PATH','/usr/bin:/app/bin','--setenv','HOME','/work/home',
                         '--setenv','XDG_RUNTIME_DIR','/work/runtime','--setenv','DISPLAY',':87',
                         '--setenv','LD_LIBRARY_PATH','/app/lib:/mesa/lib:/usr/lib/x86_64-linux-gnu',
@@ -665,11 +758,18 @@ def main():
                 if audio_revoke: cmd += ['--setenv','RUN_NEWSRS_AUDIO_REVOKE','1']
                 if product_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PRODUCT','1']
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
+                if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                                   text=True,timeout=100 if smoke else 15,close_fds=True,check=True)
+                                   text=True,timeout=100 if smoke else 15,close_fds=True,check=not vst_negative)
                 lines=run.stdout.splitlines()
                 result=json.loads(lines[0])
+                if vst_negative:
+                    result['vst_negative_control_pass']=(result.get('vst_mounts_valid') is False and run.returncode != 0
+                        and 'VST requires verified read-only test files' in run.stderr
+                        and all(result.get(k)==value for k,value in EXPECTED.items()))
+                    print(json.dumps(result,ensure_ascii=False,sort_keys=True))
+                    return 0 if result['vst_negative_control_pass'] else 1
                 if version: result['obs_version']=json.loads(lines[1])
                 if smoke: result['obs_smoke']=json.loads(lines[1])
                 if app_check: result['app_check']=json.loads(lines[1])
