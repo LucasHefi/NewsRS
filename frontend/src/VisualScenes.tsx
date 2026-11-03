@@ -4,6 +4,7 @@ import { apiRequest } from './api'
 import { SceneSlideshow, type SceneItem as Item, type SceneTransition } from './SceneSlideshow'
 import { SceneOverlays, type SceneOverlay } from './SceneOverlays'
 import { ObsSceneCreate } from './ObsSceneCreate'
+import { ObsPlaylistSync } from './ObsPlaylistSync'
 
 type Asset = { id: string; title: string; media_type: string; size_bytes: number; created_at: string }
 type Scene = { id: string; revision: number; name: string; transition: SceneTransition; items: Item[]; overlays: SceneOverlay[]; created_at: string; updated_at: string }
@@ -30,6 +31,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [history, setHistory] = useState<History[] | null>(null)
   const [preview, setPreview] = useState(false)
   const [showCurrent, setShowCurrent] = useState(false)
+  const [obsAudio, setObsAudio] = useState<{ name: string; audioPort: number } | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -80,7 +82,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     const nextName = scene?.name ?? ''; const nextItems = scene?.items.map(item => ({ ...item })) ?? []; const nextOverlays = scene?.overlays.map(layer => ({ ...layer })) ?? []
     const nextTransition = scene?.transition ?? 'cut'
     setSelected(scene); setName(nextName); setItems(nextItems); setOverlays(nextOverlays); setTransition(nextTransition); setBaseline(JSON.stringify({ name: nextName, items: payloadItems(nextItems), overlays: payloadOverlays(nextOverlays), transition: nextTransition }))
-    setFile(null); setTitle(''); setFileKey(current => current + 1); setPreview(false); setHistory(null); setError(''); setMessage('')
+    setFile(null); setTitle(''); setFileKey(current => current + 1); setPreview(false); setHistory(null); setObsAudio(null); setError(''); setMessage('')
   }
   function editItem(index: number, patch: Partial<Item>) { setPreview(false); setItems(current => current.map((item, position) => position === index ? { ...item, ...patch } : item)); setMessage('') }
   function move(index: number, direction: number) {
@@ -166,6 +168,6 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí.</p></div>}
       {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény"><SceneSlideshow items={items} transition={transition} /><SceneOverlays overlays={overlays} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
     </form>
-    {selected && <ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} />}
+    {selected && <><ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} onCreatedAudio={(name, audioPort) => setObsAudio({ name, audioPort })} /><ObsPlaylistSync key={`${selected.id}-audio-sync`} prefill={obsAudio} /></>}
   </section>
 }
