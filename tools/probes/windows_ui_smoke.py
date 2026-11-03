@@ -190,6 +190,18 @@ def main():
             with log_path.open('wb') as log:
                 application = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
                 wait_for(lambda: app_ready(application))
+                alias_env = {**env, 'NEWSRS_DATA_DIR': str(root / 'Data česká').upper()}
+                duplicate = subprocess.run(command, env=alias_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+                if duplicate.returncode != 2 or 'už s touto databází běží' not in duplicate.stderr.decode('utf-8', errors='replace'):
+                    raise RuntimeError('A second launcher was not rejected by the shared data-directory lock')
+                other = root / 'other-data'
+                other.mkdir()
+                lock_code = ('from pathlib import Path\nfrom newsrs.app_lock import desktop_lock\n'
+                             'import sys\nwith desktop_lock(Path(sys.argv[1])):\n print("other-lock-ok")\n')
+                independent = subprocess.run([sys.executable, '-c', lock_code, str(other / 'newsrs.sqlite3')],
+                                             env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+                if independent.returncode != 0 or independent.stdout.strip() != b'other-lock-ok':
+                    raise RuntimeError('An unrelated data directory was unnecessarily locked')
                 browser = Browser(root)
                 browser.run('POST', '/url', {'url': BASE + '/'})
                 browser.element('aside[aria-label="Hlavní navigace"]')
@@ -222,6 +234,8 @@ def main():
                 print(json.dumps({'ok': True, 'database_preflight_read_only': True,
                     'explicit_migration': True, 'browser_source_created': True, 'public_rss_loaded': True,
                     'article_count': len(articles), 'browser_article_selected': True,
+                    'same_directory_second_instance_rejected': True, 'case_alias_rejected': True,
+                    'different_directory_lock_available': True, 'lock_released_after_forced_stop': True,
                     'source_and_selection_survived_restart': True, 'port': 18765}), flush=True)
         except BaseException:
             if log_path.is_file():

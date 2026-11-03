@@ -54,14 +54,13 @@ def main() -> int:
         return 2
     import uvicorn
     try:
-        if sys.platform.startswith('linux'):
+        if sys.platform.startswith('linux') or sys.platform == 'win32':
             from newsrs.app_lock import desktop_lock
             with desktop_lock(default_database_path()):
                 check_database(default_database_path())
                 uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info')
         else:
-            # The desktop upgrade/lock path is Linux-only; do not claim that
-            # this development server coordinates with it on other systems.
+            # Other systems have not yet been given a verified desktop lock.
             uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info')
     except (LocalUIError, OSError) as error:
         print(str(error), file=sys.stderr)
