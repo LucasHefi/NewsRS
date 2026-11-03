@@ -1,0 +1,307 @@
+{
+  "date": "2026-11-03",
+  "bundle_sha256": "bcbba698e470a43f7a8c0b1e1c03cf5fffb1658c89794bf2fa7c5fdee4f358e4",
+  "run_1": {
+    "ok": true,
+    "bundle_sha256": "bcbba698e470a43f7a8c0b1e1c03cf5fffb1658c89794bf2fa7c5fdee4f358e4",
+    "negative_control_pass": true,
+    "client": {
+      "direct_tcp": false,
+      "directory_writable": false,
+      "invalid": {
+        "ok": false,
+        "error": "invalid_request"
+      },
+      "status": 200,
+      "snapshot": {
+        "obs_version": "33.0.1",
+        "websocket_version": "5.7.6",
+        "active": false,
+        "reconnecting": false,
+        "duration_ms": 0,
+        "output_bytes": 0,
+        "skipped_frames": 0,
+        "total_frames": 0,
+        "current_scene": "Scene",
+        "scenes": [
+          "Scene"
+        ],
+        "scenes_truncated": false,
+        "width": 640,
+        "height": 480,
+        "fps_numerator": 30,
+        "fps_denominator": 1,
+        "checked_at": "2026-11-03T08:05:38.588292+00:00",
+        "port": 43051
+      }
+    },
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": false,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "broker_exit_code": 0,
+        "broker_test": {
+          "client_finished": true
+        },
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: true"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": -9,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  },
+  "run_2": {
+    "ok": true,
+    "bundle_sha256": "bcbba698e470a43f7a8c0b1e1c03cf5fffb1658c89794bf2fa7c5fdee4f358e4",
+    "negative_control_pass": true,
+    "client": {
+      "direct_tcp": false,
+      "directory_writable": false,
+      "invalid": {
+        "ok": false,
+        "error": "invalid_request"
+      },
+      "status": 200,
+      "snapshot": {
+        "obs_version": "33.0.1",
+        "websocket_version": "5.7.6",
+        "active": false,
+        "reconnecting": false,
+        "duration_ms": 0,
+        "output_bytes": 0,
+        "skipped_frames": 0,
+        "total_frames": 0,
+        "current_scene": "Scene",
+        "scenes": [
+          "Scene"
+        ],
+        "scenes_truncated": false,
+        "width": 640,
+        "height": 480,
+        "fps_numerator": 30,
+        "fps_denominator": 1,
+        "checked_at": "2026-11-03T08:06:16.351047+00:00",
+        "port": 32777
+      }
+    },
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": false,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "broker_exit_code": 0,
+        "broker_socket_removed": true,
+        "broker_test": {
+          "client_finished": true
+        },
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: true"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  },
+  "run_3": {
+    "ok": true,
+    "bundle_sha256": "bcbba698e470a43f7a8c0b1e1c03cf5fffb1658c89794bf2fa7c5fdee4f358e4",
+    "negative_control_pass": true,
+    "client": {
+      "direct_tcp": false,
+      "directory_writable": false,
+      "invalid": {
+        "ok": false,
+        "error": "invalid_request"
+      },
+      "status": 200,
+      "snapshot": {
+        "obs_version": "33.0.1",
+        "websocket_version": "5.7.6",
+        "active": false,
+        "reconnecting": false,
+        "duration_ms": 0,
+        "output_bytes": 0,
+        "skipped_frames": 0,
+        "total_frames": 0,
+        "current_scene": "Scene",
+        "scenes": [
+          "Scene"
+        ],
+        "scenes_truncated": false,
+        "width": 640,
+        "height": 480,
+        "fps_numerator": 30,
+        "fps_denominator": 1,
+        "checked_at": "2026-11-03T08:06:58.772634+00:00",
+        "port": 56433
+      }
+    },
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": false,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "broker_exit_code": 0,
+        "broker_socket_removed": true,
+        "broker_test": {
+          "client_finished": true
+        },
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: true"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  },
+  "guard_tests": "143 passed, 1 skipped",
+  "limitations": [
+    "real isolated OBS uses a temporary profile, private display and software renderer",
+    "broker is running inside OBS network namespace, not in ordinary host installation",
+    "actual packaged NewsRS API was invoked with in-process TestClient, not the installed desktop GUI",
+    "only read-only status, no OBS control, audio, GPU or platform streaming",
+    "test user configuration and temporary Flatpak installation are synthetic and disposable",
+    "first run required forced shutdown; later runs set FirstRun and exited normally; causality not established",
+    "Windows and real user OBS profile were not tested"
+  ],
+  "run_3_probe_sha256": {
+    "tools/probes/obs_flatpak_broker_smoke.py": "11ce56aaab3f9d9ef7bb6e80544246491c019322172d6b0a0746916a5bd5e7ee",
+    "tools/probes/obs_runtime_isolation.py": "4922c0322f14f39c2da6f3b6177a457bb40e2878625881081d73b8646aff3a69",
+    "tools/probes/obs_websocket_probe.py": "ced25769f928068ab324f8cb03749153d58356f98cce259e82baab2a87494f18",
+    "backend/newsrs/obs_local_broker.py": "1e79b6ba5398d2692329079c65b6cfda6dcee9348dbbbfe3f7676a2452764696",
+    "backend/newsrs/obs_status.py": "4ff25384d7cc5707891cab1ea5854fbba2612493434cec0dfcaefb6b9615f917"
+  },
+  "subsequent_source_change": "Only the printed usage text of obs_runtime_isolation.py was updated after run 3.",
+  "current_obs_runtime_isolation_sha256": "c26f9242f44144ca4c0708a936f2c671019dd6b88a73827a3812c263d64ac2b8"
+}

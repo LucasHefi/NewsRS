@@ -15,6 +15,18 @@ def forbid_process(*_args, **_kwargs):
     raise AssertionError('A failed isolation check attempted to launch a process')
 
 
+@pytest.mark.parametrize('field', ['backend_exists','packages_exist','backend_writable','packages_writable'])
+def test_broker_requires_verified_read_only_mounts_before_obs(monkeypatch, field):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setattr(subprocess, 'run', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_BROKER', '1')
+    result = dict(probe.EXPECTED, backend_exists=True, packages_exist=True,
+                  backend_writable=False, packages_writable=False)
+    result[field] = not result[field]
+    with pytest.raises(SystemExit, match='Read-only broker mounts failed'):
+        exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
 @pytest.mark.parametrize('script', [probe.VERSION, probe.SMOKE])
 @pytest.mark.parametrize('failed_field', list(probe.EXPECTED))
 def test_obs_cannot_launch_when_any_isolation_check_fails(monkeypatch, script, failed_field):

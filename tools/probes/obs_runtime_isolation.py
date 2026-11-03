@@ -46,14 +46,17 @@ for path,key in [('/usr', 'runtime_writable'),('/app','application_writable'),('
  try:
   fd=os.open(path+'/newsrs-probe-write',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd);result[key]=True
  except OSError: result[key]=False
-if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1':
- for path,key in [('/work/backend','backend_writable'),('/work/packages','packages_writable'),('/work/visual','visual_writable')]:
+if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1' or os.environ.get('RUN_NEWSRS_BROKER')=='1':
+ mounts=[('/work/backend','backend_writable'),('/work/packages','packages_writable')]
+ if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1':mounts.append(('/work/visual','visual_writable'))
+ for path,key in mounts:
   try:
    fd=os.open(path+'/newsrs-probe-write',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd);result[key]=True
   except OSError:result[key]=False
  result['backend_exists']=Path('/work/backend/newsrs/main.py').is_file()
  result['packages_exist']=Path('/work/packages/fastapi').is_dir()
- result['visual_exists']=all((Path('/work/visual')/name).is_file() for name in ('visual-output.html','visual.js','visual.css'))
+ if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1':
+  result['visual_exists']=all((Path('/work/visual')/name).is_file() for name in ('visual-output.html','visual.js','visual.css'))
 if os.environ.get('RUN_NEWSRS_VST')=='1':
  expected={'compressor-stereo.so':'95db3c8770ee71ab7bb568fc6c320da48320fadef995c3d2f14521bd855fc863',
            'liblsp-plugins-vst2.so':'36ee44f71d06b28e737c6f4dc882ec4a96f40c78689fff766800748d4ea68a17'}
@@ -749,6 +752,8 @@ if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1' and (os.environ.get('RUN_NEWSRS_S
  raise SystemExit('Combined stream requires isolated managed audio; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1' and not (all(result.get(k) is True for k in ('backend_exists','packages_exist','visual_exists')) and all(result.get(k) is False for k in ('backend_writable','packages_writable','visual_writable'))):
  raise SystemExit('Read-only application mounts failed; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_BROKER')=='1' and not (all(result.get(k) is True for k in ('backend_exists','packages_exist')) and all(result.get(k) is False for k in ('backend_writable','packages_writable'))):
+ raise SystemExit('Read-only broker mounts failed; OBS was not launched.')
 os.chmod('/work/runtime',0o700)
 env=dict(os.environ)
 env.update({'XDG_CONFIG_HOME':'/work/home/.config','XDG_DATA_HOME':'/work/home/.local/share',
@@ -760,6 +765,8 @@ config=Path(env['XDG_CONFIG_HOME'])/'obs-studio/plugin_config/obs-websocket/conf
 config.parent.mkdir(parents=True,mode=0o700)
 if env.get('RUN_BROWSER_SOFTWARE')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/global.ini').write_text('[General]\nBrowserHWAccel=false\n')
+if env.get('RUN_NEWSRS_BROKER')=='1':
+ (Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')
 if env.get('RUN_NEWSRS_AUDIO')=='1' or env.get('RUN_NEWSRS_STREAM_CONTROL')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')
  output=Path('/work/home/synthetic-recordings');output.mkdir(mode=0o700)
@@ -805,6 +812,34 @@ with log.open('wb') as logfile:
       out['integration']=json.loads(trial.stdout.splitlines()[-1])
      else:
       out['integration_error']=[line.replace(password,'[redacted]')[:400] for line in trial.stderr.splitlines()[-8:]]
+    if env.get('RUN_NEWSRS_BROKER')=='1':
+     import select
+     broker_code="import sys;sys.path[:0]=['/work/backend','/work/packages'];from newsrs.obs_local_broker import main;sys.argv=['broker','--port',sys.argv[1]];raise SystemExit(main())"
+     broker_env=dict(env);broker_env['TMPDIR']='/work/shared'
+     broker=subprocess.Popen(['/usr/bin/python3','-I','-S','-c',broker_code,str(port)],
+             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=broker_env,close_fds=True)
+     try:
+      broker.stdin.write(password+'\n');broker.stdin.close()
+      if not select.select([broker.stdout],[],[],15)[0]:raise RuntimeError('Broker did not become ready')
+      path=Path(json.loads(broker.stdout.readline())['socket'])
+      if path.parent.parent != Path('/work/shared') or path.name != 'status.sock' or not path.is_socket():
+       raise RuntimeError('Unexpected broker socket')
+      (Path('/work/shared')/'ready.json').write_text(json.dumps({'directory':path.parent.name,'port':port}))
+      deadline=time.monotonic()+50
+      while time.monotonic()<deadline and not (Path('/work/shared')/'done.json').is_file():
+       if broker.poll() is not None:raise RuntimeError('Broker exited early')
+       time.sleep(.05)
+      done=Path('/work/shared')/'done.json'
+      if not done.is_file():raise RuntimeError('Client did not finish')
+      reply=json.loads(done.read_text())
+      out['broker_test']={'client_finished':reply.get('ok') is True}
+     finally:
+      if broker.poll() is None:
+       broker.terminate()
+       try:broker.wait(timeout=5)
+       except subprocess.TimeoutExpired:broker.kill();broker.wait(timeout=5)
+      out['broker_exit_code']=broker.returncode
+      out['broker_socket_removed']=not path.exists() if 'path' in locals() else False
    else:
     out['client_error']=[line.replace(password,'[redacted]')[:400] for line in client.stderr.splitlines()[-5:]]
  finally:
@@ -817,7 +852,7 @@ with log.open('wb') as logfile:
   out['browser_acceleration_log']=[line[:200] for line in log.read_text(errors='replace').splitlines() if 'Browser Hardware Acceleration:' in line][-1:]
   if (out.get('integration',{}).get('pixels') or {}).get('red_pixels') == 0:
    out['browser_diagnostics']=[line.replace(password,'[redacted]')[:400] for line in log.read_text(errors='replace').splitlines() if any(word in line.lower() for word in ('browser','cef','sandbox','opengl','egl','error'))][-25:]
-  if not out['client_ok']:
+  if not out['client_ok'] or out['obs_exit_code'] != 0:
    out['log_tail']=[line.replace(password,'[redacted]')[:400] for line in log.read_text(errors='replace').splitlines()[-20:]]
   if env.get('RUN_NEWSRS_AUDIO')=='1' and not out.get('integration',{}).get('audio_test_ok'):
    out['audio_diagnostics']=[line.replace(password,'[redacted]')[:400] for line in log.read_text(errors='replace').splitlines() if any(word in line.lower() for word in ('record','ffmpeg','encoder','error','audio','output','x264','mux','fail'))][-50:]
@@ -857,10 +892,11 @@ def prepare_vst_fixture(root):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
+    broker_test = sys.argv[1:] == ['--obs-broker']
     version = sys.argv[1:] == ['--obs-version']
     av_stream = sys.argv[1:] == ['--obs-av-stream']
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed'] or av_stream
@@ -876,13 +912,16 @@ def main():
     audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or vst
     software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply or stream_control
     integration = sys.argv[1:] == ['--obs-integration'] or software
-    smoke = sys.argv[1:] == ['--obs-smoke'] or integration
+    smoke = sys.argv[1:] == ['--obs-smoke'] or integration or broker_test
     app_check = sys.argv[1:] == ['--app-check']
     app = location('com.obsproject.Studio')
     runtime = location('org.freedesktop.Platform/x86_64/26.08')
     mesa = location('org.freedesktop.Platform.GL.default/x86_64/26.08')
     with tempfile.TemporaryDirectory(prefix='newsrs-obs-runtime-check-') as temporary:
         root = Path(temporary); x11 = root / 'x11'; x11.mkdir(mode=0o700)
+        if broker_test:
+            shared = root / 'shared'; shared.mkdir(mode=0o700)
+            print(json.dumps({'shared':str(shared)}),flush=True)
         vst_fixture = prepare_vst_fixture(root) if vst else None
         if vst_negative:
             altered = vst_fixture / 'compressor-stereo.so'
@@ -919,11 +958,12 @@ def main():
                      '--dir','/work','--dir','/work/home','--dir','/work/runtime']
                 if negative: cmd += ['--ro-bind',str(leak),'/test-leak']
                 if smoke: cmd += ['--ro-bind',str(Path(__file__).resolve().with_name('obs_websocket_probe.py')),'/work/obs_client.py']
-                if app_check or integration:
+                if app_check or integration or broker_test:
                     project = Path(__file__).resolve().parents[2]
                     cmd += ['--ro-bind',str(project/'backend'),'/work/backend',
                             '--ro-bind',str(project/'.venv/lib/python3.14/site-packages'),'/work/packages']
                 if integration: cmd += ['--ro-bind',str(project/'frontend/visual-dist'),'/work/visual']
+                if broker_test: cmd += ['--bind',str(shared),'/work/shared']
                 if vst:
                     cmd += ['--dir','/work/vst']
                     for name in ('compressor-stereo.so','liblsp-plugins-vst2.so'):
@@ -935,6 +975,7 @@ def main():
                         '--setenv','__GLX_VENDOR_LIBRARY_NAME','mesa',
                         '--setenv','TEST_PORT',str(port),'--setenv','LANG','C.UTF-8']
                 if integration: cmd += ['--setenv','RUN_NEWSRS_INTEGRATION','1']
+                if broker_test: cmd += ['--setenv','RUN_NEWSRS_BROKER','1']
                 if software: cmd += ['--setenv','RUN_BROWSER_SOFTWARE','1']
                 if audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO','1']
                 if audio_playlist: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PLAYLIST','1']
@@ -970,6 +1011,7 @@ def main():
             if smoke: ok = ok and result['obs_smoke']['client_ok'] and result['obs_smoke']['output_active'] is False
             if app_check: ok = ok and result['app_check']['app_import_ok']
             if integration: ok = ok and result['obs_smoke'].get('integration',{}).get('ok') is True
+            if broker_test: ok = ok and result['obs_smoke'].get('broker_test',{}).get('client_finished') is True and result['obs_smoke'].get('broker_exit_code') == 0
             return 0 if ok else 1
         finally:
             server.terminate()
