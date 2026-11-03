@@ -1,0 +1,57 @@
+{
+  "date": "2026-11-03",
+  "environment": "Ubuntu 26.04.1 x86_64; Python 3.14",
+  "ssh_client": "OpenSSH_10.2p1 Ubuntu-2ubuntu3.8",
+  "ssh_server": "Paramiko 4.0.0; isolated temporary test fixture",
+  "runs": 3,
+  "probe": {
+    "ok": true,
+    "ssh_client": "OpenSSH",
+    "server": "Paramiko 4.0.0",
+    "loopback_only": true,
+    "ephemeral_keys": true,
+    "known_host_verified": true,
+    "wrong_host_rejected": true,
+    "wrong_key_rejected": true,
+    "occupied_port_with_fake_health_rejected": true,
+    "health_redirect_rejected": true,
+    "backend_health_and_ui": true,
+    "article_source_mutation": true,
+    "foreign_origin_rejected": true,
+    "real_tailnet_or_user_credentials": false,
+    "system_configuration_changed": false
+  },
+  "deb_desktop_smoke": {
+    "package_sha256": "7bed0625fde182c23915d46b7f69771f31a87f439b90a5f10f5cc7a83a256e20",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "deb_connect_help": "passed from extracted package",
+  "deb_system_installation": false,
+  "sources_sha256": {
+    "backend/newsrs/ssh_tunnel.py": "a5dac1a3accd0b043c6239e8a88c6bcfe29b22acf296f059968be640b8385c85",
+    "backend/tests/test_ssh_tunnel.py": "5644eece2e5420c9d3de417051dd87c766fff419d67a1ba82b4a7ef954837817",
+    "tools/probes/ssh_tunnel.py": "ee79d9750556baa5d256551f933877ebe59179ed034fc61a02ffcac07d846c7d",
+    "tools/build_linux_deb.py": "b113160317469eec5cd464b67535be302c581c6a2eb5be659c43739b778cb381",
+    "frontend/dist/assets/index-C0suu7In.js": "736cf336449126f8ae9b114547c85363ee45a913d9ff2e2e482afa7aee81e26c"
+  },
+  "limitations": [
+    "No real remote machine or user SSH server",
+    "No real credentials or Tailnet configuration",
+    "No Flatpak or Windows client",
+    "No application authentication, roles or full audit"
+  ],
+  "backend_tests": {
+    "passed": 647,
+    "skipped": 8
+  }
+}

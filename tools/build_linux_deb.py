@@ -17,14 +17,14 @@ import tempfile
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = '0.0.0~prototype20261103.21'
+VERSION = '0.0.0~prototype20261103.22'
 CONTROL = f'''Package: newsrs-prototype
 Version: {VERSION}
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: NewsRS local prototype <newsrs@invalid>
-Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6, zenity, xdg-utils
+Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6, zenity, xdg-utils, openssh-client
 Description: Local NewsRS prototype for Ubuntu 26.04 amd64
  Browser interface and backend, for local testing only.
  Application license and redistribution review are undecided.
@@ -33,10 +33,10 @@ LAUNCHER = '''#!/bin/sh
 set -eu
 command_name=${1:-}
 case "$command_name" in
-  init|serve|desktop|flatpak-worker) shift ;;
-  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve | desktop | flatpak-worker' >&2; exit 2 ;;
+  init|serve|desktop|flatpak-worker|connect) shift ;;
+  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve | desktop | flatpak-worker | connect' >&2; exit 2 ;;
 esac
-if [ "$command_name" != flatpak-worker ] && [ "$#" -ne 0 ]; then
+if [ "$command_name" != flatpak-worker ] && [ "$command_name" != connect ] && [ "$#" -ne 0 ]; then
   printf '%s\\n' 'Tento prototyp nepřijímá další argumenty.' >&2
   exit 2
 fi
@@ -53,6 +53,9 @@ if [ "$command_name" = desktop ]; then
 fi
 if [ "$command_name" = flatpak-worker ]; then
   exec /usr/bin/python3.14 -s -m newsrs.flatpak_worker_launcher "$@"
+fi
+if [ "$command_name" = connect ]; then
+  exec /usr/bin/python3.14 -s -m newsrs.ssh_tunnel "$@"
 fi
 exec /usr/bin/python3.14 -s -m newsrs.local_ui --web-dir "$prefix/share/newsrs-prototype/web"
 '''
