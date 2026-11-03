@@ -16,9 +16,9 @@ from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.model_catalog import license_acknowledged
+from newsrs.model_catalog import MODEL_IDS, license_acknowledged
 from newsrs.models import GenerationJob, LyricDocument, LyricRevision, MusicArtifact, MusicModelPreference
-from newsrs.music_runtime import managed_engine_state, selected_runtime
+from newsrs.music_runtime import managed_engine_state, selected_runtime, runtime_for_source
 from newsrs.music_watch_status import observe as observe_external_worker
 from newsrs.yue_worker import WorkerError, verified_files
 
@@ -34,6 +34,7 @@ class MusicRequest(BaseModel):
     duration_seconds: int = Field(default=45, ge=5, le=120)
     steps: int = Field(default=32, ge=1, le=64)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
+    model: Literal['yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k'] = 'yue2-3b-q8_0'
 
     @field_validator("request_key", "lyric_document_id", "lyric_revision_id")
     @classmethod
@@ -120,6 +121,10 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
     location = ("newsrs" if engine_state == "present" else "local_studio") if runtime is not None else None
     return {"detected": runtime is not None, "engine_location": location,
             "model": "yue2-3b-q8_0", "engine": "yue2",
+            "variants": [{"model": model_id, "variant": model.variant,
+                          "detected": (runtime is not None if model_id == 'yue2-3b-q8_0' else
+                                       bool(preference and runtime_for_source(preference.source, model_id)))}
+                         for model_id, model in MODEL_IDS.items()],
             "source": preference.source if preference else None, "worker_mode": mode,
             "external_worker": observe_external_worker(default_database_path().parent) if mode == 'external' else None,
             "license_acknowledged": license_acknowledged(session),
@@ -165,7 +170,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     lyric = session.get(LyricRevision, data.lyric_revision_id)
     if document is None or lyric is None or lyric.document_id != document.id:
         raise HTTPException(status_code=409, detail="Text nebyl nalezen nebo se změnil.")
-    spec = JobSpec(data.lyric_revision_id, "yue2", "yue2-3b-q8_0", data.duration_seconds,
+    spec = JobSpec(data.lyric_revision_id, "yue2", data.model, data.duration_seconds,
                    data.seed, style=data.style, steps=data.steps, retry_of_job_id=retry_of_job_id)
     existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
     if existing:
@@ -177,8 +182,8 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
             or not _document_sources_confirmed(session, document)):
         raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
-    runtime = selected_runtime()
-    if runtime is None:
+    runtime = selected_runtime() if data.model == 'yue2-3b-q8_0' else selected_runtime(data.model)
+    if runtime is None or runtime.model_id != data.model:
         raise HTTPException(status_code=409, detail="Ověřovaný lokální engine a model nebyly nalezeny.")
     try:
         # User explicitly requested generation. Do not enqueue if the exact
@@ -210,7 +215,7 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
     parent = session.get(GenerationJob, job_id)
     if parent is None:
         raise HTTPException(404, "Úloha nebyla nalezena.")
-    if parent.status not in {"interrupted", "failed"} or parent.engine != "yue2" or parent.model != "yue2-3b-q8_0":
+    if parent.status not in {"interrupted", "failed"} or parent.engine != "yue2" or parent.model not in MODEL_IDS:
         raise HTTPException(409, "Opakovat lze pouze přerušenou nebo neúspěšnou podporovanou úlohu.")
     lyric = session.get(LyricRevision, parent.lyric_revision_id)
     if lyric is None:
@@ -222,7 +227,7 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
     try:
         request = MusicRequest(request_key=data.request_key, lyric_document_id=lyric.document_id,
                                lyric_revision_id=lyric.id, style=parent.style, duration_seconds=parent.duration_seconds,
-                               steps=parent.steps, seed=parent.seed)
+                               steps=parent.steps, seed=parent.seed, model=parent.model)
     except ValidationError:
         raise HTTPException(409, "Původní zadání už není podporované.") from None
     return _create_job(request, session, retry_of_job_id=parent.id)
@@ -232,12 +237,14 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
 def start_worker(session: Session = Depends(session_for_request)):
     if worker_mode() == 'external':
         raise HTTPException(409, 'Je nastaven externí pracovní proces. Spusťte jeho službu na hostiteli.')
-    runtime = selected_runtime()
-    if runtime is None:
-        raise HTTPException(status_code=409, detail="Lokální engine a model nebyly nalezeny.")
+    next_model = session.scalar(select(GenerationJob.model).where(GenerationJob.status == 'queued',
+        GenerationJob.engine == 'yue2', GenerationJob.model.in_(MODEL_IDS)).order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+    runtime = selected_runtime() if next_model == 'yue2-3b-q8_0' else selected_runtime(next_model) if next_model else None
     has_work = session.scalar(select(GenerationJob.id).where(GenerationJob.status == "queued").limit(1))
     if has_work is None:
         return {"started": False}
+    if runtime is None or runtime.model_id != next_model:
+        raise HTTPException(status_code=409, detail="Engine a model pro čekající úlohu nebyly nalezeny.")
     if not license_acknowledged(session):
         raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     try:

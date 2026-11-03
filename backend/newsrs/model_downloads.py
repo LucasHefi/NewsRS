@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from newsrs.db import default_database_path
-from newsrs.model_catalog import FILES, REPOSITORY, REVISION, ModelFile
+from newsrs.model_catalog import FILES, MODEL_IDS, REPOSITORY, REVISION, ModelFile, files_for_model
 
 BUFFER = 1024 * 1024
 RESERVE = 128 * 1024 * 1024
@@ -285,22 +285,26 @@ class DownloadManager:
         self._bytes = 0
         self._error: str | None = None
         self._operation: str | None = None
+        self._model: str | None = None
 
     def status(self):
         with self._guard:
             result = {'state': self._state, 'file': self._file, 'bytes': self._bytes, 'error': self._error,
-                      'running': bool(self._thread and self._thread.is_alive()), 'external': False, 'operation': self._operation}
+                      'running': bool(self._thread and self._thread.is_alive()), 'external': False, 'operation': self._operation, 'model': self._model}
         if not result['running'] and _locked_by_other_instance():
-            return {'state': 'external', 'file': None, 'bytes': 0, 'error': None, 'running': True, 'external': True, 'operation': None}
+            return {'state': 'external', 'file': None, 'bytes': 0, 'error': None, 'running': True, 'external': True, 'operation': None, 'model': None}
         return result
 
     def _report(self, name, phase, amount):
         with self._guard:
             self._file = name; self._state = phase; self._bytes = amount
 
-    def start(self, operation: str = 'download') -> None:
+    def start(self, operation: str = 'download', model_id: str = 'yue2-3b-q8_0') -> None:
         if operation not in ('download', 'import'):
             raise ValueError('Neznámá operace modelu.')
+        if model_id not in MODEL_IDS:
+            raise DownloadError('Neznámá varianta modelu.')
+        files = FILES if model_id == 'yue2-3b-q8_0' else files_for_model(model_id)
         if not sys.platform.startswith('linux'):
             raise DownloadError('Správa stažených modelů je zatím dostupná pouze na Linuxu.')
         import fcntl
@@ -316,7 +320,7 @@ class DownloadManager:
                     os.close(lock_fd)
                     raise DownloadError('Příprava modelů již probíhá v jiné instanci aplikace.') from None
                 required = 0
-                for item in FILES:
+                for item in files:
                     try:
                         os.stat(item.name, dir_fd=root_fd, follow_symlinks=False)
                     except FileNotFoundError:
@@ -343,23 +347,23 @@ class DownloadManager:
                     except OSError: pass
                 raise
             self._cancel = Event()
-            self._state = 'starting'; self._file = None; self._bytes = 0; self._error = None; self._operation = operation
-            self._thread = Thread(target=self._run, args=(root_fd, lock_fd, self._cancel, operation), daemon=True, name='newsrs-model-download')
+            self._state = 'starting'; self._file = None; self._bytes = 0; self._error = None; self._operation = operation; self._model = model_id
+            self._thread = Thread(target=self._run, args=(root_fd, lock_fd, self._cancel, operation, files), daemon=True, name='newsrs-model-download')
             try:
                 self._thread.start()
             except Exception:
                 os.close(lock_fd); os.close(root_fd); self._thread = None; self._state = 'failed'
                 raise
 
-    def _run(self, root_fd: int, lock_fd: int, cancel: Event, operation: str) -> None:
+    def _run(self, root_fd: int, lock_fd: int, cancel: Event, operation: str, files) -> None:
         try:
             if operation == 'import':
                 source = Path.home() / '.local/share/localhost-recording-studio/models/yue2-3b/gguf'
-                for item in FILES:
+                for item in files:
                     import_one(root_fd, source, item, cancel, self._report)
             else:
                 with httpx.Client(follow_redirects=False, timeout=httpx.Timeout(30, connect=10), trust_env=True) as client:
-                    for item in FILES:
+                    for item in files:
                         download_one(client, root_fd, item, cancel, self._report)
             with self._guard:
                 self._state = 'complete'; self._file = None; self._bytes = 0
@@ -391,7 +395,7 @@ class DownloadManager:
     def clear_failure(self) -> None:
         with self._guard:
             if self._thread is None or not self._thread.is_alive():
-                self._state = 'idle'; self._error = None; self._file = None; self._bytes = 0
+                self._state = 'idle'; self._error = None; self._file = None; self._bytes = 0; self._model = None
 
 
 manager = DownloadManager()
@@ -419,10 +423,13 @@ def _locked_by_other_instance() -> bool:
         return False
 
 
-def discard_partials() -> int:
+def discard_partials(model_id: str = 'yue2-3b-q8_0') -> int:
     """Explicitly discard only private partial files, never completed models."""
     if not sys.platform.startswith('linux'):
         raise DownloadError('Správa stažených modelů je zatím dostupná pouze na Linuxu.')
+    if model_id not in MODEL_IDS:
+        raise DownloadError('Neznámá varianta modelu.')
+    files = FILES if model_id == 'yue2-3b-q8_0' else files_for_model(model_id)
     import fcntl
     root_fd = managed_directory_fd()
     lock_fd = None
@@ -433,7 +440,7 @@ def discard_partials() -> int:
         except BlockingIOError:
             raise DownloadError('Nejprve zastavte stahování v druhé instanci.') from None
         entries = []
-        for file in FILES:
+        for file in files:
             name = file.name + '.part'
             try:
                 info = os.stat(name, dir_fd=root_fd, follow_symlinks=False)

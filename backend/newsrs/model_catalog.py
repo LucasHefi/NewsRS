@@ -28,6 +28,16 @@ ALTERNATIVES = (
     ModelFile("YuE2-3B-Q6_K.gguf", 2943331072, "42068d5e57713df11b9f6a5a3751072d9bbefe231d1d088f9c100e026ffa4ef9", "Q6_K"),
 )
 
+MODEL_IDS = {
+    'yue2-3b-q8_0': FILES[0],
+    'yue2-3b-q5_k_m': ALTERNATIVES[0],
+    'yue2-3b-q6_k': ALTERNATIVES[1],
+}
+
+
+def files_for_model(model_id: str) -> tuple[ModelFile, ModelFile]:
+    return MODEL_IDS[model_id], FILES[1]
+
 
 def license_acknowledged(session) -> bool:
     from sqlalchemy import select

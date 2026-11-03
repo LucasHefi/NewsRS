@@ -10,7 +10,7 @@ import sys
 
 from sqlalchemy.orm import Session
 from newsrs.db import create_sqlite_engine, default_database_path
-from newsrs.model_catalog import ENGINE_REVISION, REVISION
+from newsrs.model_catalog import ENGINE_REVISION, REVISION, MODEL_IDS, files_for_model
 from newsrs.models import MusicModelPreference
 from newsrs.yue_worker import LIBRARIES, YueRuntime
 
@@ -55,9 +55,12 @@ def managed_engine_state() -> tuple[str, Path]:
         return 'unsafe', target
 
 
-def runtime_for_source(source: str) -> YueRuntime | None:
+def runtime_for_source(source: str, model_id: str = 'yue2-3b-q8_0') -> YueRuntime | None:
     if not sys.platform.startswith("linux"):
         return None
+    if model_id not in MODEL_IDS:
+        return None
+    model_file, vae_file = files_for_model(model_id)
     root = Path.home() / ".local/share/localhost-recording-studio"
     engine_state, managed_engine = managed_engine_state()
     if engine_state == 'unsafe':
@@ -72,7 +75,7 @@ def runtime_for_source(source: str) -> YueRuntime | None:
                 info = path.lstat()
                 if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
                     return None
-            for name in ('YuE2-3B-Q8_0.gguf', 'YuE2-Vae-F32.gguf'):
+            for name in (model_file.name, vae_file.name):
                 info = (model_dir / name).lstat()
                 if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
                     return None
@@ -80,7 +83,10 @@ def runtime_for_source(source: str) -> YueRuntime | None:
             return None
     else:
         return None
-    runtime = YueRuntime(engine_dir, model_dir / "YuE2-3B-Q8_0.gguf", model_dir / "YuE2-Vae-F32.gguf", LOCAL_HASHES.copy())
+    hashes = LOCAL_HASHES.copy()
+    if model_id != 'yue2-3b-q8_0':
+        hashes.update(model=model_file.sha256)
+    runtime = YueRuntime(engine_dir, model_dir / model_file.name, model_dir / vae_file.name, hashes, model_id=model_id)
     if not (engine_dir / "yue-synth").is_file() or not runtime.model.is_file() or not runtime.vae.is_file():
         return None
     return runtime
@@ -90,7 +96,7 @@ def local_recording_studio_runtime() -> YueRuntime | None:
     return runtime_for_source('local_studio')
 
 
-def selected_runtime() -> YueRuntime | None:
+def selected_runtime(model_id: str = 'yue2-3b-q8_0') -> YueRuntime | None:
     database = default_database_path()
     if not database.is_file():
         return None
@@ -98,6 +104,6 @@ def selected_runtime() -> YueRuntime | None:
     try:
         with Session(engine) as session:
             preference = session.get(MusicModelPreference, 'main')
-            return runtime_for_source(preference.source) if preference else None
+            return runtime_for_source(preference.source, model_id) if preference else None
     finally:
         engine.dispose()

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
-from newsrs.model_catalog import (ALTERNATIVES, ENGINE_REVISION, ENGINE_URL, FILES, LICENSE_URL, MODEL_URL,
+from newsrs.model_catalog import (ALTERNATIVES, ENGINE_REVISION, ENGINE_URL, FILES, MODEL_IDS, LICENSE_URL, MODEL_URL,
                                   PUBLISHER, REPOSITORY, REVISION, UPSTREAM_URL, license_acknowledged)
 from newsrs.model_downloads import DownloadError, discard_partials, manager
 from newsrs.models import ModelLicenseAcknowledgment, MusicModelPreference
@@ -24,6 +24,7 @@ from newsrs.yue_worker import WorkerError, verified_files, verify_unchanged
 
 router = APIRouter(prefix='/api/v1/models', tags=['models'])
 _verify_lock = Lock()
+ModelId = Literal['yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k']
 
 
 class Acknowledgment(BaseModel):
@@ -35,11 +36,18 @@ class SourceSelection(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     source: Literal['local_studio', 'managed']
     expected_revision: int = Field(ge=0)
+    model: ModelId = 'yue2-3b-q8_0'
+
+
+class ModelSelection(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    model: ModelId = 'yue2-3b-q8_0'
 
 
 class ResetPartials(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     confirm: Literal[True]
+    model: ModelId = 'yue2-3b-q8_0'
 
 
 def _ack(session: Session) -> bool:
@@ -90,7 +98,14 @@ def catalog(session: Session = Depends(session_for_request)):
                                 **_file_status(path, f.name, f.size)} for f in FILES]}
                     for source, path in [('local_studio', studio), ('managed', managed)]],
         'alternatives': [{'name': f.name, 'variant': f.variant, 'size_bytes': f.size,
-                          'sha256': f.sha256, 'available': False} for f in ALTERNATIVES],
+                          'sha256': f.sha256, 'available': True, 'generation_tested': True} for f in ALTERNATIVES],
+        'variants': [{'model': model_id, 'variant': f.variant, 'name': f.name,
+                      'expected_size_bytes': f.size, 'sha256': f.sha256,
+                      'sources': [{'id': source,
+                                   'detected': runtime_for_source(source, model_id) is not None,
+                                   **_file_status(path, f.name, f.size)}
+                                  for source, path in [('local_studio', studio), ('managed', managed)]]}
+                     for model_id, f in MODEL_IDS.items()],
     }
 
 
@@ -113,8 +128,8 @@ def import_engine():
 
 
 @router.post('/verify/{source}')
-def verify(source: Literal['local_studio', 'managed']):
-    runtime = runtime_for_source(source)
+def verify(source: Literal['local_studio', 'managed'], model: ModelId = 'yue2-3b-q8_0'):
+    runtime = runtime_for_source(source) if model == 'yue2-3b-q8_0' else runtime_for_source(source, model)
     if runtime is None:
         raise HTTPException(409, 'Požadované soubory nebo engine nebyly nalezeny.')
     if not _verify_lock.acquire(blocking=False):
@@ -126,7 +141,7 @@ def verify(source: Literal['local_studio', 'managed']):
         raise HTTPException(409, 'Soubory nejsou dostupné, změnily se nebo neodpovídají očekávaným kontrolním součtům.') from None
     finally:
         _verify_lock.release()
-    return {'source': source, 'verified_at': datetime.now(timezone.utc).isoformat(), 'revision': REVISION,
+    return {'source': source, 'model': model, 'verified_at': datetime.now(timezone.utc).isoformat(), 'revision': REVISION,
             'message': 'Součty odpovídají zaznamenaným souborům; původ místní kopie tím není prokázán.'}
 
 
@@ -136,7 +151,7 @@ def select_source(data: SourceSelection, session: Session = Depends(session_for_
         raise HTTPException(409, 'Nejprve potvrďte seznámení s podmínkami této verze modelu.')
     if _preference(session).revision != data.expected_revision:
         raise HTTPException(409, 'Nastavení mezitím někdo změnil; obnovte je.')
-    verify(data.source)
+    verify(data.source, data.model)
     session.rollback()
     session.execute(text('BEGIN IMMEDIATE'))
     preference = _preference(session)
@@ -151,22 +166,24 @@ def select_source(data: SourceSelection, session: Session = Depends(session_for_
 
 
 @router.post('/download', status_code=202)
-def download(session: Session = Depends(session_for_request)):
+def download(data: ModelSelection | None = None, session: Session = Depends(session_for_request)):
     if not _ack(session):
         raise HTTPException(409, 'Nejprve potvrďte seznámení s podmínkami této verze modelu.')
     try:
-        manager.start()
+        if data is None or data.model == 'yue2-3b-q8_0': manager.start()
+        else: manager.start('download', data.model)
     except (DownloadError, OSError) as error:
         raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
     return {'started': True}
 
 
 @router.post('/import-local', status_code=202)
-def import_local(session: Session = Depends(session_for_request)):
+def import_local(data: ModelSelection | None = None, session: Session = Depends(session_for_request)):
     if not _ack(session):
         raise HTTPException(409, 'Nejprve potvrďte seznámení s podmínkami této verze modelu.')
     try:
-        manager.start('import')
+        if data is None or data.model == 'yue2-3b-q8_0': manager.start('import')
+        else: manager.start('import', data.model)
     except (DownloadError, OSError) as error:
         raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
     return {'started': True}
@@ -182,7 +199,7 @@ def cancel_download():
 @router.post('/download/reset')
 def reset_download(data: ResetPartials):
     try:
-        removed = discard_partials()
+        removed = discard_partials(data.model)
     except (DownloadError, OSError) as error:
         raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
     manager.clear_failure()

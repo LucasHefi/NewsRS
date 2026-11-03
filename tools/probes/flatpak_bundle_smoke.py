@@ -45,6 +45,7 @@ def main():
     parser.add_argument('--expected-vst3-schema-sha256')
     parser.add_argument('--expected-vst3-publication-sha256')
     parser.add_argument('--expected-vst3-publication-schema-sha256')
+    parser.add_argument('--expected-model-sources-sha256')
     parser.add_argument('--expected-playlist-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
@@ -96,6 +97,13 @@ def main():
                 source = Path(location) / 'files/lib/newsrs/python/newsrs' / name
                 if not re.fullmatch('[a-f0-9]{64}', expected) or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
                     raise RuntimeError('Packaged agent source does not match.')
+        if args.expected_model_sources_sha256:
+            digest_sources = hashlib.sha256()
+            for name in ('model_catalog.py', 'model_downloads.py', 'models_api.py', 'music_api.py', 'music_daemon.py', 'music_runtime.py', 'music_watch.py'):
+                digest_sources.update(name.encode('ascii') + b'\0')
+                digest_sources.update((Path(location) / 'files/lib/newsrs/python/newsrs' / name).read_bytes())
+            if not re.fullmatch('[a-f0-9]{64}', args.expected_model_sources_sha256) or digest_sources.hexdigest() != args.expected_model_sources_sha256:
+                raise RuntimeError('Packaged model sources do not match.')
         if args.expected_visual_js_sha256:
             visual = Path(location) / 'files/share/newsrs/visual/visual.js'
             if not re.fullmatch('[a-f0-9]{64}', args.expected_visual_js_sha256) or hashlib.sha256(visual.read_bytes()).hexdigest() != args.expected_visual_js_sha256:
@@ -216,6 +224,10 @@ esac
                 script_status, script = request(match.group(1).decode('ascii'))
                 assert script_status == 200 and hashlib.sha256(script).hexdigest() == args.expected_ui_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.expected_model_sources_sha256:
+                catalog = json.loads(request('/api/v1/models')[1])
+                assert {v['model'] for v in catalog['variants']} == {'yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k'}
+                assert {v['model'] for v in json.loads(request('/api/v1/music/runtime')[1])['variants']} == {v['model'] for v in catalog['variants']}
             if args.check_visual_bridge:
                 from visual_bridge_smoke import start_visual_probe
                 visual_port = start_visual_probe(client, url)
@@ -250,6 +262,7 @@ esac
                           'visual_sources_hash_checked': all((args.expected_visual_runtime_sha256, args.expected_visual_supervisor_sha256, args.expected_visual_bridge_sha256, args.expected_visual_js_sha256)),
                           'vst3_library_sources_hash_checked': all((args.expected_vst3_api_sha256, args.expected_vst3_schema_sha256, args.expected_playlist_sha256, args.expected_tracks_sha256)),
                           'vst3_recovery_sources_hash_checked': all((args.expected_vst3_publication_sha256, args.expected_vst3_publication_schema_sha256)),
+                          'model_sources_and_variant_api_checked': bool(args.expected_model_sources_sha256),
                           'system_installation': False, 'local_ui_and_api': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),

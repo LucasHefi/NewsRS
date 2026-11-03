@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model_license_acknowledgment": "isolated test data only",
+  "real_network_download": true,
+  "engine": "local Recording Studio yue2.cpp",
+  "vae_sha256": "93e49dfb1970e89ad64cacb17cf13b5d05f6bb30ef7ed3adae3050bcb728638a",
+  "results": [
+    {
+      "model": "yue2-3b-q6_k",
+      "model_sha256": "42068d5e57713df11b9f6a5a3751072d9bbefe231d1d088f9c100e026ffa4ef9",
+      "model_size": 2943331072,
+      "download_seconds": 80.01,
+      "worker_seconds": 25.31,
+      "wav": {
+        "channels": 2,
+        "rate": 48000,
+        "frames": 479936
+      },
+      "wav_sha256": "aef51b3262334acf8bf877a72d38e178a46942df34e9110ace917ee7190fea9d",
+      "queue_model_matches": true
+    }
+  ],
+  "synthetic_lyrics": true,
+  "source_installation_unchanged": true
+}

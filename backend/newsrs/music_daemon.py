@@ -8,8 +8,11 @@ import sys
 from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.job_queue import JobQueue
 from newsrs.model_catalog import license_acknowledged
+from newsrs.model_catalog import MODEL_IDS
+from newsrs.models import GenerationJob
 from newsrs.music_runtime import selected_runtime
 from newsrs.music_supervisor import run_one
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -18,9 +21,6 @@ def main() -> int:
     if not database.is_file():
         return 2
     root = database.parent.resolve(strict=True)
-    runtime = selected_runtime()
-    if runtime is None:
-        return 2
     fd = os.open(root / '.music-worker.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(fd)
@@ -34,6 +34,15 @@ def main() -> int:
                     return 2
             queue = JobQueue(engine)
             queue.recover_expired()
+            with Session(engine) as session:
+                model = session.scalar(select(GenerationJob.model).where(GenerationJob.status == 'queued',
+                    GenerationJob.engine == 'yue2', GenerationJob.model.in_(MODEL_IDS))
+                    .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+            if model is None:
+                return 0
+            runtime = selected_runtime() if model == 'yue2-3b-q8_0' else selected_runtime(model)
+            if runtime is None or runtime.model_id != model:
+                return 2
             outcome = run_one(queue, runtime, root, worker_lock_fd=fd)
             return 0 if outcome.status in {'idle', 'succeeded', 'cancelled', 'failed'} else 1
         finally:
