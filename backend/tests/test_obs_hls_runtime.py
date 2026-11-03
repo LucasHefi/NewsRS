@@ -15,7 +15,7 @@ import pytest
 
 from newsrs.main import app
 from newsrs.obs_hls_runtime import HlsManager, manager, _inspect_manifest, _manifest_summary
-from newsrs.obs_hls_runtime import verify_ffmpeg, flatpak_ffmpeg_wrapper
+from newsrs.obs_hls_runtime import verify_ffmpeg, flatpak_ffmpeg_wrapper, flatpak_sandbox_ffmpeg
 from test_job_queue import fixture_queue
 from test_playlist import make_track
 from test_sandbox_audio_bridge import bridge_request
@@ -186,6 +186,39 @@ def test_flatpak_wrapper_rejects_escaping_runtime_paths(monkeypatch, tmp_path):
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as error: flatpak_ffmpeg_wrapper(destination)
     assert error.value.status_code == 409 and not wrapper.exists()
+
+
+def test_flatpak_marker_accepts_only_this_app_and_pinned_runtime(monkeypatch, tmp_path):
+    from fastapi import HTTPException
+    monkeypatch.setattr('newsrs.obs_hls_runtime.platform.machine', lambda: 'x86_64')
+    marker = tmp_path / 'flatpak-info'
+    assert flatpak_sandbox_ffmpeg(marker) is None
+    marker.write_text('[Application]\nname=io.github.LucasHefi.NewsRS\n'
+                      'runtime=runtime/org.freedesktop.Platform/x86_64/26.08\n')
+    assert flatpak_sandbox_ffmpeg(marker) == Path('/usr/bin/ffmpeg')
+    for content in ('[Application]\nname=other\nruntime=runtime/org.freedesktop.Platform/x86_64/26.08\n',
+                    '[Application]\nname=io.github.LucasHefi.NewsRS\nruntime=runtime/org.freedesktop.Platform/x86_64/25.08\n',
+                    'not a valid config', 'x' * 65537):
+        marker.write_text(content)
+        with pytest.raises(HTTPException) as error:
+            flatpak_sandbox_ffmpeg(marker)
+        assert error.value.status_code == 409
+    marker.unlink(); marker.symlink_to('/etc/passwd')
+    with pytest.raises(HTTPException):
+        flatpak_sandbox_ffmpeg(marker)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
+def test_runtime_option_inside_flatpak_uses_existing_sandbox_ffmpeg(configured, monkeypatch):
+    client, encoder, _ = configured
+    monkeypatch.setattr('newsrs.obs_hls_runtime.flatpak_sandbox_ffmpeg', lambda: encoder)
+    monkeypatch.setattr('newsrs.obs_hls_runtime.flatpak_ffmpeg_wrapper',
+                        lambda *_a: pytest.fail('Must not build a host wrapper inside Flatpak'))
+    result = client.post('/api/v1/obs/hls-bridge/start', json={
+        'allow_local_clients':True, 'ffmpeg_source':'flatpak_runtime'})
+    assert result.status_code == 200 and result.json()['status'] == 'running'
+    assert manager._ffmpeg_temp is None
+    assert client.post('/api/v1/obs/hls-bridge/stop').json()['status'] == 'stopped'
 
 
 def test_flatpak_source_cannot_be_combined_with_explicit_path(configured):

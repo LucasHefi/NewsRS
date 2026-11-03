@@ -1,4 +1,5 @@
 """User-controlled local lifecycle for the experimental HLS audio bridge."""
+from configparser import ConfigParser, Error as ConfigError
 import ipaddress
 import http.client
 import io
@@ -11,6 +12,7 @@ import queue
 import re
 import select
 import shutil
+import stat
 import subprocess
 import struct
 import sys
@@ -209,6 +211,35 @@ def flatpak_ffmpeg_wrapper(directory: Path) -> Path:
         raise HTTPException(409, 'Flatpak runtime 26.08 s FFmpegem nebyl nalezen nebo není dostupný.') from None
 
 
+def flatpak_sandbox_ffmpeg(marker: Path = Path('/.flatpak-info')) -> Path | None:
+    """Use the app's own pinned runtime when NewsRS itself is inside Flatpak."""
+    try:
+        fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise HTTPException(409, 'Prostředí Flatpaku nelze ověřit.') from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+            raise ValueError('marker too large')
+        raw = os.read(fd, 65537)
+        if len(raw) > 65536:
+            raise ValueError('marker too large')
+        content = raw.decode('utf-8')
+        info = ConfigParser(interpolation=None)
+        info.read_string(content)
+        if (info.get('Application', 'name') != 'io.github.LucasHefi.NewsRS'
+                or info.get('Application', 'runtime') != 'runtime/org.freedesktop.Platform/x86_64/26.08'
+                or platform.machine() != 'x86_64'):
+            raise ValueError('unexpected runtime')
+    except (OSError, UnicodeError, ConfigError, KeyError, ValueError):
+        raise HTTPException(409, 'Běžící Flatpak nepoužívá očekávaný runtime 26.08 pro NewsRS.') from None
+    finally:
+        os.close(fd)
+    return Path('/usr/bin/ffmpeg')
+
+
 class HlsManager:
     def __init__(self):
         self._lock = threading.RLock()
@@ -278,8 +309,12 @@ class HlsManager:
             temporary = None
             try:
                 if ffmpeg_source == 'flatpak_runtime':
-                    temporary = tempfile.TemporaryDirectory(prefix='newsrs-ffmpeg-')
-                    executable = find_ffmpeg(str(flatpak_ffmpeg_wrapper(Path(temporary.name))))
+                    sandbox_ffmpeg = flatpak_sandbox_ffmpeg()
+                    if sandbox_ffmpeg is not None:
+                        executable = find_ffmpeg(str(sandbox_ffmpeg))
+                    else:
+                        temporary = tempfile.TemporaryDirectory(prefix='newsrs-ffmpeg-')
+                        executable = find_ffmpeg(str(flatpak_ffmpeg_wrapper(Path(temporary.name))))
                 elif ffmpeg_source == 'system':
                     executable = find_ffmpeg(ffmpeg_path)
                 else:

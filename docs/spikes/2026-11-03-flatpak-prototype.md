@@ -47,3 +47,10 @@ Ve [zkoušce samotného balíku](../../tools/probes/flatpak_bundle_smoke.py) vzn
 V [GPU zkoušce](../../tools/probes/flatpak_bundle_gpu.py) skutečné API z balíku zařadilo úlohu s fiktivním zdrojem a schváleným testovacím textem. Externí dohled spuštěný na hostiteli z odděleně rozbaleného DEB prototypu ji předal samostatnému YuE2 workeru na RTX 3070. Po dokončení se WAV načetl zpět přes API ve Flatpaku a jeho SHA-256 odpovídal souboru. Výstup měl 479 936 stereo snímků při 48 kHz; celá zkouška trvala 36,38 s. Konkrétní adresáře lokálního enginu a modelů byly pro test výslovně připojeny pouze pro čtení, GPU používal hostitelský worker, nikoli Flatpak. Zkušební potvrzení podmínek existovalo pouze v odstraněné testovací databázi a není uživatelovým souhlasem ani posouzením práv.
 
 Neběželo OBS, fyzické audio ani živé vysílání. Nejde o ověření standardní instalace na čistém systému, automatického hostitelského procesu, běžného zpřístupnění modelů, delšího provozu ani Windows. NEWSRS-005 a NEWSRS-039 zůstávají otevřené. [Strojová evidence](evidence/2026-11-03-flatpak-prototype.json).
+
+
+## HLS v oddělené instalaci Flatpaku — 3. 11. 2026
+
+Nový místní prototyp `data/build/newsrs-prototype_20261103.26_x86_64.flatpak` (SHA-256 `1648714e4e5f630cf8ba8f886d7d1bd8f22a72e5685b5e3e1f653ca7e197fe5c`) opravuje výběr FFmpegu z runtime uvnitř NewsRS Flatpaku. Související DEB je `data/build/newsrs-prototype_20261103.28_amd64.deb` (SHA-256 `1cf8e0b984d241537402718af0b4eb50d805519d451bdb49c627da697fd5a7eb`). Balíky nebyly uživateli systémově instalovány ani vydány.
+
+Zabalený backend se syntetickým stereo zvukem vytvořil HLS segment. Samostatný klient v prostředí OBS Flatpaku jej při výslovně sdílené síti dekódoval, při oddělené síti nedosáhl na server a po odvolání schválení další požadavky neprošly. Klient nebyl OBS; běžné přehrávání OBS, skutečná instalace, zařízení a stream zůstávají neověřené. Podrobnosti a omezení jsou v [evidenci](evidence/2026-11-03-flatpak-hls.json) a [popisu audio mostu](2026-11-02-agent-audio-api.md). NEWSRS-005 a NEWSRS-039 zůstávají OPEN.
