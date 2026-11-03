@@ -25,6 +25,8 @@ from obs_websocket_probe import read_exact, receive, send
 
 OBS_SHA = '0d9436451c2d772b33428e3fdae9776f071895c335de17283176306fb72651d3'
 PLUGIN_SHA = '1d97d46f6faef872a4003ed7118a8451c6f1be1d83560726a73fd56a124cb504'
+BITCRUSH_SHA = '5a813fe35cbff61cd90de7bd4cb69324efde453edbaf028eafe59fa3e2919c71'
+FFMPEG_SHA = '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3'
 
 
 def digest(path):
@@ -120,6 +122,82 @@ def call(sock, request, data=None):
     return reply['d'].get('responseData', {})
 
 
+def record_audio(sock, root, process, bitcrush, ffmpeg):
+    source = 'NewsRS synthetic Windows tone'
+    call(sock, 'SetSourceFilterEnabled', {'sourceName': source, 'filterName': 'NewsRS VST2', 'filterEnabled': False})
+    call(sock, 'CreateSourceFilter', {'sourceName': source, 'filterName': 'NewsRS test bitcrusher',
+         'filterKind': 'vst_filter', 'filterSettings': {'plugin_path': str(bitcrush)}})
+    if not module_loaded(process.pid, bitcrush.resolve()):
+        raise RuntimeError('OBS did not load the bitcrusher DLL')
+    def set_filter(enabled):
+        call(sock, 'SetSourceFilterEnabled', {'sourceName': source, 'filterName': 'NewsRS test bitcrusher', 'filterEnabled': enabled})
+        actual = call(sock, 'GetSourceFilter', {'sourceName': source, 'filterName': 'NewsRS test bitcrusher'})
+        if actual.get('filterEnabled') is not enabled:
+            raise RuntimeError('Bitcrusher state did not match')
+    set_filter(False)
+    call(sock, 'SetInputAudioMonitorType', {'inputName': source, 'monitorType': 'OBS_MONITORING_TYPE_NONE'})
+    call(sock, 'SetVideoSettings', {'baseWidth': 640, 'baseHeight': 360, 'outputWidth': 640,
+         'outputHeight': 360, 'fpsNumerator': 15, 'fpsDenominator': 1})
+    for section, name, value in [('Output', 'Mode', 'Simple'), ('SimpleOutput', 'RecQuality', 'Small'),
+                                 ('SimpleOutput', 'RecEncoder', 'x264'), ('SimpleOutput', 'RecFormat2', 'mkv')]:
+        call(sock, 'SetProfileParameter', {'parameterCategory': section, 'parameterName': name, 'parameterValue': value})
+    output = root / 'recordings'
+    output.mkdir()
+    call(sock, 'SetRecordDirectory', {'recordDirectory': str(output)})
+    if Path(call(sock, 'GetRecordDirectory')['recordDirectory']).resolve() != output.resolve():
+        raise RuntimeError('Unexpected test recording directory')
+    if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+        raise RuntimeError('Unexpected active output before recording')
+    recording = False
+    stopped = None
+    try:
+        call(sock, 'StartRecord')
+        recording = True
+        if not call(sock, 'GetRecordStatus')['outputActive']:
+            raise RuntimeError('Synthetic recording did not start')
+        time.sleep(4)
+        set_filter(True)
+        time.sleep(4)
+        set_filter(False)
+        time.sleep(4)
+    finally:
+        if recording:
+            stopped = call(sock, 'StopRecord')
+    for _ in range(60):
+        if not call(sock, 'GetRecordStatus')['outputActive']:
+            break
+        time.sleep(.2)
+    else:
+        raise RuntimeError('Synthetic recording did not stop')
+    path = Path(stopped['outputPath']).resolve(strict=True)
+    if path.parent != output.resolve() or not path.is_file() or path.stat().st_size > 100 * 1024 * 1024:
+        raise RuntimeError('Unexpected synthetic recording')
+    decoded = subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-i', str(path), '-map', '0:a:0',
+                              '-ac', '2', '-ar', '48000', '-f', 's16le', '-'], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True)
+    if len(decoded.stdout) % 4 or not 10 * 48000 * 4 <= len(decoded.stdout) <= 20 * 48000 * 4:
+        raise RuntimeError('Unexpected decoded stereo duration')
+    values = struct.unpack('<' + str(len(decoded.stdout) // 2) + 'h', decoded.stdout)
+    def strength(start, channel, frequency):
+        samples = values[start * 48000 * 2 + channel:(start + 1) * 48000 * 2:2]
+        if len(samples) != 48000:
+            raise RuntimeError('Incomplete audio window')
+        real = sum(value * math.cos(2 * math.pi * frequency * i / 48000) for i, value in enumerate(samples))
+        imag = sum(value * math.sin(2 * math.pi * frequency * i / 48000) for i, value in enumerate(samples))
+        return math.hypot(real, imag) / len(samples) / 32768
+    # MaBitcrush has one input and two outputs. Its right output therefore
+    # follows the left 440 Hz source instead of the dry right 660 Hz source.
+    windows = []
+    for start in (2, 6, 10):
+        windows.append({'hz440': strength(start, 1, 440), 'hz660': strength(start, 1, 660)})
+    if not (windows[0]['hz660'] > windows[0]['hz440'] * 3 and windows[0]['hz660'] > .01
+            and windows[1]['hz440'] > windows[1]['hz660'] * 3 and windows[1]['hz440'] > .01
+            and windows[2]['hz660'] > windows[2]['hz440'] * 3 and windows[2]['hz660'] > .01):
+        raise RuntimeError('Recorded audio did not show expected dry / wet / dry changes: ' + json.dumps(windows))
+    return {'audio_dry_wet_dry_verified': True, 'right_channel_frequency_strengths': windows,
+            'decoded_seconds': len(decoded.stdout) / (4 * 48000), 'recording_stopped': True}
+
+
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
             or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 2):
@@ -130,8 +208,12 @@ def main():
         raise RuntimeError('Unexpected temporary test directory')
     obs = root / 'obs/bin/64bit/obs64.exe'
     plugin = root / '3BandEQ-vst.dll'
+    bitcrush = root / 'MaBitcrush-vst.dll'
+    ffmpeg = root / 'ffmpeg.exe'
     if not obs.is_file() or not plugin.is_file() or digest(plugin) != PLUGIN_SHA:
         raise RuntimeError('Expected OBS or verified VST2 effect is missing')
+    if not bitcrush.is_file() or digest(bitcrush) != BITCRUSH_SHA or not ffmpeg.is_file() or digest(ffmpeg) != FFMPEG_SHA:
+        raise RuntimeError('Expected verified audio test files are missing')
     # The workflow verifies the official OBS archive before extraction. This
     # sentinel prevents the test from running outside that prepared directory.
     if (root / 'verified-obs-archive.sha256').read_text().strip() != OBS_SHA:
@@ -215,13 +297,15 @@ def main():
                     time.sleep(.2)
                 if media != 'OBS_MEDIA_STATE_PLAYING':
                     raise RuntimeError('Synthetic media source did not play')
+                audio = record_audio(sock, root, process, bitcrush, ffmpeg)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
                 print(json.dumps({'ok': True, 'obs_version': version['obsVersion'],
                     'websocket_version': version['obsWebSocketVersion'], 'vst2_module_loaded': True,
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
-                    'stream_active': False, 'recording_active': False, 'temporary_source_removed': True}))
+                    'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
+                    'audio': audio}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []

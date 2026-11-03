@@ -26,7 +26,7 @@ def test_requires_hosted_windows_runner(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize('failure', ['wrong_directory', 'wrong_plugin', 'missing_archive_verification'])
+@pytest.mark.parametrize('failure', ['wrong_directory', 'wrong_plugin', 'wrong_bitcrusher', 'wrong_ffmpeg', 'missing_archive_verification'])
 def test_stops_before_obs_on_unverified_test_inputs(tmp_path, monkeypatch, failure):
     probe = load_probe(monkeypatch)
     root = tmp_path / 'newsrs-obs-vst2'
@@ -35,14 +35,20 @@ def test_stops_before_obs_on_unverified_test_inputs(tmp_path, monkeypatch, failu
     executable.write_bytes(b'fake OBS')
     plugin = root / '3BandEQ-vst.dll'
     plugin.write_bytes(b'fake plugin')
+    (root / 'MaBitcrush-vst.dll').write_bytes(b'fake bitcrusher')
+    (root / 'ffmpeg.exe').write_bytes(b'fake ffmpeg')
     monkeypatch.setenv('RUNNER_TEMP', str(tmp_path))
     monkeypatch.setenv('GITHUB_ACTIONS', 'true')
     monkeypatch.setenv('RUNNER_ENVIRONMENT', 'github-hosted')
     monkeypatch.setattr(sys, 'platform', 'win32')
     monkeypatch.setattr(sys, 'argv', ['probe', str(tmp_path if failure == 'wrong_directory' else root)])
     monkeypatch.setattr(probe.subprocess, 'Popen', lambda *a, **kw: pytest.fail('OBS must not start'))
-    if failure == 'missing_archive_verification':
+    if failure in ('wrong_bitcrusher', 'wrong_ffmpeg', 'missing_archive_verification'):
         monkeypatch.setattr(probe, 'PLUGIN_SHA', hashlib.sha256(b'fake plugin').hexdigest())
+    if failure in ('wrong_ffmpeg', 'missing_archive_verification'):
+        monkeypatch.setattr(probe, 'BITCRUSH_SHA', hashlib.sha256(b'fake bitcrusher').hexdigest())
+    if failure == 'missing_archive_verification':
+        monkeypatch.setattr(probe, 'FFMPEG_SHA', hashlib.sha256(b'fake ffmpeg').hexdigest())
     with pytest.raises((RuntimeError, FileNotFoundError)):
         probe.main()
     assert not (root / 'obs/portable_mode.txt').exists()

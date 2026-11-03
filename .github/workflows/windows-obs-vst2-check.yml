@@ -34,8 +34,22 @@ jobs:
             $entries = @($zip.Entries | Where-Object FullName -eq 'DPF-Plugins-v1.7/3BandEQ-vst.dll')
             if ($entries.Count -ne 1 -or $entries[0].Length -ne 1072640) { throw 'Unexpected VST2 archive entry' }
             [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], "$root/3BandEQ-vst.dll")
+            $entries = @($zip.Entries | Where-Object FullName -eq 'DPF-Plugins-v1.7/MaBitcrush-vst.dll')
+            if ($entries.Count -ne 1 -or $entries[0].Length -ne 211456) { throw 'Unexpected bitcrusher archive entry' }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], "$root/MaBitcrush-vst.dll")
           } finally { $zip.Dispose() }
           if ((Get-FileHash -Algorithm SHA256 "$root/3BandEQ-vst.dll").Hash -ne '1d97d46f6faef872a4003ed7118a8451c6f1be1d83560726a73fd56a124cb504') { throw 'Unexpected VST2 DLL hash' }
+          if ((Get-FileHash -Algorithm SHA256 "$root/MaBitcrush-vst.dll").Hash -ne '5a813fe35cbff61cd90de7bd4cb69324efde453edbaf028eafe59fa3e2919c71') { throw 'Unexpected bitcrusher DLL hash' }
+          $ffmpegArchive = "$root/ffmpeg.whl"
+          Invoke-WebRequest -Uri 'https://files.pythonhosted.org/packages/2c/c6/fa760e12a2483469e2bf5058c5faff664acf66cadb4df2ad6205b016a73d/imageio_ffmpeg-0.6.0-py3-none-win_amd64.whl' -OutFile $ffmpegArchive
+          if ((Get-FileHash -Algorithm SHA256 $ffmpegArchive).Hash -ne '02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a') { throw 'Unexpected FFmpeg wheel hash' }
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($ffmpegArchive)
+          try {
+            $entries = @($zip.Entries | Where-Object FullName -eq 'imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe')
+            if ($entries.Count -ne 1 -or $entries[0].Length -ne 87638016) { throw 'Unexpected FFmpeg archive entry' }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], "$root/ffmpeg.exe")
+          } finally { $zip.Dispose() }
+          if ((Get-FileHash -Algorithm SHA256 "$root/ffmpeg.exe").Hash -ne '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3') { throw 'Unexpected FFmpeg executable hash' }
       - name: Test portable OBS with a synthetic audio source
         shell: pwsh
         run: |
