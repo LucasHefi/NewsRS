@@ -1,10 +1,11 @@
 #!/bin/sh
 # Opt-in SDK VST3 crash/bypass test: JACK dummy only, no OBS or devices.
 set -eu
-if [ "$#" -ne 1 ] || [ "$1" != "--run-synthetic-vst3-recovery" ]; then
-  printf '%s\n' 'Pass --run-synthetic-vst3-recovery to run the isolated test.' >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ "$1" != "--run-synthetic-vst3-recovery" ] || { [ "$#" -eq 2 ] && [ "$2" != "--test-stall" ]; }; then
+  printf '%s\n' 'Pass --run-synthetic-vst3-recovery and optionally --test-stall.' >&2
   exit 2
 fi
+stall_option=${2:-}
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 project_dir=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 prior="$project_dir/data/spikes/2026-11-03-vst3-selection"
@@ -34,4 +35,4 @@ bwrap --die-with-parent --unshare-all --new-session --uid 0 --gid 0 \
  --ro-bind "$script_dir/vst3_dummy_recovery.py" /work/probe.py \
  --proc /proc --dev /dev --tmpfs /tmp --perms 1777 --dir /tmp/.X11-unix --clearenv \
  --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv NEWSRS_VST_ISOLATED 1 \
- /usr/bin/timeout 60 /usr/bin/python3 /work/probe.py --root /work/deps --plugin sdk-vst3-compressor --preconnected-dry --auto-dry
+ /usr/bin/timeout 60 /usr/bin/python3 /work/probe.py --root /work/deps --plugin sdk-vst3-compressor --preconnected-dry --auto-dry ${stall_option:+"$stall_option"}

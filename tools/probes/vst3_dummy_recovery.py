@@ -62,12 +62,34 @@ def watch_exit(pidfd, on_exit, stop):
                 on_exit()
             return
 
+
+def watch_heartbeat(fd, pidfd, on_failure, stop, ready, timeout_seconds=.25):
+    """Test-only watchdog: a live process must complete blocks periodically."""
+    last = None
+    while not stop.is_set():
+        readable = select.select([fd, pidfd], [], [], .02)[0]
+        if pidfd in readable:
+            if not stop.is_set(): on_failure('exit')
+            return
+        if fd in readable:
+            try: os.eventfd_read(fd)
+            except BlockingIOError: continue
+            last = time.monotonic(); ready.set()
+        elif last is not None and time.monotonic() - last >= timeout_seconds:
+            if not stop.is_set(): on_failure('stalled')
+            return
+
 def measure():
     plugin_name, plugin = selected_plugin()
+    stall_test = os.environ.get('NEWSRS_TEST_STALL') == '1'
+    heartbeat = os.eventfd(0, os.EFD_CLOEXEC | os.EFD_NONBLOCK) if stall_test else None
+    child_env = os.environ.copy()
+    if heartbeat is not None: child_env['NEWSRS_TEST_HEARTBEAT_FD'] = str(heartbeat)
     command = (['/work/sdkhost', str(ROOT/plugin['path'])] if plugin_name == 'sdk-vst3-compressor'
                else [sys.executable, __file__, 'host'])
     child=subprocess.Popen(['xvfb-run','-a','-s','-screen 0 640x480x24 -nolisten tcp -extension GLX',*command],stdout=subprocess.PIPE,
-                           stderr=None if plugin_name == 'sdk-vst3-compressor' else subprocess.DEVNULL,text=True,start_new_session=True)
+                           stderr=None if plugin_name == 'sdk-vst3-compressor' else subprocess.DEVNULL,text=True,start_new_session=True,
+                           env=child_env, pass_fds=(heartbeat,) if heartbeat is not None else ())
     Path(os.environ['NEWSRS_TEST_HOST_PIDFILE']).write_text(str(child.pid))
     j=c.CDLL('libjack.so.0');j.jack_client_open.restype=c.c_void_p;j.jack_client_open.argtypes=[c.c_char_p,c.c_int,c.POINTER(c.c_int)]
     j.jack_port_register.restype=c.c_void_p;j.jack_port_register.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p,c.c_ulong,c.c_ulong]
@@ -99,7 +121,7 @@ def measure():
         ports=[j.jack_port_register(client,n,typ,f,0) for n,f in port_specs]
         if not all(ports):raise RuntimeError('port registration failed')
         rng=random.Random(31337);samples=array.array('f',[.2 if rng.getrandbits(1) else -.2 for _ in range(262144)])
-        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];dry_captured=[array.array('f'),array.array('f')];mix_captured=[array.array('f'),array.array('f')];cycles=[];state={'frames':0,'xruns':0,'buffer_error':False,'timing_error':False,'use_dry':False,'detected_ns':None,'switch_applied_frame':None}
+        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];dry_captured=[array.array('f'),array.array('f')];mix_captured=[array.array('f'),array.array('f')];cycles=[];state={'frames':0,'xruns':0,'buffer_error':False,'timing_error':False,'use_dry':False,'detected_ns':None,'switch_applied_frame':None,'failure_reason':None}
         CB=c.CFUNCTYPE(c.c_int,c.c_uint32,c.c_void_p);XC=c.CFUNCTYPE(c.c_int,c.c_void_p)
         @CB
         def callback(n,_):
@@ -137,10 +159,19 @@ def measure():
             if os.getpgid(host_pid)!=child.pid:raise RuntimeError('unexpected host process group')
             pidfd=os.pidfd_open(host_pid)
             if os.getpgid(host_pid)!=child.pid:raise RuntimeError('host process group changed')
-            def detected():
+            def detected(reason='exit'):
                 state['detected_ns']=time.monotonic_ns();state['use_dry']=True
-            monitor=threading.Thread(target=watch_exit,args=(pidfd,detected,stop_monitor),daemon=True);monitor.start()
+                state['failure_reason']=reason
+                if reason == 'stalled':
+                    try: signal.pidfd_send_signal(pidfd,signal.SIGKILL)
+                    except ProcessLookupError: pass
+            ready_heartbeat=threading.Event()
+            monitor=(threading.Thread(target=watch_heartbeat,args=(heartbeat,pidfd,detected,stop_monitor,ready_heartbeat),daemon=True)
+                     if stall_test else threading.Thread(target=watch_exit,args=(pidfd,detected,stop_monitor),daemon=True))
+            monitor.start()
+            if stall_test and not ready_heartbeat.wait(3): raise RuntimeError('host heartbeat unavailable')
         time.sleep(1.0)
+        if stall_test and state['detected_ns'] is not None: raise RuntimeError('watchdog activated before the test stall')
         live_control=os.environ.get('NEWSRS_TEST_LIVE_CONTROL')=='1'
         if live_control:
             for a,b in wet_routes:
@@ -149,9 +180,10 @@ def measure():
         before=state['frames'];start=time.monotonic();start_ns=time.monotonic_ns()
         if not live_control:
             if automatic:
-                signal.pidfd_send_signal(pidfd,signal.SIGKILL)
+                signal.pidfd_send_signal(pidfd,signal.SIGSTOP if stall_test else signal.SIGKILL)
                 monitor.join(timeout=5)
                 if monitor.is_alive() or state['detected_ns'] is None:raise RuntimeError('host exit not detected')
+                if stall_test and state['failure_reason'] != 'stalled':raise RuntimeError('stall was not detected')
             else:
                 os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
         stopped=time.monotonic()
@@ -179,7 +211,7 @@ def measure():
                'cycle_time_gap_us':int(b[2])-int(a[3]),'xruns_seen':b[4]}
               for a,b in zip(relevant,relevant[1:]) if ((b[1]-a[1]) & 0xffffffff)!=512 or b[2]>a[3]+1000]
         wall_gaps=[round((b[5]-a[5])/1e6,3) for a,b in zip(relevant,relevant[1:])]
-        result={'plugin':plugin_name,'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control else before,'event_frame':before,'reconnected_frame':None if preconnected else after,'switch_frame':state['switch_applied_frame'] if automatic else switch_frame,'observation_frame':after,'control_reconnect_ms':None if preconnected else round(control_ms,2),'xruns':state['xruns'],'host_exit':child.poll(),'live_host_control':live_control,'preconnected_dry_observed':preconnected,'automatic_host_exit_detection':automatic,'detection_ms':round((state['detected_ns']-start_ns)/1e6,3) if state['detected_ns'] is not None else None,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'max_callback_interval_ms':max(wall_gaps,default=None),'channels':[]}
+        result={'plugin':plugin_name,'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control or stall_test else before,'suspend_frame':before if stall_test else None,'event_frame':before,'reconnected_frame':None if preconnected else after,'switch_frame':state['switch_applied_frame'] if automatic else switch_frame,'observation_frame':after,'control_reconnect_ms':None if preconnected else round(control_ms,2),'xruns':state['xruns'],'host_exit':child.poll(),'live_host_control':live_control,'preconnected_dry_observed':preconnected,'automatic_host_exit_detection':automatic and not stall_test,'automatic_stall_detection':stall_test,'failure_reason':state['failure_reason'],'heartbeat_timeout_ms':250 if stall_test else None,'detection_ms':round((state['detected_ns']-start_ns)/1e6,3) if state['detected_ns'] is not None else None,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'max_callback_interval_ms':max(wall_gaps,default=None),'channels':[]}
         for data in (mix_captured if preconnected else captured):
             finite=all(math.isfinite(x) for x in data)
             best=(0,0);run=None
@@ -229,6 +261,7 @@ def measure():
         stop_monitor.set()
         if monitor:monitor.join(timeout=2)
         if pidfd is not None:os.close(pidfd)
+        if heartbeat is not None:os.close(heartbeat)
         if client:j.jack_client_close(client)
         if child.poll() is None:
             os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
@@ -245,9 +278,12 @@ def main():
     parser.add_argument('--control-live-host', action='store_true', help='Control only: disconnect wet paths but keep the test VST host running')
     parser.add_argument('--preconnected-dry', action='store_true', help='Test a manual switch to a preconnected dry branch, not automatic recovery')
     parser.add_argument('--auto-dry', action='store_true', help='Observe host exit and automatically switch the experimental preconnected branch')
+    parser.add_argument('--test-stall', action='store_true', help='Suspend the SDK test host and observe block-heartbeat failure')
     args=parser.parse_args()
     if args.preconnected_dry and args.control_live_host:parser.error('Preconnected observation requires the crash experiment')
     if args.auto_dry and (not args.preconnected_dry or args.delay_ms or args.control_live_host):parser.error('Automatic observation requires --preconnected-dry, zero delay and no live control')
+    if args.test_stall and (not args.auto_dry or args.plugin != 'sdk-vst3-compressor' or not hasattr(os, 'eventfd')):
+        parser.error('Stall testing requires the SDK host, automatic dry switching and Linux eventfd.')
     if os.environ.get('NEWSRS_VST_ISOLATED') != '1':parser.error('Use vst_isolated_recovery.py to start this probe.')
     global ROOT
     ROOT=args.root.resolve(strict=True)
@@ -261,7 +297,7 @@ def main():
         if not (ROOT/relative).exists(): parser.error('Missing required dependency: '+relative)
     with tempfile.TemporaryDirectory(prefix='newsrs-jack-') as tmp:
         env=os.environ.copy(); name='newsrs_'+secrets.token_hex(6)
-        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_PLUGIN':args.plugin,'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0','NEWSRS_TEST_PRECONNECTED':'1' if args.preconnected_dry else '0','NEWSRS_TEST_AUTO_DRY':'1' if args.auto_dry else '0',
+        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_PLUGIN':args.plugin,'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0','NEWSRS_TEST_PRECONNECTED':'1' if args.preconnected_dry else '0','NEWSRS_TEST_AUTO_DRY':'1' if args.auto_dry else '0','NEWSRS_TEST_STALL':'1' if args.test_stall else '0',
                     'JACK_DEFAULT_SERVER':name,'JACK_NO_START_SERVER':'1','JACK_DRIVER_DIR':str(ROOT/'lib/x86_64-linux-gnu/jack'),
                     'LD_LIBRARY_PATH':str(ROOT/'lib/x86_64-linux-gnu'), 'PULSE_SERVER':f'unix:{tmp}/no-pulse','ALSA_CONFIG_PATH':'/dev/null',
                     'XDG_CONFIG_HOME':f'{tmp}/config','XDG_DATA_HOME':f'{tmp}/data','XDG_CACHE_HOME':f'{tmp}/cache',

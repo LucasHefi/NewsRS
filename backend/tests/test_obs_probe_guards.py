@@ -168,6 +168,50 @@ def test_vst3_exit_watcher_distinguishes_live_exit_and_cancel():
             os.close(fd)
 
 
+@pytest.mark.skipif(not hasattr(os, 'eventfd') or not hasattr(os, 'pidfd_open'), reason='Linux eventfd and pidfd required')
+@pytest.mark.parametrize('failure', ['stalled', 'exit'])
+def test_vst3_heartbeat_watcher_distinguishes_stall_and_exit(failure):
+    spec = importlib.util.spec_from_file_location('vst_heartbeat_probe', PROBES / 'vst3_dummy_recovery.py')
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])
+    pidfd = os.pidfd_open(child.pid); heartbeat = os.eventfd(0, os.EFD_CLOEXEC | os.EFD_NONBLOCK)
+    stop, ready, detected = threading.Event(), threading.Event(), threading.Event()
+    reasons = []
+    def failed(reason): reasons.append(reason); detected.set()
+    watcher = threading.Thread(target=probe.watch_heartbeat, args=(heartbeat, pidfd, failed, stop, ready, .15))
+    watcher.start()
+    try:
+        os.eventfd_write(heartbeat, 1)
+        assert ready.wait(2) and not detected.is_set()
+        if failure == 'exit':
+            child.terminate(); child.wait(timeout=2)
+        assert detected.wait(2) and reasons == [failure]
+    finally:
+        stop.set(); watcher.join(timeout=2)
+        if child.poll() is None: child.kill(); child.wait(timeout=2)
+        os.close(pidfd); os.close(heartbeat)
+
+
+@pytest.mark.skipif(not hasattr(os, 'eventfd') or not hasattr(os, 'pidfd_open'), reason='Linux eventfd and pidfd required')
+def test_vst3_heartbeat_watcher_does_not_trigger_on_regular_blocks():
+    spec = importlib.util.spec_from_file_location('vst_heartbeat_live_probe', PROBES / 'vst3_dummy_recovery.py')
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])
+    pidfd = os.pidfd_open(child.pid); heartbeat = os.eventfd(0, os.EFD_CLOEXEC | os.EFD_NONBLOCK)
+    stop, ready, detected = threading.Event(), threading.Event(), threading.Event()
+    watcher = threading.Thread(target=probe.watch_heartbeat, args=(heartbeat, pidfd, lambda _: detected.set(), stop, ready, .15))
+    watcher.start()
+    try:
+        for _ in range(20):
+            os.eventfd_write(heartbeat, 1)
+            assert not detected.wait(.02)
+        assert ready.is_set() and not detected.is_set()
+    finally:
+        stop.set(); watcher.join(timeout=2)
+        child.terminate(); child.wait(timeout=2)
+        os.close(pidfd); os.close(heartbeat)
+
+
 def test_flatpak_isolation_probe_cannot_take_a_command(tmp_path):
     result = subprocess.run([sys.executable, str(PROBES / 'flatpak_obs_isolation_check.py'), 'obs'],
                             cwd=tmp_path, capture_output=True, text=True, timeout=5)

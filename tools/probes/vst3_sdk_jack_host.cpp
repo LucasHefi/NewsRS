@@ -37,6 +37,8 @@ struct ComponentGuard {
 #include <unistd.h>
 #include <atomic>
 #include <cstring>
+#include <cstdlib>
+#include <fcntl.h>
 
 extern "C" {
 struct _jack_client; struct _jack_port;
@@ -51,7 +53,7 @@ void* jack_port_get_buffer(jack_port_t*, jack_nframes_t);
 int jack_set_process_callback(jack_client_t*, int (*)(jack_nframes_t, void*), void*);
 int jack_activate(jack_client_t*);
 }
-struct JackContext { IAudioProcessor* processor; jack_port_t* in[2]; jack_port_t* out[2]; };
+struct JackContext { IAudioProcessor* processor; jack_port_t* in[2]; jack_port_t* out[2]; int heartbeat; };
 static int process_jack(jack_nframes_t frames, void* opaque) {
  auto& context=*static_cast<JackContext*>(opaque);
  if (frames!=512) return 1;
@@ -61,6 +63,7 @@ static int process_jack(jack_nframes_t frames, void* opaque) {
  AudioBusBuffers input{},output{};input.numChannels=2;input.channelBuffers32=in;output.numChannels=2;output.channelBuffers32=out;
  ProcessData data{};data.processMode=kRealtime;data.symbolicSampleSize=kSample32;data.numSamples=frames;data.numInputs=1;data.numOutputs=1;data.inputs=&input;data.outputs=&output;
  if (context.processor->process(data)!=kResultOk) { std::memset(out[0],0,frames*sizeof(Sample32)); std::memset(out[1],0,frames*sizeof(Sample32)); return 1; }
+ if (context.heartbeat>=0) { uint64_t one=1; if (write(context.heartbeat,&one,sizeof(one))!=sizeof(one)) return 1; }
  return 0;
 }
 
@@ -116,11 +119,18 @@ int main(int argc, char** argv) {
  auto processingResult=processor->setProcessing(true); std::fprintf(stderr,"processing_result %d\n",processingResult);
  if (processingResult!=kResultOk && processingResult!=kNotImplemented) return 14;
  unsigned int status=0;
+ int heartbeat=-1;
+ if (const char* text=std::getenv("NEWSRS_TEST_HEARTBEAT_FD")) {
+   char* end=nullptr; long value=std::strtol(text,&end,10);
+   if (!*text || *end || value<3 || value>100000) return 19;
+   int flags=fcntl(int(value),F_GETFL); if (flags<0 || !(flags&O_NONBLOCK)) return 19;
+   heartbeat=int(value);
+ }
  auto* jack=jack_client_open("NewsRS_SDK_VST",1,&status);
  if (!jack || jack_get_sample_rate(jack)!=48000 || jack_get_buffer_size(jack)!=512) return 17;
  constexpr const char* type="32 bit float mono audio";
  JackContext ctx{processor,{jack_port_register(jack,"input_1",type,1,0),jack_port_register(jack,"input_2",type,1,0)},
-                     {jack_port_register(jack,"output_1",type,2,0),jack_port_register(jack,"output_2",type,2,0)}};
+                     {jack_port_register(jack,"output_1",type,2,0),jack_port_register(jack,"output_2",type,2,0)},heartbeat};
  if (!ctx.in[0] || !ctx.in[1] || !ctx.out[0] || !ctx.out[1] || jack_set_process_callback(jack,process_jack,&ctx) || jack_activate(jack)) return 18;
  std::printf("READY %d\n",int(getpid()));std::fflush(stdout);
  for (;;) pause();
