@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -13,6 +14,30 @@ spec.loader.exec_module(probe)
 
 def forbid_process(*_args, **_kwargs):
     raise AssertionError('A failed isolation check attempted to launch a process')
+
+
+@pytest.mark.parametrize('files_expected,writable', [(None, False), (False, False), (True, None), (True, True)])
+def test_pipeline_snapshot_requires_expected_read_only_files_before_obs(monkeypatch, files_expected, writable):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setattr(subprocess, 'run', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_PIPELINE', '1')
+    result = dict(probe.EXPECTED, pipeline_files_expected=files_expected, pipeline_writable=writable)
+    with pytest.raises(SystemExit, match='Pipeline snapshot must be read-only'):
+        exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+def test_pipeline_snapshot_rejects_symbolic_link_before_launch(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setattr(subprocess, 'run', forbid_process)
+    monkeypatch.setattr(probe.tempfile, 'gettempdir', lambda: str(tmp_path))
+    root = tmp_path / 'newsrs-rss-music-test' / 'snapshot'
+    root.mkdir(parents=True)
+    (root / 'meta.json').write_text('{}')
+    (root / 'newsrs.sqlite3').write_bytes(b'database')
+    (root / 'audio.wav').symlink_to(root / 'newsrs.sqlite3')
+    monkeypatch.setattr(sys, 'argv', [str(PROBE), '--obs-av-pipeline', str(root)])
+    with pytest.raises(ValueError, match='Unsafe snapshot file'):
+        probe.main()
 
 
 @pytest.mark.parametrize('field', ['backend_exists','packages_exist','backend_writable','packages_writable'])

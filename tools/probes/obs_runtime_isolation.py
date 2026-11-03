@@ -5,8 +5,9 @@ The default, negative-control and app-check modes do not launch OBS. The
 explicit OBS modes first run the same checks inside their own sandbox. The
 integration mode changes only its synthetic profile and never starts output.
 Explicit audio modes additionally record synthetic media to the disposable
-profile; they never start streaming. No user profile, portal, sound server,
-graphics device or host network is deliberately mounted.
+profile. Explicit AV stream modes use a loopback receiver inside the isolated
+network. No user profile, portal, sound server, graphics device or host network
+is deliberately mounted.
 """
 import json
 import hashlib
@@ -71,6 +72,12 @@ if os.environ.get('RUN_NEWSRS_VST')=='1':
    checks.append(valid and readonly)
   except OSError:checks.append(False)
  result['vst_mounts_valid']=all(checks)
+if os.environ.get('RUN_NEWSRS_PIPELINE')=='1':
+ path=Path('/work/pipeline')
+ result['pipeline_files_expected']=sorted(p.name for p in path.iterdir())==['audio.wav','meta.json','newsrs.sqlite3']
+ try:
+  fd=os.open(str(path/'newsrs.sqlite3'),os.O_WRONLY);os.close(fd);result['pipeline_writable']=True
+ except OSError:result['pipeline_writable']=False
 (root/'marker').write_text('synthetic')
 result['home_writable']=(root/'marker').read_text()=='synthetic'
 xdir=Path('/tmp/.X11-unix')
@@ -131,9 +138,9 @@ print(json.dumps({'app_import_ok':True,'fastapi':fastapi.__version__,'websockets
 
 
 NEWSRS_EXPERIMENT = r"""
-import asyncio, base64, hashlib, json, math, os, secrets, select, socket, struct, subprocess, sys, time, urllib.request, wave, zlib
+import asyncio, base64, hashlib, json, math, os, secrets, select, shutil, socket, struct, subprocess, sys, time, urllib.request, wave, zlib
 from pathlib import Path
-sys.path[:0]=['/work/backend','/work/backend/tests','/work/packages']
+sys.path[:0]=['/work','/work/backend','/work/backend/tests','/work/packages']
 from pytest import MonkeyPatch
 from test_obs_scene import fixture_playlist_scene, payload
 from newsrs.obs_status import _dictionary, _receive, _send, _token
@@ -310,6 +317,10 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
  if len(samples)%2:raise RuntimeError('invalid decoded samples')
  values=struct.unpack('<'+str(len(samples)//2)+'h',samples)
  rms=math.sqrt(sum(x*x for x in values)/max(1,len(values)))/32768
+ if os.environ.get('RUN_NEWSRS_PIPELINE')=='1':
+  comparison=compare_pipeline_audio(path)
+  return {'decoded_seconds':round(len(values)/48000,2),'rms':round(rms,5),
+          'recording_stopped':True,'audio_ok':comparison['matched'],'pipeline_audio_similarity':comparison}
  if vst_test:
   channels=(values[0::2],values[1::2])
   def window_info(channel,start,frequency):
@@ -412,6 +423,10 @@ def inspect_synthetic_capture(path):
                        '-f','s16le','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,close_fds=True)
  if audio.returncode!=0 or len(audio.stdout)%2 or len(audio.stdout)>4*1024*1024:raise RuntimeError('capture audio decode failed')
  values=struct.unpack('<'+str(len(audio.stdout)//2)+'h',audio.stdout); windows=[]
+ if os.environ.get('RUN_NEWSRS_PIPELINE')=='1':
+  comparison=compare_pipeline_audio(path)
+  return {'red_pixels':red,'audio_seconds':round(len(values)/48000,2),
+          'audio_order_ok':comparison['matched'],'video_ok':red>2000,'pipeline_audio_similarity':comparison}
  for start in range(0,len(values)-48000+1,48000):
   chunk=values[start:start+48000];energies=[]
   for frequency in (440,660):
@@ -424,6 +439,16 @@ def inspect_synthetic_capture(path):
  second=[i for i,(a,b) in enumerate(windows) if b>300 and b>3*a]
  return {'red_pixels':red,'audio_seconds':round(len(values)/48000,2),'frequency_windows':windows,
          'audio_order_ok':bool(first and second and min(first)<min(second)),'video_ok':red>2000}
+
+def compare_pipeline_audio(path):
+ from audio_similarity import similarity
+ def decode(source):
+  result=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(source),'-map','0:a:0',
+                         '-ac','1','-ar','8000','-f','s16le','pipe:1'],stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE,timeout=20,close_fds=True)
+  if result.returncode!=0 or len(result.stdout)>1024*1024:raise RuntimeError('audio comparison decode failed')
+  return result.stdout
+ return similarity(decode(root/'music-artifacts'/f'{pipeline_meta["job_id"]}.wav'),decode(path))
 
 def private_window_titles():
  import ctypes
@@ -474,7 +499,31 @@ def product_scene_control(action):
   raise RuntimeError('scene control failed: '+str(response.status_code)+' '+str(response.json().get('outcome')))
  return response.json()['outcome']
 try:
- client, scene, playlist=fixture_playlist_scene(root,monkeypatch)
+ if os.environ.get('RUN_NEWSRS_PIPELINE')=='1':
+  from fastapi.testclient import TestClient
+  from newsrs.main import app
+  from newsrs.tracks import _canonical
+  pipeline_meta=json.loads(Path('/work/pipeline/meta.json').read_text())
+  if set(pipeline_meta)!={'job_id','entry_id','audio_sha256'} or not all(_canonical(pipeline_meta[k]) for k in ('job_id','entry_id')):
+   raise RuntimeError('invalid pipeline metadata')
+  shutil.copyfile('/work/pipeline/newsrs.sqlite3',root/'newsrs.sqlite3')
+  (root/'music-artifacts').mkdir(mode=0o700)
+  audio_file=root/'music-artifacts'/f'{pipeline_meta["job_id"]}.wav'
+  shutil.copyfile('/work/pipeline/audio.wav',audio_file);audio_file.chmod(0o600)
+  if hashlib.sha256(audio_file.read_bytes()).hexdigest()!=pipeline_meta['audio_sha256']:raise RuntimeError('pipeline audio hash mismatch')
+  monkeypatch.setenv('NEWSRS_DATA_DIR',str(root))
+  client=TestClient(app,client=('127.0.0.1',12345))
+  playlist=client.get('/api/v1/playlist').json()
+  if len(playlist['entries'])!=1:raise RuntimeError('pipeline playlist must contain one track')
+  entry=playlist['entries'][0]
+  if (entry['id']!=pipeline_meta['entry_id'] or entry['artifact_id']!=pipeline_meta['job_id']
+      or not all(entry[k] for k in ('approved','source_current','lyric_current','file_present'))):
+   raise RuntimeError('pipeline playlist mismatch')
+  scene_response=client.post('/api/v1/visual/scenes',json={'name':'Test'})
+  if scene_response.status_code!=201:raise RuntimeError('pipeline scene creation failed')
+  scene=scene_response.json()['id']
+ else:
+  client, scene, playlist=fixture_playlist_scene(root,monkeypatch)
  image=client.post('/api/v1/visual/assets',content=synthetic,headers={'Content-Type':'application/octet-stream','X-NewsRS-Title':'Synthetic'}).json()
  updated=client.put(f'/api/v1/visual/scenes/{scene}',json={'name':'Syntetická scéna','expected_revision':1,
     'items':[{'asset_id':image['id'],'fit':'cover','duration_seconds':60}]} )
@@ -490,12 +539,16 @@ try:
   queue=JobQueue(engine);tones=[];revision=playlist['revision']
   playlist_test=os.environ.get('RUN_NEWSRS_AUDIO_PLAYLIST')=='1'
   product_test=os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1'
-  if product_test:
+  pipeline_test=os.environ.get('RUN_NEWSRS_PIPELINE')=='1'
+  if pipeline_test:
+   tones=[(entry['id'],bytes.fromhex(pipeline_meta['audio_sha256']))]
+   tone_job_ids.append(pipeline_meta['job_id'])
+  if product_test and not pipeline_test:
    for entry in playlist['entries']:
     removed=client.post(f'/api/v1/playlist/entries/{entry["id"]}/remove',json={'expected_revision':revision})
     if removed.status_code!=200:raise RuntimeError('synthetic playlist cleanup failed')
     revision=removed.json()['revision']
-  for frequency in ((440,660) if playlist_test else (440,)):
+  for frequency in (() if pipeline_test else (440,660) if playlist_test else (440,)):
    seconds=4 if playlist_test else 10
    job,_=queue.enqueue('synthetic-tone-'+str(frequency),JobSpec(lyric_id,'yue2','model',10,42));lease=queue.claim()
    tone=root/'music-artifacts'/f'{job.id}.wav'
@@ -585,8 +638,8 @@ try:
   elif product_test:
    with urllib.request.urlopen(bridge_url,timeout=5) as response:manifest=response.read().decode('ascii').splitlines()
    segment_paths=[line for line in manifest if line.startswith('/hls/')]
-   if len(segment_paths)!=2:raise RuntimeError('unexpected synthetic manifest')
-   product_segment_url=base+segment_paths[1]
+   if len(segment_paths)!=(1 if pipeline_test else 2):raise RuntimeError('unexpected synthetic manifest')
+   product_segment_url=base+segment_paths[-1]
    audio_url=bridge_url
  asset_url=f'http://127.0.0.1:{page_port}/api/v1/visual/assets/{image["id"]}/content?cycle=0'
  for attempt in range(30):
@@ -732,6 +785,8 @@ finally:
 SMOKE = r"""
 import signal, subprocess, secrets, time
 if not all(result.get(k)==value for k,value in EXPECTED.items()): raise SystemExit('Isolation failed; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_PIPELINE')=='1' and (result.get('pipeline_files_expected') is not True or result.get('pipeline_writable') is not False):
+ raise SystemExit('Pipeline snapshot must be read-only and contain only test files; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_VST')=='1' and (os.environ.get('RUN_NEWSRS_AUDIO')!='1' or result.get('vst_mounts_valid') is not True):
  raise SystemExit('VST requires verified read-only test files and audio isolation; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO_MANAGED')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')!='1':
@@ -947,14 +1002,28 @@ def prepare_vst_fixture(root):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+    pipeline = len(sys.argv) == 3 and sys.argv[1] == '--obs-av-pipeline'
+    pipeline_snapshot = None
+    if pipeline:
+        pipeline_snapshot = Path(sys.argv[2]).resolve(strict=True)
+        tmp = Path(tempfile.gettempdir()).resolve(strict=True)
+        if (not pipeline_snapshot.is_dir() or not pipeline_snapshot.is_relative_to(tmp)
+                or not pipeline_snapshot.parent.name.startswith('newsrs-rss-music-')):
+            raise ValueError('Only the synthetic pipeline temporary snapshot is accepted.')
+        if {p.name for p in pipeline_snapshot.iterdir()} != {'audio.wav','meta.json','newsrs.sqlite3'}:
+            raise ValueError('Unexpected snapshot contents.')
+        for name in ('audio.wav','meta.json','newsrs.sqlite3'):
+            info = (pipeline_snapshot/name).lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 32*1024*1024:
+                raise ValueError('Unsafe snapshot file.')
+    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
         print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     broker_test = sys.argv[1:] == ['--obs-broker']
     direct_test = sys.argv[1:] == ['--obs-direct-bridge']
     version = sys.argv[1:] == ['--obs-version']
-    av_stream = sys.argv[1:] == ['--obs-av-stream']
+    av_stream = sys.argv[1:] == ['--obs-av-stream'] or pipeline
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed'] or av_stream
     vst_negative = sys.argv[1:] == ['--vst-negative-control']
     vst_managed = sys.argv[1:] == ['--obs-vst-managed']
@@ -1019,6 +1088,9 @@ def main():
                     cmd += ['--ro-bind',str(project/'backend'),'/work/backend',
                             '--ro-bind',str(project/'.venv/lib/python3.14/site-packages'),'/work/packages']
                 if integration: cmd += ['--ro-bind',str(project/'frontend/visual-dist'),'/work/visual']
+                if pipeline:
+                    cmd += ['--ro-bind',str(pipeline_snapshot),'/work/pipeline',
+                            '--ro-bind',str(Path(__file__).resolve().with_name('audio_similarity.py')),'/work/audio_similarity.py']
                 if broker_test or direct_test: cmd += ['--bind',str(shared),'/work/shared']
                 if vst:
                     cmd += ['--dir','/work/vst']
@@ -1045,6 +1117,7 @@ def main():
                 if video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
                 if stream_control: cmd += ['--setenv','RUN_NEWSRS_STREAM_CONTROL','1']
                 if av_stream: cmd += ['--setenv','RUN_NEWSRS_AV_STREAM','1']
+                if pipeline: cmd += ['--setenv','RUN_NEWSRS_PIPELINE','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                                    text=True,timeout=150 if av_stream else 100 if smoke else 15,close_fds=True,check=not vst_negative)
@@ -1068,6 +1141,7 @@ def main():
             if smoke: ok = ok and result['obs_smoke']['client_ok'] and result['obs_smoke']['output_active'] is False
             if app_check: ok = ok and result['app_check']['app_import_ok']
             if integration: ok = ok and result['obs_smoke'].get('integration',{}).get('ok') is True
+            if pipeline: ok = ok and result.get('pipeline_files_expected') is True and result.get('pipeline_writable') is False
             if broker_test: ok = ok and result['obs_smoke'].get('broker_test',{}).get('client_finished') is True and result['obs_smoke'].get('broker_exit_code') == 0
             if direct_test: ok = ok and result['obs_smoke'].get('direct_test',{}).get('client_finished') is True and result['obs_smoke'].get('relay_exit_code') == 0 and result['obs_smoke'].get('relay_socket_removed') is True
             return 0 if ok else 1

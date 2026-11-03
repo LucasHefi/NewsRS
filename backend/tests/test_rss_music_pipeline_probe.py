@@ -6,7 +6,7 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize('extra', [[], ['--test-hls'], ['--test-hls', '--hls-flatpak-runtime']])
+@pytest.mark.parametrize('extra', [[], ['--test-hls'], ['--test-hls', '--hls-flatpak-runtime'], ['--test-isolated-obs']])
 def test_pipeline_probe_refuses_to_start_without_opt_in(monkeypatch, tmp_path, extra):
     probe = Path(__file__).resolve().parents[2] / 'tools/probes/rss_music_pipeline.py'
     spec = importlib.util.spec_from_file_location('rss_music_pipeline_probe', probe)

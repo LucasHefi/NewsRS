@@ -1,0 +1,140 @@
+{
+  "date": "2026-11-03",
+  "scope": "synthetic RSS fixture -> local CPU Qwen -> isolated YuE2 GPU worker -> approved playlist -> isolated OBS -> private local RTMP receiver",
+  "system": "Ubuntu 26.04.1, NVIDIA GeForce RTX 3070, driver 595.99.02, OBS 33.0.1, Bubblewrap 0.11.1",
+  "probe_sha256": {
+    "tools/probes/rss_music_pipeline.py": "825044cb554c5be52c0d32254da051f5aa022a84b86d189ca27c7de41a26cd82",
+    "tools/probes/obs_runtime_isolation.py": "13e7086da46db6bdda5a8af2569e0f99822d120bcde55f4c74fe9dfa7e9ce446",
+    "tools/probes/audio_similarity.py": "32ef9279814a7a56f5d1eeba75ecb283097ccd8a97502a4ea1e9e5fa89abff8c"
+  },
+  "run_versions": [
+    "exploratory version before final cleanup assertions and documentation updates",
+    "final probe versions above"
+  ],
+  "runs": [
+    {
+      "ok": true,
+      "rss_fetch": "synthetic_fixture",
+      "text_model": "qwen2.5:7b-instruct",
+      "text_service": "isolated_cpu_ollama_read_only_models",
+      "lyric": "Fiktivní zkušební zdroj nese novinovou verzi, která vypráví o otevření nové knihovny ve městě.",
+      "source_and_prompt_match": true,
+      "generated_draft_then_approved": true,
+      "music_worker": "external_yue2_gpu",
+      "music_job_succeeded": true,
+      "track_draft_then_approved": true,
+      "playlist_audio_matches_artifact": true,
+      "source_rejection_blocks_new_audio_request": true,
+      "audio_sha256": "bea9c3bc62ca5d56f80bc325acbe51068b90df82c8b697cb2c746c11e3897420",
+      "hls": {
+        "segment_matches_independent_encoding": true,
+        "segment_sha256": "823ab42b6a6e0ccb382a905c9b44560e4bf2ea633c2f622f43846012637f1c37",
+        "segment_bytes": 306064,
+        "decoded_stereo_frames": 481280,
+        "decoded_nonzero": true,
+        "revoked_manifest_status": 409,
+        "revoked_segment_status": 409
+      },
+      "isolated_obs": {
+        "negative_control_pass": true,
+        "isolation_pass": true,
+        "snapshot_read_only": true,
+        "source_audio_sha256": "bea9c3bc62ca5d56f80bc325acbe51068b90df82c8b697cb2c746c11e3897420",
+        "obs_version": "33.0.1",
+        "local_rtmp_stream_start": "observed",
+        "local_rtmp_stream_stop": "observed",
+        "received_frames": 167,
+        "received_audio": {
+          "capture_offset_seconds": 0.55,
+          "correlation": 0.9458,
+          "matched": true,
+          "overlap_seconds": 9.95
+        },
+        "received_red_pixels": 2304,
+        "obs_exited": 0,
+        "managed_bridge_stopped": true
+      },
+      "audio_bytes": 1919788,
+      "frames": 479936,
+      "channels": 2,
+      "sample_rate": 48000,
+      "sample_width": 2,
+      "peak_pcm16": 32767,
+      "full_scale_samples": 11,
+      "total_samples": 959872,
+      "elapsed_seconds": 82.38
+    },
+    {
+      "ok": true,
+      "rss_fetch": "synthetic_fixture",
+      "text_model": "qwen2.5:7b-instruct",
+      "text_service": "isolated_cpu_ollama_read_only_models",
+      "lyric": "Fiktivní zdroj hlál, že otevřeli novou knihovnu, ale nenaznačuje žádné podrobnosti.",
+      "source_and_prompt_match": true,
+      "generated_draft_then_approved": true,
+      "music_worker": "external_yue2_gpu",
+      "music_job_succeeded": true,
+      "track_draft_then_approved": true,
+      "playlist_audio_matches_artifact": true,
+      "source_rejection_blocks_new_audio_request": true,
+      "audio_sha256": "4325c81ff3164b6a8dee0f39f6cd603c818e7a011f765b523ad84e23b286b356",
+      "hls": {
+        "segment_matches_independent_encoding": true,
+        "segment_sha256": "0468f78dbba2e2434598730542d8484943efe7ee495432f0432e57a6448643c6",
+        "segment_bytes": 307944,
+        "decoded_stereo_frames": 481280,
+        "decoded_nonzero": true,
+        "revoked_manifest_status": 409,
+        "revoked_segment_status": 409
+      },
+      "isolated_obs": {
+        "negative_control_pass": true,
+        "isolation_pass": true,
+        "snapshot_read_only": true,
+        "source_audio_sha256": "4325c81ff3164b6a8dee0f39f6cd603c818e7a011f765b523ad84e23b286b356",
+        "obs_version": "33.0.1",
+        "local_rtmp_stream_start": "observed",
+        "local_rtmp_stream_stop": "observed",
+        "received_frames": 167,
+        "received_audio": {
+          "capture_offset_seconds": 0.55,
+          "correlation": 0.9822,
+          "matched": true,
+          "overlap_seconds": 9.95
+        },
+        "received_red_pixels": 2304,
+        "obs_exited": 0,
+        "managed_bridge_stopped": true
+      },
+      "audio_bytes": 1919788,
+      "frames": 479936,
+      "channels": 2,
+      "sample_rate": 48000,
+      "sample_width": 2,
+      "peak_pcm16": 32767,
+      "full_scale_samples": 10,
+      "total_samples": 959872,
+      "elapsed_seconds": 81.72
+    }
+  ],
+  "tests": "113 passed (isolation guard, explicit opt-in and similarity); 23 passed and 1 skipped (scene/control and related checks)",
+  "method": {
+    "database_and_audio_snapshot_read_only": true,
+    "obs_profile": "disposable",
+    "obs_network": "isolated; local-only RTMP receiver",
+    "obs_graphics_and_sound_devices_mounted": false,
+    "user_obs_profile_accessed": false,
+    "synthetic_model_license_acknowledgment": true,
+    "temporary_data_removed": true,
+    "waveform_comparison": "correlation of 50 ms mono energy windows, shifted for latency, minimum 4 seconds; lossy output is not byte-identical"
+  },
+  "limitations": [
+    "Synthetic RSS input, no real network feed.",
+    "Both generated lyrics were brief prose rather than usable verse, one with a typo.",
+    "No normal browser workflow, system installation, standard Flatpak launch, real external stream, real platform account or Windows tested.",
+    "Output waveform correlation is not a listening, fidelity or word-accuracy assessment.",
+    "The 45 second sample rated intelligible by the user is a different sample.",
+    "Later revocation was tested through new HLS requests after OBS stopped, not during active OBS playback.",
+    "Synthetic acknowledgments do not establish user consent or model rights."
+  ]
+}

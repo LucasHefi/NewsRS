@@ -2,7 +2,9 @@
 """Opt-in synthetic RSS -> local LLM -> YuE worker -> approved playlist probe.
 
 Uses a disposable database and a private CPU-only Ollama in bubblewrap. The
-installed YuE runtime uses the GPU. Starts no OBS, audio device or stream.
+installed YuE runtime uses the GPU. An explicit option also runs OBS in a
+disposable, isolated profile and streams only to its own local receiver.
+No physical audio device or external streaming service is used.
 The Ollama sandbox shares the host network solely so the API can reach its
 loopback endpoint; its model and installation are mounted read-only.
 """
@@ -14,6 +16,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -48,6 +51,50 @@ def stop(process):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=10)
+
+
+def test_isolated_obs(root: Path, artifact: Path, job_id: str, entry_id: str, digest: str):
+    """Copy only this probe's data into an independently checked OBS sandbox."""
+    probe = Path(__file__).resolve().with_name('obs_runtime_isolation.py')
+    negative = subprocess.run([sys.executable, str(probe), '--negative-control'], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True, timeout=30)
+    if not json.loads(negative.stdout.splitlines()[-1]).get('negative_control_pass'):
+        raise RuntimeError('OBS isolation negative control failed.')
+    snapshot = root / 'obs-snapshot'
+    snapshot.mkdir(mode=0o700)
+    with sqlite3.connect(root / 'newsrs.sqlite3') as source, sqlite3.connect(snapshot / 'newsrs.sqlite3') as target:
+        source.backup(target)
+    shutil.copyfile(artifact, snapshot / 'audio.wav')
+    (snapshot / 'meta.json').write_text(json.dumps({'job_id': job_id, 'entry_id': entry_id,
+                                                   'audio_sha256': digest}), encoding='utf-8')
+    for file in snapshot.iterdir():
+        file.chmod(0o600)
+    completed = subprocess.run([sys.executable, str(probe), '--obs-av-pipeline', str(snapshot)],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, timeout=180)
+    if completed.returncode != 0:
+        try:
+            smoke = json.loads(completed.stdout.splitlines()[-1]).get('obs_smoke', {})
+            failure = smoke.get('integration_error') or smoke.get('integration') or []
+        except (ValueError, IndexError):
+            failure = []
+        raise RuntimeError('Isolated OBS probe failed: ' + str(failure)[:400])
+    result = json.loads(completed.stdout.splitlines()[-1])
+    integration = result.get('obs_smoke', {}).get('integration', {})
+    stream = integration.get('product_stream', {})
+    capture = stream.get('av_capture', {})
+    comparison = capture.get('pipeline_audio_similarity', {})
+    if (not result.get('pass') or not result.get('pipeline_files_expected') or result.get('pipeline_writable') is not False
+            or integration.get('ok') is not True or comparison.get('matched') is not True
+            or capture.get('video_ok') is not True or stream.get('stream_inactive_after') is not True
+            or integration.get('managed_stopped') is not True or result['obs_smoke'].get('obs_exit_code') != 0):
+        raise RuntimeError('Isolated OBS pipeline did not confirm matching audio and picture.')
+    return {'negative_control_pass': True, 'isolation_pass': True, 'snapshot_read_only': True,
+            'source_audio_sha256': digest, 'obs_version': result['obs_smoke']['obs_version'],
+            'local_rtmp_stream_start': stream['start'], 'local_rtmp_stream_stop': stream['stop'],
+            'received_frames': stream['received_frames'], 'received_audio': comparison,
+            'received_red_pixels': capture['red_pixels'], 'obs_exited': result['obs_smoke'].get('obs_exit_code'),
+            'managed_bridge_stopped': integration.get('managed_stopped')}
 
 
 def test_hls(client, audio, article_id, ffmpeg_path=None, ffmpeg_source='system'):
@@ -114,6 +161,8 @@ def main():
     parser.add_argument('--test-hls', action='store_true', help='Also run the local HLS bridge on generated audio.')
     parser.add_argument('--ffmpeg', type=Path, help='Absolute FFmpeg executable path for the optional HLS check.')
     parser.add_argument('--hls-flatpak-runtime', action='store_true', help='Use the installed Flatpak runtime FFmpeg for HLS.')
+    parser.add_argument('--test-isolated-obs', action='store_true',
+                        help='Also run OBS in a disposable isolated profile with a local-only receiver.')
     parser.add_argument('--ollama-install', type=Path, required=True)
     parser.add_argument('--ollama-models', type=Path, required=True)
     parser.add_argument('--text-model', required=True)
@@ -248,6 +297,11 @@ def main():
                             audio_info['full_scale_samples'] = sum(abs(value) >= 32767 for value in samples)
                             audio_info['total_samples'] = len(samples)
                             assert audio_info['peak_pcm16'] > 0
+                        obs_result = None
+                        if args.test_isolated_obs:
+                            stop(watcher)
+                            watcher = None
+                            obs_result = test_isolated_obs(root, artifact, job['job_id'], entry['id'], digest)
                         hls_result = test_hls(client, audio.content, article['id'], args.ffmpeg,
                                               'flatpak_runtime' if args.hls_flatpak_runtime else 'system') if args.test_hls else None
                         if not args.test_hls:
@@ -261,7 +315,7 @@ def main():
                                   'music_worker': 'external_yue2_gpu', 'music_job_succeeded': True,
                                   'track_draft_then_approved': True, 'playlist_audio_matches_artifact': True,
                                   'source_rejection_blocks_new_audio_request': True, 'audio_sha256': digest,
-                                  'hls': hls_result,
+                                  'hls': hls_result, 'isolated_obs': obs_result,
                                   'audio_bytes': len(audio.content), **audio_info, 'elapsed_seconds': round(time.monotonic()-started, 2)}
                 print(json.dumps(report, ensure_ascii=False))
             finally:
