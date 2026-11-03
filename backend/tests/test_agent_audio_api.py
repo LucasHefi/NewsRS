@@ -1,14 +1,23 @@
 import os
+import http.client
+import hashlib
+import json
+import io
 from pathlib import Path
 import re
+import select
+import signal
 import socket
+import stat
 import subprocess
 import sys
 import time
+import wave
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from fastapi.testclient import TestClient
+import pytest
 
 from newsrs.agent_audio_api import app
 from test_job_queue import fixture_queue
@@ -25,6 +34,27 @@ def client(peer='127.0.0.1'):
 
 def auth(token):
     return {'Authorization': 'Bearer ' + token}
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__('127.0.0.1', timeout=5)
+        self.path = str(path)
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def unix_request(path, method, target, headers=None):
+    connection = UnixHTTPConnection(path)
+    try:
+        connection.request(method, target, headers=headers or {})
+        result = connection.getresponse()
+        return result.status, result.read(), dict(result.getheaders())
+    finally:
+        connection.close()
 
 
 def test_scoped_audio_full_range_and_revocation_of_approval(tmp_path, monkeypatch):
@@ -92,6 +122,21 @@ def test_remote_forwarded_and_browser_requests_are_refused(tmp_path, monkeypatch
     assert client().post('/api/v1/playlist', headers=auth(PLAYLIST_TOKEN)).status_code == 405
 
 
+def test_missing_peer_address_is_not_trusted_by_tcp_launcher(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    monkeypatch.setenv('NEWSRS_AGENT_PLAYLIST_TOKEN', PLAYLIST_TOKEN)
+    assert app.state.unix_listener is False
+    no_peer = TestClient(app, base_url='http://127.0.0.1:18766', client=None)
+    assert no_peer.get('/api/v1/playlist', headers=auth(PLAYLIST_TOKEN)).status_code == 403
+
+
+def test_unix_listener_options_do_not_allow_ambiguous_startup():
+    for options in (['--unix', '--port', '1234'], ['--unix', '--generate-token']):
+        result = subprocess.run([sys.executable, '-m', 'newsrs.agent_audio_api', *options],
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 2 and result.stdout == ''
+
+
 def test_token_generator_outputs_distinct_well_formed_values():
     results = [subprocess.run([sys.executable, '-m', 'newsrs.agent_audio_api', '--generate-token'],
                               capture_output=True, text=True, timeout=10, check=True) for _ in range(2)]
@@ -139,3 +184,146 @@ def test_local_client_transfers_complete_file_over_real_http(tmp_path, monkeypat
         stdout, stderr = server.communicate(timeout=10)
         engine.dispose()
     assert PLAYLIST_TOKEN not in stdout + stderr and AUDIO_TOKEN not in stdout + stderr
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix listener is Linux-only')
+def test_private_unix_socket_transfers_only_authorized_audio(tmp_path, monkeypatch):
+    _, engine, queue, spec, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    track = make_track(tmp_path, queue, spec, 'agent-unix')
+    assert ordinary.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+    entry = ordinary.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':0}).json()['entries'][0]['id']
+    env = os.environ.copy()
+    env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN)
+    process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--unix'],
+                               cwd=Path(__file__).resolve().parents[1], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert select.select([process.stdout], [], [], 10)[0], 'Unix server did not report its socket'
+        path = Path(process.stdout.readline().strip())
+        assert path.name == 'audio.sock' and stat.S_ISSOCK(path.lstat().st_mode)
+        assert path.parent.stat().st_uid == os.getuid() and path.parent.stat().st_mode & 0o077 == 0
+        assert path.stat().st_mode & 0o077 == 0
+        url = f'/api/v1/playlist/entries/{entry}/audio'
+        for _ in range(100):
+            if process.poll() is not None: raise AssertionError('Unix server stopped unexpectedly')
+            try:
+                status, _, _ = unix_request(path, 'GET', '/api/v1/playlist', auth(PLAYLIST_TOKEN))
+                break
+            except (OSError, http.client.HTTPException):
+                time.sleep(.05)
+        else: raise AssertionError('Unix server did not start')
+        assert status == 200
+        assert unix_request(path, 'GET', url, auth(PLAYLIST_TOKEN))[0] == 403
+        assert unix_request(path, 'GET', url)[0] == 401
+        status, data, _ = unix_request(path, 'GET', url, auth(AUDIO_TOKEN))
+        assert status == 200 and data == (tmp_path / 'music-artifacts' / f'{track}.wav').read_bytes()
+        status, partial, headers = unix_request(path, 'GET', url, {**auth(AUDIO_TOKEN), 'Range':'bytes=1-4'})
+        assert status == 206 and partial == data[1:5] and headers['content-range'].startswith('bytes 1-4/')
+        assert unix_request(path, 'HEAD', url, auth(AUDIO_TOKEN))[0] == 200
+        assert unix_request(path, 'GET', url, {**auth(AUDIO_TOKEN), 'Origin':'http://127.0.0.1'})[0] == 403
+        assert ordinary.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
+        assert unix_request(path, 'GET', url, auth(AUDIO_TOKEN))[0] == 409
+    finally:
+        process.terminate()
+        stdout, stderr = process.communicate(timeout=10)
+        engine.dispose()
+    assert process.returncode == 0 and not path.parent.exists()
+    assert PLAYLIST_TOKEN not in stdout + stderr and AUDIO_TOKEN not in stdout + stderr
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix listener is Linux-only')
+def test_private_unix_socket_cleans_up_on_interrupt(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    monkeypatch.setenv('NEWSRS_AGENT_PLAYLIST_TOKEN', PLAYLIST_TOKEN)
+    monkeypatch.delenv('NEWSRS_AGENT_AUDIO_TOKEN', raising=False)
+    process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--unix'],
+                               cwd=Path(__file__).resolve().parents[1], env=os.environ.copy(),
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    path = None
+    try:
+        assert select.select([process.stdout], [], [], 10)[0]
+        path = Path(process.stdout.readline().strip())
+        for _ in range(100):
+            if process.poll() is not None: raise AssertionError('Unix server stopped unexpectedly')
+            try:
+                if unix_request(path, 'GET', '/api/v1/playlist')[0] == 401: break
+            except (OSError, http.client.HTTPException): pass
+            time.sleep(.05)
+        else: raise AssertionError('Unix server did not start')
+        process.send_signal(signal.SIGINT)
+        stdout, stderr = process.communicate(timeout=10)
+        assert process.returncode == 0 and path is not None and not path.parent.exists()
+        assert PLAYLIST_TOKEN not in stdout + stderr
+    finally:
+        if process.poll() is None:
+            process.kill(); process.communicate(timeout=10)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux') or os.environ.get('NEWSRS_TEST_FLATPAK') != '1', reason='explicit Linux Flatpak integration test')
+def test_flatpak_decodes_approved_audio_through_private_unix_socket(tmp_path, monkeypatch):
+    _, engine, queue, spec, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    track = make_track(tmp_path, queue, spec, 'flatpak-agent-unix')
+    assert ordinary.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+    entry = ordinary.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':0}).json()['entries'][0]['id']
+    expected = (tmp_path / 'music-artifacts' / f'{track}.wav').read_bytes()
+    with wave.open(io.BytesIO(expected), 'rb') as audio:
+        expected_pcm = audio.readframes(audio.getnframes())
+    env = os.environ.copy()
+    env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN)
+    process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--unix'],
+                               cwd=Path(__file__).resolve().parents[1], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    probe = r'''
+import hashlib, http.client, json, os, socket, subprocess, sys
+config=json.load(sys.stdin)
+class Conn(http.client.HTTPConnection):
+ def __init__(self): super().__init__('127.0.0.1', timeout=5)
+ def connect(self):
+  self.sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);self.sock.settimeout(5);self.sock.connect(config['socket'])
+def request(path,token,extra=None):
+ c=Conn();c.request('GET',path,headers={'Authorization':'Bearer '+token, **(extra or {})});r=c.getresponse();result=(r.status,r.read());c.close();return result
+try:
+ with socket.create_connection(('127.0.0.1',config['host_port']),timeout=.5): direct=True
+except OSError: direct=False
+try:
+ with open(os.path.join(os.path.dirname(config['socket']),'write-test'),'x') as f: f.write('synthetic')
+ writable=True
+except OSError: writable=False
+path='/api/v1/playlist/entries/'+config['entry']+'/audio'
+denied,_=request(path,config['playlist_token'])
+code,data=request(path,config['audio_token'])
+partial,part=request(path,config['audio_token'],{'Range':'bytes=1-4'})
+decoded=subprocess.run(['ffmpeg','-v','error','-i','pipe:0','-f','s16le','pipe:1'],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=True)
+print(json.dumps({'host_tcp':direct,'directory_writable':writable,'denied':denied,'audio_status':code,'range_status':partial,
+ 'range_matches':part==data[1:5],'wav_sha256':hashlib.sha256(data).hexdigest(),'pcm_sha256':hashlib.sha256(decoded.stdout).hexdigest()}))
+'''
+    path = None
+    try:
+        assert select.select([process.stdout], [], [], 10)[0]
+        path = Path(process.stdout.readline().strip())
+        for _ in range(100):
+            if process.poll() is not None: raise AssertionError('Unix server stopped unexpectedly')
+            try:
+                if unix_request(path, 'GET', '/api/v1/playlist', auth(PLAYLIST_TOKEN))[0] == 200: break
+            except (OSError, http.client.HTTPException): pass
+            time.sleep(.05)
+        else: raise AssertionError('Unix server did not start')
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:
+            sentinel.bind(('127.0.0.1',0));sentinel.listen(1)
+            with socket.create_connection(sentinel.getsockname(), timeout=2):
+                incoming, _ = sentinel.accept()
+                incoming.close()
+            config={'socket':str(path),'entry':entry,'audio_token':AUDIO_TOKEN,'playlist_token':PLAYLIST_TOKEN,
+                    'host_port':sentinel.getsockname()[1]}
+            command=['flatpak','run','--sandbox','--no-session-bus','--unshare=network','--nosocket=x11',
+                     '--nosocket=wayland','--nosocket=pulseaudio','--nodevice=all',f'--filesystem={path.parent}:ro',
+                     '--command=python3','com.obsproject.Studio','-I','-S','-c',probe]
+            result=subprocess.run(command,input=json.dumps(config),capture_output=True,text=True,timeout=45,check=True)
+        answer=json.loads(result.stdout)
+        assert answer == {'host_tcp':False,'directory_writable':False,'denied':403,'audio_status':200,'range_status':206,
+                          'range_matches':True,'wav_sha256':hashlib.sha256(expected).hexdigest(),'pcm_sha256':hashlib.sha256(expected_pcm).hexdigest()}
+        assert AUDIO_TOKEN not in result.stdout+result.stderr and PLAYLIST_TOKEN not in result.stdout+result.stderr
+    finally:
+        process.terminate(); stdout, stderr=process.communicate(timeout=10);engine.dispose()
+    assert path is not None and not path.parent.exists()
+    assert AUDIO_TOKEN not in stdout+stderr and PLAYLIST_TOKEN not in stdout+stderr

@@ -7,6 +7,11 @@ from hmac import compare_digest
 import ipaddress
 import os
 import re
+import signal
+import socket
+import sys
+import tempfile
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -17,6 +22,7 @@ from newsrs.feeds import session_for_request
 from newsrs.playlist import get_playlist, playlist_audio
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
+app.state.unix_listener = False
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost', '[::1]'])
 TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN'}
@@ -31,7 +37,10 @@ async def local_transport(request: Request, call_next):
     except ValueError:
         peer = None
     forwarded = any(name.lower() == b'forwarded' or name.lower().startswith(b'x-forwarded-') for name, _ in request.scope['headers'])
-    if peer is None or not peer.is_loopback or forwarded or 'origin' in request.headers:
+    # A peer address is absent on uvicorn's Unix socket. Accept that only when
+    # this process was started by the dedicated private-socket launcher.
+    unix_peer = request.client is None and app.state.unix_listener
+    if (not unix_peer and (peer is None or not peer.is_loopback)) or forwarded or 'origin' in request.headers:
         return JSONResponse(status_code=403, content={'detail': 'Přístup není povolen.'}, headers={'Cache-Control': 'no-store'})
     response = await call_next(request)
     response.headers['Cache-Control'] = 'private, no-store'
@@ -91,11 +100,38 @@ if __name__ == '__main__':
     import uvicorn
     parser = argparse.ArgumentParser(description='Oddělené lokální API pro playlist a schválené audio.')
     parser.add_argument('--generate-token', action='store_true', help='Vygenerovat nový náhodný token na standardní výstup a skončit.')
-    parser.add_argument('--port', type=int, default=18766, help='Místní port (výchozí 18766).')
+    transport = parser.add_mutually_exclusive_group()
+    transport.add_argument('--port', type=int, default=18766, help='Místní port (výchozí 18766).')
+    transport.add_argument('--unix', action='store_true', help='Místo TCP vytvořit soukromý unixový socket.')
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('Port musí být mezi 1 a 65535.')
+    if args.generate_token and args.unix:
+        parser.error('Generování tokenu nelze kombinovat se socketem.')
     if args.generate_token:
         print(secrets.token_urlsafe(32))
+    elif args.unix:
+        if not sys.platform.startswith('linux'):
+            parser.error('Unixový režim je zatím podporován pouze na Linuxu.')
+        # Never bind over a caller-supplied path or an existing socket.
+        with tempfile.TemporaryDirectory(prefix='newsrs-audio-') as directory:
+            path = Path(directory) / 'audio.sock'
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                listener.bind(str(path))
+                os.chmod(path, 0o600)
+                listener.listen(16)
+                app.state.unix_listener = True
+                print(str(path), flush=True)
+                config = uvicorn.Config(app, proxy_headers=False, access_log=False, log_level='warning')
+                # Uvicorn re-raises captured SIGTERM after shutting down; keep
+                # it from bypassing the temporary-directory cleanup.
+                previous = signal.signal(signal.SIGTERM, lambda _signal, _frame: None)
+                try:
+                    try:
+                        uvicorn.Server(config).run(sockets=[listener])
+                    except KeyboardInterrupt:
+                        pass
+                finally:
+                    signal.signal(signal.SIGTERM, previous)
     else:
         uvicorn.run(app, host='127.0.0.1', port=args.port, proxy_headers=False, access_log=False)
