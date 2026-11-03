@@ -122,7 +122,39 @@ def call(sock, request, data=None):
     return reply['d'].get('responseData', {})
 
 
-def record_audio(sock, root, process, bitcrush, ffmpeg):
+def inspect_product(client, port, password):
+    result = client.post('/api/v1/obs/vst/inspect', json={'port': port, 'password': password,
+                         'source_name': 'NewsRS synthetic Windows tone'})
+    if result.status_code != 200:
+        raise RuntimeError(f'NewsRS OBS inspect failed: {result.status_code}')
+    value = result.json()
+    filters = [entry for entry in value['filters'] if entry['name'] == 'NewsRS test bitcrusher']
+    if len(filters) != 1 or filters[0]['plugin'] != 'MaBitcrush-vst.dll':
+        raise RuntimeError('NewsRS did not identify the expected VST2 filter')
+    if password in result.text or 'MaBitcrush-vst.dll' not in result.text or 'newsrs-obs-vst2' in result.text:
+        raise RuntimeError('Unexpected data in NewsRS VST response')
+    return value, filters[0]
+
+
+def toggle_product(client, port, password, enabled):
+    state, filt = inspect_product(client, port, password)
+    if state['stream_active'] is not False or state['recording_active'] is not True:
+        raise RuntimeError('NewsRS did not observe the expected output states')
+    if filt['enabled'] is enabled:
+        raise RuntimeError('Unexpected starting VST2 filter state')
+    payload = {'port': port, 'password': password, 'source_name': 'NewsRS synthetic Windows tone',
+               'source_uuid': state['source_uuid'], 'filter_name': filt['name'],
+               'expected_settings_sha256': filt['settings_sha256'], 'expected_index': filt['index'],
+               'expected_enabled': filt['enabled'], 'expected_stream_active': state['stream_active'],
+               'expected_recording_active': state['recording_active'], 'enabled': enabled, 'confirmed': True}
+    result = client.post('/api/v1/obs/vst/toggle', json=payload)
+    if result.status_code != 200 or result.json().get('outcome') != 'changed' or result.json()['filter']['enabled'] is not enabled:
+        raise RuntimeError(f'NewsRS VST2 toggle failed: {result.status_code} {result.json().get("outcome")}')
+    if password in result.text or 'newsrs-obs-vst2' in result.text:
+        raise RuntimeError('Unexpected sensitive data in NewsRS VST response')
+
+
+def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
     source = 'NewsRS synthetic Windows tone'
     call(sock, 'SetSourceFilterEnabled', {'sourceName': source, 'filterName': 'NewsRS VST2', 'filterEnabled': False})
     call(sock, 'CreateSourceFilter', {'sourceName': source, 'filterName': 'NewsRS test bitcrusher',
@@ -161,9 +193,9 @@ def record_audio(sock, root, process, bitcrush, ffmpeg):
         else:
             raise RuntimeError('Synthetic recording did not start')
         time.sleep(4)
-        set_filter(True)
+        toggle_product(client, port, password, True)
         time.sleep(4)
-        set_filter(False)
+        toggle_product(client, port, password, False)
         time.sleep(4)
     finally:
         if recording and call(sock, 'GetRecordStatus')['outputActive']:
@@ -199,7 +231,8 @@ def record_audio(sock, root, process, bitcrush, ffmpeg):
             and windows[1]['hz440'] > windows[1]['hz660'] * 3 and windows[1]['hz440'] > .01
             and windows[2]['hz660'] > windows[2]['hz440'] * 3 and windows[2]['hz660'] > .01):
         raise RuntimeError('Recorded audio did not show expected dry / wet / dry changes: ' + json.dumps(windows))
-    return {'audio_dry_wet_dry_verified': True, 'right_channel_frequency_strengths': windows,
+    return {'audio_dry_wet_dry_verified': True, 'controlled_by_newsrs_backend': True,
+            'right_channel_frequency_strengths': windows,
             'decoded_seconds': len(decoded.stdout) / (4 * 48000), 'recording_stopped': True}
 
 
@@ -310,7 +343,13 @@ def main():
                     time.sleep(.2)
                 if media != 'OBS_MEDIA_STATE_PLAYING':
                     raise RuntimeError('Synthetic media source did not play')
-                audio = record_audio(sock, root, process, bitcrush, ffmpeg)
+                from fastapi.testclient import TestClient
+                from newsrs.main import app
+                client = TestClient(app, client=('127.0.0.1', 12345), base_url='http://127.0.0.1')
+                try:
+                    audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
+                finally:
+                    client.close()
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')

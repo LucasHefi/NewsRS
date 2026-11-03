@@ -50,8 +50,18 @@ jobs:
             [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], "$root/ffmpeg.exe")
           } finally { $zip.Dispose() }
           if ((Get-FileHash -Algorithm SHA256 "$root/ffmpeg.exe").Hash -ne '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3') { throw 'Unexpected FFmpeg executable hash' }
+      - name: Prepare pinned NewsRS backend dependencies
+        shell: pwsh
+        run: |
+          py -3.14 -m venv "$env:RUNNER_TEMP/newsrs-python"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" -m pip install --only-binary=:all: --require-hashes -r backend/requirements-windows-extra.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test portable OBS with a synthetic audio source
         shell: pwsh
         run: |
-          py -3.14 tools/probes/windows_obs_vst2.py "$env:RUNNER_TEMP/newsrs-obs-vst2"
+          $env:PYTHONPATH = "$env:GITHUB_WORKSPACE/backend"
+          $env:NEWSRS_DATA_DIR = "$env:RUNNER_TEMP/newsrs-obs-vst2/data"
+          New-Item -ItemType Directory $env:NEWSRS_DATA_DIR | Out-Null
+          & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_obs_vst2.py "$env:RUNNER_TEMP/newsrs-obs-vst2"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

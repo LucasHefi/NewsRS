@@ -1,0 +1,8 @@
+# Additional runtime dependencies needed by the pinned Linux-generated lock
+# when resolving the backend on Windows with CPython 3.14 x64.
+# This is a test lock, not yet an installer or a general Windows support claim.
+-r requirements.txt
+pywin32==312 \
+    --hash=sha256:a4dd3a848290ef724347b19f301045831d8e802fa4464f491b98b1e0a081432e
+pywin32-ctypes==0.2.3 \
+    --hash=sha256:8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8
