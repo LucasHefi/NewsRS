@@ -1,7 +1,8 @@
 """Copy a VST3 bundle and its host into a bounded private temporary snapshot."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import os
+import secrets
 from pathlib import Path
 import stat
 import struct
@@ -98,10 +99,17 @@ def stage_vst3(host, plugin):
     stats = {'files': 0, 'entries': 0, 'bytes': 0}
     try:
         parent = vst3_flatpak.snapshot_parent() if vst3_flatpak.in_flatpak() else None
-        with tempfile.TemporaryDirectory(prefix='newsrs-vst3-snapshot-', dir=parent) as directory:
+        with (vst3_flatpak.snapshot_lock(parent) if parent is not None else nullcontext()), \
+                tempfile.TemporaryDirectory(prefix='newsrs-vst3-snapshot-', dir=parent) as directory:
             root = Path(directory); staged_host = root / 'vst3-host'; staged_plugin = root / plugin.name
             if parent is not None:
                 (root / vst3_flatpak.MARKER).touch(mode=0o600, exist_ok=False)
+                fd = os.open(root / vst3_flatpak.MANAGED_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                try:
+                    if os.write(fd, secrets.token_hex(16).encode('ascii')) != 32:
+                        raise OSError('Incomplete VST3 snapshot marker')
+                finally:
+                    os.close(fd)
             host_info = host.stat()
             host_fd = os.open(host, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             try:
@@ -126,5 +134,7 @@ def stage_vst3(host, plugin):
             finally:
                 os.close(plugin_fd)
             yield {'host': staged_host, 'plugin': staged_plugin, 'signature': digest.hexdigest(), **stats}
+    except vst3_flatpak.SnapshotBusy:
+        raise Vst3Error('Jiné VST3 zpracování nebo úklid právě probíhá.') from None
     except (OSError, ValueError, OverflowError):
         raise Vst3Error('Hostitele nebo balík efektu nelze bezpečně připravit.') from None

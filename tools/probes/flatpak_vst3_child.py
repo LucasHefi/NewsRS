@@ -151,7 +151,7 @@ def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool):
                           'classes': count, 'class_id': CLASS_ID, 'frames': frames, 'channels': 2,
                           'latency_samples': latency, 'output_rms': rms}
         if use_newsrs_api:
-            report['newsrs_api'] = check_newsrs_api(source, root, port)
+            report['newsrs_api'] = check_newsrs_api(source, root, port, leave_browser_snapshot=use_browser)
         if use_browser:
             check_browser_server(report['newsrs_api']['host_path'], report['newsrs_api']['plugin_path'],
                                  report['newsrs_api']['track_id'])
@@ -161,7 +161,7 @@ def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool):
         print(json.dumps(report, indent=2))
 
 
-def check_newsrs_api(source: Path, root: Path, port: int):
+def check_newsrs_api(source: Path, root: Path, port: int, *, leave_browser_snapshot=False):
     """Exercise the actual packaged API using only a synthetic local fixture."""
     import wave
     from uuid import uuid4
@@ -237,11 +237,25 @@ def check_newsrs_api(source: Path, root: Path, port: int):
         check_parent_crash(data, port)
         if not any(data.glob('newsrs-vst3-snapshot-*')):
             raise RuntimeError('The synthetic crash fixture did not leave its expected snapshot.')
+        page = checked(client.get('/api/v1/vst3/snapshots')).json()
+        if not page['supported'] or page['busy'] or len(page['items']) != 1 or page['items'][0]['state'] != 'ready':
+            raise RuntimeError('The crashed snapshot was not safely recognised.')
+        item = page['items'][0]; path = '/api/v1/vst3/snapshots/' + item['name'] + '/remove'
+        checked(client.post(path, json={'confirmed':False,'token':item['token']}), 422)
+        checked(client.post(path, json={'confirmed':True,'token':'0' * 32 if item['token'] != '0' * 32 else '1' * 32}), 409)
+        if not (data / item['name']).exists():
+            raise RuntimeError('An unconfirmed or changed cleanup removed the snapshot.')
+        checked(client.post(path, json={'confirmed':True,'token':item['token']}))
+        if (data / item['name']).exists() or audio.read_bytes() != raw or not test_host.is_file() or not test_plugin.is_dir():
+            raise RuntimeError('Cleanup did not preserve the original inputs.')
+        if leave_browser_snapshot:
+            check_parent_crash(data, port)
         return {'status_available':True,'classes':len(scanned['classes']),'parameters':len(values),'track_id':job.id,
                 'host_path':str(test_host),'plugin_path':str(test_plugin),'inputs_from_app_data':True,
                 'preview_created':True,'saved_as_draft':True,'tail_seconds':saved['tail_seconds'],
                 'source_unchanged':True,'backend_from_bundle':True,'child_exited_after_parent_crash':True,
-                'completed_snapshots_removed':True,'crash_snapshot_left_for_review':True}
+                'completed_snapshots_removed':True,'crash_snapshot_explicitly_removed':True,
+                'unconfirmed_and_changed_cleanup_rejected':True}
     finally:
         engine.dispose()
 
@@ -249,9 +263,10 @@ def check_newsrs_api(source: Path, root: Path, port: int):
 def check_parent_crash(data: Path, port: int):
     """Kill a disposable backend parent while its guarded child is alive."""
     host = data / 'synthetic-slow-host'
-    host.write_text("#!/usr/bin/python3\nimport os,time\nos.write(1,b'R')\ntime.sleep(4)\nos.write(1,b'L')\n")
-    host.chmod(0o500)
-    plugin = data / 'synthetic.vst3'; plugin.mkdir(mode=0o700)
+    if not host.exists():
+        host.write_text("#!/usr/bin/python3\nimport os,time\nos.write(1,b'R')\ntime.sleep(4)\nos.write(1,b'L')\n")
+        host.chmod(0o500)
+    plugin = data / 'synthetic.vst3'; plugin.mkdir(mode=0o700, exist_ok=True)
     (plugin / 'test').write_text('synthetic')
     script = '''import subprocess,sys
 sys.path.insert(0,'/app/lib/newsrs/python')
@@ -375,7 +390,10 @@ def main():
                 ready, _, _ = select.select([process.stdout], [], [], 120)
                 if not ready:
                     raise RuntimeError('Flatpak browser fixture did not become ready.')
-                config = json.loads(process.stdout.readline())
+                line = process.stdout.readline()
+                if not line:
+                    raise RuntimeError('Flatpak browser fixture exited before becoming ready: ' + process.stderr.read()[-3000:])
+                config = json.loads(line)
                 if config.get('browser_ready') is not True:
                     raise RuntimeError('Unexpected Flatpak browser fixture output.')
                 config['chromium'] = str(args.chromium.resolve(strict=True))

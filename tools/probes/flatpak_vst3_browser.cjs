@@ -37,8 +37,16 @@ async function main() {
     const copy = tracks.find(track => track.vst3_derivation?.parameters?.some(p => p.id === 536350147 && p.value === 0.6))
     assert.equal(copy?.status, 'draft')
     assert.equal(copy.vst3_derivation.tail_seconds, 1)
+    const snapshots = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Dočasné VST3 kopie' }) })
+    await snapshots.getByRole('button', { name: 'Zkontrolovat dočasné kopie' }).click()
+    const remove = snapshots.getByRole('button', { name: 'Odstranit dočasnou kopii' })
+    await remove.waitFor({ timeout: 30000 })
+    page.once('dialog', dialog => dialog.accept())
+    await remove.click()
+    await snapshots.getByText('Dočasná kopie byla odstraněna.').waitFor({ timeout: 30000 })
+    assert.equal(await remove.count(), 0)
     console.log(JSON.stringify({ ok: true, browser_scan: true, parameter_changed: true, preview_created: true,
-      draft_saved: true, tail_seconds: 1, real_effect: true, synthetic_track: true }))
+      draft_saved: true, tail_seconds: 1, real_effect: true, synthetic_track: true, crash_snapshot_removed_in_ui: true }))
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

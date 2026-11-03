@@ -1,5 +1,6 @@
 """Launch a restricted VST3 child through the Flatpak portal on Linux."""
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import stat
 import sys
@@ -8,6 +9,31 @@ from urllib.parse import unquote
 from newsrs.db import default_database_path
 
 MARKER = '.newsrs-vst3-isolation-marker'
+MANAGED_MARKER = '.newsrs-vst3-managed-v2'
+REGISTRY_LOCK = '.newsrs-vst3-snapshots.lock'
+
+
+class SnapshotBusy(Exception):
+    pass
+
+
+@contextmanager
+def snapshot_lock(root):
+    """Coordinate Flatpak snapshots and cleanup across backend processes."""
+    import fcntl
+    fd = os.open(root / REGISTRY_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise OSError('Unsafe VST3 snapshot lock')
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SnapshotBusy('VST3 operation is already running') from None
+        yield
+    finally:
+        os.close(fd)
 
 PARENT_GUARD = r'''
 import ctypes, os, signal, sys

@@ -26,7 +26,7 @@ from newsrs.vst3_process import Vst3Error, scan_vst3_classes, scan_vst3_paramete
 from newsrs.vst3_parameters import normalize_parameters, encode_parameters, decode_parameters
 from newsrs.vst3_render import RenderError, render_wav
 from newsrs.vst3_snapshot import stage_vst3
-from newsrs import vst3_flatpak
+from newsrs import vst3_flatpak, vst3_snapshot_cleanup
 from newsrs.vst3_publication import (approved_source as _approved_source, stat_identity as _stat_identity,
     publication_lock, lock_is_busy, folder_fd, pending_row, candidate_state, publish, discard)
 
@@ -43,6 +43,35 @@ def _available():
 def status(response: Response):
     response.headers['Cache-Control'] = 'no-store'
     return {'available': _available()}
+
+
+class SnapshotRemovalInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    confirmed: bool
+    token: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+
+@router.get('/snapshots')
+def snapshots(request: Request, response: Response):
+    _local(request); response.headers['Cache-Control'] = 'no-store'
+    try:
+        return vst3_snapshot_cleanup.list_snapshots()
+    except OSError:
+        raise HTTPException(409, 'Dočasné kopie nelze bezpečně zkontrolovat.') from None
+
+
+@router.post('/snapshots/{name}/remove')
+def remove_snapshot(name: str, data: SnapshotRemovalInput, request: Request, response: Response):
+    _local(request); response.headers['Cache-Control'] = 'no-store'
+    if not data.confirmed:
+        raise HTTPException(422, 'Potvrďte odstranění dočasné kopie.')
+    try:
+        vst3_snapshot_cleanup.remove_snapshot(name, data.token)
+    except vst3_flatpak.SnapshotBusy:
+        raise HTTPException(409, 'Jiné VST3 zpracování nebo úklid právě probíhá.') from None
+    except (OSError, ValueError, UnicodeError, vst3_snapshot_cleanup.SnapshotUnsafe):
+        raise HTTPException(409, 'Kopii nelze bezpečně odstranit; znovu zkontrolujte stav. Úklid mohl proběhnout jen částečně.') from None
+    return {'removed': name}
 
 
 class ScanInput(BaseModel):

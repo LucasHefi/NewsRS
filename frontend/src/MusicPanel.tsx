@@ -4,6 +4,7 @@ import { apiRequest } from './api'
 import { OrphanResults } from './OrphanResults'
 import { Vst3Scan } from './Vst3Scan'
 import { Vst3Recovery } from './Vst3Recovery'
+import { Vst3Snapshots } from './Vst3Snapshots'
 import type { MusicHandoff } from './musicHandoff'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
@@ -281,6 +282,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     </section>
     <OrphanResults />
     <Vst3Recovery onChanged={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
+    <Vst3Snapshots />
     <Vst3Scan tracks={tracks.slice(0, pageSize)} onSaved={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div><div className="article-content">{playlistNotice && <p role="status">{playlistNotice}</p>}{playlistError && <p role="alert" className="error-message">{playlistError}</p>}{loading ? <p role="status">Načítání…</p> : !tracks.length ? <p>Na této stránce nejsou žádné skladby.</p> : <ul className="article-list">{tracks.slice(0, pageSize).map(track => <TrackRow key={track.id} track={track} busy={busy} decide={decision => void decide(track, decision)} addToPlaylist={() => void addToPlaylist(track)} />)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracksPage === 0} onClick={() => setTracksPage(value => value - 1)}>Předchozí skladby</button><span>Strana {tracksPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracks.length <= pageSize} onClick={() => setTracksPage(value => value + 1)}>Další skladby</button></div></div></section>
     <p className="footer-note">Vysílání se připravuje. Schválení je redakční rozhodnutí, nikoli ověření práv.</p>
