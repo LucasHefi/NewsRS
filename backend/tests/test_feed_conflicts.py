@@ -145,6 +145,44 @@ def test_conflict_record_limit_rolls_back_refresh(setup, monkeypatch):
     assert client.get(path + '/conflicts').json()['items'] == []
 
 
+def test_candidate_comparison_preserves_captured_revision_and_shows_current_change(setup, tmp_path, monkeypatch):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    original = next(a for a in client.get('/api/v1/articles').json() if a['title'] == 'Prvni')
+    assert client.post(f"/api/v1/articles/{original['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    captured_id = next(c['revision_id'] for c in conflict['snapshot']['candidates'] if c['id'] == original['id'])
+    url = path + '/conflicts/' + conflict['id'] + '/candidates/' + original['id']
+    first = client.get(url)
+    assert first.status_code == 200 and first.headers['cache-control'] == 'no-store'
+    assert first.json()['captured']['id'] == captured_id
+    assert first.json()['captured']['title'] == 'Prvni'
+    assert first.json()['current']['id'] == captured_id
+    assert first.json()['changed_since_capture'] is False
+    assert first.json()['decision'] == 'selected' and first.json()['decision_stale'] is False
+
+    current['body'] = INITIAL.replace(b'Prvni', b'Prvni zmenena').replace(
+        b'</channel>', b'<item><guid>three</guid><title>Treti</title></item></channel>')
+    assert client.post(path + '/refresh').json()['changed'] == 1
+    current_article = client.get('/api/v1/articles', params={'article_id': original['id']}).json()
+    comparison = client.get(url).json()
+    assert comparison['captured']['id'] == captured_id and comparison['captured']['title'] == 'Prvni'
+    assert comparison['current']['title'] == 'Prvni zmenena'
+    assert comparison['changed_since_capture'] is True and comparison['decision_stale'] is True
+    assert client.get('/api/v1/articles', params={'article_id': original['id']}).json() == current_article
+    third = next(a for a in client.get('/api/v1/articles').json() if a['title'] == 'Treti')
+    assert client.get(path + '/conflicts/' + conflict['id'] + '/candidates/' + third['id']).status_code == 404
+    assert client.get(path + '/conflicts/00000000-0000-0000-0000-000000000000/candidates/' + original['id']).status_code == 404
+
+    archive = tmp_path / 'candidate-comparison.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored-comparison'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert client.get(url).json() == comparison
+
+
 def test_late_duplicate_identity_does_not_change_selected_article(setup):
     client, feed, current, _, _ = setup
     path = f"/api/v1/feeds/{feed['id']}"

@@ -6,12 +6,12 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from newsrs.article_revisions import ensure_current_revision
+from newsrs.article_revisions import ensure_current_revision, latest_revision
 from newsrs.feeds import get_feed, session_for_request
-from newsrs.models import Feed, utc_now
+from newsrs.models import Article, ArticleDecision, ArticleRevision, Feed, utc_now
 
 router = APIRouter(prefix='/api/v1/feeds', tags=['feeds'])
 MAX_RECORDS_PER_FEED = 5000
@@ -79,6 +79,42 @@ def list_conflicts(feed_id: str, response: Response, state: Literal['pending', '
         WHERE feed_id=:feed AND {clause} ORDER BY last_seen DESC,id LIMIT 51 OFFSET :offset'''),
         {'feed': feed_id, 'offset': offset}).mappings().all()
     return {'items': [_view(row) for row in rows[:50]], 'next_offset': offset + 50 if len(rows) > 50 and offset + 50 <= 1000000 else None}
+
+
+def _revision_view(revision):
+    return {'id': revision.id, 'sequence': revision.sequence, 'title': revision.title,
+            'summary': revision.summary, 'url': revision.url, 'external_id': revision.external_id,
+            'published_at': revision.published_at, 'captured_at': revision.captured_at,
+            'inferred': revision.inferred}
+
+
+@router.get('/{feed_id}/conflicts/{conflict_id}/candidates/{article_id}')
+def conflict_candidate(feed_id: str, conflict_id: str, article_id: str, response: Response,
+                       session: Session = Depends(session_for_request)):
+    """Read the captured revision and current state, without altering evidence."""
+    response.headers['Cache-Control'] = 'no-store'
+    session.execute(text('BEGIN'))
+    row = session.execute(text('SELECT snapshot FROM feed_conflict_records WHERE feed_id=:feed AND id=:id'),
+                          {'feed': feed_id, 'id': conflict_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404, 'Sporná položka nebyla nalezena.')
+    snapshot = json.loads(row['snapshot'])
+    candidate = next((item for item in snapshot['candidates'] if item['id'] == article_id), None)
+    if candidate is None:
+        raise HTTPException(404, 'Uložená zpráva nepatří k této sporné položce.')
+    article = session.get(Article, article_id)
+    captured = session.get(ArticleRevision, candidate['revision_id'])
+    if article is None or article.feed_id != feed_id or captured is None or captured.article_id != article_id:
+        raise HTTPException(409, 'Uložené znění zprávy není dostupné. Prověřte integritu dat.')
+    current = latest_revision(session, article_id)
+    if current is None:
+        raise HTTPException(409, 'Aktuální znění zprávy není dostupné. Prověřte integritu dat.')
+    decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article_id)
+                              .order_by(ArticleDecision.sequence.desc()).limit(1))
+    return {'captured': _revision_view(captured), 'current': _revision_view(current),
+            'changed_since_capture': current.id != captured.id,
+            'decision': decision.decision if decision else None,
+            'decision_stale': bool(decision and decision.revision_id != current.id)}
 
 
 @router.post('/{feed_id}/conflicts/{conflict_id}/decision')

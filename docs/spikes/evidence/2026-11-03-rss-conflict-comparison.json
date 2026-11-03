@@ -1,0 +1,62 @@
+{
+  "date": "2026-11-03",
+  "scope": "RSS conflict candidate comparison; local prototype",
+  "sha256": {
+    "backend/newsrs/feed_conflicts.py": "c3756f941d332da04b0dd871a7b02ef9cc726218b1025948a79b10cdb2b4aa94",
+    "backend/tests/test_feed_conflicts.py": "a553e87ca43c8eb3d4c178e2c180a8da6f61521381f6060c584aaf1e6c595658",
+    "frontend/src/FeedConflicts.tsx": "35d9d9deff00d93f9aae262451e440c7fb62685a23f4de03b14c582ae3033da3",
+    "frontend/dist/assets/index-BJRpRT8r.js": "6dff342a70f16deae1539753f8816363a9838d20724e37ce69b4b869836e238c",
+    "data/build/newsrs-prototype_0.0.0~prototype20261103.17_amd64.deb": "91578b2ecd8cf6977ad93f0cda8cf9cda5d50ef8ed737598fff8a34f404392f8",
+    "data/build/newsrs-prototype_20261103.16_x86_64.flatpak": "fb051fd801c8b032f40433529ba32ae232c59bbd7e159dff29992c7bda464ee0"
+  },
+  "tests": {
+    "backend": "613 passed, 8 skipped",
+    "frontend": "TypeScript and Vite build passed",
+    "candidate_api": [
+      "captured and current revisions shown separately",
+      "changed revision and stale selected decision reported",
+      "unrelated candidate denied",
+      "backup and restore preserve results",
+      "read does not change article"
+    ],
+    "browser": "IAB, isolated synthetic data: two candidates including one later changed; final build separately tested successful comparison and Czech error after stopping the test server"
+  },
+  "deb_smoke": {
+    "package_sha256": "91578b2ecd8cf6977ad93f0cda8cf9cda5d50ef8ed737598fff8a34f404392f8",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "fb051fd801c8b032f40433529ba32ae232c59bbd7e159dff29992c7bda464ee0",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "limitations": [
+    "Comparison is a snapshot as of retrieval",
+    "Manual assignment and merge remain unimplemented",
+    "Packaged GUI was not clicked independently",
+    "No Windows, real OBS or platform-account test in this run"
+  ]
+}
