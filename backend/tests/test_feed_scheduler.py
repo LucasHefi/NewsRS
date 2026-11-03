@@ -124,3 +124,40 @@ def test_application_lifespan_runs_due_opted_in_source(tmp_path, monkeypatch):
             assert session.get(Feed, feed_id).refresh_lease_token is None
     finally:
         engine.dispose()
+
+
+def test_scheduled_conflict_survives_a_following_network_failure(tmp_path, monkeypatch):
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    initial = b'''<rss><channel>
+        <item><guid>one</guid><title>Prvni</title><link>https://example.org/1</link></item>
+        <item><guid>two</guid><title>Druha</title><link>https://example.org/2</link></item>
+        </channel></rss>'''
+    collision = b'''<rss><channel><item><guid>one</guid><title>Nejasna</title>
+        <link>https://example.org/2</link></item></channel></rss>'''
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, initial, '"v1"', None, url))
+    assert client.post(f'/api/v1/feeds/{feed_id}/refresh').json()['added'] == 2
+    now = utc_now()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = now
+            session.commit()
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, collision, '"v2"', None, url))
+        assert run_one(path, clock=lambda: now)
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert feed.last_refresh_conflicts == 1 and feed.last_refresh_error is None
+            assert feed.etag is None and feed.last_modified is None
+            feed.next_refresh_at = now
+            session.commit()
+        def fail(*_args, **_kwargs):
+            raise FetchError('Zdroj je dočasně nedostupný.')
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', fail)
+        assert run_one(path, clock=lambda: now)
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert feed.last_refresh_conflicts == 1
+            assert feed.last_refresh_error == 'Zdroj je dočasně nedostupný.'
+            assert feed.refresh_failures == 1
+    finally:
+        engine.dispose()

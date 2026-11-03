@@ -1,0 +1,46 @@
+import sqlite3
+
+from fastapi.testclient import TestClient
+
+from newsrs import backup_bundle
+from newsrs.main import app
+from newsrs.migrate import upgrade_database
+
+
+def test_old_backup_and_database_get_unknown_conflict_status(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    database = tmp_path / 'newsrs.sqlite3'
+    upgrade_database(database)
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Původní', 'url': 'https://example.org/feed'}).json()
+    with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
+        db.execute("UPDATE alembic_version SET version_num='0022_visual_overlays'")
+    latest = backup_bundle.SCHEMA
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', '0022_visual_overlays')
+    archive = tmp_path / 'old22.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', latest)
+    restored = tmp_path / 'restored22'
+    backup_bundle.restore_backup(archive, restored)
+    upgrade_database(database)
+    for path in (database, restored / 'newsrs.sqlite3'):
+        with sqlite3.connect(path) as db:
+            assert db.execute('SELECT title,last_refresh_conflicts FROM feeds WHERE id=?', (feed['id'],)).fetchone() == ('Původní', None)
+            assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (latest,)
+
+
+def test_new_backup_preserves_conflict_status(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    database = tmp_path / 'newsrs.sqlite3'
+    upgrade_database(database)
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Zdroj', 'url': 'https://example.org/feed'}).json()
+    with sqlite3.connect(database) as db:
+        db.execute('UPDATE feeds SET last_refresh_conflicts=3 WHERE id=?', (feed['id'],))
+    archive = tmp_path / 'new.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored'
+    backup_bundle.restore_backup(archive, restored)
+    with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
+        assert db.execute('SELECT last_refresh_conflicts FROM feeds WHERE id=?', (feed['id'],)).fetchone() == (3,)

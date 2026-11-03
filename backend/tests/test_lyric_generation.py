@@ -387,6 +387,7 @@ def test_old_backup_restore_upgrades_generation_provenance(setup_generation, mon
         db.execute('DROP TABLE stream_profile_revisions')
         db.execute('DROP TABLE stream_profiles')
         db.execute('ALTER TABLE lyric_generations DROP COLUMN provider')
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute("UPDATE alembic_version SET version_num='0013_model_settings'")
     archive = tmp_path / 'older.zip'
     current_schema = backup_bundle.SCHEMA
@@ -418,6 +419,7 @@ def test_previous_schema_backup_preserves_single_source(setup_generation, monkey
         db.execute('DROP TABLE plugin_generations')
         db.execute('DROP TABLE lyric_document_sources')
         db.execute('DROP TABLE lyric_generation_sources')
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute("UPDATE alembic_version SET version_num='0019_visual_transition'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0019_visual_transition')

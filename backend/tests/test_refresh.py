@@ -83,3 +83,47 @@ def test_bad_xml_is_not_saved(tmp_path, monkeypatch):
                         FeedResponse(200, b"<!DOCTYPE rss><rss/>", None, None, url))
     assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 502
     assert client.get("/api/v1/feeds").json()[0]["last_fetched_at"] is None
+
+
+def test_conflicting_feed_retries_without_cache_and_keeps_persistent_warning(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed_id = client.post('/api/v1/feeds', json={'title': 'Konflikt', 'url': 'https://example.org/feed'}).json()['id']
+    path = f'/api/v1/feeds/{feed_id}/refresh'
+    initial = b'''<rss><channel>
+        <item><guid>one</guid><title>Prvni</title><link>https://example.org/1</link></item>
+        <item><guid>two</guid><title>Druha</title><link>https://example.org/2</link></item>
+        </channel></rss>'''
+    collision = b'''<rss><channel><item><guid>one</guid><title>Nejasna</title>
+        <link>https://example.org/2</link></item></channel></rss>'''
+    calls = []
+    state = {'body': initial}
+    def fetch(url, **headers):
+        calls.append(headers)
+        return FeedResponse(200, state['body'], '"feed-v1"', 'Wed, 21 Oct 2015 07:28:00 GMT', url)
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', fetch)
+    assert client.post(path).json()['added'] == 2
+    before = client.get('/api/v1/articles').json()
+    state['body'] = collision
+    assert client.post(path).json()['conflicts'] == 1
+    assert calls[-1]['etag'] == '"feed-v1"'
+    assert client.get('/api/v1/articles').json() == before
+    source = client.get('/api/v1/feeds').json()[0]
+    assert source['last_refresh_conflicts'] == 1
+    assert any(issue['key'] == 'feeds' and issue['count'] == 1 for issue in client.get('/api/v1/alerts').json()['issues'])
+    assert client.patch(f'/api/v1/feeds/{feed_id}', json={'refresh_interval_minutes': 5}).json()['last_refresh_conflicts'] == 1
+    assert client.post(path).json()['conflicts'] == 1
+    assert calls[-1]['etag'] is None and calls[-1]['last_modified'] is None
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(304, b'', None, None, url))
+    assert client.post(path).status_code == 502
+    assert client.get('/api/v1/feeds').json()[0]['last_refresh_conflicts'] == 1
+    # A subsequent complete response describes what is currently in the feed;
+    # it does not prove any previously skipped item was merged or accepted.
+    state['body'] = initial
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', fetch)
+    assert client.post(path).json()['conflicts'] == 0
+    assert client.get('/api/v1/feeds').json()[0]['last_refresh_conflicts'] == 0
+    assert calls[-1]['etag'] is None
+    assert client.post(path).json()['conflicts'] == 0
+    assert calls[-1]['etag'] == '"feed-v1"'

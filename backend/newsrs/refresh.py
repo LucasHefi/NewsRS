@@ -38,6 +38,8 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     session.rollback()
     try:
         response = fetch_feed(url, etag=etag, last_modified=last_modified)
+        if response.status == 304 and not (etag or last_modified):
+            raise FetchError("Zdroj bez předchozí značky vrátil odpověď beze změny.")
         parsed = parse_feed(response.body, response.final_url) if response.status == 200 else []
     except (FetchError, FeedParseError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -79,7 +81,11 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
         session.flush()
         ensure_current_revision(session, article)
     # Validators from a redirected host must not be sent to the original host.
-    if _origin(url) == _origin(response.final_url):
+    if conflicts:
+        # A partial refresh must be fetched again even if the source has not
+        # changed; otherwise a 304 would hide entries we could not match.
+        feed.etag = feed.last_modified = None
+    elif _origin(url) == _origin(response.final_url):
         if response.status == 200:
             feed.etag, feed.last_modified = response.etag, response.last_modified
         else:
@@ -88,6 +94,8 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     else:
         feed.etag = feed.last_modified = None
     feed.last_fetched_at = utc_now()
+    if response.status == 200:
+        feed.last_refresh_conflicts = conflicts
     feed.last_refresh_error = None
     feed.refresh_failures = 0
     if feed.enabled and feed.refresh_interval_minutes:

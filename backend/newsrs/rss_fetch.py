@@ -191,6 +191,8 @@ def fetch_feed(url: str, *, etag: str | None = None, last_modified: str | None =
                     current = new_url
                     break
                 if response.status == 304:
+                    if "If-None-Match" not in headers and "If-Modified-Since" not in headers:
+                        raise FetchError("Zdroj bez předchozí značky vrátil odpověď beze změny.")
                     return FeedResponse(304, b"", _safe_header(response.getheader("ETag"), 1024),
                                         _safe_header(response.getheader("Last-Modified"), 256), current)
                 if response.status != 200:

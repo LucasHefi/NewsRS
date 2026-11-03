@@ -134,6 +134,7 @@ def test_backup_from_previous_schema_is_upgraded(setup_generation, tmp_path, mon
     with sqlite3.connect(database) as db:
         db.execute('DROP TABLE visual_scene_overlays')
         db.execute('DROP TABLE plugin_generations')
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute("UPDATE alembic_version SET version_num='0020_lyric_sources'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0020_lyric_sources')

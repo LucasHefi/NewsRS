@@ -21,6 +21,15 @@ def feed_server():
 
         def do_GET(self):
             seen.append((self.path, self.headers.get("If-None-Match"), self.headers.get("Accept-Encoding")))
+            if self.path == "/cross-304":
+                self.send_response(302)
+                self.send_header("Location", "http://other.example/not-modified")
+                self.end_headers()
+                return
+            if self.path == "/not-modified":
+                self.send_response(304)
+                self.end_headers()
+                return
             if self.path == "/cross":
                 self.send_response(302)
                 self.send_header("Location", "http://other.example/good")
@@ -110,6 +119,16 @@ def test_fetch_pins_validated_destination_and_strips_conditionals_on_cross_origi
     assert seen[-1] == ("/good", '"old"', "gzip, identity")
     fetch_feed("http://feed.example/cross", etag='"old"', resolver=resolver, connector=connector)
     assert seen[-2:] == [("/cross", '"old"', "gzip, identity"), ("/good", None, "gzip, identity")]
+
+
+def test_unsolicited_304_is_rejected_even_after_cross_origin_redirect(feed_server):
+    seen, resolver, connector = feed_server
+    with pytest.raises(FetchError):
+        fetch_feed('http://feed.example/not-modified', resolver=resolver, connector=connector)
+    with pytest.raises(FetchError):
+        fetch_feed('http://feed.example/cross-304', etag='"old"', resolver=resolver, connector=connector)
+    assert seen[-2][1] == '"old"' and seen[-1][1] is None
+    assert fetch_feed('http://feed.example/not-modified', etag='"old"', resolver=resolver, connector=connector).status == 304
 
 
 def test_rejects_private_addresses_and_redirects_before_connection(feed_server):

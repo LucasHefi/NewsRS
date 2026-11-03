@@ -95,6 +95,7 @@ class FeedView(BaseModel):
     refresh_interval_minutes: int | None
     next_refresh_at: datetime | None
     last_refresh_error: str | None
+    last_refresh_conflicts: int | None
 
 
 def session_for_request() -> Generator[Session, None, None]:
@@ -145,6 +146,7 @@ def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(sessi
         feed.url = data.url
         feed.etag = feed.last_modified = None
         feed.last_fetched_at = None
+        feed.last_refresh_conflicts = None
     if data.title is not None:
         feed.title = data.title
     if data.enabled is not None:

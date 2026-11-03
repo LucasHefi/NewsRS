@@ -30,9 +30,10 @@ from newsrs.visual_transition_schema import STATEMENTS as VISUAL_TRANSITION_SCHE
 from newsrs.lyric_sources_schema import STATEMENTS as LYRIC_SOURCES_SCHEMA
 from newsrs.plugin_generation_schema import STATEMENTS as PLUGIN_GENERATION_SCHEMA
 from newsrs.visual_overlay_schema import STATEMENTS as VISUAL_OVERLAY_SCHEMA
+from newsrs.feed_conflict_schema import STATEMENT as FEED_CONFLICT_SCHEMA
 
-SCHEMA = '0022_visual_overlays'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays'}
+SCHEMA = '0023_feed_conflicts'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -176,7 +177,7 @@ def create_backup(data_dir: Path, destination: Path):
         db_snapshot = work / 'newsrs.sqlite3'
         try:
             backup_database(database, db_snapshot)
-            if SCHEMA in {'0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays'}:
+            if SCHEMA in {'0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts'}:
                 # Playback is a live, process-owned state and must never be
                 # resurrected when an archive is restored elsewhere.
                 with closing(sqlite3.connect(db_snapshot)) as db:
@@ -296,18 +297,19 @@ def _upgrade_restored_database(path: Path, source_schema: str):
                 db.execute(statement)
         for statement in VISUAL_SCHEMA if source_schema not in VISUAL_SCHEMAS else ():
             db.execute(statement)
-        for statement in PLAYBACK_SCHEMA if source_schema not in {'0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation'} else ():
+        for statement in PLAYBACK_SCHEMA if source_schema not in {'0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays'} else ():
             db.execute(statement)
-        for statement in PLAYBACK_REPORT_SCHEMA if source_schema not in {'0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation'} else ():
+        for statement in PLAYBACK_REPORT_SCHEMA if source_schema not in {'0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays'} else ():
             db.execute(statement)
-        for statement in VISUAL_TRANSITION_SCHEMA if source_schema not in {'0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation'} else ():
+        for statement in VISUAL_TRANSITION_SCHEMA if source_schema not in {'0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays'} else ():
             db.execute(statement)
-        for statement in LYRIC_SOURCES_SCHEMA if source_schema not in {'0020_lyric_sources', '0021_plugin_generation'} else ():
+        for statement in LYRIC_SOURCES_SCHEMA if source_schema not in {'0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays'} else ():
             db.execute(statement)
-        for statement in PLUGIN_GENERATION_SCHEMA if source_schema != '0021_plugin_generation' else ():
+        for statement in PLUGIN_GENERATION_SCHEMA if source_schema not in {'0021_plugin_generation', '0022_visual_overlays'} else ():
             db.execute(statement)
-        for statement in VISUAL_OVERLAY_SCHEMA:
+        for statement in VISUAL_OVERLAY_SCHEMA if source_schema != '0022_visual_overlays' else ():
             db.execute(statement)
+        db.execute(FEED_CONFLICT_SCHEMA)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 
