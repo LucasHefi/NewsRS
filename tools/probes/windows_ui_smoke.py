@@ -25,11 +25,11 @@ BASE = 'http://127.0.0.1:18765'
 RSS = 'https://www.irozhlas.cz/rss/irozhlas/sportovni-zpravy'
 
 
-def request(url, method='GET', payload=None):
+def request(url, method='GET', payload=None, timeout=10):
     data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8')
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={'Content-Type': 'application/json'} if data is not None else {})
-    with OPENER.open(req, timeout=10) as response:
+    with OPENER.open(req, timeout=timeout) as response:
         raw = response.read(2 * 1024 * 1024)
         return response.status, raw
 
@@ -138,7 +138,7 @@ class Browser:
             raise
 
     def command(self, method, path, payload=None):
-        status, data = request(self.base + path, method, payload)
+        status, data = request(self.base + path, method, payload, timeout=60 if path == '/session' else 10)
         if status != 200:
             raise RuntimeError('WebDriver request failed')
         return json.loads(data)['value']
@@ -206,6 +206,9 @@ def main():
                                              env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
                 if independent.returncode != 0 or independent.stdout.strip() != b'other-lock-ok':
                     raise RuntimeError('An unrelated data directory was unnecessarily locked')
+                print(json.dumps({'same_directory_second_instance_rejected': True,
+                                  'migration_while_running_rejected': True,
+                                  'different_directory_lock_available': True}), flush=True)
                 browser = Browser(root)
                 browser.run('POST', '/url', {'url': BASE + '/'})
                 browser.element('aside[aria-label="Hlavní navigace"]')
