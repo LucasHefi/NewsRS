@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-03",
+  "gpu_recovery": {
+    "probe": "tools/probes/flatpak_bundle_gpu.py --run-synthetic-gpu --kill-companion-during-generation",
+    "tested_flatpak_sha256": "c4a70940ae2db6573c718cf55a87c53d70d42c5c0a3af05d6d4309e7f5b64b31",
+    "tested_deb_sha256": "2ac17fe4272bbeca1260cb42d037f9ed506c2be6d05eeeb3309fad5128256f71",
+    "flatpak_queued": true,
+    "actual_app_lifespan_active": true,
+    "own_companion_killed_during_own_engine": true,
+    "engine_exited": true,
+    "job_status_at_stop": "running",
+    "job_status_after_recovery": "interrupted",
+    "watcher_state_after_recovery": "offline",
+    "track_published": false,
+    "recovery_seconds_after_kill": 31.32,
+    "elapsed_seconds": 51.35,
+    "automatic_retry": false
+  },
+  "browser_check": {
+    "test_database": "disposable synthetic fixture",
+    "overview_labels_status_as_queue_record": true,
+    "offline_watcher_explained": true,
+    "expired_lease_marked_interrupted": true,
+    "warning_disappears_after_recovery": true,
+    "lease_backdated_for_browser_test": true,
+    "temporary_data_removed": true
+  },
+  "latest_packages": {
+    "flatpak_file": "newsrs-prototype_20261103.4_x86_64.flatpak",
+    "flatpak_bytes": 11246400,
+    "flatpak_sha256": "ca345a6c3272026ee8b649c6f34586ed9c3f217e6da4748ece1f3adca461cdcd",
+    "deb_file": "newsrs-prototype_0.0.0~prototype20261103.5_amd64.deb",
+    "deb_bytes": 11542126,
+    "deb_sha256": "0f5f374d22d6a399c222cb483cdb2e3d6218257501d1375d0a98d34c7ba3d16d",
+    "ui_asset_sha256": "109f5544ae27157421667f79e0d2d6561b0eb61d7aea648245845f34c4abd44b",
+    "ui_asset_hash_checked_in_both": true,
+    "system_installed": false,
+    "gpu_recovery_repeated_in_latest_packages": false
+  },
+  "tests": "28 passed in music watcher, job queue and companion tests; frontend production build passed",
+  "limits": [
+    "One real-GPU recovery run with app lifespan and synthetic input; not all crash scenarios, long-running operation, power failure or Windows.",
+    "The long-running Flatpak process used a test HTTP client and explicit read-only Studio mounts; real browser and OBS were not part of that GPU run.",
+    "Browser test used a separate disposable synthetic fixture and artificially expired lease.",
+    "Actual installation, desktop menu, stream and license decision remain open."
+  ]
+}

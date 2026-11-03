@@ -35,6 +35,37 @@ from newsrs.rss_fetch import FeedResponse
 
 APP_ID = 'io.github.LucasHefi.NewsRS'
 
+RECOVERY_CLIENT = r'''
+import json, os, sys, time
+from pathlib import Path
+from fastapi.testclient import TestClient
+from newsrs.main import app
+
+job_id=sys.argv[1]
+with TestClient(app) as client:
+    (Path(os.environ['NEWSRS_DATA_DIR'])/'.recovery-client-ready').touch()
+    deadline=time.monotonic()+90
+    while time.monotonic()<deadline:
+        response=client.get('/api/v1/music/jobs')
+        if response.status_code != 200:
+            raise RuntimeError('API unavailable during recovery')
+        job=next(item for item in response.json() if item['id']==job_id)
+        if job['status']=='interrupted':
+            tracks=client.get('/api/v1/tracks')
+            if tracks.status_code != 200 or any(item['id']==job_id for item in tracks.json()):
+                raise RuntimeError('Interrupted job unexpectedly published a track')
+            status=client.get('/api/v1/music/runtime').json()['external_worker']
+            print(json.dumps({'job_status':job['status'],'result_id':job['result_id'],
+                              'failure_code':job['failure_code'],'watcher_state':status['state'],
+                              'track_published':False}),flush=True)
+            break
+        if job['status'] in ('failed','succeeded','cancelled'):
+            raise RuntimeError('Unexpected terminal status: '+job['status'])
+        time.sleep(.5)
+    else:
+        raise RuntimeError('Recovery timed out')
+'''
+
 
 def engine_descendant(root_pid: int) -> int | None:
     """Find only a yue-synth process descended from the process started by this probe."""
@@ -132,6 +163,7 @@ esac
                                 json={'expected_revision_id': lyric['current']['id']}).json()
             engine = create_sqlite_engine(database)
             watcher = None
+            recovery_client = None
             summary = None
             try:
                 with Session(engine) as session:
@@ -170,9 +202,21 @@ esac
                 if not result['ok'] or result['worker_started']:
                     raise RuntimeError('Úloha nezůstala ve frontě pro externí dohled.')
                 job_id = result['job_id']
+                if args.kill_companion_during_generation:
+                    recovery_client = subprocess.Popen([*base, RECOVERY_CLIENT, job_id], env=flatpak_env,
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                        start_new_session=True)
+                    ready_deadline = time.monotonic() + 20
+                    while not (test_data / '.recovery-client-ready').exists():
+                        if recovery_client.poll() is not None:
+                            raise RuntimeError('Klient obnovy skončil: ' + recovery_client.communicate()[1])
+                        if time.monotonic() > ready_deadline:
+                            raise RuntimeError('Klient obnovy se nespustil.')
+                        time.sleep(.05)
                 deadline = time.monotonic() + 180
                 saw_working = False
                 killed_companion = False
+                kill_time = None
                 while time.monotonic() < deadline:
                     if watcher.poll() is not None:
                         raise RuntimeError('Externí dohled skončil před dokončením.')
@@ -194,6 +238,7 @@ esac
                                 # a PID alone can be reused between observations.
                                 if engine_descendant(watcher.pid) != engine_pid:
                                     continue
+                                kill_time = time.monotonic()
                                 os.kill(watcher.pid, signal.SIGKILL)
                                 watcher.wait(timeout=10)
                                 killed_companion = True
@@ -213,10 +258,21 @@ esac
                 if args.kill_companion_during_generation:
                     if not killed_companion:
                         raise RuntimeError('Nepodařilo se zachytit spuštěný vlastní engine.')
+                    recovery_stdout, recovery_stderr = recovery_client.communicate(timeout=90)
+                    if recovery_client.returncode != 0:
+                        raise RuntimeError('Obnova ve Flatpaku neproběhla: ' + recovery_stderr)
+                    recovery = json.loads(recovery_stdout)
+                    if (recovery['job_status'] != 'interrupted' or recovery['result_id'] is not None
+                            or recovery['watcher_state'] != 'offline' or recovery['track_published']):
+                        raise RuntimeError('Obnova úlohy vrátila neočekávaný stav.')
                     summary = {'ok': True, 'bundle_sha256': args.bundle_sha256, 'deb_sha256': args.deb_sha256,
                                'flatpak_queued': True, 'host_worker_separate': True,
                                'companion_killed_during_engine': True, 'owned_engine_exited': True,
                                'job_status_at_stop': job['status'],
+                               'job_status_after_recovery': recovery['job_status'],
+                               'watcher_state_after_recovery': recovery['watcher_state'],
+                               'track_published': recovery['track_published'],
+                               'recovery_seconds_after_kill': round(time.monotonic() - kill_time, 2),
                                'elapsed_seconds': round(time.monotonic() - start, 2)}
                 else:
                     audio = test_data / 'music-artifacts' / f'{job_id}.wav'
@@ -234,6 +290,13 @@ esac
                                'saw_working': saw_working, 'audio_sha256': audio_hash, 'audio_bytes': audio.stat().st_size,
                                'elapsed_seconds': round(time.monotonic() - start, 2), **metadata}
             finally:
+                if recovery_client and recovery_client.poll() is None:
+                    recovery_client.terminate()
+                    try:
+                        recovery_client.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        recovery_client.kill()
+                        recovery_client.wait(timeout=10)
                 if watcher and watcher.poll() is None:
                     (root / 'companion-stop').touch()
                     try:

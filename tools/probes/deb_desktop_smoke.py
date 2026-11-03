@@ -20,6 +20,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
+    parser.add_argument('--expected-ui-sha256')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -88,6 +89,11 @@ esac
 
             status, page = request('/')
             assert status == 200 and b'<html' in page.lower(), 'Packaged UI unavailable'
+            if args.expected_ui_sha256:
+                match = re.search(rb'<script[^>]+src="(/assets/[^"]+\.js)"', page)
+                assert match and re.fullmatch('[a-f0-9]{64}', args.expected_ui_sha256)
+                script_status, script = request(match.group(1).decode('ascii'))
+                assert script_status == 200 and hashlib.sha256(script).hexdigest() == args.expected_ui_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
             assert request('/api/v1/feeds', url)[0] == 422
             assert request('/api/v1/feeds', 'http://localhost:5173')[0] == 403
@@ -122,6 +128,7 @@ esac
             assert database.execute('SELECT version_num FROM alembic_version').fetchall() == [('old',)]
 
         print(json.dumps({'package_sha256': digest, 'desktop_file_valid': True,
+                          'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'decline_creates_no_data': True, 'first_run_creates_database': True,
                           'packaged_web_and_api': True, 'foreign_origins_refused': True,
                           'second_instance_refused': True, 'desktop_stop_closes_port': True,

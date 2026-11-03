@@ -1,5 +1,13 @@
 # Místní Flatpak prototyp — 3. 11. 2026
 
+## Zotavení po pádu a novější balíky
+
+Při další zkoušce s fiktivní úlohou zůstala po celou dobu spuštěná aplikace z Flatpaku včetně svého běžného procesu kontroly fronty. Test násilně ukončil výhradně vlastní hostitelský spouštěč během běhu vlastního enginu. Sledovaný engine skončil; po přibližně 31,32 s od ukončení hlásilo API aplikace úlohu jako přerušenou a hostitelský dohled jako nedostupný; nevznikl záznam skladby. Čas zahrnuje čekání na skutečné vypršení oprávnění, periodickou kontrolu a načtení výsledku. Neproběhlo automatické opakování. Jde o jeden scénář, nikoli záruku pro všechny pády či výpadek napájení. Model a engine byly připojené jen pro čtení; použité potvrzení podmínek modelu bylo pouze testovací.
+
+Na Přehledu se záznam stavu označuje jako rozpracovaná úloha podle fronty, bez tvrzení, že proces právě běží. Při nedostupném externím dohledu fronta vysvětluje, že se stav může změnit až po kontrole. Zkušební prohlížeč ověřil obě zobrazení i následné „Přerušeno“; v této samostatné zkoušce se vypršení oprávnění pro rychlost uměle nastavilo do minulosti.
+
+Aktuálnější místní balíky s tímto rozhraním jsou data/build/newsrs-prototype_20261103.4_x86_64.flatpak (11 246 400 B, SHA-256 ca345a6c3272026ee8b649c6f34586ed9c3f217e6da4748ece1f3adca461cdcd) a data/build/newsrs-prototype_0.0.0~prototype20261103.5_amd64.deb (11 542 126 B, SHA-256 0f5f374d22d6a399c222cb483cdb2e3d6218257501d1375d0a98d34c7ba3d16d). V obou se po rozbalení nebo dočasné instalaci ověřil kontrolní součet sestaveného rozhraní; GPU test zotavení používal předchozí dvojici balíků se stejným backendem. Skutečná instalace, OBS, stream, Windows a další scénáře obnovy zůstávají otevřené. [Evidence](evidence/2026-11-03-flatpak-recovery-ui.json).
+
 ## Novější prototyp s hostitelským spouštěčem
 
 Novější místní Flatpak je data/build/newsrs-prototype_20261103.3_x86_64.flatpak (11 248 240 B, SHA-256 c4a70940ae2db6573c718cf55a87c53d70d42c5c0a3af05d6d4309e7f5b64b31). Související DEB je data/build/newsrs-prototype_0.0.0~prototype20261103.4_amd64.deb (11 542 260 B, SHA-256 2ac17fe4272bbeca1260cb42d037f9ed506c2be6d05eeeb3309fad5128256f71). Nenahrazují starší soubory a nejsou vydáním.

@@ -23,6 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
+    parser.add_argument('--expected-ui-sha256')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -154,6 +155,11 @@ esac
 
             status, page = request('/')
             assert status == 200 and b'<html' in page.lower()
+            if args.expected_ui_sha256:
+                match = re.search(rb'<script[^>]+src="(/assets/[^"]+\.js)"', page)
+                assert match and re.fullmatch('[a-f0-9]{64}', args.expected_ui_sha256)
+                script_status, script = request(match.group(1).decode('ascii'))
+                assert script_status == 200 and hashlib.sha256(script).hexdigest() == args.expected_ui_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
             music = json.loads(request('/api/v1/music/runtime')[1])
             assert music['worker_mode'] == 'external' and music['external_worker']['state'] != 'recent'
@@ -176,6 +182,7 @@ esac
                     process.wait(timeout=10)
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
                           'system_installation': False, 'local_ui_and_api': True,
+                          'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'default_data_in_disposable_directory': True,
                           'default_data_persists_between_runs': True,
                           'default_data_matches_host_companion': True,
