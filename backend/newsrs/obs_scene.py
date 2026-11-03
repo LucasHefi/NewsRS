@@ -5,10 +5,12 @@ result; never retry a mutating request automatically.
 """
 import asyncio
 import ipaddress
+import math
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import ConfigDict, Field, field_validator
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -17,6 +19,7 @@ from newsrs.feeds import session_for_request
 from newsrs.obs_status import CheckInput, MAX_MESSAGE, MESSAGES, ObsProblem, _dictionary, _integer, _log, _receive, _send, _string, _token
 from newsrs.tracks import _canonical
 from newsrs.visual_media import _scene
+from newsrs.playlist import _state as _playlist_state, _view as _playlist_view
 
 router = APIRouter(prefix='/api/v1/obs', tags=['obs'])
 _TIMEOUT = 12
@@ -30,6 +33,7 @@ class SceneInput(CheckInput):
     operation_id: str = Field(min_length=36, max_length=36)
     page_port: int = Field(ge=1, le=65535)
     show_current: bool = False
+    include_playlist_audio: bool = False
 
     @field_validator('visual_scene_id', 'operation_id')
     @classmethod
@@ -70,12 +74,16 @@ def _names(data, key, field):
     return [_string(_dictionary(row).get(field), 500) for row in rows]
 
 
-async def create_scene(data: SceneInput):
+async def create_scene(data: SceneInput, playlist: dict | None = None):
     # Deterministic names make a repeated operation detectable without deleting
     # any existing OBS source. They do not prove ownership of a matching name.
     suffix = data.operation_id.replace('-', '')
     scene_name = 'NewsRS scéna ' + suffix
     input_name = 'NewsRS obraz ' + suffix
+    audio_name = 'NewsRS zvuk ' + suffix
+    details = {'scene_name': scene_name, 'input_name': input_name}
+    if playlist is not None:
+        details['audio_name'] = audio_name
     phase = 'before_write'
     try:
         async with asyncio.timeout(_TIMEOUT):
@@ -98,18 +106,20 @@ async def create_scene(data: SceneInput):
                 if not isinstance(kinds, list) or len(kinds) > 10000 or not all(isinstance(x, str) and len(x) <= 500 for x in kinds):
                     raise ObsProblem('invalid_response')
                 if 'browser_source' not in kinds:
-                    return {'outcome': 'unsupported', 'scene_name': scene_name, 'input_name': input_name}
+                    return {'outcome': 'unsupported', **details}
+                if playlist is not None and 'vlc_source' not in kinds:
+                    return {'outcome': 'audio_unsupported', **details}
                 video = await _call(socket, 'GetVideoSettings')
                 width = _integer(video.get('baseWidth'), 8192); height = _integer(video.get('baseHeight'), 8192)
                 if not width or not height: raise ObsProblem('invalid_response')
                 scenes = _names(await _call(socket, 'GetSceneList'), 'scenes', 'sceneName')
                 inputs = _names(await _call(socket, 'GetInputList'), 'inputs', 'inputName')
-                if scene_name in scenes or input_name in inputs:
-                    return {'outcome': 'already_exists', 'scene_name': scene_name, 'input_name': input_name}
+                if scene_name in scenes or input_name in inputs or (playlist is not None and audio_name in inputs):
+                    return {'outcome': 'already_exists', **details}
                 phase = 'scene_sent'
                 try: await _call(socket, 'CreateScene', {'sceneName': scene_name})
                 except RequestRejected:
-                    return {'outcome': 'scene_rejected', 'scene_name': scene_name, 'input_name': input_name}
+                    return {'outcome': 'scene_rejected', **details}
                 phase = 'input_sent'
                 url = f'http://127.0.0.1:{data.page_port}/?newsrs_visual_scene={data.visual_scene_id}'
                 if data.show_current: url += '&now_playing=1'
@@ -119,19 +129,30 @@ async def create_scene(data: SceneInput):
                         'width': width, 'height': height, 'reroute_audio': False, 'webpage_control_level': 0},
                         'sceneItemEnabled': True})
                 except RequestRejected:
-                    return {'outcome': 'input_rejected', 'scene_name': scene_name, 'input_name': input_name}
-                return {'outcome': 'created', 'scene_name': scene_name, 'input_name': input_name, 'width': width, 'height': height}
+                    return {'outcome': 'input_rejected', **details}
+                if playlist is not None:
+                    phase = 'audio_sent'
+                    urls = [{'value': f'http://127.0.0.1:{data.page_port}/api/v1/playlist/entries/{entry_id}/audio'}
+                            for entry_id in playlist['ids']]
+                    try:
+                        await _call(socket, 'CreateInput', {'sceneName': scene_name, 'inputName': audio_name,
+                            'inputKind': 'vlc_source', 'inputSettings': {'playlist': urls, 'loop': False,
+                            'shuffle': False, 'playback_behavior': 'stop_restart'}, 'sceneItemEnabled': False})
+                    except RequestRejected:
+                        return {'outcome': 'audio_rejected', **details}
+                snapshot = {'playlist_revision': playlist['revision'], 'playlist_entries': len(playlist['ids'])} if playlist is not None else {}
+                return {'outcome': 'created', **details, **snapshot, 'width': width, 'height': height}
     except RequestRejected:
         raise ObsProblem('request_failed') from None
     except (TimeoutError, OSError, ConnectionClosed, ObsProblem) as error:
         if phase != 'before_write':
-            return {'outcome': 'unknown', 'scene_name': scene_name, 'input_name': input_name}
+            return {'outcome': 'unknown', **details}
         if isinstance(error, ObsProblem): raise
         if isinstance(error, TimeoutError): raise ObsProblem('timeout') from None
         raise ObsProblem('unavailable') from None
     except Exception:
         if phase != 'before_write':
-            return {'outcome': 'unknown', 'scene_name': scene_name, 'input_name': input_name}
+            return {'outcome': 'unknown', **details}
         raise ObsProblem('invalid_response') from None
 
 
@@ -143,10 +164,19 @@ async def create_visual_scene(data: SceneInput, request: Request, response: Resp
     except ValueError: peer = None
     if peer is None or not peer.is_loopback:
         raise HTTPException(403, 'Operace je dostupná jen místně.')
+    session.execute(text('BEGIN'))
     _scene(session, data.visual_scene_id)
+    playlist = None
+    if data.include_playlist_audio:
+        view = _playlist_view(session, _playlist_state(session))
+        entries = view['entries']
+        if not entries or len(entries) > 1000 or any(not _canonical(entry['id']) or not math.isfinite(entry['duration_seconds']) or entry['duration_seconds'] <= 0
+                              or not all(entry[key] for key in ('approved', 'source_current', 'lyric_current', 'file_present')) for entry in entries):
+            raise HTTPException(409, 'Playlist je prázdný nebo některá skladba vyžaduje kontrolu.')
+        playlist = {'revision': view['revision'], 'ids': [entry['id'] for entry in entries]}
     session.rollback()  # Do not hold a read transaction across the OBS exchange.
     try:
-        return await create_scene(data)
+        return await create_scene(data, playlist)
     except ObsProblem as error:
         raise HTTPException(status_code=409 if error.code == 'authentication_required' else 502,
                             detail=MESSAGES[error.code], headers={'Cache-Control': 'no-store'}) from None

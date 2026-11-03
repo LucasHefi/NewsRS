@@ -14,9 +14,10 @@ from test_obs_status import FakeObs
 
 
 class SceneObs(FakeObs):
-    def __init__(self, *, fail=None, drop=None, browser=True):
+    def __init__(self, *, fail=None, drop=None, browser=True, vlc=False, fail_audio=False, drop_audio=False):
         super().__init__()
-        self.fail = fail; self.drop = drop; self.browser = browser
+        self.fail = fail; self.drop = drop; self.browser = browser; self.vlc = vlc
+        self.fail_audio = fail_audio; self.drop_audio = drop_audio
         self.scenes = []; self.inputs = []; self.payloads = []
 
     async def handler(self, ws):
@@ -31,15 +32,17 @@ class SceneObs(FakeObs):
             async for raw in ws:
                 message = json.loads(raw)['d']; name = message['requestType']; data = message.get('requestData', {})
                 self.requests.append(name); self.payloads.append((name, data))
-                values = {'GetInputKindList': {'inputKinds': ['browser_source'] if self.browser else []},
+                values = {'GetInputKindList': {'inputKinds': (['browser_source'] if self.browser else []) + (['vlc_source'] if self.vlc else [])},
                           'GetVideoSettings': {'baseWidth': 1920, 'baseHeight': 1080},
                           'GetSceneList': {'scenes': [{'sceneName': s} for s in self.scenes]},
                           'GetInputList': {'inputs': [{'inputName': s} for s in self.inputs]}}
-                if name == 'CreateScene' and name != self.fail: self.scenes.append(data['sceneName'])
-                if name == 'CreateInput' and name != self.fail: self.inputs.append(data['inputName'])
-                if name == self.drop:
+                audio = name == 'CreateInput' and data.get('inputKind') == 'vlc_source'
+                rejected = name == self.fail or (audio and self.fail_audio)
+                if name == 'CreateScene' and not rejected: self.scenes.append(data['sceneName'])
+                if name == 'CreateInput' and not rejected: self.inputs.append(data['inputName'])
+                if name == self.drop or (audio and self.drop_audio):
                     await ws.close(); return
-                result = name != self.fail
+                result = not rejected
                 await ws.send(json.dumps({'op': 7, 'd': {'requestType': name, 'requestId': message['requestId'],
                     'requestStatus': {'result': result, 'code': 100 if result else 500, 'comment': 'private-server-detail'},
                     'responseData': values.get(name, {})}}))
@@ -100,4 +103,65 @@ def test_invalid_source_or_remote_client_cannot_touch_obs(tmp_path, monkeypatch)
         assert client.post('/api/v1/obs/create-visual-scene', json={**body, 'visual_scene_id': str(uuid4())}).status_code == 404
         assert client.post('/api/v1/obs/create-visual-scene', json={**body, 'extra': 'bad'}).status_code == 422
         assert client.post('/api/v1/obs/create-visual-scene', json=body, headers={'Origin':'https://example.com'}).status_code == 403
+        assert obs.requests == []
+
+
+def fixture_playlist_scene(tmp_path, monkeypatch):
+    from test_job_queue import fixture_queue
+    from test_playlist import make_track
+    _, _, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    for index in range(2):
+        artifact = make_track(tmp_path, queue, spec, f'obs-audio-{index}')
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': index}).status_code == 201
+    scene = client.post('/api/v1/visual/scenes', json={'name': 'Test'}).json()['id']
+    local = TestClient(app, client=('127.0.0.1', 12345))
+    return local, scene, client.get('/api/v1/playlist').json()
+
+
+def test_optional_obs_audio_uses_disabled_vlc_snapshot_and_never_changes_existing_scene(tmp_path, monkeypatch):
+    client, scene, playlist = fixture_playlist_scene(tmp_path, monkeypatch)
+    with SceneObs(vlc=True) as obs:
+        body = {**payload(scene, obs.port), 'include_playlist_audio': True}
+        result = client.post('/api/v1/obs/create-visual-scene', json=body).json()
+        assert result['outcome'] == 'created' and result['playlist_revision'] == playlist['revision']
+        assert result['playlist_entries'] == 2 and len(obs.scenes) == 1 and len(obs.inputs) == 2
+        assert obs.requests == ['GetInputKindList', 'GetVideoSettings', 'GetSceneList', 'GetInputList', 'CreateScene', 'CreateInput', 'CreateInput']
+        audio = obs.payloads[-1][1]
+        assert audio['inputKind'] == 'vlc_source' and audio['sceneItemEnabled'] is False
+        assert audio['inputName'] == result['audio_name'] and audio['sceneName'] == result['scene_name']
+        assert audio['inputSettings'] == {'playlist': [{'value': f"http://127.0.0.1:5173/api/v1/playlist/entries/{entry['id']}/audio"} for entry in playlist['entries']],
+                                         'loop': False, 'shuffle': False, 'playback_behavior': 'stop_restart'}
+        reordered = client.put('/api/v1/playlist/order', json={'entry_ids': [entry['id'] for entry in reversed(playlist['entries'])], 'expected_revision': playlist['revision']})
+        assert reordered.status_code == 200 and reordered.json()['revision'] != playlist['revision']
+        again = client.post('/api/v1/obs/create-visual-scene', json=body).json()
+        assert again['outcome'] == 'already_exists' and 'playlist_revision' not in again
+        assert obs.requests.count('CreateInput') == 2
+
+
+def test_audio_unsupported_rejected_and_uncertain_are_distinct(tmp_path, monkeypatch):
+    client, scene, _ = fixture_playlist_scene(tmp_path, monkeypatch)
+    for options, expected, input_count in [({}, 'audio_unsupported', 0), ({'vlc': True, 'fail_audio': True}, 'audio_rejected', 1),
+                                           ({'vlc': True, 'drop_audio': True}, 'unknown', 2)]:
+        with SceneObs(**options) as obs:
+            body = {**payload(scene, obs.port), 'include_playlist_audio': True}
+            response = client.post('/api/v1/obs/create-visual-scene', json=body)
+            assert response.status_code == 200 and response.json()['outcome'] == expected
+            assert len(obs.inputs) == input_count
+            if expected == 'audio_unsupported': assert not obs.scenes
+            assert not any(name.startswith(('Remove', 'SetCurrent', 'Start')) for name in obs.requests)
+
+
+def test_audio_rejects_empty_or_stale_playlist_before_connecting(tmp_path, monkeypatch):
+    client, scene = fixture(tmp_path, monkeypatch)
+    with SceneObs(vlc=True) as obs:
+        body = {**payload(scene, obs.port), 'include_playlist_audio': True}
+        assert client.post('/api/v1/obs/create-visual-scene', json=body).status_code == 409
+        assert obs.requests == []
+    (tmp_path / 'full').mkdir()
+    client, scene, playlist = fixture_playlist_scene(tmp_path / 'full', monkeypatch)
+    artifact = playlist['entries'][0]['artifact_id']
+    assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+    with SceneObs(vlc=True) as obs:
+        assert client.post('/api/v1/obs/create-visual-scene', json={**payload(scene, obs.port), 'include_playlist_audio': True}).status_code == 409
         assert obs.requests == []
