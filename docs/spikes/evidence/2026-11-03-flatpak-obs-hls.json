@@ -1,0 +1,355 @@
+{
+  "date": "2026-11-03",
+  "description": "Actual isolated OBS records HLS emitted by packaged NewsRS Flatpak in a private loopback-only network; graceful OBS exit failed.",
+  "probe_sha256": {
+    "tools/probes/flatpak_obs_hls_smoke.py": "9bfad5851b685b1996e4c8b21a165dd5d8b0b84b70aa85734b53375d70d2df46",
+    "tools/probes/flatpak_hls_smoke.py": "da78b54c5b8b0b136a97339bf7ec37b7edfb9e842b50ffe7ea95ba4697adbcd5",
+    "tools/probes/obs_runtime_isolation.py": "13e7086da46db6bdda5a8af2569e0f99822d120bcde55f4c74fe9dfa7e9ce446",
+    "frontend/src/ObsHlsBridge.tsx": "e1c86e712803ac21c1ae2912822f519351af48db1a6e8c5fd7550a93c31e147c"
+  },
+  "platform": "Linux-7.0.0-42-generic-x86_64-with-glibc2.43",
+  "obs_flatpak_commit": "28b32b8f9e50b4fc6564266312cce8af79d22b72a2f39ba1556c7cbb516563ec",
+  "recording": {
+    "ok": true,
+    "bundle_sha256": "a7dc9b8f074d22c07d30cafef647efff881e3a3ff96dc58d62380e65fa5c8943",
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "actual_obs_started": true,
+    "obs_separate_sandbox": true,
+    "newsrs_packaged_flatpak": true,
+    "synthetic_data": true,
+    "user_installation_changed": false,
+    "runtime_choice_status": 200,
+    "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+    "segment_sha256": "e1de38c089adfea6f9eaf36c745542479b8ddf9c09b98f78703fa24161715804",
+    "source_revocation_refused": true,
+    "listener_closed": true,
+    "obs_exited_cleanly": false,
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": true,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: false"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "integration": {
+          "audio_test_ok": true,
+          "decoded_frames": 223232,
+          "frequency_windows": [
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              489.61,
+              10.39,
+              7.02,
+              472.67
+            ],
+            [
+              4108.52,
+              0.03,
+              0.16,
+              4039.92
+            ],
+            [
+              4093.95,
+              0.23,
+              0.14,
+              4056.05
+            ],
+            [
+              4085.43,
+              0.08,
+              0.64,
+              4096.39
+            ],
+            [
+              4113.18,
+              0.14,
+              0.3,
+              4082.14
+            ],
+            [
+              4083.5,
+              0.18,
+              0.04,
+              4090.41
+            ],
+            [
+              4096.49,
+              0.2,
+              0.14,
+              4074.33
+            ]
+          ],
+          "matching_stereo_windows": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "ok": true,
+          "recording_stopped": true,
+          "stream_inactive": true
+        },
+        "integration_exit_code": 0,
+        "launched": true,
+        "log_tail": [
+          "\tcrf:          17",
+          "\tfps_num:      15",
+          "\tfps_den:      1",
+          "\twidth:        640",
+          "\theight:       360",
+          "\tkeyint:       250",
+          "",
+          "info: libfdk_aac encoder created",
+          "info: libfdk_aac bitrate: 192, channels: 2",
+          "info: ==== Recording Start ===============================================",
+          "info: [ffmpeg muxer: 'simple_file_output'] Writing file '/work/home/synthetic-recordings/2026-11-03 12-47-03.mkv'...",
+          "[hls @ 0x7f3c44001200] Opening 'http://127.0.0.1:44563/hls/1/0/01d05031-3675-4065-8837-d07d1bebc660.ts' for reading",
+          "warning: [Media Source 'Synthetic HLS']: Disconnected. Reconnecting...",
+          "info: [obs-websocket] [WebSocketServer::onClose] WebSocket client `[::ffff:127.0.0.1]:48890` has disconnected with code `1000` and reason: ",
+          "info: [ffmpeg muxer: 'simple_file_output'] Output of file '/work/home/synthetic-recordings/2026-11-03 12-47-03.mkv' stopped",
+          "info: Output 'simple_file_output': stopping",
+          "info: Output 'simple_file_output': Total frames output: 136",
+          "info: Output 'simple_file_output': Total drawn frames: 162",
+          "info: ==== Recording Stop ================================================",
+          "info: libfdk_aac encoder destroyed"
+        ],
+        "obs_exit_code": -9,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "private_network_verified": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "visual_exists": true,
+      "visual_writable": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  },
+  "control_other_synthetic_source": {
+    "control_audio": true,
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "obs_exited_cleanly": true,
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": true,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: false"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "integration": {
+          "audio_bridge_matches": true,
+          "audio_outcome": "audio_unsupported",
+          "audio_recording": {
+            "audio_ok": true,
+            "decoded_seconds": 4.86,
+            "media_state": "OBS_MEDIA_STATE_PLAYING",
+            "recording_active_initial": true,
+            "recording_active_initial_monotonic": 275765.000435799,
+            "recording_active_later": true,
+            "recording_active_later_monotonic": 275769.004553603,
+            "recording_stopped": true,
+            "rms": 0.15449,
+            "tone_to_side_ratio": 1409.03
+          },
+          "audio_test_ok": true,
+          "bridge_image_matches": true,
+          "browser_active": true,
+          "browser_showing": true,
+          "color_control": {
+            "mean_rgba": [
+              240.0,
+              32.0,
+              32.0,
+              255.0
+            ],
+            "red_pixels": 2304
+          },
+          "decoder_self_test": 2304,
+          "managed_stopped": null,
+          "ok": true,
+          "output_active_after": false,
+          "pixels": {
+            "mean_rgba": [
+              240.0,
+              32.0,
+              32.0,
+              255.0
+            ],
+            "red_pixels": 2304
+          },
+          "playlist_denials": [],
+          "playlist_entries": 2,
+          "playlist_request_offsets": [],
+          "playlist_test_requests": [],
+          "product_revoked_status": null,
+          "product_stream": null,
+          "product_trace": [],
+          "product_video": null,
+          "render_ok": true,
+          "setup_ok": true,
+          "status_check_ok": true,
+          "video_before": {
+            "fpsDenominator": 1,
+            "fpsNumerator": 30,
+            "outputHeight": 480,
+            "outputWidth": 640
+          },
+          "visual_outcome": "created"
+        },
+        "integration_exit_code": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "private_network_verified": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "visual_exists": true,
+      "visual_writable": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "a7dc9b8f074d22c07d30cafef647efff881e3a3ff96dc58d62380e65fa5c8943",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "track_source_hash_checked": true,
+    "vst3_unavailable_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "deb_smoke": {
+    "package_sha256": "c57ce17c9e546fa35b36138c0b4ce7aa1817dfe51150950344296589f947a76d",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "track_source_hash_checked": true,
+    "vst3_scan_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "frontend_build": "passed",
+  "browser_warning": "verified on synthetic data",
+  "probe_guard_tests": "5 passed",
+  "limitations": [
+    "OBS executable and runtime from installed Flatpak started via manually constructed bubblewrap sandbox, not ordinary flatpak run",
+    "NewsRS packaged backend exercised by TestClient, not the desktop launcher",
+    "private network deliberately shares only loopback between the two test sandboxes",
+    "HLS source was disabled and removed, recording stopped, but OBS needed SIGKILL after 15 seconds",
+    "control used a different synthetic non-HLS local source and OBS exited with code 0; exact cause of HLS shutdown failure remains unproven",
+    "synthetic audio only; no hardware audio, GPU, real stream, platform accounts, Windows, or normal user profile tested",
+    "no user installation or OBS configuration modified; output recording was temporary",
+    "ok in recording means transfer and isolation checks passed, not that OBS exited cleanly"
+  ]
+}

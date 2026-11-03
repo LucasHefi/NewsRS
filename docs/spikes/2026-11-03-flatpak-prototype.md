@@ -54,3 +54,10 @@ Neběželo OBS, fyzické audio ani živé vysílání. Nejde o ověření standa
 Nový místní prototyp `data/build/newsrs-prototype_20261103.26_x86_64.flatpak` (SHA-256 `1648714e4e5f630cf8ba8f886d7d1bd8f22a72e5685b5e3e1f653ca7e197fe5c`) opravuje výběr FFmpegu z runtime uvnitř NewsRS Flatpaku. Související DEB je `data/build/newsrs-prototype_20261103.28_amd64.deb` (SHA-256 `1cf8e0b984d241537402718af0b4eb50d805519d451bdb49c627da697fd5a7eb`). Balíky nebyly uživateli systémově instalovány ani vydány.
 
 Zabalený backend se syntetickým stereo zvukem vytvořil HLS segment. Samostatný klient v prostředí OBS Flatpaku jej při výslovně sdílené síti dekódoval, při oddělené síti nedosáhl na server a po odvolání schválení další požadavky neprošly. Klient nebyl OBS; běžné přehrávání OBS, skutečná instalace, zařízení a stream zůstávají neověřené. Podrobnosti a omezení jsou v [evidenci](evidence/2026-11-03-flatpak-hls.json) a [popisu audio mostu](2026-11-02-agent-audio-api.md). NEWSRS-005 a NEWSRS-039 zůstávají OPEN.
+
+
+## HLS z Flatpaku v izolovaném OBS — 3. 11. 2026
+
+Místní balíky s upozorněním na zjištěný problém jsou `data/build/newsrs-prototype_20261103.27_x86_64.flatpak` (SHA-256 `a7dc9b8f074d22c07d30cafef647efff881e3a3ff96dc58d62380e65fa5c8943`) a `data/build/newsrs-prototype_20261103.29_amd64.deb` (SHA-256 `c57ce17c9e546fa35b36138c0b4ce7aa1817dfe51150950344296589f947a76d`). Kontrola spuštění použila dočasné prostředí a simulované dialogy i prohlížeč; sestavené rozhraní s upozorněním bylo zvlášť prohlédnuto se syntetickými daty. Balíky nejsou vydáním ani systémovou instalací.
+
+Zabalený backend Flatpaku předal syntetické stereo skutečnému OBS v samostatném ručně sestaveném sandboxu se společnou soukromou sítí; záznam potvrdil oba kanály. Po zastavení záznamu a odebrání zdroje se však OBS nepodařilo řádně ukončit ani do 15 sekund a bylo vynuceně ukončeno. S jiným syntetickým zdrojem se ve stejné síti ukončilo normálně. Příčina a běžné spuštění OBS Flatpaku zůstávají k prověření. [Evidence](evidence/2026-11-03-flatpak-obs-hls.json).

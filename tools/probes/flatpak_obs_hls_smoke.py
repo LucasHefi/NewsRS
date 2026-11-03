@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Opt-in synthetic HLS recording between packaged NewsRS and isolated OBS.
+
+Creates a private network namespace with only loopback. OBS uses a disposable
+profile, software rendering and a private X server; no user scenes, audio
+hardware or external streaming service are used.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+
+import flatpak_hls_smoke as hls
+
+ROOT = Path(__file__).resolve().parents[2]
+
+OBS_EXPERIMENT = r'''
+import asyncio, json, math, os, struct, subprocess, sys
+from pathlib import Path
+sys.path[:0]=['/work/backend','/work/packages']
+from newsrs.obs_status import _dictionary,_receive,_send,_token
+from websockets.asyncio.client import connect
+config=json.loads(sys.stdin.readline())
+port=int(os.environ['NEWSRS_TEST_HLS_PORT'])
+if not 1<=port<=65535:raise RuntimeError('invalid test port')
+async def run():
+ async with connect(f"ws://127.0.0.1:{config['port']}",proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
+  hello=await _receive(ws);auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
+  await _send(ws,{'op':1,'d':{'rpcVersion':1,'authentication':_token(config['password'],auth['salt'],auth['challenge']),'eventSubscriptions':0}})
+  if (await _receive(ws)).get('op')!=2:raise RuntimeError('identify failed')
+  async def call(kind,data=None):
+   allowed=('GetStreamStatus','GetRecordStatus','CreateScene','SetCurrentProgramScene','CreateInput','RemoveInput','SetSceneItemEnabled','SetVideoSettings','SetProfileParameter','SetRecordDirectory','GetRecordDirectory','StartRecord','StopRecord')
+   if kind not in allowed:raise RuntimeError('request prohibited')
+   request={'requestType':kind,'requestId':kind}
+   if data is not None:request['requestData']=data
+   await _send(ws,{'op':6,'d':request});reply=await _receive(ws);body=_dictionary(reply.get('d'))
+   if reply.get('op')!=7 or body.get('requestId')!=kind or _dictionary(body.get('requestStatus')).get('result') is not True:raise RuntimeError('request rejected: '+kind)
+   return _dictionary(body.get('responseData',{}))
+  if (await call('GetStreamStatus'))['outputActive'] or (await call('GetRecordStatus'))['outputActive']:raise RuntimeError('unexpected output')
+  scene='NewsRS synthetic HLS';await call('CreateScene',{'sceneName':scene});await call('SetCurrentProgramScene',{'sceneName':scene})
+  await call('SetVideoSettings',{'baseWidth':640,'baseHeight':360,'outputWidth':640,'outputHeight':360,'fpsNumerator':15,'fpsDenominator':1})
+  for section,name,value in [('Output','Mode','Simple'),('SimpleOutput','RecQuality','Small'),('SimpleOutput','RecEncoder','x264'),('SimpleOutput','RecFormat2','mkv')]:
+   await call('SetProfileParameter',{'parameterCategory':section,'parameterName':name,'parameterValue':value})
+  output=Path('/work/home/synthetic-recordings');output.mkdir(mode=0o700,exist_ok=True)
+  await call('SetRecordDirectory',{'recordDirectory':str(output)})
+  if (await call('GetRecordDirectory')).get('recordDirectory')!=str(output):raise RuntimeError('record directory mismatch')
+  source=await call('CreateInput',{'sceneName':scene,'inputName':'Synthetic HLS','inputKind':'ffmpeg_source',
+   'inputSettings':{'is_local_file':False,'input':f'http://127.0.0.1:{port}/hls/index.m3u8','input_format':'hls','restart_on_activate':True,'close_when_inactive':True},'sceneItemEnabled':False})
+  recorded=None
+  try:
+   if (await call('GetStreamStatus'))['outputActive']:raise RuntimeError('stream active')
+   await call('StartRecord');await asyncio.sleep(1)
+   if not (await call('GetRecordStatus'))['outputActive']:raise RuntimeError('recording did not start')
+   await call('SetSceneItemEnabled',{'sceneName':scene,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
+   await asyncio.sleep(8)
+   await call('SetSceneItemEnabled',{'sceneName':scene,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':False})
+  finally:
+   if (await call('GetRecordStatus'))['outputActive']:recorded=await call('StopRecord')
+  if not recorded or (await call('GetStreamStatus'))['outputActive']:raise RuntimeError('unexpected recording or stream state')
+  await call('RemoveInput',{'inputName':'Synthetic HLS'})
+  path=Path(recorded['outputPath']).resolve(strict=True)
+  if path.parent!=output.resolve() or not path.is_file() or path.stat().st_size>100*1024*1024:raise RuntimeError('unsafe recording')
+  pcm=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:a:0','-ac','2','-ar','48000','-f','s16le','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
+  if len(pcm)%4 or len(pcm)<48000*4:raise RuntimeError('invalid audio')
+  values=struct.unpack('<'+str(len(pcm)//2)+'h',pcm)
+  windows=[]
+  for start in range(0,len(values)//2-24000+1,24000):
+   def mag(channel,freq):
+    samples=values[2*start+channel:2*(start+24000):2]
+    real=sum(v*math.cos(2*math.pi*freq*i/48000) for i,v in enumerate(samples))
+    imag=sum(v*math.sin(2*math.pi*freq*i/48000) for i,v in enumerate(samples))
+    return math.hypot(real,imag)/len(samples)
+   windows.append([round(mag(0,440),2),round(mag(0,660),2),round(mag(1,440),2),round(mag(1,660),2)])
+  good=[i for i,(l440,l660,r440,r660) in enumerate(windows) if l440>300 and r660>300 and l440>4*l660 and r660>4*r440]
+  if not good:raise RuntimeError('stereo tones missing from recording')
+  return {'ok':True,'audio_test_ok':True,'recording_stopped':True,'stream_inactive':True,'decoded_frames':len(values)//2,'matching_stereo_windows':good,'frequency_windows':windows}
+print(json.dumps(asyncio.run(asyncio.wait_for(run(),timeout=35))))
+'''
+
+OBS_CHILD = r'''
+import os,sys
+sys.path.insert(0,sys.argv[1])
+import obs_runtime_isolation as probe
+port=sys.argv[2];network=sys.argv[3];program=sys.argv[4]
+if program!='__default__':probe.NEWSRS_EXPERIMENT=program
+probe.CHECK=probe.CHECK.replace("print(json.dumps(result,sort_keys=True))","result['private_network_verified']=str(os.stat('/proc/self/ns/net').st_ino)==os.environ.get('NEWSRS_TEST_NET_INODE')\nprint(json.dumps(result,sort_keys=True))")
+probe.SMOKE=probe.SMOKE.replace('try:process.wait(timeout=4)','try:process.wait(timeout=15)')
+probe.EXPECTED=dict(probe.EXPECTED,host_test_listener_reachable=True,private_network_verified=True)
+original=probe.subprocess.run
+def guarded_run(args,*a,**kw):
+ if isinstance(args,list) and args and args[0]=='bwrap' and '--setenv' in args and args[-1].startswith(probe.CHECK):
+  args=list(args);args.insert(args.index('--unshare-all')+1,'--share-net')
+  index=args.index('/usr/bin/python3')
+  args[index:index]=['--setenv','NEWSRS_TEST_HLS_PORT',port,'--setenv','NEWSRS_TEST_NET_INODE',network]
+ return original(args,*a,**kw)
+probe.subprocess.run=guarded_run
+sys.argv=[probe.__file__,'--obs-audio']
+raise SystemExit(probe.main())
+'''
+
+
+def arguments():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bundle', type=Path, required=True)
+    parser.add_argument('--expected-sha256', required=True)
+    parser.add_argument('--run-synthetic-recording', action='store_true')
+    parser.add_argument('--control-audio', action='store_true', help='Record the independent synthetic control source in the same private network.')
+    parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
+    args=parser.parse_args()
+    if not args.run_synthetic_recording:
+        parser.error('Explicit synthetic recording opt-in required.')
+    args.bundle=args.bundle.resolve(strict=True)
+    if not re.fullmatch('[a-f0-9]{64}',args.expected_sha256) or hashlib.sha256(args.bundle.read_bytes()).hexdigest()!=args.expected_sha256:
+        parser.error('Bundle hash does not match.')
+    return args
+
+
+def inner(args):
+    if not 1<=args.guard_port<=65535: raise RuntimeError('Host network guard missing.')
+    if not args.parent_net or os.stat('/proc/self/ns/net').st_ino == args.parent_net:
+        raise RuntimeError('Private network namespace missing.')
+    subprocess.run(['/usr/sbin/ip','link','set','lo','up'],check=True,timeout=5)
+    net_info=subprocess.run(['/usr/sbin/ip','-json','link','show'],capture_output=True,text=True,check=True,timeout=5)
+    interfaces={entry['ifname'] for entry in json.loads(net_info.stdout)}
+    if interfaces!={'lo'}: raise RuntimeError('Unexpected network interfaces.')
+    with socket.socket() as check:
+        check.settimeout(.5)
+        if check.connect_ex(('127.0.0.1',args.guard_port))==0: raise RuntimeError('Host listener reachable.')
+    network_inode=str(os.stat('/proc/self/ns/net').st_ino)
+    if args.control_audio:
+        child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),'1',network_inode,'__default__'],
+                             stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
+        if child.returncode:
+            print(child.stderr[-4000:],file=sys.stderr);print(child.stdout[-10000:],file=sys.stderr)
+            raise RuntimeError('Isolated OBS control failed.')
+        obs=json.loads(child.stdout)
+        if (obs.get('pass') is not True or obs.get('private_network_verified') is not True or
+            obs.get('obs_smoke',{}).get('integration',{}).get('audio_recording',{}).get('audio_ok') is not True):
+            raise RuntimeError('Control evidence incomplete.')
+        print(json.dumps({'control_audio':True,'private_loopback_only':True,'host_guard_unreachable':True,
+                          'obs_exited_cleanly':obs['obs_smoke']['obs_exit_code']==0,'obs':obs},ensure_ascii=False,indent=2))
+        return 0
+    with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-obs-hls-') as directory:
+        root=Path(directory)
+        paths={name:root/name for name in ('home','data','config','cache','runtime','installation')}
+        for p in paths.values():p.mkdir(mode=0o700)
+        env={'HOME':str(paths['home']),'XDG_DATA_HOME':str(paths['data']),'XDG_CONFIG_HOME':str(paths['config']),
+             'XDG_CACHE_HOME':str(paths['cache']),'XDG_RUNTIME_DIR':str(paths['runtime']),
+             'FLATPAK_USER_DIR':str(paths['installation']),'DBUS_SESSION_BUS_ADDRESS':'unix:path=/nonexistent',
+             'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'}
+        subprocess.run(['flatpak','install','--user','--bundle','--noninteractive','--no-related','--no-deps','--assumeyes',str(args.bundle)],env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=90)
+        location=subprocess.run(['flatpak','info','--user','--show-location',hls.APP,'prototype'],env=env,capture_output=True,text=True,check=True,timeout=20).stdout.strip()
+        if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):raise RuntimeError('Unsafe test installation.')
+        runner=hls.RUNNER.replace('out.writeframes(pcm)','out.writeframes(pcm*6)').replace("'frames':48000,", "'frames':288000,")
+        if runner==hls.RUNNER or "'frames':288000," not in runner:raise RuntimeError('Test fixture mismatch.')
+        common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
+        command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
+        process=None
+        with tempfile.TemporaryFile(mode='w+t') as errors:
+            try:
+                process=subprocess.Popen(command,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errors,text=True,start_new_session=True,bufsize=1)
+                ready=hls.read_event(process)
+                port=ready.get('port')
+                if (ready.get('phase')!='ready' or type(port) is not int or not 1<=port<=65535 or
+                    ready.get('application_name')!=hls.APP or ready.get('marker_regular') is not True or
+                    ready.get('runtime_ref')!='runtime/org.freedesktop.Platform/x86_64/26.08' or
+                    ready.get('runtime_choice_status')!=200 or ready.get('selected_source')!='flatpak_runtime'):
+                    raise RuntimeError('Invalid packaged HLS result.')
+                child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,OBS_EXPERIMENT],
+                                     stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
+                if child.returncode:
+                    print(child.stderr[-4000:],file=sys.stderr)
+                    print(child.stdout[-10000:],file=sys.stderr)
+                    raise RuntimeError('Isolated OBS recording failed.')
+                obs=json.loads(child.stdout)
+                trial=obs.get('obs_smoke',{}).get('integration',{})
+                if (obs.get('pass') is not True or obs.get('private_network_verified') is not True or
+                    obs.get('host_test_listener_reachable') is not True or trial.get('audio_test_ok') is not True or
+                    trial.get('stream_inactive') is not True):raise RuntimeError('OBS evidence incomplete.')
+                process.stdin.write('revoke\n');process.stdin.flush()
+                revoked=hls.read_event(process)
+                if revoked!={'phase':'revoked','check':'not_ready','segment_status':409}:raise RuntimeError('Revocation failed.')
+                process.stdin.write('stop\n');process.stdin.flush()
+                if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
+                print(json.dumps({'ok':True,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
+                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,
+                    'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
+                    'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
+                    'source_revocation_refused':True,'listener_closed':True,
+                    'obs_exited_cleanly':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'obs':obs},ensure_ascii=False,indent=2))
+            except Exception:
+                errors.seek(0);detail=errors.read()[-3000:]
+                if detail:print(detail,file=sys.stderr)
+                raise
+            finally:hls.stop(process)
+    return 0
+
+
+def main():
+    args=arguments()
+    if args.inner:return inner(args)
+    with socket.socket() as guard:
+        guard.bind(('127.0.0.1',0));guard.listen(1)
+        command=['unshare','--user','--map-root-user','--net',sys.executable,str(Path(__file__).resolve()),
+                 '--inner','--guard-port',str(guard.getsockname()[1]),'--parent-net',str(os.stat('/proc/self/ns/net').st_ino),'--bundle',str(args.bundle),
+                 '--expected-sha256',args.expected_sha256,'--run-synthetic-recording']
+        if args.control_audio:command.append('--control-audio')
+        return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
+
+if __name__=='__main__':
+    raise SystemExit(main())
