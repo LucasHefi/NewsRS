@@ -188,6 +188,14 @@ h3 { font-size: 14px; margin: 0; }
 .history-content li { border: 0; padding: 6px 0; }
 .article-list .history-content p { display: block; overflow: visible; white-space: pre-wrap; }
 .article-list .prompt-instruction, .prompt-history p { display: block; overflow: visible; white-space: pre-wrap; }
+.lyric-comparison { margin-top: 12px; }
+.lyric-comparison > summary { cursor: pointer; color: var(--text); font-weight: 700; }
+.lyric-comparison-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.lyric-comparison-grid > section { min-width: 0; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.lyric-comparison-source + .lyric-comparison-source { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.lyric-comparison-source strong { color: var(--text); }
+.article-list .lyric-comparison p { display: block; overflow: visible; }
+@media (max-width: 720px) { .lyric-comparison-grid { grid-template-columns: 1fr; } }
 .prompt-edit { margin-top: 10px; }
 .prompt-history { padding-left: 20px; }
 .prompt-history li { border: 0; }
