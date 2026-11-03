@@ -26,6 +26,9 @@ from test_playlist import make_track
 PLAYLIST_TOKEN = 'a' * 43
 AUDIO_TOKEN = 'b' * 43
 OTHER_TOKEN = 'c' * 43
+NEWS_TOKEN = 'd' * 43
+LYRICS_TOKEN = 'e' * 43
+JOBS_TOKEN = 'f' * 43
 
 
 def client(peer='127.0.0.1'):
@@ -88,6 +91,64 @@ def test_scoped_audio_full_range_and_revocation_of_approval(tmp_path, monkeypatc
     assert api.get(url, headers=auth(OTHER_TOKEN)).status_code == 409
     assert AUDIO_TOKEN not in complete.text
     engine.dispose()
+
+
+def test_read_only_news_lyrics_and_jobs_have_independent_scopes(tmp_path, monkeypatch):
+    _, engine, queue, spec, _, feed, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue('agent-read-test', spec)
+    configured = {'NEWS': NEWS_TOKEN, 'LYRICS': LYRICS_TOKEN, 'JOBS': JOBS_TOKEN,
+                  'PLAYLIST': PLAYLIST_TOKEN, 'AUDIO': AUDIO_TOKEN}
+    for name, token in configured.items():
+        monkeypatch.setenv(f'NEWSRS_AGENT_{name}_TOKEN', token)
+    api = client()
+    routes = {'NEWS': ['/api/v1/feeds', '/api/v1/articles'],
+              'LYRICS': ['/api/v1/lyrics', f"/api/v1/lyrics/{lyric['id']}"],
+              'JOBS': ['/api/v1/jobs', f'/api/v1/jobs/{job.id}'],
+              'PLAYLIST': ['/api/v1/playlist']}
+    for scope, paths in routes.items():
+        for path in paths:
+            assert api.get(path, headers=auth(configured[scope])).status_code == 200
+            assert api.get(path).status_code == 401
+            for other, token in configured.items():
+                if other != scope:
+                    assert api.get(path, headers=auth(token)).status_code == 403
+            assert api.post(path, headers=auth(configured[scope])).status_code == 405
+    missing_audio = '/api/v1/playlist/entries/00000000-0000-0000-0000-000000000001/audio'
+    assert api.get(missing_audio, headers=auth(AUDIO_TOKEN)).status_code == 404
+    for other, token in configured.items():
+        if other != 'AUDIO':
+            assert api.get(missing_audio, headers=auth(token)).status_code == 403
+    assert api.get('/api/v1/feeds', headers=auth(NEWS_TOKEN)).json()[0]['id'] == feed['id']
+    assert api.get('/api/v1/articles?decision=selected&q=Zprava', headers=auth(NEWS_TOKEN)).json()[0]['id'] == article['id']
+    short = api.get('/api/v1/lyrics', headers=auth(LYRICS_TOKEN)).json()[0]
+    assert short['id'] == lyric['id'] and 'body' not in short
+    detail = api.get(f"/api/v1/lyrics/{lyric['id']}", headers=auth(LYRICS_TOKEN)).json()
+    assert detail['current']['body'] == 'Sloka' and detail['sources'][0]['article_id'] == article['id']
+    assert api.get('/api/v1/jobs', headers=auth(JOBS_TOKEN)).json()[0]['id'] == job.id
+    assert api.get('/api/v1/articles?limit=26', headers=auth(NEWS_TOKEN)).status_code == 422
+    assert api.get('/api/v1/lyrics/not-a-uuid', headers=auth(LYRICS_TOKEN)).status_code == 422
+    assert api.get('/api/v1/jobs/00000000-0000-0000-0000-000000000001', headers=auth(JOBS_TOKEN)).status_code == 404
+    assert api.get('/api/v1/feeds', headers={**auth(NEWS_TOKEN), 'Origin': 'http://127.0.0.1:5173'}).status_code == 403
+    monkeypatch.setenv('NEWSRS_AGENT_JOBS_TOKEN', NEWS_TOKEN)
+    assert api.get('/api/v1/feeds', headers=auth(NEWS_TOKEN)).status_code == 503
+    assert api.get('/api/v1/playlist', headers=auth(PLAYLIST_TOKEN)).status_code == 503
+    engine.dispose()
+
+
+def test_agent_lyric_details_preserve_all_manual_source_versions(tmp_path, monkeypatch):
+    from test_lyrics import _manual_multi_fixture
+    ordinary, _, articles = _manual_multi_fixture(tmp_path, monkeypatch)
+    first, second = articles
+    payload = {'article_id': first['id'], 'article_revision_id': first['current_revision_id'], 'title': 'Více zdrojů', 'body': 'Text',
+               'additional_sources': [{'article_id': second['id'], 'article_revision_id': second['current_revision_id']}]}
+    lyric = ordinary.post('/api/v1/lyrics', json=payload).json()
+    monkeypatch.setenv('NEWSRS_AGENT_LYRICS_TOKEN', LYRICS_TOKEN)
+    result = client().get(f"/api/v1/lyrics/{lyric['id']}", headers=auth(LYRICS_TOKEN))
+    assert result.status_code == 200
+    assert [source['article_revision_id'] for source in result.json()['sources']] == [first['current_revision_id'], second['current_revision_id']]
+    assert result.json()['sources_current'] is True
+    ordinary.post(f"/api/v1/articles/{second['id']}/decision", json={'decision': 'rejected'})
+    assert client().get(f"/api/v1/lyrics/{lyric['id']}", headers=auth(LYRICS_TOKEN)).json()['sources_current'] is False
 
 
 def test_fail_closed_invalid_configuration_and_credential_is_not_echoed(tmp_path, monkeypatch):

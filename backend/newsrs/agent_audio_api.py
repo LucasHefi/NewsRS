@@ -1,4 +1,4 @@
-"""Opt-in, loopback-only, scope-limited API for playlist and approved audio.
+"""Opt-in, loopback-only, scope-limited API for agent reads and audio.
 
 Run with ``python -m newsrs.agent_audio_api``. This does not protect or
 replace the ordinary development API, nor is it a remote-access gateway.
@@ -12,20 +12,29 @@ import socket
 import sys
 import tempfile
 from pathlib import Path
+from typing import Literal
+from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from newsrs.feeds import session_for_request
+from newsrs.feeds import FeedView, session_for_request
+from newsrs.articles import ArticleView, DecisionFilter, list_articles
+from newsrs.lyrics import LyricView, _view as lyric_view
+from newsrs.models import Feed, GenerationJob, LyricDocument
+from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
 from newsrs.playlist import get_playlist, playlist_audio
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
 app.state.unix_listener = False
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost', '[::1]'])
 TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
-TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN'}
+TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
+          'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN'}
 
 
 @app.middleware('http')
@@ -54,8 +63,8 @@ def _authorized(request: Request, scope: str):
     # partially usable identities. A scope may deliberately be absent.
     if any(value is not None and TOKEN_PATTERN.fullmatch(value) is None for value in configured.values()):
         raise HTTPException(503, 'Přístupové oprávnění není správně nastavené.')
-    first, second = configured.values()
-    if first is not None and second is not None and compare_digest(first, second):
+    values = [value for value in configured.values() if value is not None]
+    if any(compare_digest(left, right) for index, left in enumerate(values) for right in values[index + 1:]):
         raise HTTPException(503, 'Přístupové oprávnění není správně nastavené.')
     expected = configured[scope]
     if expected is None:
@@ -66,12 +75,11 @@ def _authorized(request: Request, scope: str):
         raise HTTPException(401, 'Přístupové oprávnění chybí nebo není platné.', headers={'WWW-Authenticate': 'Bearer'})
     if TOKEN_PATTERN.fullmatch(token) is None:
         raise HTTPException(401, 'Přístupové oprávnění chybí nebo není platné.', headers={'WWW-Authenticate': 'Bearer'})
-    other = configured['audio' if scope == 'playlist' else 'playlist']
     expected_match = compare_digest(token, expected)
-    other_match = compare_digest(token, other if other is not None else '!' * 43)
+    other_match = any(compare_digest(token, value) for name, value in configured.items() if name != scope and value is not None)
     if expected_match:
         return
-    if other is not None and other_match:
+    if other_match:
         raise HTTPException(403, 'Oprávnění pro tuto operaci chybí.')
     raise HTTPException(401, 'Přístupové oprávnění chybí nebo není platné.', headers={'WWW-Authenticate': 'Bearer'})
 
@@ -82,6 +90,88 @@ def playlist_permission(request: Request):
 
 def audio_permission(request: Request):
     _authorized(request, 'audio')
+
+
+def news_permission(request: Request):
+    _authorized(request, 'news')
+
+
+def lyrics_permission(request: Request):
+    _authorized(request, 'lyrics')
+
+
+def jobs_permission(request: Request):
+    _authorized(request, 'jobs')
+
+
+class LyricListItem(BaseModel):
+    id: str
+    title: str
+    origin: Literal['manual', 'local_ai', 'cloud_ai']
+    revision_id: str
+    status: Literal['draft', 'approved']
+    source_count: int
+    sources_current: bool
+
+
+def _canonical_id(value: str):
+    try:
+        if str(UUID(value)) != value:
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(422, 'Neplatný identifikátor.') from None
+    return value
+
+
+@app.get('/api/v1/feeds', response_model=list[FeedView], dependencies=[Depends(news_permission)])
+def read_feeds(limit: int = Query(default=25, ge=1, le=50), offset: int = Query(default=0, ge=0, le=1000000),
+               session: Session = Depends(session_for_request)):
+    return list(session.scalars(select(Feed).order_by(Feed.created_at, Feed.id).offset(offset).limit(limit)))
+
+
+@app.get('/api/v1/articles', response_model=list[ArticleView], dependencies=[Depends(news_permission)])
+def read_articles(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+                  decision: DecisionFilter | None = None, q: str | None = Query(default=None, max_length=200),
+                  session: Session = Depends(session_for_request)):
+    return list_articles(limit=limit, offset=offset, decision=decision, feed_id=None, q=q, current_only=False, session=session)
+
+
+@app.get('/api/v1/lyrics', response_model=list[LyricListItem], dependencies=[Depends(lyrics_permission)])
+def read_lyrics(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+                session: Session = Depends(session_for_request)):
+    session.execute(text('BEGIN'))
+    docs = session.scalars(select(LyricDocument).order_by(LyricDocument.created_at.desc(), LyricDocument.id).offset(offset).limit(limit))
+    result = []
+    for document in docs:
+        item = lyric_view(session, document)
+        result.append(LyricListItem(id=item.id, title=item.current.title, origin=item.origin, revision_id=item.current.id,
+            status=item.current.status, source_count=len(item.sources), sources_current=item.sources_current))
+    return result
+
+
+@app.get('/api/v1/lyrics/{document_id}', response_model=LyricView, dependencies=[Depends(lyrics_permission)])
+def read_lyric(document_id: str, session: Session = Depends(session_for_request)):
+    _canonical_id(document_id)
+    session.execute(text('BEGIN'))
+    document = session.get(LyricDocument, document_id)
+    if document is None:
+        raise HTTPException(404, 'Text nebyl nalezen.')
+    return lyric_view(session, document)
+
+
+@app.get('/api/v1/jobs', response_model=list[MusicJobView], dependencies=[Depends(jobs_permission)])
+def read_jobs(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+              session: Session = Depends(session_for_request)):
+    return list_jobs(limit=limit, offset=offset, session=session)
+
+
+@app.get('/api/v1/jobs/{job_id}', response_model=MusicJobView, dependencies=[Depends(jobs_permission)])
+def read_job(job_id: str, session: Session = Depends(session_for_request)):
+    _canonical_id(job_id)
+    job = session.get(GenerationJob, job_id)
+    if job is None:
+        raise HTTPException(404, 'Úloha nebyla nalezena.')
+    return job_view(session, job)
 
 
 @app.get('/api/v1/playlist', dependencies=[Depends(playlist_permission)])

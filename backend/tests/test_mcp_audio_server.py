@@ -24,6 +24,9 @@ from test_job_queue import fixture_queue
 
 PLAYLIST_TOKEN = 'p' * 43
 AUDIO_TOKEN = 'a' * 43
+NEWS_TOKEN = 'n' * 43
+LYRICS_TOKEN = 'l' * 43
+JOBS_TOKEN = 'j' * 43
 ID = '00000000-0000-0000-0000-000000000001'
 
 
@@ -39,6 +42,23 @@ def test_invalid_inputs_and_response_do_not_leak_tokens(monkeypatch):
     monkeypatch.setattr(server.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
     with pytest.raises(ToolError) as error: server.audio_read_chunk(ID)
     assert AUDIO_TOKEN not in str(error.value) and len(seen) == 1 and seen[0].host == '127.0.0.1'
+
+
+def test_news_response_limits_and_validation_do_not_leak_secrets(monkeypatch):
+    monkeypatch.setenv('NEWSRS_AGENT_NEWS_TOKEN', NEWS_TOKEN)
+    real_client = httpx.Client
+    for response in (httpx.Response(200, json={'items': 'wrong'}),
+                     httpx.Response(200, content=b'[' + b' ' * (server.MAX_JSON + 1) + b']'),
+                     httpx.Response(302, headers={'Location': 'http://example.org/?token=' + NEWS_TOKEN})):
+        seen = []
+        def handler(request):
+            seen.append(request.url)
+            return response
+        monkeypatch.setattr(server.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+        with pytest.raises(ToolError) as error:
+            server.list_articles(query='zpráva & token=not-a-token')
+        assert NEWS_TOKEN not in str(error.value) and len(seen) == 1 and seen[0].host == '127.0.0.1'
+        assert seen[0].params['q'] == 'zpráva & token=not-a-token'
 
 
 def test_bad_range_or_changed_hash_are_rejected(monkeypatch):
@@ -95,7 +115,7 @@ def test_verified_audio_cache_reuses_hash_and_invalidates_after_same_size_edit(t
 
 
 def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch):
-    _, engine, queue, spec, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    _, engine, queue, spec, ordinary, feed, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
     job, _ = queue.enqueue('mcp-audio', JobSpec(spec.lyric_revision_id, 'yue2', 'test-model', 10, 42))
     lease = queue.claim()
     folder = tmp_path / 'music-artifacts'; folder.mkdir(mode=0o700)
@@ -108,7 +128,8 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
     entry = ordinary.post('/api/v1/playlist/entries', json={'artifact_id': job.id, 'expected_revision': 0}).json()['entries'][0]['id']
     with socket.socket() as reservation:
         reservation.bind(('127.0.0.1', 0)); port = reservation.getsockname()[1]
-    env = os.environ.copy(); env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN)
+    env = os.environ.copy(); env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN,
+        NEWSRS_AGENT_NEWS_TOKEN=NEWS_TOKEN, NEWSRS_AGENT_LYRICS_TOKEN=LYRICS_TOKEN, NEWSRS_AGENT_JOBS_TOKEN=JOBS_TOKEN)
     backend_dir = Path(__file__).resolve().parents[1]
     process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--port', str(port)], cwd=backend_dir,
                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -123,11 +144,29 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
 
         async def exercise():
             options = {'NEWSRS_AGENT_PLAYLIST_TOKEN': PLAYLIST_TOKEN, 'NEWSRS_AGENT_AUDIO_TOKEN': AUDIO_TOKEN,
+                       'NEWSRS_AGENT_NEWS_TOKEN': NEWS_TOKEN, 'NEWSRS_AGENT_LYRICS_TOKEN': LYRICS_TOKEN, 'NEWSRS_AGENT_JOBS_TOKEN': JOBS_TOKEN,
                        'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'audio_read_chunk'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'audio_read_chunk', 'list_feeds', 'list_articles', 'list_lyrics', 'get_lyric', 'list_jobs', 'get_job'}
+                feeds = await mcp.call_tool('list_feeds', {'limit': 1})
+                assert not feeds.is_error and feeds.structured_content['items'][0]['id'] == feed['id']
+                assert feeds.structured_content['next_offset'] == 1
+                last_feed_page = await mcp.call_tool('list_feeds', {'limit': 1, 'offset': 1})
+                assert not last_feed_page.is_error and last_feed_page.structured_content == {'items': [], 'next_offset': None}
+                articles = await mcp.call_tool('list_articles', {'decision': 'selected', 'query': 'Zprava'})
+                assert not articles.is_error and articles.structured_content['items'][0]['id'] == article['id']
+                lyrics = await mcp.call_tool('list_lyrics', {})
+                assert not lyrics.is_error and lyrics.structured_content['items'][0]['id'] == lyric['id']
+                assert 'body' not in lyrics.structured_content['items'][0]
+                detail = await mcp.call_tool('get_lyric', {'document_id': lyric['id']})
+                assert not detail.is_error and detail.structured_content['current']['body'] == 'Sloka'
+                jobs = await mcp.call_tool('list_jobs', {})
+                assert not jobs.is_error and jobs.structured_content['items'][0]['id'] == job.id
+                assert (await mcp.call_tool('get_job', {'job_id': job.id})).structured_content['id'] == job.id
+                assert (await mcp.call_tool('get_lyric', {'document_id': '../other'})).is_error
+                assert (await mcp.call_tool('list_articles', {'limit': 26})).is_error
                 playlist = await mcp.call_tool('playlist_list', {})
                 assert not playlist.is_error and playlist.structured_content['entries'][0]['id'] == entry
                 offset = 0; assembled = bytearray(); observed_digest = None; chunks = 0
@@ -156,12 +195,20 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
                 assert not (await mcp.call_tool('playlist_list', {})).is_error
                 denied = await mcp.call_tool('audio_read_chunk', {'entry_id': entry})
                 assert denied.is_error and PLAYLIST_TOKEN not in str(denied.content)
+                assert (await mcp.call_tool('list_articles', {})).is_error
+                assert (await mcp.call_tool('get_lyric', {'document_id': lyric['id']})).is_error
+                assert (await mcp.call_tool('get_job', {'job_id': job.id})).is_error
             wrong_scope = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'],
                 env={'NEWSRS_AGENT_AUDIO_TOKEN': PLAYLIST_TOKEN, 'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}, cwd=backend_dir)
             async with Client(wrong_scope) as mcp:
                 denied = await mcp.call_tool('audio_read_chunk', {'entry_id': entry})
                 assert denied.is_error and PLAYLIST_TOKEN not in str(denied.content)
+            wrong_news = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'],
+                env={'NEWSRS_AGENT_NEWS_TOKEN': LYRICS_TOKEN, 'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}, cwd=backend_dir)
+            async with Client(wrong_news) as mcp:
+                denied = await mcp.call_tool('list_articles', {})
+                assert denied.is_error and LYRICS_TOKEN not in str(denied.content)
         asyncio.run(exercise())
     finally:
         process.terminate(); stdout, stderr = process.communicate(timeout=10); engine.dispose()
-    assert PLAYLIST_TOKEN not in stdout + stderr and AUDIO_TOKEN not in stdout + stderr
+    assert all(token not in stdout + stderr for token in (PLAYLIST_TOKEN, AUDIO_TOKEN, NEWS_TOKEN, LYRICS_TOKEN, JOBS_TOKEN))

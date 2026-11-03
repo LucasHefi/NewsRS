@@ -21,6 +21,12 @@ Podporovaný spouštěč naslouchá pouze na IPv4 loopbacku, nepoužívá proxy 
 
 Místní úložiště zvuku nyní spoléhá na linuxové mechanismy práce se soubory; Windows, Flatpak, jiné klienty, obnovu po pádu a běžící stream při rotaci tokenu je třeba zvlášť ověřit. Změnu oprávnění, přenos zdroje mimo schválený playlist a účty streamovacích služeb tato služba nenabízí.
 
+## Čtecí přístup k obsahu a úlohám — 3. 11. 2026
+
+Stejný místní proces nyní kromě dvou historických audio oprávnění nabízí tři volitelná oprávnění: `NEWSRS_AGENT_NEWS_TOKEN` pro zdroje a zprávy, `NEWSRS_AGENT_LYRICS_TOKEN` pro texty včetně původu a `NEWSRS_AGENT_JOBS_TOKEN` pro stav hudebních úloh. Každá nastavená hodnota musí být platná a odlišná od všech ostatních; duplicitní nebo neplatná konfigurace odmítne požadavky. Nenastavené oprávnění nelze použít. Tokeny služba ani MCP nepřijímají v adresách, jejich bezpečné předání do prostředí procesů zůstává úkolem provozovatele.
+
+Čtecí koncové body mají omezení velikosti stránek, odmítají změny i prohlížečový či přeposílaný přístup a detail textu obsahuje všechny jeho zdroje. Přehled textů neobsahuje jejich těla. Testy s oddělenou databází a skutečným místním MCP klientem zahrnují oddělení všech pěti oprávnění, neplatné odpovědi, neplatné identifikátory a stránkování. To nemění omezení výše: nejde o audit, úplné zabezpečení vývojového API ani o vzdálený přístup. Podrobnosti k nástrojům jsou v [MCP evidenci](2026-11-02-mcp-audio.md).
+
 ## Ověření
 
 Automatické testy na oddělené databázi kontrolují chybějící, chybné a duplicitní tokeny, dvě různá oprávnění, změnu testovacího tokenu, zamítnuté proxy/origin/vzdálené spojení, nezveřejnění hodnoty v chybě a logu, celý WAV, částečný rozsah, 416, traversal a odmítnutí skladby po zrušení schválení. Samostatný lokální proces služby a HTTP klient se syntetickou skladbou ověřily skutečný přenos celého souboru a části i odmítnutí chybného oprávnění. Ověření neprokazuje zabezpečení vzdáleného přístupu ani externího MCP klienta.
