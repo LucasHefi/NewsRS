@@ -1,0 +1,68 @@
+{
+  "date": "2026-11-03",
+  "scope": "Previous-track control in the NewsRS browser playlist",
+  "sha256": {
+    "frontend/src/PlaylistPlayback.tsx": "2d9939d5e5359ef47e7e27652939acc81c23bbc79de17e42a3e94f101427db23",
+    "frontend/src/playlistRules.ts": "b05e1a8b142d8ba9750a3deb0368223c4da9d1641ebb70af6125a9409d373c87",
+    "frontend/tests/playlistRules.test.mjs": "926daa7e23963b0dcbca5756a468568103b0dd9a33eae08fcc83a510961083d5"
+  },
+  "frontend_tests": {
+    "playlist_rules_passed": 9,
+    "playback_lease_passed": 9,
+    "build": "passed"
+  },
+  "browser_manual_synthetic": {
+    "temporary_data": true,
+    "tracks": 3,
+    "next_then_previous_returned_to_first": true,
+    "first_without_repeat_restarted_from_start": true,
+    "first_with_repeat_wrapped_to_last": true,
+    "previous_from_paused_started_previous_track": true,
+    "skip_enabled_skipped_rejected_track": true,
+    "skip_disabled_stopped_on_rejected_track": true,
+    "stopped_after_test": true
+  },
+  "deb_smoke": {
+    "package_sha256": "dbb0de07c046663cf604b0ffe1ed8acedef139306933ffd10f06badde03ed845",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "track_source_hash_checked": true,
+    "vst3_scan_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "3c08bd236b9519974095fe359796dd3f04557b4de534e1b8827a5addf5bd90be",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "track_source_hash_checked": true,
+    "vst3_unavailable_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "limitations": [
+    "Browser test used a temporary database and silent audio, not user content",
+    "Previous follows current playlist order rather than a separate listening history",
+    "External M3U, OBS, real streaming and Windows were not tested",
+    "Packaged smoke tests served the same UI asset but did not repeat browser interaction inside installed applications",
+    "No database migration or changes to existing user data"
+  ]
+}

@@ -24,6 +24,36 @@ test('starting from a selected item follows current order and bounds wrapping', 
   assert.deepEqual(result, { played: true, skipped: 2, phase: 'playing' })
 })
 
+test('previous follows current order, wraps only with repeat and restarts first track at the beginning', () => {
+  assert.deepEqual(candidateIndices(4, 3, false, null, 'backward'), [2, 1, 0])
+  assert.deepEqual(candidateIndices(4, 0, false, null, 'backward'), [0])
+  assert.deepEqual(candidateIndices(4, 0, true, null, 'backward'), [3, 2, 1, 0])
+  assert.deepEqual(candidateIndices(1, 0, true, null, 'backward'), [0])
+  assert.throws(() => candidateIndices(4, null, false, null, 'backward'))
+  assert.throws(() => candidateIndices(4, null, false, 1, 'backward'))
+})
+
+test('previous skips invalid tracks only when allowed, and never hides network failures', async () => {
+  const seen = []
+  const play = async item => { seen.push(item); if (item === 'b') throw new Unplayable(); return 'playing' }
+  await assert.rejects(chooseEntry(['a', 'b', 'c'], 2, false, false, play, () => false, null, 'backward'), Unplayable)
+  seen.length = 0
+  const result = await chooseEntry(['a', 'b', 'c'], 2, false, true, play, () => false, null, 'backward')
+  assert.deepEqual(seen, ['b', 'a']); assert.deepEqual(result, { played: true, skipped: 1, phase: 'playing' })
+  await assert.rejects(chooseEntry(['a', 'b'], 1, false, true, async () => { throw new Error('offline') }, () => false, null, 'backward'), /offline/)
+})
+
+test('previous checks at most one cycle and honours a stop while a check is pending', async () => {
+  const seen = []
+  await assert.rejects(chooseEntry(['a', 'b', 'c'], 0, true, true,
+    async item => { seen.push(item); throw new Unplayable() }, () => false, null, 'backward'), /Žádnou z 3/)
+  assert.deepEqual(seen, ['c', 'b', 'a'])
+  let stopped = false
+  const cancelled = await chooseEntry(['a', 'b'], 1, false, true,
+    async () => { stopped = true; return 'playing' }, () => stopped, null, 'backward')
+  assert.equal(cancelled.phase, 'cancelled')
+})
+
 test('invalid entries stop by default; opt-in skips to first playable entry', async () => {
   const seen = []
   const play = async item => { seen.push(item); if (item < 2) throw new Unplayable(); return 'playing' }
