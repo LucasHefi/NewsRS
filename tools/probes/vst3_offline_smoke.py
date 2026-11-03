@@ -130,7 +130,7 @@ def main():
         confirm_exited(crash_handles)
         # Synthetic host that never responds to a block tests the bounded timeout.
         fake=root/'stall-host'
-        fake.write_text('#!/usr/bin/python3\nimport os,time\nos.write(1,b"NRSV3\\x01\\x00\\x00")\nos.read(0,4096)\ntime.sleep(30)\n')
+        fake.write_text('#!/usr/bin/python3\nimport os,time\nos.write(1,b"NRSV3\\x02\\x00\\x00"+bytes(4))\nos.read(0,4096)\ntime.sleep(30)\n')
         fake.chmod(0o700)
         with IsolatedVst3Process(fake,plugin,class_id,block_timeout=.5) as stalled:
             stall_handles=owned_child_pidfds(stalled.process)

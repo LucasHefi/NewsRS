@@ -16,6 +16,7 @@ def wav(path, samples, channels=2):
 
 
 class Passthrough:
+    latency_frames = 0
     def __init__(self, *_args): pass
     def __enter__(self): return self
     def __exit__(self, *_args): pass
@@ -36,6 +37,32 @@ def test_render_preserves_pcm_and_creates_separate_output(tmp_path, monkeypatch)
     assert result['frames'] == 600 and result['clipped_samples'] == 0
     assert source.read_bytes() == original
     assert sorted(p.name for p in tmp_path.iterdir()) == ['result.wav', 'source.wav']
+
+
+@pytest.mark.parametrize('delay,length', [(1, 1), (511, 100), (512, 1201), (513, 1201), (2048, 1201)])
+def test_render_compensates_reported_delay_without_losing_end(tmp_path, monkeypatch, delay, length):
+    class Delayed(Passthrough):
+        latency_frames = delay
+
+        def __init__(self, *_args):
+            self.pending = [(0.0, 0.0)] * delay
+
+        def process_block(self, samples):
+            frames = list(struct.iter_unpack('<ff', samples))
+            all_frames = self.pending + frames
+            self.pending = all_frames[len(frames):]
+            return b''.join(struct.pack('<ff', *frame) for frame in all_frames[:len(frames)])
+
+    monkeypatch.setattr(vst3_render, 'IsolatedVst3Process', Delayed)
+    source, target = tmp_path / 'source.wav', tmp_path / 'result.wav'
+    values = [value for i in range(length) for value in (i % 10000 - 5000, 5000 - i % 10000)]
+    wav(source, values)
+    result = vst3_render.render_wav(source, target, **args())
+    with wave.open(str(target), 'rb') as file:
+        assert file.getnframes() == length
+        assert file.readframes(length) == struct.pack('<' + 'h' * len(values), *values)
+    assert result['latency_compensated'] is True and result['latency_samples'] == delay
+    assert result['tail_included'] is False
 
 
 def test_failed_effect_does_not_publish_or_leave_partial(tmp_path, monkeypatch):

@@ -109,8 +109,11 @@ int main(int argc, char** argv) {
  auto result=processor->setProcessing(true);
  if(result!=kResultOk && result!=kNotImplemented) return 11;
  guard.processing=true;
- constexpr std::array<char,8> magic={'N','R','S','V','3',1,0,0};
- if(!write_exact(magic.data(),magic.size())) return 12;
+ const uint32_t latency=processor->getLatencySamples();
+ // Bound extra offline rendering to ten seconds at 48 kHz.
+ if(latency>480000) return 22;
+ constexpr std::array<char,8> magic={'N','R','S','V','3',2,0,0};
+ if(!write_exact(magic.data(),magic.size()) || !write_exact(&latency,sizeof(latency))) return 12;
  std::array<float,1024> interleaved{};
  std::array<float,512> left{},right{},outLeft{},outRight{};
  Sample32* inputs[]={left.data(),right.data()};
@@ -129,7 +132,9 @@ int main(int argc, char** argv) {
    if(!std::isfinite(left[i]) || !std::isfinite(right[i])) return 15;
   }
   in.silenceFlags=out.silenceFlags=0;block.numSamples=static_cast<int32>(count);
+  if(processor->getLatencySamples()!=latency) return 23;
   if(processor->process(block)!=kResultOk) return 16;
+  if(processor->getLatencySamples()!=latency) return 23;
   for(uint32_t i=0;i<count;++i) {
    if(!std::isfinite(outLeft[i]) || !std::isfinite(outRight[i])) return 17;
    interleaved[i*2]=outLeft[i];interleaved[i*2+1]=outRight[i];

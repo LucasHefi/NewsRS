@@ -162,6 +162,7 @@ def preview(data: PreviewInput, request: Request, session: Session = Depends(ses
         response = TemporaryWaveResponse(root / 'preview.wav', temporary, headers={
             'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
             'X-NewsRS-Clipped-Samples': str(result['clipped_samples']),
+            'X-NewsRS-Latency-Samples': str(result['latency_samples']),
             'X-NewsRS-Effect-Class': data.class_id.upper(),
             'X-NewsRS-Source-Artifact': data.artifact_id,
         })

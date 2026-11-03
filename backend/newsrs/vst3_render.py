@@ -64,6 +64,26 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, max_seconds=_
                 if not 0 < expected <= _MAX_FRAMES:
                     raise RenderError('Délka vstupního zvuku přesahuje povolený rozsah.')
                 with IsolatedVst3Process(host, plugin, class_id) as effect:
+                    latency = effect.latency_frames
+                    skip = latency
+                    written = 0
+
+                    def write_processed(floats):
+                        nonlocal skip, written, clipped
+                        if time.monotonic() - started > max_seconds:
+                            raise RenderError('Zpracování překročilo celkový časový limit.')
+                        result = effect.process_block(floats)
+                        count = len(result) // 8
+                        discard = min(skip, count)
+                        skip -= discard
+                        result = result[discard * 8:]
+                        values = struct.unpack('<' + 'f' * (len(result) // 4), result)
+                        clipped += sum(1 for value in values if value < -1.0 or value > 32767 / 32768)
+                        pcm = struct.pack('<' + 'h' * len(values), *(max(-32768, min(32767, round(v * 32768))) for v in values))
+                        output_hash.update(pcm)
+                        writer.writeframesraw(pcm)
+                        written += len(values) // 2
+
                     while frames < expected:
                         if time.monotonic() - started > max_seconds:
                             raise RenderError('Zpracování překročilo celkový časový limit.')
@@ -73,12 +93,16 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, max_seconds=_
                         input_hash.update(raw)
                         samples = struct.unpack('<' + 'h' * (len(raw) // 2), raw)
                         floats = struct.pack('<' + 'f' * len(samples), *(s / 32768 for s in samples))
-                        result = effect.process_block(floats)
-                        values = struct.unpack('<' + 'f' * len(samples), result)
-                        clipped += sum(1 for value in values if value < -1.0 or value > 32767 / 32768)
-                        pcm = struct.pack('<' + 'h' * len(values), *(max(-32768, min(32767, round(v * 32768))) for v in values))
-                        output_hash.update(pcm); writer.writeframesraw(pcm)
+                        write_processed(floats)
                         frames += len(raw) // 4
+                    # Flush exactly the reported delay; do not append the effect's tail.
+                    remaining = latency
+                    while remaining:
+                        count = min(512, remaining)
+                        write_processed(bytes(count * 8))
+                        remaining -= count
+                    if skip or written != expected:
+                        raise RenderError('Délku zpracovaného zvuku nelze ověřit.')
                 if time.monotonic() - started > max_seconds:
                     raise RenderError('Zpracování překročilo celkový časový limit.')
                 after = os.fstat(source.fileno())
@@ -92,7 +116,7 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, max_seconds=_
         os.unlink(temporary, dir_fd=parent_fd); temporary = None
         os.fsync(parent_fd)
         return {'frames':frames, 'sample_rate':48000, 'channels':2, 'clipped_samples':clipped,
-                'effect_class_id':class_id.upper(), 'latency_compensated':False, 'tail_included':False,
+                'effect_class_id':class_id.upper(), 'latency_compensated':True, 'latency_samples':latency, 'tail_included':False,
                 'input_pcm_sha256':input_hash.hexdigest(), 'output_pcm_sha256':output_hash.hexdigest()}
     except (Vst3Error, wave.Error, EOFError, OSError, ValueError, struct.error) as error:
         if output_created:

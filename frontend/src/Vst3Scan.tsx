@@ -5,7 +5,7 @@ import { apiRequest } from './api'
 type VstClass = { class_id: string; name: string; vendor: string; version: string }
 type ScanResult = { classes: VstClass[]; compatibility_verified: boolean; snapshot_signature: string }
 type PreviewTrack = { id: string; title: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; file_present: boolean; source_current: boolean; lyric_current: boolean }
-type Preview = { url: string; trackId: string; sequence: number; title: string; clipped: number }
+type Preview = { url: string; trackId: string; sequence: number; title: string; clipped: number; latency: number }
 
 function eligible(track: PreviewTrack): boolean {
   return track.status === 'approved' && track.decision_sequence > 0 && track.file_present && track.source_current && track.lyric_current
@@ -85,14 +85,16 @@ export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
       })
       const count = response.headers.get('X-NewsRS-Clipped-Samples')
       const clipped = count === null ? NaN : Number(count)
+      const delay = response.headers.get('X-NewsRS-Latency-Samples')
+      const latency = delay === null ? NaN : Number(delay)
       if (response.headers.get('X-NewsRS-Source-Artifact') !== track.id || response.headers.get('X-NewsRS-Effect-Class') !== selected ||
-          !Number.isSafeInteger(clipped) || clipped < 0 || !response.headers.get('content-type')?.startsWith('audio/wav'))
+          !Number.isSafeInteger(clipped) || clipped < 0 || !Number.isSafeInteger(latency) || latency < 0 || latency > 480000 || !response.headers.get('content-type')?.startsWith('audio/wav'))
         throw new Error('Odpověď náhledu nelze ověřit.')
       const audio = await response.blob()
       if (!audio.size || audio.size > 48_000 * 600 * 4 + 1024 * 1024) throw new Error('Zvukový náhled má neplatnou velikost.')
       if (request.signal.aborted) return
       const url = URL.createObjectURL(audio); previewUrl.current = url
-      setPreview({ url, trackId: track.id, sequence: track.decision_sequence, title: track.title, clipped })
+      setPreview({ url, trackId: track.id, sequence: track.decision_sequence, title: track.title, clipped, latency })
     } catch (reason) {
       if (!request.signal.aborted) setError(reason instanceof Error ? reason.message : 'Náhled se nepodařilo vytvořit.')
     } finally {
@@ -134,10 +136,10 @@ export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
         </select>
         {!availableTracks.length && <p>Na této stránce knihovny není schválená skladba s aktuálním textem a zdrojem.</p>}
         <label className="form-checkbox"><input type="checkbox" checked={previewConfirmed} disabled={!!phase || !currentTrack || !current} onChange={event => setPreviewConfirmed(event.target.checked)} /> Souhlasím se zpracováním kopie vybrané skladby tímto efektem.</label>
-        <p>Latence se zatím nekompenzuje a dozvuk za koncem skladby se nepřidává. Náhled se neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
+        <p>Náhled vyrovná zpoždění nahlášené efektem; dozvuk za koncem skladby se nepřidává. Údaj závisí na správném hlášení efektu a jeho změna během zpracování se odmítne. Starší hostitel je nutné znovu sestavit. Náhled se neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
         <button className="subtle-button enabled-button" type="button" disabled={!!phase || !previewConfirmed || !currentTrack || !current} onClick={() => void renderPreview()}>Vytvořit náhled</button>
         {phase === 'rendering' && <p role="status">Připravuji náhled v odděleném procesu…</p>}
-        {preview && <div><p role="status">Náhled: {preview.title} · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
+        {preview && <div><p role="status">Náhled: {preview.title} · vyrovnané zpoždění: {preview.latency.toLocaleString('cs-CZ')} vzorků · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
           <audio controls preload="none" aria-label={`Náhled efektu: ${preview.title}`} src={preview.url} />
           <p><a className="subtle-button enabled-button" href={preview.url} download="NewsRS-VST3-nahled.wav">Uložit náhled WAV</a></p>
         </div>}

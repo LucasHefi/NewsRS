@@ -26,7 +26,8 @@ class Vst3Error(Exception):
     pass
 
 
-_MAGIC = b'NRSV3\x01\x00\x00'
+_MAGIC = b'NRSV3\x02\x00\x00'
+_MAX_LATENCY_FRAMES = 480_000
 _LIST_MAGIC = b'NRSV3L\x01\x00'
 _CLASS_ID = re.compile(r'[0-9A-Fa-f]{32}\Z')
 _GUARD = r'''
@@ -259,7 +260,10 @@ class IsolatedVst3Process:
                 os.set_blocking(self.process.stdin.fileno(), False)
                 os.set_blocking(self.process.stdout.fileno(), False)
                 if _io(self.process.stdout.fileno(), length=len(_MAGIC), timeout=startup_timeout) != _MAGIC:
-                    raise Vst3Error('Efekt vrátil neplatnou úvodní odpověď.')
+                    raise Vst3Error('Hostitel VST3 má neplatnou nebo starší verzi; sestavte aktuálního hostitele.')
+                self.latency_frames = struct.unpack('<I', _io(self.process.stdout.fileno(), length=4, timeout=startup_timeout))[0]
+                if self.latency_frames > _MAX_LATENCY_FRAMES:
+                    raise Vst3Error('Nahlášená latence efektu přesahuje povolený limit.')
         except OSError:
             self.close(graceful=False)
             raise Vst3Error('Proces efektu nelze spustit.') from None

@@ -73,6 +73,9 @@ def main():
                         if response.status_code!=200:raise RuntimeError('Preview failed: '+str(response.status_code)+' '+response.text[:200])
                         if response.headers.get('content-type')!='audio/wav' or response.headers.get('x-newsrs-source-artifact')!=job.id:
                             raise RuntimeError('Preview metadata mismatch.')
+                        latency = int(response.headers['x-newsrs-latency-samples'])
+                        if not 0 <= latency <= 480_000:
+                            raise RuntimeError('Preview latency metadata is invalid.')
                         preview_digest=hashlib.sha256(response.content).hexdigest()
                         if preview_digest==original or sha(source)!=original:raise RuntimeError('Input changed or effect did not alter output.')
                         if setup.get('/api/v1/playlist').json()['entries'] or setup.get(f'/api/v1/tracks/{job.id}/decisions').json()[0]['decision']!='approved':
@@ -86,7 +89,7 @@ def main():
                             'class_verified':True,'preview_changed_audio':True,'input_unchanged':True,
                             'approval_and_playlist_unchanged':True,'changed_plugin_rejected':True,'temporary_files_cleaned':True,
                             'source_sha256':original,'preview_sha256':preview_digest,
-                            'clipped_samples':int(response.headers['x-newsrs-clipped-samples']),
+                            'clipped_samples':int(response.headers['x-newsrs-clipped-samples']), 'latency_samples':latency,
                             'system_configuration_changed':False},indent=2))
                     finally:client.close()
                 finally:engine.dispose()

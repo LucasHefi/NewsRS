@@ -30,7 +30,7 @@ def prepared(tmp_path, monkeypatch):
     monkeypatch.setattr(vst3_api.tempfile,'TemporaryDirectory',lambda **kw: original(dir=temp_root,**kw))
     def render(source,target,**_kwargs):
         shutil.copyfile(source,target)
-        return {'clipped_samples':0}
+        return {'clipped_samples':0,'latency_samples':0}
     monkeypatch.setattr(vst3_api,'render_wav',render)
     data={'host_path':'/fake/host','plugin_path':'/fake/effect.vst3','confirmed':True,
           'artifact_id':track,'expected_decision_sequence':1,'class_id':'a'*32,'snapshot_signature':'a'*64}
@@ -44,6 +44,7 @@ def test_preview_uses_approved_source_and_cleans_private_files(prepared,tmp_path
     response=local.post('/api/v1/vst3/preview',json=data)
     assert response.status_code==200 and response.headers['content-type']=='audio/wav'
     assert response.content==before and response.headers['x-newsrs-clipped-samples']=='0'
+    assert response.headers['x-newsrs-latency-samples']=='0'
     assert response.headers['cache-control']=='private, no-store'
     assert source.read_bytes()==before and list(temp_root.iterdir())==[]
     assert setup.get('/api/v1/playlist').json()['entries']==[]
@@ -66,7 +67,7 @@ def test_revoking_approval_during_render_discards_preview(prepared,monkeypatch):
     def revoke(source,target,**_kwargs):
         shutil.copyfile(source,target)
         assert setup.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code==201
-        return {'clipped_samples':0}
+        return {'clipped_samples':0,'latency_samples':0}
     monkeypatch.setattr(vst3_api,'render_wav',revoke)
     assert local.post('/api/v1/vst3/preview',json=data).status_code==409
     assert list(temp_root.iterdir())==[]
@@ -77,7 +78,7 @@ def test_changing_source_file_during_render_discards_preview(prepared,tmp_path,m
     def change(source,target,**_kwargs):
         shutil.copyfile(source,target)
         with (tmp_path/'music-artifacts'/f'{track}.wav').open('ab') as output: output.write(b'x')
-        return {'clipped_samples':0}
+        return {'clipped_samples':0,'latency_samples':0}
     monkeypatch.setattr(vst3_api,'render_wav',change)
     assert local.post('/api/v1/vst3/preview',json=data).status_code==409
     assert list(temp_root.iterdir())==[]
