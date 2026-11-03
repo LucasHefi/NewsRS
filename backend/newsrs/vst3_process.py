@@ -134,6 +134,23 @@ def _io(fd: int, *, length: int = 0, data: bytes | None = None, timeout: float):
     return bytes(result)
 
 
+def _await_clean_eof(fd: int, timeout: float):
+    """Wait briefly for all writers to close; reject trailing protocol data."""
+    deadline = time.monotonic() + timeout
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not selector.select(remaining):
+                raise Vst3Error('Efekt neukončil svůj proces.')
+            try:
+                if os.read(fd, 1):
+                    raise Vst3Error('Efekt vrátil neplatný seznam tříd.')
+                return
+            except BlockingIOError:
+                continue
+
+
 def _stop(process: subprocess.Popen):
     if process.poll() is None:
         try: os.killpg(process.pid, signal.SIGTERM)
@@ -221,12 +238,7 @@ def scan_vst3_classes(host, plugin, *, timeout: float = 20) -> list[dict[str, st
                 raise Vst3Error('Načtení seznamu efektů překročilo časový limit.') from None
             if process.returncode != 0:
                 raise Vst3Error('Načtení seznamu efektů selhalo.')
-            try:
-                extra = os.read(process.stdout.fileno(), 1)
-            except BlockingIOError:
-                raise Vst3Error('Efekt neukončil svůj proces.') from None
-            if extra:
-                raise Vst3Error('Efekt vrátil neplatný seznam tříd.')
+            _await_clean_eof(process.stdout.fileno(), max(.01, min(1, deadline - time.monotonic())))
             return found
     except (OSError, UnicodeError, struct.error):
         raise Vst3Error('Seznam efektů nelze bezpečně načíst.') from None

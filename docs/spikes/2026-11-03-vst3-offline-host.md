@@ -64,3 +64,24 @@ Pět automatických případů prověřilo umělé zpoždění 1, 511, 512, 513 
 Výsledek nedokazuje správné hlášení a chování jiných efektů, změny parametrů, VST3 v reálném čase ani spojení s OBS. Flatpak a Windows zůstávají pro VST3 nedostupné. NEWSRS-006 a NEWSRS-030 zůstávají otevřené. [Evidence](evidence/2026-11-03-vst3-latency.json).
 
 Nové neinstalované balíky jsou `data/build/newsrs-prototype_20261103.31_amd64.deb` (SHA-256 `0c8868de3d9f7b3fc53ddeab83ef9ef4219e8491610ed003517a5d1bc6fc4512`) a `data/build/newsrs-prototype_20261103.29_x86_64.flatpak` (SHA-256 `e697ce806068659b30ea9429ec63e1f6f3a701f76d2deba9799fb2dff3591ce9`). Balíčky neobsahují samostatný VST3 hostitel ani plugin. Testy spuštění používaly dočasná data a simulované dialogy; skutečný prohlížeč byl ověřen samostatně nad vývojovým backendem. Úplná sada backendu prošla: 706 úspěšných, 8 přeskočených.
+
+
+## Vlastní VST3 efekt se známou latencí — 3. 11. 2026
+
+Předchozí nenulové zpoždění ověřoval syntetický hostitel, nikoli samotné rozhraní VST3 pluginu. Nová [testovací implementace efektu](../../backend/tests/fixtures/vst3_delay_fixture.cpp) se sestaví z vlastního zdroje proti místnímu SDK a běží jako skutečná VST3 komponenta v dosavadní izolaci. Nejde o komerční ani o běžně používaný plugin. Její první třída nahlásí 513 snímků a o stejnou hodnotu posune oba kanály. Z 2 051 syntetických vstupních snímků vznikl po vyrovnání stejně dlouhý výstup, který po jednotlivých vzorcích odpovídal vstupu; prošel i náhled přes API s jeho údajem o latenci. Původní skladba, schválení a playlist se nezměnily.
+
+Druhá testovací třída změní nahlášenou latenci během zpracování a třetí nahlásí hodnotu nad limit. Hostitel obě odmítl; u přerušeného převodu nevznikl hotový ani rozpracovaný soubor. Pro srovnání bylo z místního balíku LSP prověřeno 51 stereofonních tříd: 44 dostupných v tomto hostiteli ve výchozím stavu nahlásilo nulovou latenci a sedm se nenačetlo. To není test různých nastavení ani záruka kompatibility těchto efektů.
+
+Opakované načítání testovací komponenty současně odhalilo časový souběh při kontrole konce výstupu procesu: bezprostřední čtení mohlo skončit dříve, než se zavřely všechny zápisové konce. Oprava čeká omezenou dobu na konec výstupu, cizí data stále odmítá a neuzavřený proces považuje za chybu. Testy pokryly opožděné uzavření, nadbytečná data i časový limit; po opravě prošlo osm opakovaných načtení na zdrojovém i rozbaleném DEB backendu.
+
+Výsledek je vývojová zkouška vlastního testovacího efektu a syntetického zvuku, nikoli ověření nenulové latence komerčního efektu, VST3 v reálném čase, OBS, fyzického zařízení nebo Windows. [Postup sondy](../../tools/probes/vst3_latency_fixture_smoke.py), [evidence](evidence/2026-11-03-vst3-plugin-latency.json). Úkoly NEWSRS-006 a NEWSRS-030 zůstávají otevřené.
+
+Pro opakování po sestavení aktuálního hostitele lze zadat místní důvěryhodné SDK a jeho ověřený spustitelný soubor; parametr s kontrolním součtem je SHA-256 hostitele. Sonda sestaví pouze vlastní testovací plugin do dočasného adresáře a vyžaduje výslovné spuštění:
+
+```sh
+PYTHONPATH=backend .venv/bin/python tools/probes/vst3_latency_fixture_smoke.py \
+  --sdk-dir /cesta/k/VST3_SDK --host /cesta/k/hostiteli \
+  --host-sha256 SHA256_HOSTITELE --run-synthetic-vst3
+```
+
+Oprava je v místních neinstalovaných prototypech `data/build/newsrs-prototype_20261103.32_amd64.deb` (SHA-256 `062cb54cd25269a68eae41b9b957c93c927bba58825b701062ea787b6630d1dd`) a `data/build/newsrs-prototype_20261103.30_x86_64.flatpak` (SHA-256 `1046bf15e080cbe8fadb74e7985e93178931876168e4cf0ce36b776dbe0f92f2`). Kontrola obou balíků použila dočasná data a simulované dialogy. Úplná sada backendu prošla: 710 úspěšných, 8 přeskočených.

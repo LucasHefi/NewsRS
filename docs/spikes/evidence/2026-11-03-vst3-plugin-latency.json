@@ -1,0 +1,360 @@
+{
+  "date": "2026-11-03",
+  "scope": "Test-only synthetic VST3 effect with fixed, dynamic and excessive latency; scan EOF race regression",
+  "platform": "Linux-7.0.0-42-generic-x86_64-with-glibc2.43",
+  "sha256": {
+    "backend/newsrs/vst3_process.py": "17c8f60e764e428d023a61c0e9dc4c57c2b8e9f8aa786484ffcf692763adfbc2",
+    "backend/tests/fixtures/vst3_delay_fixture.cpp": "3cccbdded64fe5a85189af4581fb7dfea517294850efee7a5da26d24b8765ec6",
+    "backend/tests/test_vst3_scan_eof.py": "6e6fe5a3870e57d48b3ca426ad3fc48e668eb229e8a8b95d775cb4ef45ee81a1",
+    "backend/tests/test_vst3_latency_fixture_probe.py": "6e9b4bb3beddc0e98f524be27e6fa99f316bcf7e1b1984f70889f004b0393533",
+    "tools/probes/vst3_latency_fixture_smoke.py": "18a49b934f33f5030ba10953703c5015c34b38368d01b324db583c98f96d87e5",
+    "native/vst3_host/main.cpp": "0d39cf0cc35089458885b2ba81022a6a4ca5779d7183407d34c83abecc418b8f"
+  },
+  "lsp_default_stereo_exploration": {
+    "total": 51,
+    "zero_latency": 44,
+    "unavailable": 7,
+    "results": [
+      {
+        "name": "A/B Tester x2 Stereo",
+        "id": "64737020616270327320202061623273",
+        "unavailable": true
+      },
+      {
+        "name": "A/B Tester x4 Stereo",
+        "id": "64737020616270347320202061623473",
+        "unavailable": true
+      },
+      {
+        "name": "A/B Tester x8 Stereo",
+        "id": "64737020616270387320202061623873",
+        "unavailable": true
+      },
+      {
+        "name": "Artistic Delay Stereo",
+        "id": "647370206B763136732020206B626272",
+        "latency": 0
+      },
+      {
+        "name": "Autogain Stereo",
+        "id": "64737020616731732020202061673173",
+        "latency": 0
+      },
+      {
+        "name": "Beat Breather Stereo",
+        "id": "64737020626231732020202062623173",
+        "latency": 0
+      },
+      {
+        "name": "Chorus Stereo",
+        "id": "64737020636831732020202063683173",
+        "latency": 0
+      },
+      {
+        "name": "Clipper Stereo",
+        "id": "64737020636C317320202020636C3173",
+        "latency": 0
+      },
+      {
+        "name": "Compressor Stereo",
+        "id": "647370206B31732020202020756E7363",
+        "latency": 0
+      },
+      {
+        "name": "Delay Compensator Stereo",
+        "id": "64737020766131732020202071707772",
+        "latency": 0
+      },
+      {
+        "name": "Delay Compensator x2 Stereo",
+        "id": "64737020766132732020202066776433",
+        "latency": 0
+      },
+      {
+        "name": "Crossover Stereo x8",
+        "id": "6473702066773873202020206F6F7162",
+        "unavailable": true
+      },
+      {
+        "name": "Dynamics Processor Stereo",
+        "id": "64737020647031732020202061617439",
+        "latency": 0
+      },
+      {
+        "name": "Expander Stereo",
+        "id": "64737020653173202020202061753066",
+        "latency": 0
+      },
+      {
+        "name": "Filter Stereo",
+        "id": "64737020666C747320202020666C7473",
+        "latency": 0
+      },
+      {
+        "name": "Flanger Stereo",
+        "id": "6473702066317320202020206C663173",
+        "latency": 0
+      },
+      {
+        "name": "Gate Stereo",
+        "id": "6473702067317320202020207767346F",
+        "latency": 0
+      },
+      {
+        "name": "GOTT Compressor Stereo",
+        "id": "6473702067633173202020206E676373",
+        "latency": 0
+      },
+      {
+        "name": "Graphic Equalizer x16 Stereo",
+        "id": "6473702067653136732020206172676C",
+        "latency": 0
+      },
+      {
+        "name": "Graphic Equalizer x32 Stereo",
+        "id": "6473702067653332732020206E767364",
+        "latency": 0
+      },
+      {
+        "name": "Impulse Responses Stereo",
+        "id": "647370206961317320202020316B687A",
+        "latency": 0
+      },
+      {
+        "name": "Impulse Reverb Stereo",
+        "id": "64737020696E6831732020206F397A6A",
+        "latency": 0
+      },
+      {
+        "name": "Limiter Stereo",
+        "id": "64737020623173202020202072667563",
+        "latency": 0
+      },
+      {
+        "name": "Loudness Compensator Stereo",
+        "id": "647370206C6B31732020202077766130",
+        "latency": 0
+      },
+      {
+        "name": "Matcher Stereo",
+        "id": "647370206D713173202020204D513153",
+        "latency": 0
+      },
+      {
+        "name": "Multiband Clipper Stereo",
+        "id": "647370206D62636C31732020434C3153",
+        "latency": 0
+      },
+      {
+        "name": "Multiband Compressor Stereo x8",
+        "id": "647370206D626B3873202020676A736E",
+        "latency": 0
+      },
+      {
+        "name": "Multiband Dynamics Processor Stereo x8",
+        "id": "647370206D626470387320206D647031",
+        "latency": 0
+      },
+      {
+        "name": "Multiband Expander Stereo x8",
+        "id": "647370206D62653873202020686F6274",
+        "latency": 0
+      },
+      {
+        "name": "Multiband Gate Stereo x8",
+        "id": "647370206D6267387320202079737531",
+        "latency": 0
+      },
+      {
+        "name": "Multiband Limiter Stereo",
+        "id": "647370206D626231732020206D626C73",
+        "latency": 0
+      },
+      {
+        "name": "Mixer x4 Stereo",
+        "id": "647370206D347320202020206D303473",
+        "unavailable": true
+      },
+      {
+        "name": "Mixer x8 Stereo",
+        "id": "647370206D387320202020206D303873",
+        "unavailable": true
+      },
+      {
+        "name": "Mixer x16 Stereo",
+        "id": "647370206D313673202020206D313673",
+        "unavailable": true
+      },
+      {
+        "name": "Parametric Equalizer x8 Stereo",
+        "id": "64737020706538732020202061356538",
+        "latency": 0
+      },
+      {
+        "name": "Parametric Equalizer x16 Stereo",
+        "id": "64737020706531367320202061356572",
+        "latency": 0
+      },
+      {
+        "name": "Parametric Equalizer x32 Stereo",
+        "id": "64737020706533327320202073326E7A",
+        "latency": 0
+      },
+      {
+        "name": "Phaser Stereo",
+        "id": "64737020706831732020202070683173",
+        "latency": 0
+      },
+      {
+        "name": "Profiler Stereo",
+        "id": "64737020703173202020202068756277",
+        "latency": 0
+      },
+      {
+        "name": "Referencer Stereo",
+        "id": "64737020726631732020202072663173",
+        "latency": 0
+      },
+      {
+        "name": "Return Stereo",
+        "id": "64737020723031732020202072303173",
+        "latency": 0
+      },
+      {
+        "name": "Room Builder Stereo",
+        "id": "6473702072623173202020206D707268",
+        "latency": 0
+      },
+      {
+        "name": "Sampler Stereo",
+        "id": "647370206B7A3173202020206B6A7733",
+        "latency": 0
+      },
+      {
+        "name": "Multi-Sampler x12 Stereo",
+        "id": "64737020737A313220202020636C7273",
+        "latency": 0
+      },
+      {
+        "name": "Multi-Sampler x24 Stereo",
+        "id": "64737020737A3234202020207669736C",
+        "latency": 0
+      },
+      {
+        "name": "Multi-Sampler x48 Stereo",
+        "id": "64737020737A343820202020686E6A34",
+        "latency": 0
+      },
+      {
+        "name": "Send Stereo",
+        "id": "64737020733031732020202073303173",
+        "latency": 0
+      },
+      {
+        "name": "Slapback Delay Stereo",
+        "id": "6473702073643136732020203078786A",
+        "latency": 0
+      },
+      {
+        "name": "Surge Filter Stereo",
+        "id": "64737020736631732020202063726A66",
+        "latency": 0
+      },
+      {
+        "name": "Trigger Stereo",
+        "id": "6473702074733173202020207A696B61",
+        "latency": 0
+      },
+      {
+        "name": "Trigger MIDI Stereo",
+        "id": "6473702074736D317320202039637166",
+        "latency": 0
+      }
+    ]
+  },
+  "source_backend": {
+    "ok": true,
+    "synthetic_vst3_effect": true,
+    "host_sha256": "d27f51fa49b7267c0f84217b5b7a9cb1b24efba2b05de0e570633a5a12d540a8",
+    "fixture_source_sha256": "3cccbdded64fe5a85189af4581fb7dfea517294850efee7a5da26d24b8765ec6",
+    "fixture_binary_sha256": "810a94ef6037aede1f4784a2b96c97a637b11593e2217fba64d64ad18d3a40f4",
+    "successful_independent_scans": 8,
+    "declared_latency_samples": 513,
+    "input_frames": 2051,
+    "output_frames": 2051,
+    "output_matches_input_after_compensation": true,
+    "dynamic_latency_rejected": true,
+    "excessive_latency_rejected": true,
+    "original_unchanged": true,
+    "partial_output_absent": true,
+    "application_preview_verified": true,
+    "system_configuration_changed": false
+  },
+  "extracted_deb_backend": {
+    "ok": true,
+    "synthetic_vst3_effect": true,
+    "host_sha256": "d27f51fa49b7267c0f84217b5b7a9cb1b24efba2b05de0e570633a5a12d540a8",
+    "fixture_source_sha256": "3cccbdded64fe5a85189af4581fb7dfea517294850efee7a5da26d24b8765ec6",
+    "fixture_binary_sha256": "810a94ef6037aede1f4784a2b96c97a637b11593e2217fba64d64ad18d3a40f4",
+    "successful_independent_scans": 8,
+    "declared_latency_samples": 513,
+    "input_frames": 2051,
+    "output_frames": 2051,
+    "output_matches_input_after_compensation": true,
+    "dynamic_latency_rejected": true,
+    "excessive_latency_rejected": true,
+    "original_unchanged": true,
+    "partial_output_absent": true,
+    "application_preview_verified": true,
+    "system_configuration_changed": false
+  },
+  "deb_smoke": {
+    "package_sha256": "062cb54cd25269a68eae41b9b957c93c927bba58825b701062ea787b6630d1dd",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "track_source_hash_checked": true,
+    "vst3_scan_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "1046bf15e080cbe8fadb74e7985e93178931876168e4cf0ce36b776dbe0f92f2",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "track_source_hash_checked": true,
+    "vst3_unavailable_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "tests": {
+    "backend_full_passed": 710,
+    "backend_full_skipped": 8,
+    "focused_passed": 40
+  },
+  "limitations": [
+    "The nonzero latency VST3 plugin is a purpose-built synthetic fixture, not a third-party commercial effect",
+    "Other LSP parameter settings and nonzero-latency third-party plugins were not verified",
+    "No real-time routing, OBS, sound device, Windows, Flatpak VST3 or external stream tested",
+    "The fixture is compiled against the locally supplied SDK and is not installed or distributed as an application effect",
+    "No user data, system installation or sound configuration changed",
+    "The application still relies on truthful plugin latency reporting and does not append effect tail"
+  ]
+}
