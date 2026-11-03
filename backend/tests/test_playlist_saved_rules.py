@@ -60,6 +60,7 @@ def test_backup_restores_saved_rules_and_old_database_upgrades(tmp_path, monkeyp
         assert db.execute('SELECT repeat, skip_invalid, revision FROM playlist_rules').fetchall() == [(1, 1, 1)]
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE vst3_derivations')
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
         db.execute('DROP TABLE playlist_playback_events')
         db.execute('DROP TABLE playlist_rules')
@@ -90,6 +91,7 @@ def test_desktop_upgrade_from_0027_backs_up_before_creating_defaults(tmp_path, m
     database, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE vst3_derivations')
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
         db.execute('DROP TABLE playlist_playback_events')
         db.execute('DROP TABLE playlist_rules')
@@ -109,6 +111,10 @@ def test_downgrade_refuses_to_discard_saved_rules(tmp_path, monkeypatch):
     database, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
     assert client.put('/api/v1/playlist/rules',
                       json={'repeat': True, 'skip_invalid': False, 'expected_revision': 0}).status_code == 200
+    engine.dispose()
+    with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE vst3_derivations')
+        db.execute("UPDATE alembic_version SET version_num='0030_playlist_autofill'")
     config = Config()
     config.set_main_option('script_location', str(Path(migrations.__file__).parent / 'migrations'))
     with engine.begin() as connection:
@@ -116,6 +122,6 @@ def test_downgrade_refuses_to_discard_saved_rules(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError, match='discard automatic playlist rule'):
             command.downgrade(config, '0027_feed_creations')
     with sqlite3.connect(database) as db:
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (backup_bundle.SCHEMA,)
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0030_playlist_autofill',)
         assert db.execute('SELECT repeat, revision FROM playlist_rules').fetchone() == (1, 1)
     engine.dispose()

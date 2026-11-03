@@ -4,14 +4,16 @@ import { apiRequest } from './api'
 
 type VstClass = { class_id: string; name: string; vendor: string; version: string }
 type ScanResult = { classes: VstClass[]; compatibility_verified: boolean; snapshot_signature: string }
-type PreviewTrack = { id: string; title: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; file_present: boolean; source_current: boolean; lyric_current: boolean }
+type PreviewTrack = { id: string; title: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; file_present: boolean; source_current: boolean; lyric_current: boolean; vst3_derivation?: object | null }
 type Preview = { url: string; trackId: string; sequence: number; title: string; clipped: number; latency: number }
+const saveKey = 'newsrs-last-vst3-render'
+function lastSavedRequest() { try { return sessionStorage.getItem(saveKey) || '' } catch { return '' } }
 
 function eligible(track: PreviewTrack): boolean {
   return track.status === 'approved' && track.decision_sequence > 0 && track.file_present && track.source_current && track.lyric_current
 }
 
-export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
+export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved: () => void }) {
   const [host, setHost] = useState('')
   const [plugin, setPlugin] = useState('')
   const [confirmed, setConfirmed] = useState(false)
@@ -21,7 +23,11 @@ export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
   const [trackId, setTrackId] = useState('')
   const [previewConfirmed, setPreviewConfirmed] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
-  const [phase, setPhase] = useState<'scanning' | 'rendering' | null>(null)
+  const [phase, setPhase] = useState<'scanning' | 'rendering' | 'saving' | 'checking' | null>(null)
+  const [saveConfirmed, setSaveConfirmed] = useState(false)
+  const [savedMessage, setSavedMessage] = useState('')
+  const [lastSaveId, setLastSaveId] = useState(lastSavedRequest)
+  const saveRequest = useRef<string | null>(null)
   const [error, setError] = useState('')
   const [availability, setAvailability] = useState<'checking' | 'available' | 'unavailable' | 'unknown'>('checking')
   const controller = useRef<AbortController | null>(null)
@@ -47,7 +53,7 @@ export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
 
   function clearPreview() {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
-    previewUrl.current = null; setPreview(null); setPreviewConfirmed(false)
+    previewUrl.current = null; setPreview(null); setPreviewConfirmed(false); setSaveConfirmed(false); setSavedMessage(''); saveRequest.current = null
   }
   function clear() { clearPreview(); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setError(''); setConfirmed(false) }
   async function scan(event: FormEvent<HTMLFormElement>) {
@@ -102,8 +108,41 @@ export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
       if (controller.current === request) controller.current = null
     }
   }
+  async function saveCopy() {
+    if (!preview) return
+    const track = tracks.find(item => item.id === preview.trackId && item.decision_sequence === preview.sequence && eligible(item) && !item.vst3_derivation)
+    if (phase || !saveConfirmed || !track || !selected || !signature) return
+    if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže vytvořit identifikátor pokusu.'); return }
+    const id = saveRequest.current ?? globalThis.crypto.randomUUID()
+    saveRequest.current = id; setLastSaveId(id); setPhase('saving'); setError(''); setSavedMessage('')
+    try { sessionStorage.setItem(saveKey, id) } catch { /* The ID remains visible in this window. */ }
+    try {
+      const response = await apiRequest('/api/v1/vst3/render', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true, class_id: selected,
+          snapshot_signature: signature, artifact_id: track.id, expected_decision_sequence: track.decision_sequence, request_id: id }) })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('artifact_id' in value) || typeof value.artifact_id !== 'string' ||
+          !('request_id' in value) || value.request_id !== id || !('status' in value) || !['draft','approved','rejected'].includes(String(value.status))) throw new Error('Výsledek uložení nelze ověřit.')
+      setSavedMessage(value.status === 'draft' ? 'Kopie je uložená v knihovně. Před zařazením ji samostatně zkontrolujte a schvalte.' : 'Tento pokus už má uloženou kopii. Její aktuální stav ověřte v knihovně.')
+      setSaveConfirmed(false); onSaved()
+    } catch (reason) {
+      setError(reason instanceof Error ? `${reason.message} Stav pokusu můžete ověřit níže.` : 'Uložení nelze ověřit.')
+    } finally { setPhase(null) }
+  }
+  async function checkSaved() {
+    if (!lastSaveId || phase) return
+    setPhase('checking'); setError(''); setSavedMessage('')
+    try {
+      const response = await apiRequest(`/api/v1/vst3/render/${encodeURIComponent(lastSaveId)}`, { cache: 'no-store' })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('request_id' in value) || value.request_id !== lastSaveId ||
+          !('artifact_id' in value) || typeof value.artifact_id !== 'string') throw new Error('Stav nelze ověřit.')
+      setSavedMessage('Kopie byla uložena. Její aktuální stav ověřte v knihovně.'); onSaved()
+    } catch { setError('Uložení se zatím nepodařilo potvrdit. Zpracování může ještě probíhat; zkuste stav ověřit později.') }
+    finally { setPhase(null) }
+  }
   const current = classes?.find(item => item.class_id === selected)
-  const availableTracks = tracks.filter(eligible)
+  const availableTracks = tracks.filter(track => eligible(track) && !track.vst3_derivation)
   const currentTrack = availableTracks.find(item => item.id === trackId)
   return <section className="panel articles-panel">
     <div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>VST3 efekty · experiment</h2></div></div>
@@ -136,14 +175,20 @@ export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
         </select>
         {!availableTracks.length && <p>Na této stránce knihovny není schválená skladba s aktuálním textem a zdrojem.</p>}
         <label className="form-checkbox"><input type="checkbox" checked={previewConfirmed} disabled={!!phase || !currentTrack || !current} onChange={event => setPreviewConfirmed(event.target.checked)} /> Souhlasím se zpracováním kopie vybrané skladby tímto efektem.</label>
-        <p>Náhled vyrovná zpoždění nahlášené efektem; dozvuk za koncem skladby se nepřidává. Údaj závisí na správném hlášení efektu a jeho změna během zpracování se odmítne. Starší hostitel je nutné znovu sestavit. Náhled se neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
+        <p>Náhled vyrovná zpoždění nahlášené efektem; dozvuk za koncem skladby se nepřidává. Údaj závisí na správném hlášení efektu a jeho změna během zpracování se odmítne. Starší hostitel je nutné znovu sestavit. Náhled se sám neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
         <button className="subtle-button enabled-button" type="button" disabled={!!phase || !previewConfirmed || !currentTrack || !current} onClick={() => void renderPreview()}>Vytvořit náhled</button>
         {phase === 'rendering' && <p role="status">Připravuji náhled v odděleném procesu…</p>}
         {preview && <div><p role="status">Náhled: {preview.title} · vyrovnané zpoždění: {preview.latency.toLocaleString('cs-CZ')} vzorků · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
           <audio controls preload="none" aria-label={`Náhled efektu: ${preview.title}`} src={preview.url} />
           <p><a className="subtle-button enabled-button" href={preview.url} download="NewsRS-VST3-nahled.wav">Uložit náhled WAV</a></p>
+          <p>Pro uložení do knihovny se skladba znovu zpracuje stejným efektem; výsledek se proto může od náhledu lišit. Vznikne nový návrh s vazbou na původní skladbu; po odvolání jejího schválení nebude kopie připravená k přehrání v playlistu. Nejde o efekt v reálném čase.</p>
+          <label className="form-checkbox"><input type="checkbox" checked={saveConfirmed} disabled={!!phase} onChange={event => setSaveConfirmed(event.target.checked)} /> Souhlasím s novým zpracováním a uložením kopie do knihovny.</label>
+          <button className="subtle-button enabled-button" type="button" disabled={!!phase || !saveConfirmed || !!savedMessage} onClick={() => void saveCopy()}>Uložit upravenou kopii do knihovny</button>
         </div>}
       </>}
+      {phase === 'saving' && <p role="status">Zpracovávám a ukládám novou kopii…</p>}
+      {savedMessage && <p role="status">{savedMessage}</p>}
+      {lastSaveId && <div><p>Identifikátor posledního pokusu: {lastSaveId}</p><button className="subtle-button enabled-button" type="button" disabled={!!phase} onClick={() => void checkSaved()}>Ověřit uložení kopie</button></div>}
     </form>}
   </section>
 }

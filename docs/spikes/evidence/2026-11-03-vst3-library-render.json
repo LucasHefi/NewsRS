@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "synthetic_track_frames": 144000,
+  "class_count": 194,
+  "class_verified": true,
+  "preview_changed_audio": true,
+  "input_unchanged": true,
+  "approval_and_playlist_unchanged": true,
+  "changed_plugin_rejected": true,
+  "temporary_files_cleaned": true,
+  "source_sha256": "0efe2879aa675aa61b44bf7ef031be10637fb1cb928c137c7d6dcda4bd521a20",
+  "preview_sha256": "d4ab61237e2307b7acbfc44ca9270df1c688045cee8622e4432a4bde36c3fb54",
+  "library_render": {
+    "derived_sha256": "d4ab61237e2307b7acbfc44ca9270df1c688045cee8622e4432a4bde36c3fb54",
+    "draft_then_approved": true,
+    "playlist_audio_available": true,
+    "source_revocation_blocks_audio": true,
+    "request_idempotent": true,
+    "source_unchanged": true
+  },
+  "clipped_samples": 0,
+  "latency_samples": 0,
+  "system_configuration_changed": false
+}

@@ -38,9 +38,10 @@ from newsrs.feed_conflict_assignment_schema import assignment_guard, creation_gu
 from newsrs.playlist_rules_schema import STATEMENT as PLAYLIST_RULES_SCHEMA
 from newsrs.playback_history_schema import STATEMENTS as PLAYBACK_HISTORY_SCHEMA
 from newsrs.playlist_autofill_schema import STATEMENTS as PLAYLIST_AUTOFILL_SCHEMA
+from newsrs.vst3_derivation_schema import STATEMENT as VST3_DERIVATION_SCHEMA
 
-SCHEMA = '0030_playlist_autofill'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill'}
+SCHEMA = '0031_vst3_derivations'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -154,6 +155,32 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 WHERE j.status='succeeded' AND (a.id IS NULL OR a.job_id != j.id) LIMIT 1''').fetchone()
             if dangling:
                 raise BackupError('Databáze odkazuje na chybějící záznam skladby.')
+            if int(expected_schema[:4]) < 31 and db.execute("SELECT 1 FROM generation_jobs WHERE engine='vst3' LIMIT 1").fetchone():
+                raise BackupError('Starší verze databáze nemůže obsahovat VST3 kopie.')
+            if int(expected_schema[:4]) >= 31:
+                bad_derivation = db.execute('''SELECT 1 FROM vst3_derivations AS d
+                    LEFT JOIN music_artifacts AS a ON a.id=d.artifact_id
+                    LEFT JOIN generation_jobs AS j ON j.id=a.job_id
+                    LEFT JOIN music_artifacts AS src ON src.id=d.source_artifact_id
+                    LEFT JOIN generation_jobs AS sj ON sj.id=src.job_id
+                    LEFT JOIN track_decisions AS sd ON sd.artifact_id=src.id AND sd.sequence=d.source_decision_sequence
+                    WHERE a.id IS NULL OR src.id IS NULL OR j.engine!='vst3' OR sj.engine='vst3'
+                       OR j.lyric_revision_id!=sj.lyric_revision_id OR d.source_sha256!=src.sha256
+                       OR sd.id IS NULL OR sd.decision!='approved'
+                       OR length(d.request_id)!=36
+                       OR length(d.snapshot_signature)!=64 OR d.snapshot_signature GLOB '*[^0-9a-f]*'
+                       OR length(d.class_id)!=32 OR d.class_id GLOB '*[^0-9A-F]*'
+                       OR typeof(d.source_decision_sequence)!='integer' OR typeof(d.clipped_samples)!='integer'
+                       OR typeof(d.latency_samples)!='integer'
+                       OR d.source_decision_sequence<1 OR d.clipped_samples<0 OR d.clipped_samples>a.frames*2
+                       OR d.latency_samples NOT BETWEEN 0 AND 480000 LIMIT 1''').fetchone()
+                missing_derivation = db.execute('''SELECT 1 FROM generation_jobs AS j
+                    LEFT JOIN vst3_derivations AS d ON d.artifact_id=j.result_id
+                    WHERE j.status='succeeded' AND j.engine='vst3' AND d.artifact_id IS NULL LIMIT 1''').fetchone()
+                if bad_derivation or missing_derivation:
+                    raise BackupError('Původ VST3 kopie v databázi není platný.')
+                if any(not _uuid(row[0]) for row in db.execute('SELECT request_id FROM vst3_derivations')):
+                    raise BackupError('Identifikátor VST3 zpracování není platný.')
             visuals = []
             if expected_schema in VISUAL_SCHEMAS:
                 dangling_scene = db.execute('''SELECT 1 FROM visual_scenes AS s
@@ -396,6 +423,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         for statement in PLAYLIST_AUTOFILL_SCHEMA if version < 30 else ():
             db.execute(statement)
+        if version < 31:
+            db.execute(VST3_DERIVATION_SCHEMA)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 

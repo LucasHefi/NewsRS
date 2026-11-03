@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import wave
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from pytest import MonkeyPatch
@@ -20,6 +21,7 @@ sys.path.insert(0,str(ROOT/'backend/tests'))
 from test_job_queue import fixture_queue
 from newsrs.job_queue import JobSpec
 from newsrs.main import app
+import newsrs
 
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -28,10 +30,14 @@ def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-preview',action='store_true')
+    parser.add_argument('--render-library',action='store_true')
+    parser.add_argument('--expected-backend-root',type=Path)
     parser.add_argument('--host',type=Path,required=True);parser.add_argument('--host-sha256',required=True)
     parser.add_argument('--plugin',type=Path,required=True);parser.add_argument('--plugin-sha256',required=True)
     args=parser.parse_args()
     if not args.run_synthetic_preview:parser.error('Explicit --run-synthetic-preview is required.')
+    if args.expected_backend_root and not Path(newsrs.__file__).resolve().is_relative_to(args.expected_backend_root.resolve(strict=True)):
+        parser.error('Loaded backend is not from the expected package.')
     host=args.host.resolve(strict=True);plugin=args.plugin.resolve(strict=True)
     binary=plugin/'Contents/x86_64-linux'/f'{plugin.stem}.so'
     if sha(host)!=args.host_sha256 or sha(binary)!=args.plugin_sha256:parser.error('Fixture hash mismatch.')
@@ -64,7 +70,7 @@ def main():
                     try:
                         scan_data={'host_path':str(copied_host),'plugin_path':str(copied_plugin),'confirmed':True}
                         scan=client.post('/api/v1/vst3/scan',json=scan_data)
-                        if scan.status_code!=200:raise RuntimeError('Scan failed: '+str(scan.status_code))
+                        if scan.status_code!=200:raise RuntimeError('Scan failed: '+str(scan.status_code)+' '+scan.text[:200])
                         found=scan.json();cid='647370206B31732020202020756E7363'
                         if sum(1 for item in found['classes'] if item['class_id']==cid)!=1:raise RuntimeError('Wrong class list.')
                         preview={**scan_data,'artifact_id':job.id,'expected_decision_sequence':1,'class_id':cid,
@@ -80,15 +86,46 @@ def main():
                         if preview_digest==original or sha(source)!=original:raise RuntimeError('Input changed or effect did not alter output.')
                         if setup.get('/api/v1/playlist').json()['entries'] or setup.get(f'/api/v1/tracks/{job.id}/decisions').json()[0]['decision']!='approved':
                             raise RuntimeError('Preview changed playlist or approval.')
-                        metadata=copied_plugin/'Contents/Resources/moduleinfo.json'
-                        with metadata.open('ab') as changed:changed.write(b' ')
-                        if client.post('/api/v1/vst3/preview',json=preview).status_code!=409:
-                            raise RuntimeError('Changed plugin snapshot was accepted.')
+                        rendered = None
+                        if args.render_library:
+                            request={**preview,'request_id':str(uuid4())}
+                            saved=client.post('/api/v1/vst3/render',json=request)
+                            if saved.status_code!=200:raise RuntimeError('Library render failed: '+str(saved.status_code)+' '+saved.text[:200])
+                            record=saved.json();derived=record['artifact_id'];output=assets/f'{derived}.wav'
+                            if (record['status']!='draft' or record['source_artifact_id']!=job.id or
+                                record['class_id']!=cid or sha(output)==original or sha(source)!=original):
+                                raise RuntimeError('Library render provenance or audio mismatch.')
+                            if client.post('/api/v1/vst3/render',json=request).json()['artifact_id']!=derived:
+                                raise RuntimeError('Identical request produced a second copy.')
+                            if setup.post(f'/api/v1/tracks/{derived}/decisions',json={'decision':'approved','expected_sequence':0}).status_code!=201:
+                                raise RuntimeError('Derived copy approval failed.')
+                            entry=setup.post('/api/v1/playlist/entries',json={'artifact_id':derived,'expected_revision':0})
+                            if entry.status_code!=201:raise RuntimeError('Derived copy could not be added to playlist.')
+                            entry_id=entry.json()['entries'][0]['id']
+                            if setup.get(f'/api/v1/playlist/entries/{entry_id}/audio').status_code!=200:
+                                raise RuntimeError('Derived copy was not playable through playlist.')
+                            metadata=copied_plugin/'Contents/Resources/moduleinfo.json'
+                            with metadata.open('ab') as changed:changed.write(b' ')
+                            if client.post('/api/v1/vst3/preview',json=preview).status_code!=409:
+                                raise RuntimeError('Changed plugin snapshot was accepted.')
+                            if setup.post(f'/api/v1/tracks/{job.id}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code!=201:
+                                raise RuntimeError('Source revocation failed.')
+                            if setup.get(f'/api/v1/playlist/entries/{entry_id}/audio').status_code!=409:
+                                raise RuntimeError('Derived copy remained playable after source revocation.')
+                            rendered={'derived_sha256':sha(output),'draft_then_approved':True,'playlist_audio_available':True,
+                                'source_revocation_blocks_audio':True,'request_idempotent':True,'source_unchanged':sha(source)==original}
+                        if not args.render_library:
+                            metadata=copied_plugin/'Contents/Resources/moduleinfo.json'
+                            with metadata.open('ab') as changed:changed.write(b' ')
+                            if client.post('/api/v1/vst3/preview',json=preview).status_code!=409:
+                                raise RuntimeError('Changed plugin snapshot was accepted.')
                         if list(scratch.iterdir()):raise RuntimeError('Temporary preview or snapshot remained.')
                         print(json.dumps({'ok':True,'synthetic_track_frames':frames,'class_count':len(found['classes']),
                             'class_verified':True,'preview_changed_audio':True,'input_unchanged':True,
                             'approval_and_playlist_unchanged':True,'changed_plugin_rejected':True,'temporary_files_cleaned':True,
                             'source_sha256':original,'preview_sha256':preview_digest,
+                            'library_render':rendered,
+                            'backend_root_checked':bool(args.expected_backend_root),
                             'clipped_samples':int(response.headers['x-newsrs-clipped-samples']), 'latency_samples':latency,
                             'system_configuration_changed':False},indent=2))
                     finally:client.close()

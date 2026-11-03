@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackDecision
+from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackDecision, Vst3Derivation
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
 _verified_files: OrderedDict[tuple, None] = OrderedDict()
@@ -155,6 +155,7 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
         .where(GenerationJob.status == "succeeded", GenerationJob.result_id == MusicArtifact.id)
         .order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
     result = []
+    from newsrs.playlist import _valid_source
     for artifact, job, lyric, document, article in rows:
         decision = _latest_decision(session, artifact.id)
         path = default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav"
@@ -163,12 +164,18 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
             present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
         except OSError:
             present = False
+        source_current, lyric_current = _valid_source(session, job)
+        derivation = session.get(Vst3Derivation, artifact.id) if job.engine == 'vst3' else None
         result.append({"id": artifact.id, "title": lyric.title, "model": job.model,
                        "status": decision.decision if decision else "draft", "decision_sequence": decision.sequence if decision else 0,
                        "duration_seconds": artifact.frames / artifact.sample_rate, "created_at": artifact.created_at,
                        "source_title": document.source_title, "article_title": article.title, "file_present": present,
-                       "source_current": _document_sources_confirmed(session, document),
-                       "lyric_current": _current(session, document.id).id == lyric.id and lyric.status == "approved"})
+                       "source_current": source_current, "lyric_current": lyric_current,
+                       "vst3_derivation": ({"source_artifact_id": derivation.source_artifact_id,
+                          "source_decision_sequence": derivation.source_decision_sequence,
+                          "class_id": derivation.class_id, "snapshot_signature": derivation.snapshot_signature,
+                          "latency_samples": derivation.latency_samples, "clipped_samples": derivation.clipped_samples}
+                          if derivation else None)})
     return result
 
 
@@ -204,7 +211,9 @@ def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depen
             lyric = session.get(LyricRevision, job.lyric_revision_id)
             document = session.get(LyricDocument, lyric.document_id)
             article = session.get(ArticleRevision, document.article_revision_id)
-            if not _document_sources_confirmed(session, document) or _current(session, document.id).id != lyric.id or lyric.status != "approved":
+            from newsrs.playlist import _valid_source
+            source_current, lyric_current = _valid_source(session, job)
+            if not source_current or not lyric_current:
                 raise HTTPException(status_code=409, detail="Zdroj nebo text už nejsou aktuálně schválené.")
             after = os.fstat(fd)
             try:

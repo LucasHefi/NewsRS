@@ -27,7 +27,7 @@ def prepared(tmp_path, monkeypatch):
     monkeypatch.setattr(vst3_api,'stage_vst3',stage)
     temp_root=tmp_path/'temp';temp_root.mkdir()
     original=tempfile.TemporaryDirectory
-    monkeypatch.setattr(vst3_api.tempfile,'TemporaryDirectory',lambda **kw: original(dir=temp_root,**kw))
+    monkeypatch.setattr(vst3_api.tempfile,'TemporaryDirectory',lambda **kw: original(**({'dir':temp_root} | kw)))
     def render(source,target,**_kwargs):
         shutil.copyfile(source,target)
         return {'clipped_samples':0,'latency_samples':0}

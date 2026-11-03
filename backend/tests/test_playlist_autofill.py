@@ -148,6 +148,7 @@ def test_backup_and_previous_database_upgrade_preserve_rule_and_events(tmp_path,
         assert db.execute('SELECT origin FROM playlist_events').fetchone() == ('approval',)
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE vst3_derivations')
         db.execute('ALTER TABLE playlist_rules DROP COLUMN auto_add_approved')
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
         db.execute("UPDATE alembic_version SET version_num='0029_playback_history'")

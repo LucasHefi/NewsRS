@@ -59,6 +59,7 @@ class MusicJobView(BaseModel):
     retry_of_job_id: str | None
     retry_job_id: str | None
     title: str
+    engine: str
     status: Literal["queued", "running", "cancel_requested", "interrupted", "failed", "cancelled", "succeeded"]
     model: str
     duration_seconds: int
@@ -83,7 +84,7 @@ def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None)
     lyric = session.get(LyricRevision, job.lyric_revision_id)
     artifact = session.get(MusicArtifact, job.result_id) if job.status == 'succeeded' and job.result_id else None
     actual_duration = artifact.frames / artifact.sample_rate if artifact and artifact.job_id == job.id and artifact.sample_rate > 0 else None
-    return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title,
+    return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title, engine=job.engine,
         retry_of_job_id=job.retry_of_job_id, retry_job_id=retry_job_id,
         status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps,
         actual_duration_seconds=actual_duration, progress=job.progress, failure_code=job.failure_code, result_id=job.result_id)

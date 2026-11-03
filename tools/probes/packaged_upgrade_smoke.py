@@ -38,6 +38,7 @@ def main():
     parser.add_argument('--new-schema', default='0025_job_retries')
     parser.add_argument('--check-playlist-rules', action='store_true')
     parser.add_argument('--check-playlist-autofill', action='store_true')
+    parser.add_argument('--check-vst3-derivations', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -46,6 +47,8 @@ def main():
         parser.error('Invalid schema identifier.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
         parser.error('Autofill check requires the 0029 to 0030 upgrade.')
+    if args.check_vst3_derivations and (args.old_schema != '0030_playlist_autofill' or args.new_schema != '0031_vst3_derivations'):
+        parser.error('VST3 provenance check requires the 0030 to 0031 upgrade.')
     old = package(args.old_deb, args.old_sha256)
     new = package(args.new_deb, args.new_sha256)
     bundle = package(args.flatpak, args.flatpak_sha256)
@@ -99,6 +102,8 @@ esac
             with sqlite3.connect(database) as db:
                 db.create_function('newsrs_casefold', 1, lambda value: value.casefold() if value else '', deterministic=True)
                 assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.old_schema,)
+                if args.check_vst3_derivations:
+                    assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='vst3_derivations'").fetchone() is None
                 stamp = '2026-11-03T00:00:00.000000Z'
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
@@ -138,6 +143,8 @@ esac
                 assert any(feed['id'] == feed_id and feed['title'] == 'Zkušební zdroj' for feed in feeds)
                 with sqlite3.connect(database) as db:
                     assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.new_schema,)
+                    if args.check_vst3_derivations:
+                        assert db.execute('SELECT count(*) FROM vst3_derivations').fetchone() == (0,)
                 if args.check_playlist_rules:
                     http = build_opener(ProxyHandler({}))
                     with http.open(address + '/api/v1/playlist/rules', timeout=5) as response:
@@ -185,6 +192,7 @@ esac
             results[kind] = {'decline_preserved_old_version': True, 'confirmed_upgrade': True,
                              'old_backup_available': True, 'backup_listed_and_downloaded': True,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
+                             'vst3_derivations_checked': args.check_vst3_derivations,
                              'playlist_autofill_checked': args.check_playlist_autofill}
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,
