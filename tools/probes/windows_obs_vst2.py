@@ -153,7 +153,11 @@ def record_audio(sock, root, process, bitcrush, ffmpeg):
     try:
         call(sock, 'StartRecord')
         recording = True
-        if not call(sock, 'GetRecordStatus')['outputActive']:
+        for _ in range(50):
+            if call(sock, 'GetRecordStatus')['outputActive']:
+                break
+            time.sleep(.2)
+        else:
             raise RuntimeError('Synthetic recording did not start')
         time.sleep(4)
         set_filter(True)
@@ -161,7 +165,7 @@ def record_audio(sock, root, process, bitcrush, ffmpeg):
         set_filter(False)
         time.sleep(4)
     finally:
-        if recording:
+        if recording and call(sock, 'GetRecordStatus')['outputActive']:
             stopped = call(sock, 'StopRecord')
     for _ in range(60):
         if not call(sock, 'GetRecordStatus')['outputActive']:
