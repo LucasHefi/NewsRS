@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--expected-tracks-sha256')
     parser.add_argument('--expected-agent-sha256')
     parser.add_argument('--expected-agent-obs-sha256')
+    parser.add_argument('--expected-hls-sha256')
     parser.add_argument('--expected-mcp-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
@@ -57,6 +58,7 @@ def main():
             raise RuntimeError('App was not installed into the disposable installation')
         for name, expected in (('agent_audio_api.py', args.expected_agent_sha256),
                                ('agent_obs_video.py', args.expected_agent_obs_sha256),
+                               ('sandbox_hls_bridge.py', args.expected_hls_sha256),
                                ('mcp_audio_server.py', args.expected_mcp_sha256)):
             if expected:
                 source = Path(location) / 'files/lib/newsrs/python/newsrs' / name
@@ -206,6 +208,7 @@ esac
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),
                           'agent_source_hash_checked': bool(args.expected_agent_sha256),
                           'agent_obs_source_hash_checked': bool(args.expected_agent_obs_sha256),
+                          'hls_source_hash_checked': bool(args.expected_hls_sha256),
                           'mcp_source_hash_checked': bool(args.expected_mcp_sha256),
                           'vst3_unavailable_checked': args.expect_vst3_unavailable,
                           'default_data_in_disposable_directory': True,

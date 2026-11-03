@@ -1,0 +1,22 @@
+{
+  "date": "2026-11-03",
+  "scope": "Local prototype packaging and synthetic smoke checks; not a release or system installation.",
+  "backend_tests": {"passed": 740, "skipped": 8},
+  "frontend_build": "passed; Vite reported a chunk larger than 500 kB",
+  "hls_source_sha256": "86ded54a901f0b19699c24cf334c2bca11f9b04ca49700707a7b3f3335350ea7",
+  "frontend_javascript_sha256": "2f5e9a934365d814721092c7582acb6142d8d45b785ca95e9a7d0862d92b9ccd",
+  "deb": {
+    "path": "data/build/newsrs-prototype_0.0.0~prototype20261103.38_amd64.deb",
+    "sha256": "a24a63091f1650a5816ab5ee57ec4167b2f96883961794466b946cd485f35faa",
+    "desktop_smoke": "passed; unpacked and used temporary data and simulated dialogs",
+    "hls_source_and_ui_hash_checked": true
+  },
+  "flatpak": {
+    "path": "data/build/newsrs-prototype_20261103.36_x86_64.flatpak",
+    "sha256": "e1040e67ecab657c3c08e528fe1db6774338035a52e85736c7452d82c6a9dd82",
+    "bundle_smoke": "passed in disposable user installation with temporary data and simulated dialogs",
+    "hls_source_and_ui_hash_checked": true,
+    "actual_obs_started": false
+  },
+  "obs": "Separate isolated source-tree experiment recorded in 2026-11-03-obs-hls-append.json."
+}

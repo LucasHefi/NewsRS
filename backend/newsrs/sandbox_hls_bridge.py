@@ -5,6 +5,7 @@ it in the media client's network namespace only when local access is intended.
 Two distinct scoped agent tokens are read from standard input, never argv.
 """
 import argparse
+from collections import OrderedDict
 import getpass
 import hashlib
 import http.client
@@ -34,6 +35,7 @@ MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_OUTPUT_BYTES = 32 * 1024 * 1024
 MAX_FRAMES = (MAX_AUDIO - 44) // 4
 MAX_TOTAL_FRAMES = 24 * 60 * 60 * 48000
+MAX_SNAPSHOTS = 256
 SEGMENT = re.compile(r'/hls/(0|[1-9][0-9]{0,18})/(0|[1-9][0-9]{0,3})/([0-9a-f-]{36})\.ts\Z', re.ASCII)
 
 
@@ -145,8 +147,35 @@ class HlsServer(BridgeServer):
         self.ffmpeg = ffmpeg
         self.trace = trace
         self.encoder_slot = threading.BoundedSemaphore(1)
+        self.snapshot_lock = threading.Lock()
+        self.manifests = OrderedDict()
         super().__init__(port, socket_path, audio_token)
         self.RequestHandlerClass = HlsHandler
+
+    def remember(self, revision, entries):
+        with self.snapshot_lock:
+            previous = self.manifests.get(revision)
+            if previous is not None and previous != entries:
+                raise BridgeError(409)
+            self.manifests[revision] = entries
+            self.manifests.move_to_end(revision)
+            while len(self.manifests) > MAX_SNAPSHOTS:
+                self.manifests.popitem(last=False)
+
+    def issued(self, revision):
+        with self.snapshot_lock:
+            entries = self.manifests.get(revision)
+            if entries is not None:
+                self.manifests.move_to_end(revision)
+            return entries
+
+
+def append_compatible(revision, entries, current):
+    """Only unchanged snapshots or exactly one revision per appended entry."""
+    current_revision, current_entries = current
+    added = len(current_entries) - len(entries)
+    return (added >= 0 and current_revision - revision == added
+            and current_entries[:len(entries)] == entries)
 
 
 class HlsHandler(Handler):
@@ -179,6 +208,7 @@ class HlsHandler(Handler):
             current = snapshot(self.server)
             revision, entries = current
             if self.path == '/hls/index.m3u8':
+                self.server.remember(revision, entries)
                 lines = ['#EXTM3U', '#EXT-X-VERSION:3', f'#EXT-X-TARGETDURATION:{math.ceil(max(row[1] for row in entries) / 48000)}',
                          '#EXT-X-MEDIA-SEQUENCE:0']
                 for index, (identifier, frames, _) in enumerate(entries):
@@ -187,17 +217,21 @@ class HlsHandler(Handler):
                 return self.send_body(('\n'.join(lines) + '\n').encode(), 'application/vnd.apple.mpegurl')
             match = SEGMENT.fullmatch(self.path)
             requested_revision, index, identifier = int(match[1]), int(match[2]), match[3]
-            if not canonical(identifier) or requested_revision != revision or index >= len(entries) or entries[index][0] != identifier:
+            issued = self.server.issued(requested_revision)
+            if issued is None and requested_revision == revision:
+                issued = entries
+            if (not canonical(identifier) or issued is None or index >= len(issued) or issued[index][0] != identifier
+                    or not append_compatible(requested_revision, issued, current)):
                 raise BridgeError(409)
             if not self.server.encoder_slot.acquire(blocking=False):
                 raise BridgeError(503)
             try:
-                pcm, etag, length = audio(self.server, identifier, entries[index][1])
-                segment = encode(self.server, pcm, entries[index][2])
-                if snapshot(self.server) != current:
+                pcm, etag, length = audio(self.server, identifier, issued[index][1])
+                segment = encode(self.server, pcm, issued[index][2])
+                if not append_compatible(requested_revision, issued, snapshot(self.server)):
                     raise BridgeError(409)
-                _, after_etag, after_length = audio(self.server, identifier, entries[index][1], head=True)
-                if (after_etag, after_length) != (etag, length) or snapshot(self.server) != current:
+                _, after_etag, after_length = audio(self.server, identifier, issued[index][1], head=True)
+                if (after_etag, after_length) != (etag, length) or not append_compatible(requested_revision, issued, snapshot(self.server)):
                     raise BridgeError(409)
                 return self.send_body(segment, 'video/mp2t')
             finally:
