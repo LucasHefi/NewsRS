@@ -1,0 +1,362 @@
+{
+  "date": "2026-11-03",
+  "method": "JACK dummy, Carla VST3; process exit observed via Linux pidfd; preconnected dry branch; synthetic signal only",
+  "command": "tools/probes/vst3_dummy_recovery.py --root /tmp/newsrs-vst-spike/extracted/usr --preconnected-dry --auto-dry",
+  "runs": [
+    {
+      "measurement": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 2,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 3.556,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 3.65,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.71,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 2,
+        "jack_timeout_lines": []
+      },
+      "memory_lock_warning": true
+    },
+    {
+      "measurement": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 2,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 3.397,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 3.49,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.702,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 2,
+        "jack_timeout_lines": []
+      },
+      "memory_lock_warning": true
+    },
+    {
+      "measurement": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 2,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 3.205,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 3.29,
+        "actual_delay_ms": 0.04,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.759,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 2,
+        "jack_timeout_lines": []
+      },
+      "memory_lock_warning": true
+    },
+    {
+      "measurement": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 3.31,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 3.43,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 11.433,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "memory_lock_warning": true
+    },
+    {
+      "measurement": {
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 96256,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 1,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 3.202,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 3.29,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.7,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": 1024,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 0,
+            "longest_bad_block_run": 0,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.2
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 1,
+        "jack_timeout_lines": []
+      },
+      "memory_lock_warning": true
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 Requires separately supplied Carla, JACK dummy and 3BandEQ files. Timing is
 exploratory, especially when JACK reports xruns. See the integration evidence.
 """
-import array, ctypes as c, json, math, os, random, re, secrets, signal, subprocess, sys, tempfile, time
+import array, ctypes as c, json, math, os, random, re, secrets, select, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 ROOT=Path(os.environ.get('NEWSRS_TEST_ROOT', '/nonexistent'))
@@ -20,9 +20,17 @@ def host():
     info=h.get_plugin_info(0)
     if info['name'] != '3 Band EQ' or info['type'] != PLUGIN_VST3: raise RuntimeError('Unexpected plugin')
     h.set_active(0,True)
-    print('READY',flush=True)
+    print(f'READY {os.getpid()}',flush=True)
     while True:
         h.engine_idle();time.sleep(.05)
+
+def watch_exit(pidfd, on_exit, stop):
+    """Observe one pinned process identity until it exits or polling is stopped."""
+    while not stop.is_set():
+        if select.select([pidfd], [], [], .05)[0]:
+            if not stop.is_set():
+                on_exit()
+            return
 
 def measure():
     child=subprocess.Popen(['xvfb-run','-a',sys.executable,__file__,'host'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
@@ -36,23 +44,27 @@ def measure():
     j.jack_get_cycle_times.argtypes=[c.c_void_p,c.POINTER(c.c_uint32),c.POINTER(c.c_uint64),c.POINTER(c.c_uint64),c.POINTER(c.c_float)]
     j.jack_get_cycle_times.restype=c.c_int
     j.jack_activate.argtypes=[c.c_void_p];j.jack_connect.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p];j.jack_disconnect.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p];j.jack_client_close.argtypes=[c.c_void_p]
-    client=None
+    client=None; pidfd=None; monitor=None; stop_monitor=threading.Event()
     try:
         import selectors
         with selectors.DefaultSelector() as sel:
             sel.register(child.stdout,selectors.EVENT_READ)
-            if not sel.select(20) or child.stdout.readline().strip()!='READY':raise RuntimeError('host did not start')
+            if not sel.select(20):raise RuntimeError('host did not start')
+            ready=child.stdout.readline().strip()
+            if not re.fullmatch(r'READY [1-9][0-9]*',ready):raise RuntimeError('host did not start')
+            host_pid=int(ready.split()[1])
         status=c.c_int();client=j.jack_client_open(b'NewsRS_signal',1,c.byref(status))
         if not client:raise RuntimeError('cannot connect test JACK')
         if j.jack_get_sample_rate(client)!=48000 or j.jack_get_buffer_size(client)!=512:raise RuntimeError('unexpected JACK configuration')
         typ=b'32 bit float mono audio'
         preconnected=os.environ.get('NEWSRS_TEST_PRECONNECTED')=='1'
+        automatic=os.environ.get('NEWSRS_TEST_AUTO_DRY')=='1'
         port_specs=[(b'out_1',2),(b'out_2',2),(b'in_1',1),(b'in_2',1)]
         if preconnected:port_specs.extend([(b'dry_1',1),(b'dry_2',1),(b'mix_out_1',2),(b'mix_out_2',2),(b'mix_in_1',1),(b'mix_in_2',1)])
         ports=[j.jack_port_register(client,n,typ,f,0) for n,f in port_specs]
         if not all(ports):raise RuntimeError('port registration failed')
         rng=random.Random(31337);samples=array.array('f',[.2 if rng.getrandbits(1) else -.2 for _ in range(262144)])
-        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];dry_captured=[array.array('f'),array.array('f')];mix_captured=[array.array('f'),array.array('f')];cycles=[];state={'frames':0,'xruns':0,'buffer_error':False,'timing_error':False,'use_dry':False}
+        base=samples.buffer_info()[0]; captured=[array.array('f'),array.array('f')];dry_captured=[array.array('f'),array.array('f')];mix_captured=[array.array('f'),array.array('f')];cycles=[];state={'frames':0,'xruns':0,'buffer_error':False,'timing_error':False,'use_dry':False,'detected_ns':None,'switch_applied_frame':None}
         CB=c.CFUNCTYPE(c.c_int,c.c_uint32,c.c_void_p);XC=c.CFUNCTYPE(c.c_int,c.c_void_p)
         @CB
         def callback(n,_):
@@ -66,6 +78,7 @@ def measure():
             c.memmove(out[0],base+frame*4,n*4);c.memmove(out[1],base+frame*4,n*4)
             for k in range(2):captured[k].frombytes(c.string_at(out[k+2],n*4))
             if preconnected:
+                if state['use_dry'] and state['switch_applied_frame'] is None:state['switch_applied_frame']=frame
                 for k in range(2):
                     dry_captured[k].frombytes(c.string_at(out[k+4],n*4))
                     c.memmove(out[k+6],out[k+(4 if state['use_dry'] else 2)],n*4)
@@ -82,21 +95,34 @@ def measure():
             for a,b in [(b'NewsRS_signal:out_1',b'NewsRS_signal:dry_1'),(b'NewsRS_signal:out_2',b'NewsRS_signal:dry_2'),
                         (b'NewsRS_signal:mix_out_1',b'NewsRS_signal:mix_in_1'),(b'NewsRS_signal:mix_out_2',b'NewsRS_signal:mix_in_2')]:
                 if j.jack_connect(client,a,b):raise RuntimeError('preconnected dry routing failed')
+        if automatic:
+            if not hasattr(os,'pidfd_open') or not hasattr(signal,'pidfd_send_signal'):raise RuntimeError('pidfd support required')
+            if os.getpgid(host_pid)!=child.pid:raise RuntimeError('unexpected host process group')
+            pidfd=os.pidfd_open(host_pid)
+            if os.getpgid(host_pid)!=child.pid:raise RuntimeError('host process group changed')
+            def detected():
+                state['detected_ns']=time.monotonic_ns();state['use_dry']=True
+            monitor=threading.Thread(target=watch_exit,args=(pidfd,detected,stop_monitor),daemon=True);monitor.start()
         time.sleep(1.0)
         live_control=os.environ.get('NEWSRS_TEST_LIVE_CONTROL')=='1'
         if live_control:
             for a,b in wet_routes:
                 if j.jack_disconnect(client,a,b):raise RuntimeError('control disconnect failed')
             time.sleep(.1)
-        before=state['frames'];start=time.monotonic()
+        before=state['frames'];start=time.monotonic();start_ns=time.monotonic_ns()
         if not live_control:
-            os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
+            if automatic:
+                signal.pidfd_send_signal(pidfd,signal.SIGKILL)
+                monitor.join(timeout=5)
+                if monitor.is_alive() or state['detected_ns'] is None:raise RuntimeError('host exit not detected')
+            else:
+                os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
         stopped=time.monotonic()
         delay_ms=int(os.environ.get('NEWSRS_TEST_BYPASS_DELAY_MS','0'))
         if not 0 <= delay_ms <= 300: raise RuntimeError('bad test delay')
         time.sleep(delay_ms/1000)
         delay_end=time.monotonic(); connect_ms=[]; switch_frame=None
-        if preconnected:
+        if preconnected and not automatic:
             # A deliberate control signal, not automatic crash detection.
             switch_frame=state['frames'];state['use_dry']=True
         if not preconnected:
@@ -107,6 +133,7 @@ def measure():
         control_ms=1000*(time.monotonic()-start);after=state['frames']
         time.sleep(1.0);end=state['frames']
         j.jack_client_close(client);client=None
+        if automatic and state['switch_applied_frame'] is None:raise RuntimeError('automatic switch was not applied')
         if state['buffer_error'] or state['timing_error'] or end<before+24000:raise RuntimeError('incomplete capture')
         # JACK timestamps may advance past skipped cycles after an xrun.
         analysis_end=after+(48000 if preconnected else 12000)
@@ -115,7 +142,7 @@ def measure():
                'cycle_time_gap_us':int(b[2])-int(a[3]),'xruns_seen':b[4]}
               for a,b in zip(relevant,relevant[1:]) if ((b[1]-a[1]) & 0xffffffff)!=512 or b[2]>a[3]+1000]
         wall_gaps=[round((b[5]-a[5])/1e6,3) for a,b in zip(relevant,relevant[1:])]
-        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control else before,'event_frame':before,'reconnected_frame':None if preconnected else after,'switch_frame':switch_frame,'observation_frame':after,'control_reconnect_ms':None if preconnected else round(control_ms,2),'xruns':state['xruns'],'host_exit':child.returncode,'live_host_control':live_control,'preconnected_dry_observed':preconnected,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'max_callback_interval_ms':max(wall_gaps,default=None),'channels':[]}
+        result={'sample_rate_hz':48000,'period_frames':512,'captured_frames':end,'kill_frame':None if live_control else before,'event_frame':before,'reconnected_frame':None if preconnected else after,'switch_frame':state['switch_applied_frame'] if automatic else switch_frame,'observation_frame':after,'control_reconnect_ms':None if preconnected else round(control_ms,2),'xruns':state['xruns'],'host_exit':child.poll(),'live_host_control':live_control,'preconnected_dry_observed':preconnected,'automatic_host_exit_detection':automatic,'detection_ms':round((state['detected_ns']-start_ns)/1e6,3) if state['detected_ns'] is not None else None,'intentional_delay_ms':delay_ms,'stop_wait_ms':round(1000*(stopped-start),2),'actual_delay_ms':round(1000*(delay_end-stopped),2),'connect_calls_ms':connect_ms,'cycle_discontinuities':gaps,'max_callback_interval_ms':max(wall_gaps,default=None),'channels':[]}
         for data in (mix_captured if preconnected else captured):
             finite=all(math.isfinite(x) for x in data)
             best=(0,0);run=None
@@ -162,6 +189,9 @@ def measure():
         if preconnected and any(x['matching_lag_frames'] is None or x['nonfinite_samples'] or x['max_abs_error']>1e-6 for x in result['dry_reference']):
             raise RuntimeError('preconnected branch differs from original')
     finally:
+        stop_monitor.set()
+        if monitor:monitor.join(timeout=2)
+        if pidfd is not None:os.close(pidfd)
         if client:j.jack_client_close(client)
         if child.poll() is None:
             os.killpg(child.pid,signal.SIGKILL);child.wait(timeout=5)
@@ -176,15 +206,17 @@ def main():
                         help='Timeout for the disposable JACK server; not a production recommendation')
     parser.add_argument('--control-live-host', action='store_true', help='Control only: disconnect wet paths but keep the test VST host running')
     parser.add_argument('--preconnected-dry', action='store_true', help='Test a manual switch to a preconnected dry branch, not automatic recovery')
+    parser.add_argument('--auto-dry', action='store_true', help='Observe host exit and automatically switch the experimental preconnected branch')
     args=parser.parse_args()
     if args.preconnected_dry and args.control_live_host:parser.error('Preconnected observation requires the crash experiment')
+    if args.auto_dry and (not args.preconnected_dry or args.delay_ms or args.control_live_host):parser.error('Automatic observation requires --preconnected-dry, zero delay and no live control')
     global ROOT
     ROOT=args.root.resolve(strict=True)
     for relative in ('bin/jackd','lib/x86_64-linux-gnu/jack/jack_dummy.so','lib/carla/libcarla_standalone2.so','share/carla/carla_backend.py','lib/vst3/3BandEQ.vst3'):
         if not (ROOT/relative).exists(): parser.error('Missing required dependency: '+relative)
     with tempfile.TemporaryDirectory(prefix='newsrs-jack-') as tmp:
         env=os.environ.copy(); name='newsrs_'+secrets.token_hex(6)
-        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0','NEWSRS_TEST_PRECONNECTED':'1' if args.preconnected_dry else '0',
+        env.update({'NEWSRS_TEST_ROOT':str(ROOT),'NEWSRS_TEST_HOST_PIDFILE':f'{tmp}/host.pid','NEWSRS_TEST_BYPASS_DELAY_MS':str(args.delay_ms),'NEWSRS_TEST_LIVE_CONTROL':'1' if args.control_live_host else '0','NEWSRS_TEST_PRECONNECTED':'1' if args.preconnected_dry else '0','NEWSRS_TEST_AUTO_DRY':'1' if args.auto_dry else '0',
                     'JACK_DEFAULT_SERVER':name,'JACK_NO_START_SERVER':'1','JACK_DRIVER_DIR':str(ROOT/'lib/x86_64-linux-gnu/jack'),
                     'LD_LIBRARY_PATH':str(ROOT/'lib/x86_64-linux-gnu'), 'PULSE_SERVER':f'unix:{tmp}/no-pulse','ALSA_CONFIG_PATH':'/dev/null',
                     'XDG_CONFIG_HOME':f'{tmp}/config','XDG_DATA_HOME':f'{tmp}/data','XDG_CACHE_HOME':f'{tmp}/cache',

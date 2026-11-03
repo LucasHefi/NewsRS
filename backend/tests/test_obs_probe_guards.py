@@ -1,8 +1,12 @@
 import json
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+
+import pytest
 
 
 PROBES = Path(__file__).resolve().parents[2] / 'tools' / 'probes'
@@ -54,6 +58,47 @@ def test_vst3_preconnected_and_live_control_cannot_be_combined(tmp_path):
     assert result.returncode == 2
     assert 'requires the crash experiment' in result.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+def test_vst3_automatic_switch_requires_explicit_isolated_scenario(tmp_path):
+    for arguments in (['--auto-dry'], ['--auto-dry', '--preconnected-dry', '--delay-ms', '1'],
+                      ['--auto-dry', '--preconnected-dry', '--control-live-host']):
+        result = subprocess.run([sys.executable, str(PROBES / 'vst3_dummy_recovery.py'), '--root', str(tmp_path),
+                                 *arguments], cwd=tmp_path, capture_output=True, text=True, timeout=5)
+        assert result.returncode == 2
+        assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
+def test_vst3_exit_watcher_distinguishes_live_exit_and_cancel():
+    spec = importlib.util.spec_from_file_location('vst_recovery_probe', PROBES / 'vst3_dummy_recovery.py')
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    for cancel in (False, True):
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])
+        fd = os.pidfd_open(child.pid)
+        stop, detected = threading.Event(), threading.Event()
+        watcher = threading.Thread(target=probe.watch_exit, args=(fd, detected.set, stop))
+        watcher.start()
+        try:
+            assert not detected.wait(.15)
+            if cancel:
+                stop.set()
+                watcher.join(timeout=2)
+                assert not watcher.is_alive()
+            child.terminate()
+            child.wait(timeout=2)
+            if cancel:
+                assert not detected.is_set()
+            else:
+                assert detected.wait(2)
+        finally:
+            stop.set()
+            watcher.join(timeout=2)
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=2)
+            os.close(fd)
 
 
 def test_flatpak_isolation_probe_cannot_take_a_command(tmp_path):
