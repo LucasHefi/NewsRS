@@ -43,7 +43,8 @@ async def fixture(operation):
         if (await call('GetStreamStatus'))['outputActive'] or (await call('GetRecordStatus'))['outputActive']: raise RuntimeError('Unexpected active output')
         if operation=='create':
             await call('CreateInput',{'sceneName':'Scene','inputName':'NewsRS synthetic VST dialog','inputKind':'ffmpeg_source','inputSettings':{},'sceneItemEnabled':False})
-            await call('CreateSourceFilter',{'sourceName':'NewsRS synthetic VST dialog','filterName':'Synthetic empty VST','filterKind':'vst_filter','filterSettings':{}})
+            plugin_settings={'plugin_path':'/work/vst/compressor-stereo.so'} if settings.get('load_vst_fixture') else {}
+            await call('CreateSourceFilter',{'sourceName':'NewsRS synthetic VST dialog','filterName':'Synthetic VST filter','filterKind':'vst_filter','filterSettings':plugin_settings})
         elif operation=='remove': await call('RemoveInput',{'inputName':'NewsRS synthetic VST dialog'})
         else: raise RuntimeError('Unknown fixture operation')
 if settings.get('fixture_operation'):
@@ -85,7 +86,7 @@ class Handler(socketserver.BaseRequestHandler):
                     peers[source].sendall(data)
 
 
-def browser_check(root, env, port, password, chromium, vst_dialog=False):
+def browser_check(root, env, port, password, chromium, vst_dialog=False, load_vst_fixture=False):
     """Exercise the packaged desktop launcher and real local API in a disposable home."""
     commands = root / 'bin'; commands.mkdir(mode=0o700)
     (commands / 'zenity').write_text('''#!/bin/sh
@@ -121,7 +122,7 @@ esac
             env=os.environ.copy(), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, start_new_session=True)
         try:
-            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium), 'vst_dialog':vst_dialog}) + '\n', timeout=40)
+            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium), 'vst_dialog':vst_dialog, 'load_vst_fixture':load_vst_fixture}) + '\n', timeout=40)
         except BaseException:
             if browser.poll() is None:
                 os.killpg(browser.pid, signal.SIGTERM)
@@ -155,6 +156,35 @@ esac
             if result is not None: result['app_listener_closed'] = True
 
 
+def inspect_private_filter_window(shared):
+    """Query only the disposable Xvfb socket, without the user's desktop."""
+    x11 = shared.parent / 'x11'
+    parent = shared.parent.lstat(); info = x11.lstat(); endpoint = (x11 / 'X87').lstat()
+    # Xvfb changes the socket directory to 0777. Its enclosing temporary
+    # directory must remain private, owned by us, and contain only test X87.
+    if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid() or parent.st_mode & 0o077
+            or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+            or {path.name for path in x11.iterdir()} != {'X87'}
+            or not stat.S_ISSOCK(endpoint.st_mode) or endpoint.st_uid != os.getuid()):
+        raise RuntimeError('Unexpected private test display.')
+    prefix = ['bwrap','--die-with-parent','--unshare-all','--new-session','--uid','0','--gid','0',
+              '--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib',
+              '--symlink','usr/lib64','/lib64','--proc','/proc','--dev','/dev','--tmpfs','/tmp',
+              '--ro-bind',str(x11),'/tmp/.X11-unix','--tmpfs','/run','--tmpfs','/home','--tmpfs','/var',
+              '--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','DISPLAY',':87','--setenv','LANG','C.UTF-8',
+              '/usr/bin/xwininfo']
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        tree = subprocess.run([*prefix,'-root','-tree'],capture_output=True,text=True,timeout=5,check=True).stdout
+        match = re.search(r'(?im)^\s*(0x[0-9a-f]+)\s+"([^"\n]*NewsRS synthetic VST dialog[^"\n]*)"', tree)
+        if match:
+            details = subprocess.run([*prefix,'-id',match.group(1)],capture_output=True,text=True,timeout=5,check=True).stdout
+            if re.search(r'(?m)^\s*Map State:\s*IsViewable\s*$', details):
+                return {'source_filter_window_visible':True,'window_title':match.group(2)}
+        time.sleep(.1)
+    raise RuntimeError('The synthetic OBS filters window was not visible on the private display.')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-isolated-obs',action='store_true')
@@ -162,12 +192,15 @@ def main():
     parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--browser-ui',action='store_true')
     parser.add_argument('--browser-vst-dialog',action='store_true')
+    parser.add_argument('--load-vst-fixture',action='store_true')
     parser.add_argument('--chromium',type=Path)
     args=parser.parse_args()
     if not args.run_isolated_obs:
         parser.error('Explicit isolated OBS opt-in is required.')
     if args.browser_vst_dialog and not args.browser_ui:
         parser.error('The VST dialog fixture requires --browser-ui.')
+    if args.load_vst_fixture and not args.browser_vst_dialog:
+        parser.error('The VST plugin fixture requires --browser-vst-dialog.')
     if args.browser_ui and (not args.chromium or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('The browser check requires an absolute Chromium executable.')
     bundle=args.bundle.resolve(strict=True)
@@ -177,6 +210,11 @@ def main():
                            stdout=subprocess.PIPE,text=True,timeout=30,check=True)
     if json.loads(control.stdout).get('negative_control_pass') is not True:
         raise RuntimeError('Isolation negative control failed; OBS was not started.')
+    if args.load_vst_fixture:
+        control=subprocess.run([sys.executable,str(OBS),'--vst-negative-control'],stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE,text=True,timeout=30,check=True)
+        if json.loads(control.stdout).get('vst_negative_control_pass') is not True:
+            raise RuntimeError('VST negative control failed; OBS was not started.')
     with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-obs-direct-') as temporary:
         root=Path(temporary)
         paths={name:root/name for name in ('home','data','config','cache','runtime','installation')}
@@ -192,7 +230,7 @@ def main():
                                 env=env,stdout=subprocess.PIPE,text=True,check=True).stdout.strip()
         if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):
             raise RuntimeError('Flatpak installation is not disposable.')
-        obs=subprocess.Popen([sys.executable,str(OBS),'--obs-direct-bridge'],stdin=subprocess.DEVNULL,
+        obs=subprocess.Popen([sys.executable,str(OBS),'--obs-direct-vst-dialog' if args.load_vst_fixture else '--obs-direct-bridge'],stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1,close_fds=True)
         try:
             if not select.select([obs.stdout],[],[],30)[0]:raise RuntimeError('OBS isolation probe did not start.')
@@ -238,12 +276,23 @@ def main():
                         and snapshot['obs_version']=='33.0.1' and result['wrong_status']==502
                         and result['wrong_code']=='authentication')
                     if ok and args.browser_vst_dialog:
-                        fixture=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password,'fixture_operation':'create'})+'\n',
+                        fixture=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password,'fixture_operation':'create','load_vst_fixture':args.load_vst_fixture})+'\n',
                             stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=20,check=True)
                         if password in fixture.stdout or password in fixture.stderr or json.loads(fixture.stdout).get('ok') is not True:
                             raise RuntimeError('VST fixture creation failed.')
-                    browser_result = browser_check(root, env, port, password, args.chromium, args.browser_vst_dialog) if ok and args.browser_ui else None
+                    browser_result = browser_check(root, env, port, password, args.chromium, args.browser_vst_dialog, args.load_vst_fixture) if ok and args.browser_ui else None
                     if args.browser_ui and browser_result is None: raise RuntimeError('Browser check did not run.')
+                    if args.browser_vst_dialog:
+                        browser_result.update(inspect_private_filter_window(shared))
+                    if args.load_vst_fixture:
+                        (shared/'vst-map-request').touch()
+                        evidence=shared/'vst-maps.json'; deadline=time.monotonic()+5
+                        while not evidence.is_file() and time.monotonic()<deadline: time.sleep(.05)
+                        if not evidence.is_file(): raise RuntimeError('VST map check timed out.')
+                        mapped=json.loads(evidence.read_text())
+                        if mapped.get('mapped') is not True:
+                            raise RuntimeError('Verified VST libraries were not mapped in test OBS: '+json.dumps(mapped,ensure_ascii=False))
+                        browser_result['verified_vst_mapped']=True
                     if args.browser_vst_dialog:
                         cleanup=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password,'fixture_operation':'remove'})+'\n',
                             stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=20,check=True)

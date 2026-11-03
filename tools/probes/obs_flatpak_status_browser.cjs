@@ -39,14 +39,15 @@ async function main() {
       await vst.getByLabel('Heslo OBS pro efekty').fill(settings.password)
       await vst.getByLabel('Přesný název zdroje v OBS').fill('NewsRS synthetic VST dialog')
       await vst.getByRole('button', { name: 'Načíst efekty zdroje' }).click()
-      await vst.getByText('Synthetic empty VST', { exact: false }).waitFor({ timeout: 15000 })
+      await vst.getByText('Synthetic VST filter', { exact: false }).waitFor({ timeout: 15000 })
+      if (settings.load_vst_fixture) await vst.getByText('compressor-stereo.so', { exact: false }).waitFor()
       await vst.getByRole('button', { name: 'Otevřít filtry zdroje v OBS' }).click()
       await vst.getByText('OBS potvrdilo požadavek na otevření filtrů.', { exact: false }).waitFor({ timeout: 15000 })
       assert.equal(await vst.getByLabel('Heslo OBS pro efekty').inputValue(), '')
       assert.equal(await vst.getByRole('button', { name: 'Otevřít filtry zdroje v OBS' }).count(), 0)
       vstDialogRequested = true
     }
-    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true, vst_dialog_requested: vstDialogRequested }))
+    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true, vst_dialog_requested: vstDialogRequested, vst_plugin_listed: !!settings.load_vst_fixture }))
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

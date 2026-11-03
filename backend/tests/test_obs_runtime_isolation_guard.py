@@ -157,6 +157,19 @@ def test_vst_requires_verified_read_only_files_and_audio_isolation(monkeypatch, 
         exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
 
 
+@pytest.mark.parametrize('bridge,audio,mounts', [(None, None, True), ('1', '1', True), ('1', None, None), ('1', None, False)])
+def test_vst_dialog_requires_verified_mounts_and_private_bridge_before_launch(monkeypatch, bridge, audio, mounts):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_DIRECT_VST_DIALOG', '1')
+    for name, value in [('RUN_NEWSRS_DIRECT_BRIDGE', bridge), ('RUN_NEWSRS_AUDIO', audio)]:
+        if value is None: monkeypatch.delenv(name, raising=False)
+        else: monkeypatch.setenv(name, value)
+    result = dict(probe.EXPECTED)
+    if mounts is not None: result['vst_mounts_valid'] = mounts
+    with pytest.raises(SystemExit, match='VST dialog requires verified read-only test files'):
+        exec(probe.SMOKE, {'result':result, 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
 def test_vst_fixture_rejects_changed_binary_and_symlink(tmp_path, monkeypatch):
     source = tmp_path / 'source'; source.mkdir()
     target = tmp_path / 'target'; target.mkdir()

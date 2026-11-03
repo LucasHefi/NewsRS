@@ -270,6 +270,33 @@ def test_vst_dialog_fixture_requires_browser_mode_before_start(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_vst_plugin_fixture_requires_explicit_dialog_mode_before_start(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'obs_flatpak_direct_smoke.py'),
+        '--run-isolated-obs', '--load-vst-fixture', '--bundle', str(tmp_path / 'unused.flatpak'), '--bundle-sha256', '0' * 64],
+        cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and 'requires --browser-vst-dialog' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_private_window_probe_rejects_unprotected_or_extra_display(tmp_path, monkeypatch):
+    import socket
+    spec = importlib.util.spec_from_file_location('flatpak_display_probe', PROBES / 'obs_flatpak_direct_smoke.py')
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *args, **kwargs: pytest.fail('Display probe started despite unsafe directory'))
+    root = tmp_path / 'test'; root.mkdir(mode=0o700)
+    shared = root / 'shared'; shared.mkdir(mode=0o700)
+    x11 = root / 'x11'; x11.mkdir(mode=0o700)
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.bind(str(x11 / 'X87'))
+        root.chmod(0o755)
+        with pytest.raises(RuntimeError, match='Unexpected private test display'):
+            probe.inspect_private_filter_window(shared)
+        root.chmod(0o700)
+        (x11 / 'X88').write_text('unexpected')
+        with pytest.raises(RuntimeError, match='Unexpected private test display'):
+            probe.inspect_private_filter_window(shared)
+
+
 @pytest.mark.parametrize('browser_ui', [False, True])
 def test_flatpak_direct_probe_aborts_when_negative_control_fails(tmp_path, monkeypatch, browser_ui):
     import hashlib

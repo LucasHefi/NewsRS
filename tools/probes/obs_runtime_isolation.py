@@ -58,7 +58,7 @@ if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1' or os.environ.get('RUN_NEWSRS_B
  result['packages_exist']=Path('/work/packages/fastapi').is_dir()
  if os.environ.get('RUN_NEWSRS_INTEGRATION')=='1':
   result['visual_exists']=all((Path('/work/visual')/name).is_file() for name in ('visual-output.html','visual.js','visual.css'))
-if os.environ.get('RUN_NEWSRS_VST')=='1':
+if os.environ.get('RUN_NEWSRS_VST')=='1' or os.environ.get('RUN_NEWSRS_DIRECT_VST_DIALOG')=='1':
  expected={'compressor-stereo.so':'95db3c8770ee71ab7bb568fc6c320da48320fadef995c3d2f14521bd855fc863',
            'liblsp-plugins-vst2.so':'36ee44f71d06b28e737c6f4dc882ec4a96f40c78689fff766800748d4ea68a17'}
  checks=[]
@@ -956,6 +956,8 @@ if os.environ.get('RUN_NEWSRS_PIPELINE')=='1' and (result.get('pipeline_files_ex
  raise SystemExit('Pipeline snapshot must be read-only and contain only test files; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_VST')=='1' and (os.environ.get('RUN_NEWSRS_AUDIO')!='1' or result.get('vst_mounts_valid') is not True):
  raise SystemExit('VST requires verified read-only test files and audio isolation; OBS was not launched.')
+if os.environ.get('RUN_NEWSRS_DIRECT_VST_DIALOG')=='1' and (os.environ.get('RUN_NEWSRS_DIRECT_BRIDGE')!='1' or os.environ.get('RUN_NEWSRS_AUDIO')=='1' or result.get('vst_mounts_valid') is not True):
+ raise SystemExit('VST dialog requires verified read-only test files and an isolated direct bridge; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO_MANAGED')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')!='1':
  raise SystemExit('Managed bridge requires isolated product mode; OBS was not launched.')
 if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' and os.environ.get('RUN_NEWSRS_AUDIO_HLS_TS')!='1':
@@ -1108,10 +1110,22 @@ asyncio.run(main())
       deadline=time.monotonic()+50
       while time.monotonic()<deadline and not (Path('/work/shared')/'done.json').is_file():
        if relay.poll() is not None:raise RuntimeError('Relay exited early')
+       marker=Path('/work/shared/vst-map-request')
+       if env.get('RUN_NEWSRS_DIRECT_VST_DIALOG')=='1' and marker.is_file():
+        maps=Path('/proc/'+str(process.pid)+'/maps').read_text()
+        libraries={name:'/work/vst/'+name in maps for name in ('compressor-stereo.so','liblsp-plugins-vst2.so')}
+        logfile.flush()
+        diagnostics=[line.replace(password,'[redacted]')[:300] for line in log.read_text(errors='replace').splitlines() if any(term in line.lower() for term in ('vst','lsp','library','shared object'))][-15:]
+        temporary=Path('/work/shared/vst-maps.tmp');temporary.write_text(json.dumps({'mapped':all(libraries.values()),'libraries':libraries,'diagnostics':diagnostics}))
+        os.replace(temporary,Path('/work/shared/vst-maps.json'))
+        marker.unlink()
        time.sleep(.05)
       done=Path('/work/shared')/'done.json'
       if not done.is_file():raise RuntimeError('Client did not finish')
       out['direct_test']={'client_finished':json.loads(done.read_text()).get('ok') is True}
+      if env.get('RUN_NEWSRS_DIRECT_VST_DIALOG')=='1':
+       evidence=Path('/work/shared/vst-maps.json')
+       out['direct_test']['verified_vst_mapped']=evidence.is_file() and json.loads(evidence.read_text()).get('mapped') is True
      finally:
       if relay.poll() is None:
        relay.terminate()
@@ -1185,12 +1199,13 @@ def main():
             info = (pipeline_snapshot/name).lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 32*1024*1024:
                 raise ValueError('Unsafe snapshot file.')
-    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-text-layers'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-managed-visual-live-title'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-text-layers|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-audio-hls-append|--obs-audio-live|--obs-audio-live-revoke|--obs-audio-live-repeat|--obs-audio-live-skip|--obs-audio-live-title|--obs-audio-live-title-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
+    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-direct-vst-dialog'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-text-layers'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-managed-visual-live-title'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-direct-vst-dialog|--obs-integration|--obs-integration-software|--obs-text-layers|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-audio-hls-append|--obs-audio-live|--obs-audio-live-revoke|--obs-audio-live-repeat|--obs-audio-live-skip|--obs-audio-live-title|--obs-audio-live-title-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     broker_test = sys.argv[1:] == ['--obs-broker']
-    direct_test = sys.argv[1:] == ['--obs-direct-bridge']
+    vst_dialog = sys.argv[1:] == ['--obs-direct-vst-dialog']
+    direct_test = sys.argv[1:] == ['--obs-direct-bridge'] or vst_dialog
     version = sys.argv[1:] == ['--obs-version']
     av_stream = sys.argv[1:] == ['--obs-av-stream'] or pipeline
     visual_managed = sys.argv[1:] == ['--obs-managed-visual-live-title']
@@ -1198,7 +1213,7 @@ def main():
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed'] or av_stream or title_managed
     vst_negative = sys.argv[1:] == ['--vst-negative-control']
     vst_managed = sys.argv[1:] == ['--obs-vst-managed']
-    vst = sys.argv[1:] == ['--obs-vst'] or vst_managed or vst_negative
+    vst = sys.argv[1:] == ['--obs-vst'] or vst_managed or vst_negative or vst_dialog
     agent_video_apply = sys.argv[1:] == ['--obs-agent-video-apply']
     video_apply = sys.argv[1:] == ['--obs-video-apply'] or agent_video_apply
     stream_control = sys.argv[1:] == ['--obs-stream-control'] or av_stream
@@ -1212,7 +1227,7 @@ def main():
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'], ['--obs-audio-live-revoke'])
     audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke or product_audio
     audio_playlist = sys.argv[1:] == ['--obs-audio-playlist'] or audio_playlist_ts
-    audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or vst
+    audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or (vst and not vst_dialog)
     software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply or stream_control or text_layers
     integration = sys.argv[1:] == ['--obs-integration'] or software
     smoke = sys.argv[1:] == ['--obs-smoke'] or integration or broker_test or direct_test
@@ -1297,7 +1312,8 @@ def main():
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
                 if visual_managed: cmd += ['--setenv','RUN_NEWSRS_VISUAL_MANAGED','1']
                 if text_layers: cmd += ['--setenv','RUN_NEWSRS_TEXT_LAYERS','1']
-                if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
+                if vst and not vst_dialog: cmd += ['--setenv','RUN_NEWSRS_VST','1']
+                if vst_dialog: cmd += ['--setenv','RUN_NEWSRS_DIRECT_VST_DIALOG','1','--setenv','VST_PATH','/work/vst']
                 if vst_managed: cmd += ['--setenv','RUN_NEWSRS_VST_MANAGED','1']
                 if video_apply and not agent_video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
                 if agent_video_apply: cmd += ['--setenv','RUN_NEWSRS_AGENT_VIDEO_APPLY','1']
@@ -1330,6 +1346,7 @@ def main():
             if pipeline: ok = ok and result.get('pipeline_files_expected') is True and result.get('pipeline_writable') is False
             if broker_test: ok = ok and result['obs_smoke'].get('broker_test',{}).get('client_finished') is True and result['obs_smoke'].get('broker_exit_code') == 0
             if direct_test: ok = ok and result['obs_smoke'].get('direct_test',{}).get('client_finished') is True and result['obs_smoke'].get('relay_exit_code') == 0 and result['obs_smoke'].get('relay_socket_removed') is True
+            if vst_dialog: ok = ok and result.get('vst_mounts_valid') is True and result['obs_smoke'].get('direct_test',{}).get('verified_vst_mapped') is True
             return 0 if ok else 1
         finally:
             server.terminate()
