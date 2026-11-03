@@ -4,7 +4,7 @@ import { apiRequest } from './api'
 import { OrphanResults } from './OrphanResults'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
-type Runtime = { detected: boolean; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean }
+type Runtime = { detected: boolean; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean; worker_mode: 'local' | 'external' }
 type Job = { id: string; title: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; steps: number; progress: number | null; failure_code: string | null; result_id: string | null }
 type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type TrackDecision = { sequence: number; decision: Track['status']; created_at: string }
@@ -77,8 +77,8 @@ export function MusicPanel() {
         request_key: key, lyric_document_id: lyric.id, lyric_revision_id: lyric.current.id, style,
         duration_seconds: Number(duration), steps: Number(steps), seed: Number(seed),
       }) })
-      const data: { worker_started: boolean } = await response.json()
-      setNotice(data.worker_started ? 'Úloha je ve frontě. Pracovní proces se spouští.' : 'Úloha je ve frontě; pracovní proces lze spustit níže.')
+      const data: { created: boolean; status: Job['status']; worker_started: boolean; worker_mode: 'local' | 'external' } = await response.json()
+      setNotice(!data.created ? `Požadavek už existuje: ${jobLabels[data.status]}.` : data.worker_started ? 'Úloha je ve frontě. Pracovní proces se spouští.' : data.worker_mode === 'external' ? 'Úloha je ve frontě; ověřte, že externí pracovní proces na hostiteli běží.' : 'Úloha je ve frontě; pracovní proces lze spustit níže.')
       setJobsPage(0); setTracksPage(0)
       await load(undefined, true)
     } catch (err) { setError(err instanceof TypeError ? 'Spojení selhalo. Stav pokusu lze ověřit níže; automaticky se neposílá znovu.' : err instanceof Error ? err.message : 'Úlohu nelze zařadit.') }
@@ -125,6 +125,7 @@ export function MusicPanel() {
       <form className="feed-form" onSubmit={event => void create(event)}>
         {loading ? <p>Ověřuji dostupnost místní instalace…</p> : runtime?.detected ? <p>Byl nalezen engine YuE2 {runtime.engine_location === 'newsrs' ? 'v úložišti NewsRS' : 'v Local Recording Studio'} a modelové soubory {runtime.source === 'managed' ? 'v úložišti NewsRS' : 'v Local Recording Studio'}. Přesné soubory se ověří při spuštění. Tento postup je zatím vyzkoušen na Linuxu s NVIDIA RTX 3070. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Vybraný engine nebo modelové soubory zatím nebyly nalezeny. Zkontrolujte obrazovku Modely.</p>}
         {runtime && !runtime.license_acknowledged && <p>Před generováním potvrďte seznámení s podmínkami modelu v části Modely.</p>}
+        {runtime?.worker_mode === 'external' && <p>Je nastaven externí pracovní proces. Jeho běh na hostiteli se zde zatím neověřuje.</p>}
         <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => setSelected(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
         <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { setSelected(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { setSelected(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
         {!approved.length && <p>Na této stránce není schválený text s aktuálním zdrojem. Vyberte jinou stránku nebo schvalte návrh v části Texty.</p>}
@@ -138,7 +139,7 @@ export function MusicPanel() {
         {lastKey && <div><p>Identifikátor posledního pokusu: {lastKey}</p><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkLast()}>Zjistit stav posledního pokusu</button></div>}
       </form>
     </section>
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>Fronta generování</h2></div>{jobs.some(job => job.status === 'queued') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action('/api/v1/music/worker/start')}>Spustit čekající úlohu</button>}</div>
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>Fronta generování</h2></div>{runtime?.worker_mode === 'local' && jobs.some(job => job.status === 'queued') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action('/api/v1/music/worker/start')}>Spustit čekající úlohu</button>}</div>
       <div className="article-content">{loading ? <p role="status">Načítání…</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map(job => <li key={job.id}><div className="feed-row-title"><strong>{job.title}</strong><span className="tag">{jobLabels[job.status]}</span></div><p>{job.duration_seconds} s · {job.steps} kroků · {job.model}{job.status === 'running' && (job.progress === null ? ' · průběh není k dispozici' : ` · ${Math.round(job.progress * 100)} %`)}</p>{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action(`/api/v1/music/jobs/${encodeURIComponent(job.id)}/cancel`)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
     </section>
     <OrphanResults />

@@ -1,0 +1,144 @@
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from newsrs import music_watch
+from newsrs.job_queue import JobSpec
+from test_job_queue import fixture_queue
+
+
+def test_external_mode_enqueues_without_spawning_and_rejects_invalid_mode(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    try:
+        monkeypatch.setenv('NEWSRS_MUSIC_WORKER_MODE', 'external')
+        monkeypatch.setattr('newsrs.music_api.selected_runtime', lambda: SimpleNamespace(model_id='yue2-3b-q8_0'))
+        monkeypatch.setattr('newsrs.music_api.verified_files', lambda _: nullcontext({}))
+        monkeypatch.setattr('newsrs.music_api.launch_worker', lambda: pytest.fail('external mode must not launch'))
+        assert client.post('/api/v1/models/acknowledgment', json={'acknowledge': True}).status_code == 200
+        payload = {'request_key': str(uuid4()), 'lyric_document_id': lyric['id'], 'lyric_revision_id': spec.lyric_revision_id,
+                   'duration_seconds': 10, 'steps': 8, 'seed': 42, 'style': 'test'}
+        assert client.get('/api/v1/music/runtime').json()['worker_mode'] == 'external'
+        result = client.post('/api/v1/music/jobs', json=payload)
+        assert result.status_code == 200 and result.json()['worker_mode'] == 'external'
+        assert result.json()['created'] and not result.json()['worker_started']
+        assert queue.get(result.json()['job_id']).status == 'queued'
+        assert client.post('/api/v1/music/worker/start').status_code == 409
+        assert not client.post('/api/v1/music/jobs', json=payload).json()['created']
+        monkeypatch.setenv('NEWSRS_MUSIC_WORKER_MODE', 'typo')
+        assert client.get('/api/v1/music/runtime').status_code == 503
+        assert client.post('/api/v1/music/jobs', json={**payload, 'request_key': str(uuid4())}).status_code == 503
+        assert len(client.get('/api/v1/music/jobs').json()) == 1
+    finally:
+        engine.dispose()
+
+
+def test_pending_detects_queued_or_expired_but_does_not_create_database(tmp_path, monkeypatch):
+    absent = tmp_path / 'missing.sqlite3'
+    with pytest.raises(Exception): music_watch.pending(absent)
+    assert not absent.exists()
+    database, engine, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        assert not music_watch.pending(database)
+        job, _ = queue.enqueue('watch-pending', JobSpec(spec.lyric_revision_id, 'yue2', 'yue2-3b-q8_0', 10, 42))
+        assert music_watch.pending(database)
+        lease = queue.claim()
+        assert lease.job.id == job.id and not music_watch.pending(database)
+        from sqlalchemy import text
+        with engine.begin() as conn:
+            expired = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec='microseconds').replace('+00:00', 'Z')
+            conn.execute(text('UPDATE generation_jobs SET lease_until=:expired WHERE id=:id'), {'expired': expired, 'id': job.id})
+        assert music_watch.pending(database)
+    finally:
+        engine.dispose()
+
+
+class StopAfterWait:
+    def __init__(self, count): self.calls = []; self.count = count
+    def is_set(self): return len(self.calls) >= self.count
+    def wait(self, seconds): self.calls.append(seconds); return self.is_set()
+
+
+def test_watch_is_idle_without_jobs_and_backs_off_failed_worker(tmp_path, monkeypatch):
+    launches = []
+    monkeypatch.setattr(music_watch, 'pending', lambda _: False)
+    monkeypatch.setattr(music_watch.subprocess, 'Popen', lambda *a, **kw: pytest.fail('idle watcher must not launch'))
+    idle = StopAfterWait(1); music_watch.watch(tmp_path, idle, 2)
+    assert idle.calls == [2]
+
+    monkeypatch.setattr(music_watch, 'pending', lambda _: True)
+    def launch(*args, **kwargs):
+        launches.append((args, kwargs))
+        return SimpleNamespace(poll=lambda: 2, wait=lambda timeout=None: 2)
+    monkeypatch.setattr(music_watch.subprocess, 'Popen', launch)
+    stopped = StopAfterWait(2); music_watch.watch(tmp_path, stopped, 2)
+    assert stopped.calls == [2, 4] and len(launches) == 2
+    assert launches[0][0][0][1:] == ['-m', 'newsrs.music_daemon']
+    assert launches[0][1]['env']['NEWSRS_DATA_DIR'] == str(tmp_path)
+
+
+def test_stop_terminates_active_worker_without_retry(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(music_watch, 'pending', lambda _: True)
+    class Child:
+        code = None
+        terminated = False
+        def poll(self): return self.code
+        def terminate(self): self.terminated = True; self.code = -15
+        def wait(self, timeout=None): return self.code
+    child = Child(); calls = []
+    def launch(*args, **kwargs): calls.append(1); return child
+    monkeypatch.setattr(music_watch.subprocess, 'Popen', launch)
+    stop = StopAfterWait(1)
+    music_watch.watch(tmp_path, stop, 1)
+    assert child.terminated and len(calls) == 1 and not capsys.readouterr().err
+
+
+def test_one_watcher_per_private_data_directory_and_graceful_stop(tmp_path, monkeypatch):
+    database, engine, *_ = fixture_queue(tmp_path, monkeypatch)
+    backend = Path(__file__).resolve().parents[1]
+    env = os.environ.copy(); env.update(NEWSRS_DATA_DIR=str(database.parent), PYTHONPATH=str(backend))
+    command = [sys.executable, '-m', 'newsrs.music_watch', '--run', '--poll-seconds', '1']
+    watcher = subprocess.Popen(command, cwd=backend, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        import fcntl
+        lock_path = tmp_path / '.music-watch.lock'
+        for _ in range(100):
+            if watcher.poll() is not None: pytest.fail('watcher stopped prematurely')
+            if lock_path.exists():
+                with lock_path.open('r') as lock:
+                    try: fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError: break
+                    else: fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            time.sleep(.05)
+        else: pytest.fail('watcher lock not acquired')
+        duplicate = subprocess.run(command, cwd=backend, env=env, capture_output=True, timeout=10)
+        assert duplicate.returncode == 2
+        watcher.terminate(); assert watcher.wait(timeout=10) == 0
+    finally:
+        if watcher.poll() is None: watcher.kill(); watcher.wait(timeout=10)
+        if watcher.stderr: watcher.stderr.close()
+        engine.dispose()
+
+
+def test_watcher_rejects_unsafe_directory_and_symlink_lock(tmp_path, monkeypatch):
+    database, engine, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(database.parent))
+    monkeypatch.setattr(sys, 'argv', ['music_watch', '--run'])
+    try:
+        tmp_path.chmod(0o755)
+        assert music_watch.main() == 2
+        tmp_path.chmod(0o700)
+        victim = tmp_path / 'victim'; victim.write_text('unchanged')
+        (tmp_path / '.music-watch.lock').symlink_to(victim)
+        with pytest.raises(OSError): music_watch.main()
+        assert victim.read_text() == 'unchanged'
+    finally:
+        tmp_path.chmod(0o700)
+        engine.dispose()

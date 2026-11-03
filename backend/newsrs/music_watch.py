@@ -1,0 +1,126 @@
+"""Opt-in host-side queue watcher; it never accepts network requests."""
+import argparse
+from contextlib import closing
+from datetime import datetime, timezone
+import fcntl
+import os
+from pathlib import Path
+import signal
+import sqlite3
+import stat
+import subprocess
+import sys
+import time
+
+
+class StopFlag:
+    """Signal handler changes only a boolean; polling remains interruptible."""
+    def __init__(self): self.requested = False
+    def set(self): self.requested = True
+    def is_set(self): return self.requested
+    def wait(self, seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
+        while not self.requested:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0: break
+            time.sleep(min(remaining, 0.25))
+        return self.requested
+
+
+def pending(database: Path) -> bool:
+    # Read-only mode prevents a typo from silently creating a new database.
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+        now = datetime.now(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z')
+        row = db.execute("SELECT 1 FROM generation_jobs WHERE (status='queued' AND engine='yue2' AND model='yue2-3b-q8_0') OR (status IN ('running','cancel_requested') AND lease_until <= ?) LIMIT 1", (now,)).fetchone()
+        return row is not None
+
+
+def stop_worker(worker: subprocess.Popen) -> None:
+    if worker.poll() is not None:
+        return
+    try: worker.terminate()
+    except ProcessLookupError: pass
+    try: worker.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        try: worker.kill()
+        except ProcessLookupError: pass
+        worker.wait(timeout=8)
+
+
+def watch(root: Path, stop: StopFlag, interval: int) -> None:
+    database = root / 'newsrs.sqlite3'
+    delay = interval
+    was_error = False
+    env = os.environ.copy()
+    env['NEWSRS_DATA_DIR'] = str(root)
+    env['PYTHONPATH'] = str(Path(__file__).resolve().parents[1])
+    while not stop.is_set():
+        try:
+            if not pending(database):
+                delay = interval
+                was_error = False
+                stop.wait(interval)
+                continue
+            worker = subprocess.Popen([sys.executable, '-m', 'newsrs.music_daemon'], stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+            try:
+                while worker.poll() is None and not stop.wait(0.25):
+                    pass
+                if stop.is_set(): stop_worker(worker)
+                code = worker.wait()
+            finally:
+                stop_worker(worker)
+            if stop.is_set(): return
+            if code == 0:
+                delay = interval
+                was_error = False
+                continue
+        except (OSError, sqlite3.Error):
+            pass
+        if not was_error:
+            print('Hudební frontu se nepodařilo zpracovat; další kontrola bude odložena.', file=sys.stderr, flush=True)
+            was_error = True
+        stop.wait(delay)
+        delay = min(60, max(interval, delay * 2))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='Výslovně spuštěný místní dohled nad hudební frontou.')
+    parser.add_argument('--run', action='store_true')
+    parser.add_argument('--poll-seconds', type=int, default=5)
+    args = parser.parse_args()
+    configured = os.environ.get('NEWSRS_DATA_DIR', '')
+    if not args.run or not configured or not Path(configured).is_absolute() or not 1 <= args.poll_seconds <= 60:
+        parser.error('Použijte --run a absolutní NEWSRS_DATA_DIR; interval musí být 1 až 60 sekund.')
+    root = Path(configured).resolve(strict=True)
+    info = root.stat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or not (root / 'newsrs.sqlite3').is_file():
+        print('Datová složka není připravena nebo není soukromá.', file=sys.stderr)
+        return 2
+    fd = os.open(root / '.music-watch.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        lock = os.fstat(fd)
+        if not stat.S_ISREG(lock.st_mode) or lock.st_uid != os.getuid() or lock.st_mode & 0o077:
+            return 2
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('Sledování této hudební fronty již běží.', file=sys.stderr)
+            return 2
+        stop = StopFlag()
+        previous = {number: signal.signal(number, lambda _number, _frame: stop.set()) for number in (signal.SIGINT, signal.SIGTERM)}
+        try:
+            watch(root, stop, args.poll_seconds)
+        finally:
+            for number, handler in previous.items(): signal.signal(number, handler)
+        return 0
+    finally:
+        os.close(fd)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError):
+        print('Sledování hudební fronty nelze spustit.', file=sys.stderr)
+        sys.exit(2)

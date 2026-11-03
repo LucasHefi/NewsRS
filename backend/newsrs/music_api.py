@@ -85,6 +85,13 @@ def launch_worker() -> None:
         pass
 
 
+def worker_mode() -> Literal['local', 'external']:
+    value = os.environ.get('NEWSRS_MUSIC_WORKER_MODE', 'local')
+    if value not in ('local', 'external'):
+        raise HTTPException(503, 'Nastavení hudebního pracovního procesu není platné.')
+    return value
+
+
 @router.get("/runtime")
 def runtime_status(session: Session = Depends(session_for_request)):
     preference = session.get(MusicModelPreference, 'main')
@@ -93,7 +100,7 @@ def runtime_status(session: Session = Depends(session_for_request)):
     location = ("newsrs" if engine_state == "present" else "local_studio") if runtime is not None else None
     return {"detected": runtime is not None, "engine_location": location,
             "model": "yue2-3b-q8_0", "engine": "yue2",
-            "source": preference.source if preference else None,
+            "source": preference.source if preference else None, "worker_mode": worker_mode(),
             "license_acknowledged": license_acknowledged(session),
             "message": "Před spuštěním se ověří přesné soubory; původ a licence vah zůstávají k posouzení."}
 
@@ -125,6 +132,7 @@ def get_job_by_request(request_key: str, session: Session = Depends(session_for_
 
 @router.post("/jobs")
 def create_job(data: MusicRequest, session: Session = Depends(session_for_request)):
+    mode = worker_mode()
     document = session.get(LyricDocument, data.lyric_document_id)
     lyric = session.get(LyricRevision, data.lyric_revision_id)
     if document is None or lyric is None or lyric.document_id != document.id:
@@ -135,7 +143,7 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
     if existing:
         if existing.request_hash != spec.fingerprint():
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
-        return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False}
+        return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False, "worker_mode": mode}
     if not license_acknowledged(session):
         raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     source = session.get(ArticleRevision, document.article_revision_id)
@@ -162,16 +170,18 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
     finally:
         engine.dispose()
     started = False
-    if created:
+    if created and mode == 'local':
         try:
             launch_worker(); started = True
         except OSError:
             pass
-    return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started}
+    return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started, "worker_mode": mode}
 
 
 @router.post("/worker/start")
 def start_worker(session: Session = Depends(session_for_request)):
+    if worker_mode() == 'external':
+        raise HTTPException(409, 'Je nastaven externí pracovní proces. Spusťte jeho službu na hostiteli.')
     runtime = selected_runtime()
     if runtime is None:
         raise HTTPException(status_code=409, detail="Lokální engine a model nebyly nalezeny.")
