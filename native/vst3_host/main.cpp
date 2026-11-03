@@ -30,6 +30,7 @@ using namespace VST3::Hosting;
 #error This version of the protocol requires a little-endian host.
 #endif
 static_assert(sizeof(float) == 4, "The protocol requires 32-bit floats.");
+constexpr int32 maxParameterMetadata = 1024;
 
 static bool read_exact(void* data, size_t size) {
  auto* p=static_cast<unsigned char*>(data);
@@ -192,7 +193,7 @@ int main(int argc, char** argv) {
  }
  if(parameters) {
   const int32 count=controller->getParameterCount();
-  if(count<0 || count>512) return 25;
+  if(count<0 || count>maxParameterMetadata) return 25;
   constexpr std::array<char,8> paramMagic={'N','R','S','V','3','P',1,0};
   const uint32 size=static_cast<uint32>(count);
   if(!write_exact(paramMagic.data(),paramMagic.size()) || !write_exact(&size,sizeof(size))) return 26;
@@ -235,7 +236,7 @@ int main(int argc, char** argv) {
  Changes changes;
  if(configured) {
   uint32 count=0;if(!read_exact(&count,sizeof(count)) || count>changes.points.size()) return 29;
-  const int32 available=controller->getParameterCount();if(available<0 || available>512) return 25;
+  const int32 available=controller->getParameterCount();if(available<0 || available>maxParameterMetadata) return 25;
   for(uint32 i=0;i<count;++i) {
    auto& point=changes.points[i];
    if(!read_exact(&point.id,sizeof(point.id)) || !read_exact(&point.value,sizeof(point.value)) ||

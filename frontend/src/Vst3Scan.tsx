@@ -23,6 +23,8 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   const [selected, setSelected] = useState('')
   const [parameters, setParameters] = useState<VstParameter[] | null>(null)
   const [parameterValues, setParameterValues] = useState<Record<number, number>>({})
+  const [parameterQuery, setParameterQuery] = useState('')
+  const [parameterPage, setParameterPage] = useState(0)
   const [trackId, setTrackId] = useState('')
   const [previewConfirmed, setPreviewConfirmed] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -58,13 +60,13 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
     previewUrl.current = null; setPreview(null); setPreviewConfirmed(false); setSaveConfirmed(false); setSavedMessage(''); saveRequest.current = null
   }
-  function clear() { clearPreview(); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setParameters(null); setParameterValues({}); setError(''); setConfirmed(false) }
+  function clear() { clearPreview(); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0); setError(''); setConfirmed(false) }
   async function scan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (phase || !confirmed) return
     const request = new AbortController()
     controller.current = request
-    clearPreview(); setPhase('scanning'); setError(''); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setParameters(null); setParameterValues({})
+    clearPreview(); setPhase('scanning'); setError(''); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0)
     try {
       const response = await apiRequest('/api/v1/vst3/scan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
@@ -83,12 +85,12 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   async function loadParameters() {
     if (phase || !confirmed || !selected || !signature) return
     const request = new AbortController(); controller.current = request
-    clearPreview(); setPhase('parameters'); setError(''); setParameters(null); setParameterValues({})
+    clearPreview(); setPhase('parameters'); setError(''); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0)
     try {
       const response = await apiRequest('/api/v1/vst3/parameters', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
         body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true, class_id: selected, snapshot_signature: signature }) })
       const result: unknown = await response.json()
-      if (!result || typeof result !== 'object' || !('class_id' in result) || result.class_id !== selected || !('snapshot_signature' in result) || result.snapshot_signature !== signature || !('parameters' in result) || !Array.isArray(result.parameters) || result.parameters.length > 512) throw new Error('Parametry nelze ověřit.')
+      if (!result || typeof result !== 'object' || !('class_id' in result) || result.class_id !== selected || !('snapshot_signature' in result) || result.snapshot_signature !== signature || !('parameters' in result) || !Array.isArray(result.parameters) || result.parameters.length > 1024) throw new Error('Parametry nelze ověřit.')
       const seen = new Set<number>()
       const loaded = result.parameters as VstParameter[]
       for (const item of loaded) {
@@ -100,6 +102,11 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
     finally { if (!request.signal.aborted) setPhase(null); if (controller.current === request) controller.current = null }
   }
   const changedParameters = (parameters ?? []).filter(item => item.editable && parameterValues[item.id] !== item.current).map(item => ({ id: item.id, value: parameterValues[item.id] }))
+  const editableParameters = (parameters ?? []).filter(item => item.editable)
+  const query = parameterQuery.trim().toLocaleLowerCase('cs-CZ')
+  const matchingParameters = editableParameters.filter(item => !query || item.title.toLocaleLowerCase('cs-CZ').includes(query) || String(item.id).includes(query))
+  const parameterPageSize = 25
+  const visibleParameters = matchingParameters.slice(parameterPage * parameterPageSize, (parameterPage + 1) * parameterPageSize)
   async function renderPreview() {
     const track = tracks.find(item => item.id === trackId && eligible(item))
     if (phase || !previewConfirmed || !track || !selected || !signature) return
@@ -188,7 +195,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
       {classes && classes.length === 0 && <p role="status">Balík neobsahuje žádnou rozpoznanou zvukovou třídu.</p>}
       {classes && classes.length > 0 && <>
         <label htmlFor="vst3-class">Nalezená třída</label>
-        <select id="vst3-class" value={selected} disabled={!!phase} onChange={event => { setSelected(event.target.value); setParameters(null); setParameterValues({}); clearPreview() }}>
+        <select id="vst3-class" value={selected} disabled={!!phase} onChange={event => { setSelected(event.target.value); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0); clearPreview() }}>
           <option value="">Vyberte efekt</option>
           {classes.map(item => <option key={item.class_id} value={item.class_id}>{item.name}{item.vendor ? ` · ${item.vendor}` : ''}</option>)}
         </select>
@@ -196,13 +203,16 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
         <p>Seznam sám neověřuje kompatibilitu. Vybraný stereo efekt lze použít na dočasný náhled schválené skladby z této stránky knihovny.</p>
         <button type="button" className="subtle-button enabled-button" disabled={!!phase || !current || !confirmed} onClick={() => void loadParameters()}>Načíst parametry efektu</button>
         {phase === 'parameters' && <p role="status">Načítám parametry v odděleném procesu…</p>}
-        {parameters && <details><summary>Parametry efektu ({parameters.filter(item => item.editable).length} upravitelných)</summary>
+        {parameters && <details><summary>Parametry efektu ({editableParameters.length} upravitelných)</summary>
           <p>Hodnoty jsou normalizované od 0 do 100 % podle efektu; neodpovídají přímo jednotkám jako dB. Ukládají se pouze změněné hodnoty. Změna některých parametrů může být efektem odmítnuta nebo změnit latenci.</p>
-          {parameters.filter(item => item.editable).length === 0 ? <p>Efekt neposkytl upravitelné parametry.</p> : <ul className="article-list">{parameters.filter(item => item.editable).map(item => <li key={item.id}>
+          {editableParameters.length === 0 ? <p>Efekt neposkytl upravitelné parametry.</p> : <><label htmlFor="vst3-parameter-search">Hledat parametr podle názvu nebo ID</label>
+          <input id="vst3-parameter-search" type="search" maxLength={120} value={parameterQuery} disabled={!!phase} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} onChange={event => { setParameterQuery(event.target.value); setParameterPage(0) }} />
+          <p role="status">Nalezeno: {matchingParameters.length} · změněno celkem: {changedParameters.length}</p>
+          {!matchingParameters.length ? <p>Žádný parametr neodpovídá hledání.</p> : <><ul className="article-list">{visibleParameters.map(item => <li key={item.id}>
             <label htmlFor={`vst3-param-${item.id}`}>{item.title} · {Math.round((parameterValues[item.id] ?? item.current) * 1000) / 10} %</label>
             <input id={`vst3-param-${item.id}`} type="range" min={0} max={1} step={item.steps ? 1 / item.steps : 0.001} value={parameterValues[item.id] ?? item.current} disabled={!!phase} onChange={event => { const value = Number(event.target.value); setParameterValues(values => ({ ...values, [item.id]: value })); clearPreview(); setError('') }} />
             <button type="button" disabled={!!phase || parameterValues[item.id] === item.current} onClick={() => { setParameterValues(values => ({ ...values, [item.id]: item.current })); clearPreview(); setError('') }}>Vrátit hodnotu</button>
-          </li>)}</ul>}
+          </li>)}</ul><div className="feed-actions"><button type="button" disabled={!!phase || parameterPage === 0} onClick={() => setParameterPage(page => page - 1)}>Předchozí parametry</button><span>Strana {parameterPage + 1} z {Math.ceil(matchingParameters.length / parameterPageSize)}</span><button type="button" disabled={!!phase || (parameterPage + 1) * parameterPageSize >= matchingParameters.length} onClick={() => setParameterPage(page => page + 1)}>Další parametry</button></div></>}</>}
           {changedParameters.length > 128 && <p role="alert" className="error-message">Najednou lze změnit nejvýše 128 parametrů.</p>}
         </details>}
         <label htmlFor="vst3-track">Skladba pro náhled</label>

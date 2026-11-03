@@ -82,7 +82,7 @@ def main():
         if len(gain)!=1:raise RuntimeError('Expected gain parameter is unavailable.')
         pmagic=b'NRSV3P\x01\x00'
         row=struct.pack('<Iiidd',42,0,1,.5,.5)+struct.pack('<I',4)+b'Gain'+struct.pack('<I',0)
-        malformed={'too_many':pmagic+struct.pack('<I',513), 'duplicate_id':pmagic+struct.pack('<I',2)+row+row,
+        malformed={'too_many':pmagic+struct.pack('<I',1025), 'duplicate_id':pmagic+struct.pack('<I',2)+row+row,
                    'nan':pmagic+struct.pack('<I',1)+struct.pack('<Iiidd',42,0,1,float('nan'),.5),
                    'too_long':pmagic+struct.pack('<I',1)+struct.pack('<Iiidd',42,0,1,.5,.5)+struct.pack('<I',1025),
                    'invalid_utf8':pmagic+struct.pack('<I',1)+struct.pack('<Iiidd',42,0,1,.5,.5)+struct.pack('<I',1)+b'\xff',

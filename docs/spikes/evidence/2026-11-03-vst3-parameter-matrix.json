@@ -1,0 +1,85 @@
+{
+  "ok": true,
+  "host_sha256": "7a12da5c71e0ca2f844d54c2ed63d68ddf80bbb45e89248a143e6466e8bf13a3",
+  "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "sample_rate": 48000,
+  "channels": 2,
+  "synthetic_frames": 102400,
+  "cases": [
+    {
+      "class": "Compressor Stereo",
+      "class_id": "647370206B31732020202020756E7363",
+      "parameter_count": 48,
+      "parameter_id": 536350147,
+      "parameter_title": "Input gain",
+      "parameter_value": 0.6,
+      "default_output_sha256": "40d68afe8207dce95cb340627581db5b8f18a15e85a8b3bb7fc082d257577b06",
+      "adjusted_output_sha256": "3b80648731ab993e6dd0d99f8f332904cedd3a44e1cc3f693716c46e1cfeee7f",
+      "default_latency_samples": 0,
+      "adjusted_latency_samples": 0
+    },
+    {
+      "class": "Graphic Equalizer x16 Stereo",
+      "class_id": "6473702067653136732020206172676C",
+      "parameter_count": 79,
+      "parameter_id": 536350147,
+      "parameter_title": "Input gain",
+      "parameter_value": 0.6,
+      "default_output_sha256": "50f6fe43c3e45a3f5f5a309b739ddc6f51a066bfebaacd853917865548f42a14",
+      "adjusted_output_sha256": "3c91291ecbaad8522adfbc1d126e1ff7c8e12655aa1083dd06e78f259b34c8cc",
+      "default_latency_samples": 0,
+      "adjusted_latency_samples": 0
+    },
+    {
+      "class": "Parametric Equalizer x8 Stereo",
+      "class_id": "64737020706538732020202061356538",
+      "parameter_count": 101,
+      "parameter_id": 536350147,
+      "parameter_title": "Input gain",
+      "parameter_value": 0.6,
+      "default_output_sha256": "cf6956db66b80d3179a4f45abadc69717ef8a24b356a39611aae3205294ec7a3",
+      "adjusted_output_sha256": "a042f8f78d27cd53115a5d6b711b12b9fd4432f9e954f39e72a5cc90b42c458f",
+      "default_latency_samples": 0,
+      "adjusted_latency_samples": 0
+    },
+    {
+      "class": "Artistic Delay Stereo",
+      "class_id": "647370206B763136732020206B626272",
+      "parameter_count": 598,
+      "parameter_id": 409613204,
+      "parameter_title": "Output gain",
+      "parameter_value": 0.6,
+      "default_output_sha256": "a28640c57e806ce666e6be559a0cbb8e921387006f8e896fe91379a20be0bd57",
+      "adjusted_output_sha256": "7c149b109da976b22b2ce257682cba20652860647381bf7647f0ead9af6162fe",
+      "default_latency_samples": 0,
+      "adjusted_latency_samples": 0
+    },
+    {
+      "class": "Slapback Delay Stereo",
+      "class_id": "6473702073643136732020203078786A",
+      "parameter_count": 386,
+      "parameter_id": 409613204,
+      "parameter_title": "Output gain",
+      "parameter_value": 0.6,
+      "default_output_sha256": "cf6956db66b80d3179a4f45abadc69717ef8a24b356a39611aae3205294ec7a3",
+      "adjusted_output_sha256": "7952409d75ac96acf21684739f3ae2aafcdb3094c57bf55ba5117ef48dae5faf",
+      "default_latency_samples": 0,
+      "adjusted_latency_samples": 0
+    },
+    {
+      "class": "Impulse Reverb Stereo",
+      "class_id": "64737020696E6831732020206F397A6A",
+      "parameter_count": 97,
+      "parameter_id": 409613204,
+      "parameter_title": "Output gain",
+      "parameter_value": 0.6,
+      "default_output_sha256": "cf6956db66b80d3179a4f45abadc69717ef8a24b356a39611aae3205294ec7a3",
+      "adjusted_output_sha256": "5ad89aca9f18c98b01de63ee36ab97b0fde61764d2d25ff276e5125ff8a9f2f5",
+      "default_latency_samples": 0,
+      "adjusted_latency_samples": 0
+    }
+  ],
+  "limiter_dynamic_latency_rejected": true,
+  "actual_audio_device_used": false,
+  "system_configuration_changed": false
+}

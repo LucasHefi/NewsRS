@@ -32,6 +32,7 @@ _MAX_LATENCY_FRAMES = 480_000
 _LIST_MAGIC = b'NRSV3L\x01\x00'
 _PARAM_MAGIC = b'NRSV3P\x01\x00'
 _CONFIGURED_MAGIC = b'NRSV3\x03\x00\x00'
+_MAX_PARAMETERS = 1024
 _CLASS_ID = re.compile(r'[0-9A-Fa-f]{32}\Z')
 _GUARD = r'''
 import os, socket, stat, sys
@@ -175,6 +176,15 @@ def _stop(process: subprocess.Popen):
     if process.stdout: process.stdout.close()
 
 
+def _observed_exit(process: subprocess.Popen | None):
+    """Wait briefly for an already failing child to report its exit status."""
+    if process is None: return None
+    code = process.poll()
+    if code is not None: return code
+    try: return process.wait(timeout=.25)
+    except subprocess.TimeoutExpired: return None
+
+
 def isolation_negative_control(host, plugin, class_id) -> bool:
     """Ensure a deliberate leak is refused before the plugin or host runs."""
     if sys.platform != 'linux':
@@ -283,7 +293,7 @@ def scan_vst3_parameters(host, plugin, class_id: str, *, timeout: float = 20) ->
                 return _io(process.stdout.fileno(), length=length, timeout=remaining)
             if take(len(_PARAM_MAGIC)) != _PARAM_MAGIC: raise Vst3Error('Efekt vrátil neplatný seznam parametrů.')
             count = struct.unpack('<I', take(4))[0]
-            if count > 512: raise Vst3Error('Efekt obsahuje příliš mnoho parametrů.')
+            if count > _MAX_PARAMETERS: raise Vst3Error('Efekt obsahuje příliš mnoho parametrů.')
             found = []; identifiers = set()
             for _ in range(count):
                 identifier, steps, flags, default, current = struct.unpack('<Iiidd', take(28))
@@ -307,6 +317,10 @@ def scan_vst3_parameters(host, plugin, class_id: str, *, timeout: float = 20) ->
             if process.returncode != 0: raise Vst3Error('Načtení parametrů selhalo.')
             _await_clean_eof(process.stdout.fileno(), max(.01, min(1, deadline - time.monotonic())))
             return found
+    except Vst3Error:
+        if _observed_exit(process) == 25:
+            raise Vst3Error('Efekt vrátil neplatný počet parametrů nebo překročil limit hostitele. Zkuste aktuální verzi hostitele.') from None
+        raise
     except (OSError, UnicodeError, struct.error):
         raise Vst3Error('Parametry efektu nelze bezpečně načíst.') from None
     finally:
@@ -356,8 +370,11 @@ class IsolatedVst3Process:
         except OSError:
             self.close(graceful=False)
             raise Vst3Error('Proces efektu nelze spustit.') from None
-        except Exception:
+        except Exception as error:
+            code = _observed_exit(self.process) if isinstance(error, Vst3Error) else None
             self.close(graceful=False)
+            if code == 23:
+                raise Vst3Error('Efekt během zpracování změnil hlášenou latenci; zpracování bylo zastaveno.') from None
             raise
 
     def process_block(self, samples: bytes) -> bytes:
@@ -381,8 +398,11 @@ class IsolatedVst3Process:
             if any(not math.isfinite(value[0]) for value in struct.iter_unpack('<f', result)):
                 raise Vst3Error('Efekt vrátil neplatné zvukové hodnoty.')
             return result
-        except Exception:
+        except Exception as error:
+            code = _observed_exit(self.process) if isinstance(error, Vst3Error) else None
             self.close(graceful=False)
+            if code == 23:
+                raise Vst3Error('Efekt během zpracování změnil hlášenou latenci; zpracování bylo zastaveno.') from None
             raise
 
     def close(self, *, graceful: bool = True):
