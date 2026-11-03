@@ -175,7 +175,7 @@ async def observe(port,password,scene_name,input_name,audio_url=None,product_aud
   await _send(ws,{'op':1,'d':{'rpcVersion':1,'authentication':token,'eventSubscriptions':0}})
   if (await _receive(ws)).get('op')!=2:raise RuntimeError('identify')
   async def call(kind,data=None):
-   allowed=('GetStreamStatus','SetCurrentProgramScene','GetSourceScreenshot','GetSourceActive','GetInputKindList','CreateInput')
+   allowed=('GetStreamStatus','GetVideoSettings','SetCurrentProgramScene','GetSourceScreenshot','GetSourceActive','GetInputKindList','CreateInput')
    audio_allowed=('GetRecordStatus','SetVideoSettings','SetProfileParameter','SetRecordDirectory','GetRecordDirectory','StartRecord','StopRecord','GetMediaInputStatus','SetSceneItemEnabled','GetSceneItemId')
    vst_allowed=('CreateSourceFilter','GetSourceFilter','SetSourceFilterEnabled')
    if kind not in allowed and not (audio_url and kind in audio_allowed) and not (audio_url and os.environ.get('RUN_NEWSRS_VST')=='1' and kind in vst_allowed):raise RuntimeError('request not allowed')
@@ -186,6 +186,7 @@ async def observe(port,password,scene_name,input_name,audio_url=None,product_aud
    if reply.get('op')!=7 or body.get('requestId')!=kind or status.get('result') is not True:raise RuntimeError('request rejected: '+kind)
    return _dictionary(body.get('responseData',{}))
   if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('output active')
+  video=await call('GetVideoSettings')
   await call('SetCurrentProgramScene',{'sceneName':scene_name})
   active=await call('GetSourceActive',{'sourceName':input_name})
   count=None
@@ -211,6 +212,7 @@ async def observe(port,password,scene_name,input_name,audio_url=None,product_aud
   if audio_url:
    audio_result=await record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_name)
   return {'pixels':count,'browser_active':active.get('videoActive'),'browser_showing':active.get('videoShowing'),
+          'video_before':{key:video[key] for key in ('outputWidth','outputHeight','fpsNumerator','fpsDenominator')},
           'color_control':color,'audio_recording':audio_result,'output_active_after':(await call('GetStreamStatus'))['outputActive']}
 
 async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_name):
@@ -505,11 +507,17 @@ try:
  body=payload(scene,config['port']);body['password']=config['password'];body['page_port']=page_port;body['show_current']=False
  if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1':body.update({'include_playlist_audio':True,'audio_kind':'hls','audio_port':int(base.rsplit(':',1)[1])})
  visual=client.post('/api/v1/obs/create-visual-scene',json=body);visual_value=visual.json()
+ snapshot=client.post('/api/v1/obs/check',json={'port':config['port'],'password':config['password']})
+ status_data=snapshot.json() if snapshot.status_code==200 else {}
  observed={}
  if visual.status_code==200 and visual_value.get('outcome')=='created':
   try:observed=asyncio.run(asyncio.wait_for(observe(config['port'],config['password'],visual_value['scene_name'],visual_value['input_name'],audio_url,visual_value.get('audio_name') if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' else None),timeout=35))
   except Exception as error:observed={'observation_error':type(error).__name__,'observation_message':str(error)[:150]}
- setup_ok=(bridge_image_matches and audio.status_code==200 and audio_value.get('outcome')=='audio_unsupported' and visual.status_code==200 and visual_value.get('outcome')=='created')
+ video=observed.get('video_before') or {}
+ status_check_ok=(snapshot.status_code==200 and status_data.get('active') is False
+                  and all(status_data.get(a)==video.get(b) and status_data.get(a) is not None
+                          for a,b in [('width','outputWidth'),('height','outputHeight'),('fps_numerator','fpsNumerator'),('fps_denominator','fpsDenominator')]))
+ setup_ok=(bridge_image_matches and status_check_ok and audio.status_code==200 and audio_value.get('outcome')=='audio_unsupported' and visual.status_code==200 and visual_value.get('outcome')=='created')
  pixels=observed.get('pixels') or {};color=observed.get('color_control') or {}
  render_ok=(pixels.get('red_pixels',0)>2000 and color.get('red_pixels',0)>2000 and observed.get('output_active_after') is False)
  requested_paths=[path for path,_ in playlist_requests]
@@ -531,7 +539,7 @@ try:
    with socket.create_connection(('127.0.0.1',int(base.rsplit(':',1)[1])),timeout=2):managed_stopped=False
   except OSError:pass
   managed_started=False
- print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
+ print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
                    'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],
                    'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_trace':product_trace,'managed_stopped':managed_stopped,
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))

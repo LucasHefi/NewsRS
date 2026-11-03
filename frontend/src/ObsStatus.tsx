@@ -24,7 +24,7 @@ export function ObsStatus({ state, monitor }: ReturnType<typeof useObsMonitor>) 
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); start(true) }
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Stav OBS</h2></div>
     <form className="feed-form" onSubmit={submit}>
-      <p>Spusťte OBS sami a zapněte v něm WebSocket s ověřováním heslem. Čtení stavu je experimentální; skutečné OBS v této aplikaci zatím nebylo ověřeno.</p>
+      <p>Spusťte OBS sami a zapněte v něm WebSocket s ověřováním heslem. Čtení stavu je experimentální; ověřilo se ve zvlášť oddělené instanci OBS, běžné spuštění zatím ne.</p>
       <fieldset className="obs-source" disabled={busy}><legend>Způsob připojení</legend>
         <label><input type="radio" name="obs-source" checked={source === 'direct'} onChange={() => { setSource('direct'); setPassword(''); monitor.stop() }} /> Přímé místní připojení</label>
         <label><input type="radio" name="obs-source" checked={source === 'broker'} onChange={() => { setSource('broker'); setPassword(''); monitor.stop() }} /> Oddělená místní čtecí služba</label>

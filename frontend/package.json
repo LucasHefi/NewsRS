@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "build:visual": "vite build --config vite.visual.config.ts && node scripts/secure-visual-output.mjs",
     "test:obs-monitor": "node --experimental-transform-types tests/obsMonitor.test.mjs",
+    "test:obs-video-compare": "node --experimental-transform-types tests/obsVideoCompare.test.mjs",
     "test:obs-alerts": "node --experimental-transform-types tests/obsAlert.test.mjs",
     "test:playlist-rules": "node --experimental-transform-types tests/playlistRules.test.mjs",
     "preview": "vite preview --host 127.0.0.1",

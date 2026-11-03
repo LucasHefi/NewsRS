@@ -3,6 +3,7 @@ import { Radio } from 'lucide-react'
 import { apiRequest } from './api'
 import { ObsStatus, type useObsMonitor } from './ObsStatus'
 import { VisualScenes } from './VisualScenes'
+import { compareObsVideo } from './obsVideoCompare'
 
 type Draft = {
   name: string; account_label: string; platform: 'youtube' | 'twitch' | 'kick' | 'custom'; protocol: 'rtmp' | 'rtmps'
@@ -40,6 +41,9 @@ export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boo
   const [visualDirty, setVisualDirty] = useState(false)
   const active = useRef(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline)
+  const snapshot = obs.state.snapshot
+  const comparison = compareObsVideo(draft, snapshot)
+  const comparisonLabel = (value: 'same' | 'different' | 'unknown') => value === 'same' ? 'Shoda' : value === 'different' ? 'Liší se' : 'Nelze porovnat'
 
   useEffect(() => { onDirtyChange(dirty || visualDirty) }, [dirty, visualDirty, onDirtyChange])
   useEffect(() => {
@@ -112,6 +116,13 @@ export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boo
     <section className="panel articles-panel"><div className="panel-heading"><h2>{selected ? `Upravit návrh · verze ${selected.revision}` : 'Nový návrh'}</h2></div>
       <form className="feed-form" onSubmit={event => void save(event)}>
         <p>Nezadávejte sem vysílací klíče ani přihlašovací údaje. Účet slouží jen jako vaše vlastní označení cíle. Žádný test rychlosti se automaticky nespouští.</p>
+        <h3>Porovnání obrazu s OBS</h3>
+        {snapshot ? <div aria-live="polite">
+          <p>Poslední kontrola: {new Date(snapshot.checked_at).toLocaleString('cs-CZ')}; {obs.state.phase === 'watching' ? 'sledování probíhá' : 'údaje se automaticky neobnovují'}. Nastavení se od kontroly mohlo změnit.</p>
+          <ul><li>Výstupní rozlišení: {comparisonLabel(comparison.resolution)} — návrh {draft.width} × {draft.height}, OBS {snapshot.width} × {snapshot.height}.</li>
+            <li>Snímková frekvence: {comparisonLabel(comparison.fps)} — návrh {draft.fps_numerator}/{draft.fps_denominator}, OBS {snapshot.fps_numerator}/{snapshot.fps_denominator} snímků/s.</li></ul>
+        </div> : <p>Hodnoty OBS nejsou známé. Pro porovnání nejprve zjistěte stav v části Stav OBS.</p>}
+        <p>Porovnává se právě zobrazený návrh včetně neuložených změn. Kodeky, datový tok, zvuk, účet a podpora enkodéru se tímto neověřují; porovnání nic nemění v OBS.</p>
         <label htmlFor="stream-name">Název návrhu</label><input id="stream-name" required maxLength={100} value={draft.name} onChange={event => update('name', event.target.value)} />
         <label htmlFor="stream-platform">Platforma</label><select id="stream-platform" value={draft.platform} onChange={event => update('platform', event.target.value as Draft['platform'])}>{Object.entries(platformNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         <label htmlFor="stream-account">Označení účtu či cíle (volitelné)</label><input id="stream-account" maxLength={100} value={draft.account_label} onChange={event => update('account_label', event.target.value)} />
