@@ -80,6 +80,8 @@ def test_flatpak_isolation_probe_checks_failures_and_fixed_command(tmp_path, mon
     spec.loader.exec_module(probe)
     for profile in (tmp_path / '.config/obs-studio', tmp_path / '.var/app/com.obsproject.Studio/config/obs-studio'):
         profile.mkdir(parents=True)
+    for name in ('data', 'cache'):
+        (tmp_path / '.var/app/com.obsproject.Studio' / name).mkdir()
     monkeypatch.setattr(Path, 'home', lambda: tmp_path)
     monkeypatch.setattr(sys, 'argv', [str(path)])
     mock_result = {'app_id': 'com.obsproject.Studio', 'test_config_is_requested': True,
@@ -92,6 +94,10 @@ def test_flatpak_isolation_probe_checks_failures_and_fixed_command(tmp_path, mon
                    'system_bus_socket_visible': False, 'other_obs_profile_in_sandbox_home_visible': False,
                    'home_is_test_folder': True, 'runtime_is_test_folder': True,
                    'session_address_is_test_path': True, 'host_test_listener_reachable': False,
+                   'host_abstract_socket_reachable': False, 'var_config_matches_host_app_config': False,
+                   'synthetic_metadata_matches': True,
+                   'var_data_matches_host_app_data': False, 'var_cache_matches_host_app_cache': False,
+                   'var_obs_matches_host_profile': False,
                    'sandbox_child_loopback_works': True}
 
     def fake_run(command, **_kwargs):
@@ -110,6 +116,10 @@ def test_flatpak_isolation_probe_checks_failures_and_fixed_command(tmp_path, mon
                         ('other_obs_profile_in_sandbox_home_visible', True),
                         ('home_is_test_folder', False), ('runtime_is_test_folder', False),
                         ('session_address_is_test_path', False), ('host_test_listener_reachable', True),
+                        ('host_abstract_socket_reachable', True), ('var_config_matches_host_app_config', True),
+                        ('synthetic_metadata_matches', False),
+                        ('var_data_matches_host_app_data', True), ('var_cache_matches_host_app_cache', True),
+                        ('var_obs_matches_host_profile', True), ('var_config_matches_host_app_config', None),
                         ('sandbox_child_loopback_works', False)]:
         original = mock_result[key]; mock_result[key] = unsafe
         assert probe.main() == 1, key

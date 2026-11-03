@@ -5,6 +5,7 @@ This is a non-GUI probe, not an authorization to run an OBS instance.
 """
 import json
 import os
+import secrets
 import socket
 from pathlib import Path
 import subprocess
@@ -18,6 +19,8 @@ from pathlib import Path
 shared, secret, host_config, flatpak_config = map(Path, sys.argv[1:5])
 virtual_display = sys.argv[5] == 'virtual-display'
 host_port = int(sys.argv[6])
+abstract_name = sys.argv[7]
+host_ids = json.loads(sys.argv[8])
 config = Path(os.environ['XDG_CONFIG_HOME'])
 marker = config / 'profile-marker.txt'
 result = {
@@ -55,6 +58,29 @@ for path in paths:
     finally:
         s.close()
 result['session_bus_connectable'] = connection
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as abstract:
+    abstract.settimeout(.5)
+    try:
+        abstract.connect('\0' + abstract_name)
+        result['host_abstract_socket_reachable'] = True
+    except OSError:
+        result['host_abstract_socket_reachable'] = False
+
+def same_as_host(path, host_key):
+    try:
+        info = path.stat()
+        return [info.st_dev, info.st_ino] == host_ids[host_key]
+    except (FileNotFoundError, NotADirectoryError, PermissionError):
+        return False
+    except OSError:
+        return None
+# Compare metadata only; never read a user's OBS profile or cache contents.
+result['synthetic_metadata_matches'] = same_as_host(shared / 'config', 'synthetic')
+result['var_config_matches_host_app_config'] = same_as_host(Path('/var/config'), 'config')
+result['var_data_matches_host_app_data'] = same_as_host(Path('/var/data'), 'data')
+result['var_cache_matches_host_app_cache'] = same_as_host(Path('/var/cache'), 'cache')
+profiles = [same_as_host(Path('/var/config/obs-studio'), name) for name in ('flatpak_obs', 'native_obs')]
+result['var_obs_matches_host_profile'] = True if True in profiles else False if all(x is False for x in profiles) else None
 runtime = Path(os.environ['XDG_RUNTIME_DIR'])
 home = Path.home()
 # Existence checks only: do not connect to a user's sound server or display.
@@ -135,6 +161,17 @@ def main():
     if not host_config.is_dir() or not flatpak_config.is_dir():
         print('Cannot compare isolation: expected profile locations do not both exist.', file=sys.stderr)
         return 2
+    app_root = flatpak_config.parent.parent
+    host_ids = {}
+    for key, path in [('native_obs', host_config), ('flatpak_obs', flatpak_config),
+                      ('config', app_root / 'config'), ('data', app_root / 'data'), ('cache', app_root / 'cache')]:
+        try:
+            info = path.stat()
+            if not path.is_dir(): raise OSError('not a directory')
+            host_ids[key] = [info.st_dev, info.st_ino]
+        except OSError:
+            print('Cannot compare isolation: expected app data directories are unavailable.', file=sys.stderr)
+            return 2
     with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-isolation-') as tmp:
         root = Path(tmp)
         shared = root / 'shared'
@@ -144,6 +181,8 @@ def main():
         (shared / 'home').mkdir()
         (shared / 'runtime').mkdir(mode=0o700)
         (shared / 'state').mkdir()
+        info = (shared / 'config').stat()
+        host_ids['synthetic'] = [info.st_dev, info.st_ino]
         marker = shared / 'config/profile-marker.txt'
         marker.write_text('newsrs-isolation-marker')
         secret = root / 'not-shared.txt'
@@ -164,9 +203,17 @@ def main():
                    str(shared), str(secret), str(host_config), str(flatpak_config),
                    'virtual-display' if virtual_display else 'headless']
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as host_listener:
-                host_listener.bind(('127.0.0.1', 0)); host_listener.listen(1)
-                command.append(str(host_listener.getsockname()[1]))
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as host_listener, socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as abstract_listener:
+                host_listener.bind(('127.0.0.1', 0)); host_listener.listen(1); host_listener.settimeout(2)
+                abstract_name = 'newsrs-isolation-' + secrets.token_hex(16)
+                abstract_listener.bind('\0' + abstract_name); abstract_listener.listen(1); abstract_listener.settimeout(2)
+                # Positive controls exercise only our own synthetic listeners.
+                with socket.create_connection(host_listener.getsockname(), timeout=2):
+                    accepted, _ = host_listener.accept(); accepted.close()
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as check:
+                    check.settimeout(2); check.connect('\0' + abstract_name)
+                    accepted, _ = abstract_listener.accept(); accepted.close()
+                command.extend([str(host_listener.getsockname()[1]), abstract_name, json.dumps(host_ids, separators=(',', ':'))])
                 completed = subprocess.run(command, text=True, capture_output=True, timeout=30, check=True)
             result = json.loads(completed.stdout)
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
@@ -182,6 +229,10 @@ def main():
                     'other_obs_profile_in_sandbox_home_visible': False,
                     'home_is_test_folder': True, 'runtime_is_test_folder': True,
                     'session_address_is_test_path': True, 'host_test_listener_reachable': False,
+                    'host_abstract_socket_reachable': False, 'var_config_matches_host_app_config': False,
+                    'synthetic_metadata_matches': True,
+                    'var_data_matches_host_app_data': False, 'var_cache_matches_host_app_cache': False,
+                    'var_obs_matches_host_profile': False,
                     'sandbox_child_loopback_works': True}
         if virtual_display:
             expected['display_connectable'] = True
@@ -189,7 +240,8 @@ def main():
         result['host_marker_was_changed'] = marker.read_text() == 'newsrs-isolation-confirmed'
         result['pass'] = all(result.get(k) == v for k, v in expected.items()) and result['host_marker_was_changed']
         if negative_control:
-            result['negative_control_pass'] = result['host_test_listener_reachable'] and not result['pass']
+            result['negative_control_pass'] = (result['host_test_listener_reachable'] and result['host_abstract_socket_reachable']
+                                               and not result['pass'])
         print(json.dumps(result, ensure_ascii=False))
         return 0 if (result['negative_control_pass'] if negative_control else result['pass']) else 1
 
