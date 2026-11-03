@@ -1,0 +1,11 @@
+{
+  "manifest_version": 1,
+  "protocol_version": "1.0",
+  "plugin_id": "newsrs-text-template",
+  "version": "1.0.0",
+  "kind": "text-provider",
+  "entrypoint": "provider.py",
+  "entrypoint_sha256": "eeb4ee08a5d5aa80fe3d961e5414d5a4db4df1ac60b08c9f941c9501b148b408",
+  "capabilities": ["text.generate"],
+  "permissions": ["selected_text"]
+}

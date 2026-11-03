@@ -1,0 +1,33 @@
+# Textový plugin – experimentální kontrakt, 3. 11. 2026
+
+NEWSRS-037 zůstává **OPEN**. Přibyl experimentální jednorázový host textového poskytovatele, který používá existující interní kontrakt `TextProvider` a spouští plugin jako samostatný proces. Zatím není připojen k uživatelskému rozhraní, generování textů v aplikaci, instalaci pluginů ani ke správě oprávnění v databázi. Příklad je formátovač titulku, nikoli AI model.
+
+## Podoba kontraktu
+
+Manifest v JSON uvádí verzi manifestu `1`, verzi protokolu `1.0`, identifikátor a verzi pluginu, typ `text-provider`, jméno jediného Python souboru, jeho SHA-256, schopnost `text.generate` a požadavek `selected_text`. Host přijme pouze tyto podporované hodnoty a před spuštěním vyžaduje výslovné schválení přesného SHA-256 manifestu i všech požadovaných oprávnění. Kód přečte ze stejné složky bez následování koncového symbolického odkazu, porovná s hashí z manifestu a jeho ověřené bajty předá procesu přes zapečetěný anonymní soubor. Změna manifestu nebo kódu stávající schválení zneplatní. Hash neříká, kdo kód vytvořil ani zda je bezpečný.
+
+Životní cyklus je jeden požadavek na jeden proces: host předá JSON se schopností, přidělenými oprávněními, náhodným identifikátorem požadavku, instrukcí, vybranými zprávami, modelem a limitem výstupu. Odpověď musí být jediný JSON se stejnou verzí protokolu, identitou pluginu a požadavku, stavem `ok` a výsledkem. Host ověřuje tvar, délky, identitu, konec procesu a případný počet tokenů. Vstup je omezen na 2 MiB, odpověď na 256 KiB a text na 20 000 znaků. Při chybě, nadměrném výstupu nebo časovém limitu se nevrací obsah chybového výstupu pluginu; nedokončený proces se ukončí. Bez automatického opakování.
+
+## Izolace a hranice
+
+Na ověřeném Linuxu používá host `/usr/bin/bwrap`, vlastní uživatelský, PID a síťový prostor, vypnuté vytváření dalších uživatelských prostorů, omezené prostředí, vlastní `/proc` a `/dev`, pouze pro čtení připojené systémové knihovny a kořen bez zápisu. Není připojena domovská složka, zvuková zařízení ani GPU. Síťový prostor je oddělený; tento režim neumožňuje cloudový provider. Proces má dále nastaveny limity adresního prostoru 512 MiB, jednotlivého souboru 8 MiB, 64 otevřených deskriptorů a nulovou velikost core dumpu. Nejde o souhrnnou kvótu pro všechny potomky a neexistuje kontrola počtu procesů. Při nedostupnosti potřebného prostředí se plugin nespustí v náhradním neizolovaném režimu.
+
+Tyto kontroly a testy **neprokazují bezpečné spouštění nepřátelského kódu**. Plugin dostane veškerý výslovně předaný text, který může vrátit ve výsledku; systémové soubory pod `/usr` jsou čitelné a zůstávají rizika jádra, vyčerpání prostředků a souběžných zásahů procesů se stejnými oprávněními. Zatím podporovat pouze kontrolované pluginy. Ověření se týká této linuxové sestavy; Windows, Flatpak, distribuce, revokace, více oprávnění, síťové či hudební pluginy, kompatibilita dalších verzí a bezpečnostní audit chybí.
+
+## Reprodukce ukázky
+
+Ukázkový manifest je [zde](../../examples/plugins/text-template/manifest.json), zdroj [zde](../../examples/plugins/text-template/provider.py). Jeho hash v této revizi je `3d23f69faac7ef56c89408ccea0dc838268f062be226cc349944d882bc521c79`. Z kořene repozitáře lze při dostupné izolaci a virtuálním prostředí spustit:
+
+```sh
+printf '%s' '{"model":"demo-template","system_instruction":"Ukázka","source_message":"{\"neduveryhodna_zprava\":{\"titulek\":\"Zkušební zpráva\"}}","max_output_tokens":100,"timeout_seconds":5}' | \
+  PYTHONPATH=backend .venv/bin/python -m newsrs.plugin_host \
+  --manifest examples/plugins/text-template/manifest.json \
+  --manifest-sha256 3d23f69faac7ef56c89408ccea0dc838268f062be226cc349944d882bc521c79 \
+  --allow-selected-text
+```
+
+Předaný JSON může obsahovat vlastní texty: neposílat je do příkazů či záznamů, které nejsou pod kontrolou provozovatele. `--allow-selected-text` povoluje předat pluginu všechny v požadavku uvedené zprávy i instrukce. Příkaz používá pouze fiktivní data a nespravuje aplikační databázi.
+
+## Ověření
+
+Testy zkoušely skutečný oddělený příklad přes `execute_provider` i příkazový řádek, chybějící souhlas, nekompatibilní verzi, neznámá oprávnění, změnu hashe a symbolický odkaz či FIFO. V samostatném běhu plugin neviděl testovací soubor a proměnnou prostředí, nepřipojil se k vlastním testovacím TCP ani abstraktním unixovým soketům hostitele a nezapsal do pracovní složky; kladná kontrola ověřila dosažitelnost obou soketů z hostitele. Ověřeny byly nastavené limity adresního prostoru a deskriptorů, příliš velká a chybná odpověď, nesprávná identita a ukončení po časovém limitu. Celá backendová sada prošla: 292 testů, 3 vynechané. Jde o testy konkrétních cest, nikoli úplný bezpečnostní audit.
