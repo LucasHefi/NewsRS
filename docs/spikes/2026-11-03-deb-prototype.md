@@ -1,5 +1,7 @@
 # Místní DEB prototyp — 3. 11. 2026
 
+Novější místní sestava 0.0.0~prototype20261103.10 obsahuje předání vybrané zprávy do tvorby textu. Kontrolní součet a rozsah zkoušek jsou v [evidenci](evidence/2026-11-03-article-text-handoff.json); nejde o systémově instalované vydání.
+
 Novější místní sestava 0.0.0~prototype20261103.9 obsahuje přidání schválené skladby do playlistu z knihovny; kontrolní součet a rozsah zkoušek jsou v [evidenci](evidence/2026-11-03-library-playlist.json). Nejde o systémově instalované vydání.
 
 Předchozí místní sestava 0.0.0~prototype20261103.8 nabízí [potvrzenou aktualizaci podporované starší databáze se zálohou](2026-11-03-desktop-upgrade.md). V oddělené zkoušce se starou revizí zachovala fiktivní data; systémová instalace, skutečné ovládání dialogů a převod uživatelských dat se netestovaly.

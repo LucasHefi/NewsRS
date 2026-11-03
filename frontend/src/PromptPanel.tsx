@@ -3,6 +3,7 @@ import { FileText, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { LyricsPanel } from './LyricsPanel'
 import { LocalTextGeneration } from './LocalTextGeneration'
+import { loadSelectedArticles, type ArticleHandoff } from './selectedArticles'
 
 type Revision = { id: string; sequence: number; instruction: string; origin: 'local' | 'imported'; created_at: string }
 type Template = { id: string; name: string; enabled: boolean; current: Revision }
@@ -38,7 +39,7 @@ function TemplateHistory({ template }: { template: Template }) {
   </div>
 }
 
-export function PromptPanel() {
+export function PromptPanel({ handoff = null }: { handoff?: ArticleHandoff | null }) {
   const [templates, setTemplates] = useState<Template[]>([])
   const [articles, setArticles] = useState<SelectedArticle[]>([])
   const [loading, setLoading] = useState(true)
@@ -62,20 +63,26 @@ export function PromptPanel() {
   const [transferError, setTransferError] = useState('')
   const [fileKey, setFileKey] = useState(0)
   const [lyricsVersion, setLyricsVersion] = useState(0)
+  const [handoffState, setHandoffState] = useState<'loading' | 'ready' | 'changed' | 'unavailable' | 'none'>(handoff ? 'loading' : 'none')
 
   async function load(signal?: AbortSignal) {
     setLoading(true)
     try {
-      const [promptResponse, articleResponse] = await Promise.all([
+      const [promptResponse, selectedResult] = await Promise.all([
         apiRequest('/api/v1/prompts', { signal }),
-        apiRequest('/api/v1/articles?decision=selected&current_only=true&limit=200', { signal }),
+        loadSelectedArticles(handoff, signal),
       ])
-      const [prompts, selected]: [Template[], SelectedArticle[]] = await Promise.all([promptResponse.json(), articleResponse.json()])
+      const prompts: Template[] = await promptResponse.json()
+      const selected: SelectedArticle[] = selectedResult.articles
       if (!Array.isArray(prompts) || !Array.isArray(selected)) throw new Error('Odpověď serveru není platná.')
       setTemplates(prompts); setArticles(selected); setError('')
+      setHandoffState(handoff ? selectedResult.preferredId ? 'ready' : 'changed' : 'none')
       setArticleId(current => selected.some(item => item.id === current) ? current : '')
     } catch (err) {
-      if (!signal?.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Data nelze načíst.')
+      if (!signal?.aborted) {
+        if (handoff) setHandoffState('unavailable')
+        setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Data nelze načíst.')
+      }
     } finally { if (!signal?.aborted) setLoading(false) }
   }
 
@@ -159,8 +166,12 @@ export function PromptPanel() {
 
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám, spravujte pokyny a vytvářejte návrhy.</p></div>
-    <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} />
-      <LocalTextGeneration articles={articles} templates={templates} onCreated={() => setLyricsVersion(value => value + 1)} />
+    {handoffState === 'loading' && <p role="status">Ověřuji vybranou zprávu…</p>}
+    {handoffState === 'ready' && <p role="status">Vybraná zpráva byla ověřena. Zkontrolujte její výběr v požadovaném formuláři; před uložením se znění ověří znovu.</p>}
+    {handoffState === 'changed' && <p role="alert" className="error-message">Zpráva se změnila nebo už není vybraná. Zkontrolujte ji ve Zprávách a poté vyberte aktuální znění.</p>}
+    {handoffState === 'unavailable' && <p role="alert" className="error-message">Vybranou zprávu se nepodařilo ověřit. Obnovte data nebo zkuste akci znovu.</p>}
+    <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} />
+      <LocalTextGeneration articles={articles} templates={templates} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} />
     </div>
     <div className="sources-grid">
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>

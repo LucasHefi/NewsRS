@@ -15,13 +15,14 @@ import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
 import { OverviewGeneration, OverviewPlaylist } from './OverviewStatus'
 import { AlertCenter } from './AlertCenter'
 import { FeedConflicts } from './FeedConflicts'
+import type { ArticleHandoff } from './selectedArticles'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 type BackendState = 'loading' | 'connected' | 'unavailable'
 type Feed = { id: string; title: string; url: string; enabled: boolean; last_fetched_at: string | null; refresh_interval_minutes: number | null; next_refresh_at: string | null; last_refresh_error: string | null; last_refresh_conflicts: number | null }
 type Decision = 'selected' | 'rejected' | 'deferred'
-type Article = { id: string; feed_title: string; title: string; url: string | null; summary: string | null; published_at: string | null; decision: Decision | null; decision_stale: boolean }
+type Article = { id: string; feed_title: string; title: string; url: string | null; summary: string | null; published_at: string | null; decision: Decision | null; decision_stale: boolean; current_revision_id: string | null }
 type ArticleHistoryData = { revisions: { id: string; sequence: number; title: string; summary: string | null; url: string | null; captured_at: string; inferred: boolean }[]; decisions: { sequence: number; revision_id: string | null; decision: Decision; created_at: string }[] }
 
 const navigation: { label: string; icon: Icon }[] = [
@@ -74,7 +75,7 @@ function ArticleHistory({ articleId }: { articleId: string }) {
   </div>
 }
 
-function ArticleList({ version, selectedOnly = false, feeds = [] }: { version: number; selectedOnly?: boolean; feeds?: Feed[] }) {
+function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }: { version: number; selectedOnly?: boolean; feeds?: Feed[]; onCreateText: (article: Article) => void }) {
   const [articles, setArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -155,13 +156,14 @@ function ArticleList({ version, selectedOnly = false, feeds = [] }: { version: n
     {!selectedOnly && <div className="feed-actions" aria-label={`Rozhodnutí pro zprávu ${article.title}`}>
       {([['selected', 'Vybrat'], ['deferred', 'Odložit'], ['rejected', 'Zamítnout']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy} aria-pressed={article.decision === value && !article.decision_stale} onClick={() => void decide(article, value)}>{label}</button>)}
     </div>}
+    {article.decision === "selected" && !article.decision_stale && article.current_revision_id && <button type="button" className="subtle-button enabled-button" disabled={busy} aria-label={"Vytvořit text ke zprávě " + article.title} onClick={() => onCreateText(article)}>Vytvořit text</button>}
     {!selectedOnly && <ArticleHistory key={`${article.id}-${article.decision}-${article.decision_stale}`} articleId={article.id} />}
   </li>)}</ul>}
     {!selectedOnly && <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={loading || busy || page === 0} onClick={() => setPage(current => current - 1)}>Předchozí</button><span>Strana {page + 1}</span><button className="subtle-button enabled-button" type="button" disabled={loading || busy || articles.length <= pageSize} onClick={() => setPage(current => current + 1)}>Další</button></div>}
   </>
 }
 
-function SourcesPanel() {
+function SourcesPanel({ onCreateText }: { onCreateText: (article: Article) => void }) {
   const [feeds, setFeeds] = useState<Feed[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -285,7 +287,7 @@ function SourcesPanel() {
       {importNotice && <p role="status">{importNotice}</p>}{importError && <p role="alert" className="error-message">{importError}</p>}
       <p>Import přidá nové zdroje a existující přeskočí. Přenášejí se názvy a adresy, nikoli uložené zprávy nebo stav pozastavení.</p>
     </section>
-    <section className="panel articles-panel" aria-labelledby="articles-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="articles-title">Načtené zprávy</h2></div></div><div className="article-content"><ArticleList version={articleVersion} feeds={feeds} /></div></section>
+    <section className="panel articles-panel" aria-labelledby="articles-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="articles-title">Načtené zprávy</h2></div></div><div className="article-content"><ArticleList version={articleVersion} feeds={feeds} onCreateText={onCreateText} /></div></section>
     <p className="footer-note">Výběr se ukládá místně. Texty a experimentální místní hudbu lze připravit v dalších částech.</p>
   </>
 }
@@ -295,12 +297,19 @@ function App() {
   const [theme, setTheme] = useState(readTheme)
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
   const [streamDirty, setStreamDirty] = useState(false)
+  const [articleHandoff, setArticleHandoff] = useState<ArticleHandoff | null>(null)
   const obs = useObsMonitor()
   const obsSnapshot = obs.state.snapshot
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return
+    if (next !== 'prompts') setArticleHandoff(null)
     setPage(next)
+  }
+  function openText(article: Article) {
+    if (!article.current_revision_id || article.decision !== 'selected' || article.decision_stale) return
+    setArticleHandoff({ id: article.id, revisionId: article.current_revision_id })
+    navigate('prompts')
   }
 
   useEffect(() => {
@@ -367,7 +376,7 @@ function App() {
           </section>
           <div className="content-grid">
             <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button enabled-button" onClick={() => navigate('sources')}>+ Přidat zdroj</button></div>
-              <div className="article-content"><ArticleList version={0} selectedOnly /></div>
+              <div className="article-content"><ArticleList version={0} selectedOnly onCreateText={openText} /></div>
             </section>
             <section className="panel generation-panel" aria-labelledby="generation-title"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2 id="generation-title">Aktuální generování</h2></div></div>
               <OverviewGeneration open={() => navigate('music')} />
@@ -382,7 +391,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel /> : page === 'prompts' ? <PromptPanel /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
     </main>
   </div>
 }

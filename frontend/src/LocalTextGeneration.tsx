@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { AdditionalSources } from './AdditionalSources'
+import type { ArticleHandoff } from './selectedArticles'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
 type Template = { id: string; name: string; enabled: boolean; current: { id: string; sequence: number } }
@@ -23,7 +24,7 @@ function readLastKey(): string {
   try { return sessionStorage.getItem(storageKey) || '' } catch { return '' }
 }
 
-export function LocalTextGeneration({ articles, templates, onCreated }: { articles: Article[]; templates: Template[]; onCreated: () => void }) {
+export function LocalTextGeneration({ articles, templates, handoff = null, onCreated }: { articles: Article[]; templates: Template[]; handoff?: ArticleHandoff | null; onCreated: () => void }) {
   const [articleId, setArticleId] = useState('')
   const [additionalIds, setAdditionalIds] = useState<string[]>([])
   const [templateId, setTemplateId] = useState('')
@@ -41,7 +42,18 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
   const [result, setResult] = useState<Generation | null>(null)
   const [lastKey, setLastKey] = useState(readLastKey)
   const inFlight = useRef(false)
+  const handoffApplied = useRef(false)
+  const [pinnedArticle, setPinnedArticle] = useState<ArticleHandoff | null>(null)
   const available = templates.filter(item => item.enabled)
+
+  useEffect(() => {
+    if (!handoff || handoffApplied.current) return
+    if (articles.some(item => item.id === handoff.id && item.current_revision_id === handoff.revisionId)) {
+      handoffApplied.current = true
+      setArticleId(handoff.id)
+      setPinnedArticle(handoff)
+    }
+  }, [handoff, articles])
 
   useEffect(() => {
     if (provider !== 'plugin') return
@@ -61,6 +73,9 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
     event.preventDefault()
     if (inFlight.current) return
     const article = articles.find(item => item.id === articleId)
+    if (pinnedArticle && (!article || article.id !== pinnedArticle.id || article.current_revision_id !== pinnedArticle.revisionId)) {
+      setArticleId(''); setPinnedArticle(null); setError('Zpráva se mezitím změnila. Zkontrolujte ji a vyberte znovu.'); return
+    }
     const additional = additionalIds.map(id => articles.find(item => item.id === id))
     const template = available.find(item => item.id === templateId)
     if (!article || !template || additional.some(item => !item || item.id === articleId)) { setError('Obnovte výběr zpráv.'); return }
@@ -101,7 +116,7 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
     <form className="feed-form" onSubmit={event => void generate(event)}>
       <label htmlFor="text-gen-provider">Poskytovatel</label><select id="text-gen-provider" value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setConfirmExternal(false) }}><option value="local">Místní služba</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="plugin">Místní plugin (experimentální)</option></select>
       {provider === 'local' ? <p>Funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p> : provider === 'plugin' ? <><p>Plugin dostane prompt, styl a všechny vybrané zprávy. Používejte pouze prověřený plugin; jeho izolace neposkytuje úplnou ochranu před škodlivým kódem. Otisky nepotvrzují jeho původ ani bezpečnost. Přiložená ukázka není AI model. Limit tokenů pluginu předáváme, ale bez jeho údaje nelze počet ověřit.</p>{!pluginStatus ? <p role="status">Kontroluji plugin…</p> : pluginStatus.configured ? <p>Plugin {pluginStatus.plugin_id} · verze {pluginStatus.version}<br />Otisk manifestu: {pluginStatus.manifest_sha256}<br />Otisk kódu: {pluginStatus.entrypoint_sha256}. Dostupnost běhového prostředí se ověří až při spuštění.</p> : <p role="status">Plugin není nastavený nebo neprošel kontrolou.</p>}<button type="button" className="subtle-button enabled-button" onClick={() => setPluginCheck(value => value + 1)}>Znovu zkontrolovat plugin</button></> : <p>Experimentální propojení zatím nebylo ověřeno se skutečným účtem. Generování odešle službě {provider === 'openai' ? 'OpenAI' : 'Anthropic'} vybraný prompt, styl, titulek a souhrn zprávy a odkazy na zprávu a zdroj. Zpracování se řídí podmínkami poskytovatele a může být zpoplatněno. Klíč nastavíte v Nastavení.</p>}
-      <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required value={articleId} onChange={event => { const id = event.target.value; setArticleId(id); setAdditionalIds(ids => ids.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
+      <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required value={articleId} onChange={event => { const id = event.target.value; handoffApplied.current = true; setArticleId(id); setPinnedArticle(null); setAdditionalIds(ids => ids.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
       <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={setAdditionalIds} note={provider === 'plugin' ? 'Každá zpráva se spolu se souhrnem předá pluginu. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.' : 'Každá zpráva se spolu se souhrnem předá vybrané službě. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.'} />
       <label htmlFor="local-gen-prompt">Prompt</label><select id="local-gen-prompt" required value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
       <label htmlFor="local-gen-title">Název návrhu</label><input id="local-gen-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />

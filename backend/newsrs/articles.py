@@ -1,6 +1,6 @@
 """Locally stored feed entries and explicit editorial decisions."""
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -70,7 +70,8 @@ class HistoryView(BaseModel):
 @router.get("", response_model=list[ArticleView])
 def list_articles(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
                   decision: DecisionFilter | None = None, feed_id: str | None = Query(default=None, max_length=36),
-                  q: str | None = Query(default=None, max_length=200), current_only: bool = False,
+                  q: str | None = Query(default=None, max_length=200),
+                  article_id: Annotated[str | None, Query(max_length=36)] = None, current_only: bool = False,
                   session: Session = Depends(session_for_request)):
     latest = (select(ArticleDecision.decision)
               .where(ArticleDecision.article_id == Article.id)
@@ -89,6 +90,8 @@ def list_articles(limit: int = Query(default=100, ge=1, le=200), offset: int = Q
         query = query.where(decided_revision.is_not(None), decided_revision == current_revision)
     if feed_id:
         query = query.where(Article.feed_id == feed_id)
+    if article_id:
+        query = query.where(Article.id == article_id)
     if q and (search := q.strip().casefold()):
         query = query.where(or_(func.newsrs_casefold(Article.title).contains(search, autoescape=True),
                                 func.newsrs_casefold(Article.summary).contains(search, autoescape=True),

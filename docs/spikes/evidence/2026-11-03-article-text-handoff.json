@@ -1,0 +1,49 @@
+{
+  "date": "2026-11-03",
+  "sha256": {
+    "articles_backend": "965205a94b1e56657c48332469834edb60d723cc555338c1146a6b66ce60c7cb",
+    "selected_articles": "c0102fcfac16e67bec24ac782d6b117f4c43f0c9813ab08558bc47719aae21c5",
+    "main": "6980a450fae886fdc49aa82a69518e0a640b4b91ac014362ef555225ec577be2",
+    "lyrics_panel": "09097418d2d5bd99f42be66ed8cca764a45b5cce64398aacffad2f0788e1c575",
+    "generation": "e503b164e450082bae98fcd0fc149a8ee441b155e5866934d18052ebebbfdcb5",
+    "prompt_panel": "03be4df4de64b146bf441593356778c168faa4173a200a9b1b9ae8a60658939c",
+    "frontend_asset": "25690bf1fd6c3de19db48493c0a1c6450d48ffdad50aa201c57623770ebd8ac3",
+    "deb": "18951c3db200d9e5e08650a179b2b5e22038a3e6aad731a23cfc197136b19b16",
+    "flatpak": "8830f73a84c9737fc606de67ff2cbcb9cc03da942b509cc6ebff9e6f9843ce0a"
+  },
+  "packages": {
+    "deb": {
+      "path": "data/build/newsrs-prototype_0.0.0~prototype20261103.10_amd64.deb",
+      "bytes": 11547226
+    },
+    "flatpak": {
+      "path": "data/build/newsrs-prototype_20261103.9_x86_64.flatpak",
+      "bytes": 11250600
+    }
+  },
+  "browser_test": {
+    "synthetic_database": true,
+    "selected_article_outside_first_200": true,
+    "prefilled_manual_and_ai_forms": true,
+    "saved_manual_lyric_with_source": true,
+    "manual_choice_preserved_after_refresh": true,
+    "stale_before_navigation_rejected": true,
+    "changed_after_navigation_rejected_on_save": true,
+    "unapproved_lyric_not_saved": true,
+    "ai_request_sent": false
+  },
+  "backend_tests": "585 passed, 8 skipped",
+  "targeted_articles_and_generation": "20 passed",
+  "frontend_build": "passed",
+  "package_startup": {
+    "deb": "passed with fake dialog/browser, no system installation",
+    "flatpak": "passed in disposable user installation with fake dialog/browser",
+    "ui_asset_hash_checked": true
+  },
+  "limitations": [
+    "browser test used synthetic data and a development server",
+    "no model provider called and no generated audio or stream",
+    "packaged frontend checked by hash and startup; actual packaged GUI not clicked",
+    "system installation and Windows not tested"
+  ]
+}

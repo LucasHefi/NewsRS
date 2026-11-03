@@ -77,3 +77,24 @@ def test_search_filters_paging_and_atomic_bulk_selection(tmp_path, monkeypatch):
             assert len(list(session.scalars(select(ArticleDecision)))) == 2
     finally:
         engine.dispose()
+
+
+def test_selected_article_filter_rechecks_current_revision(tmp_path, monkeypatch):
+    from test_job_queue import fixture_queue
+
+    _, engine, _, _, client, feed, article, xml, _ = fixture_queue(tmp_path, monkeypatch)
+    params = {"article_id": article["id"], "decision": "selected", "current_only": "true"}
+    try:
+        selected = client.get("/api/v1/articles", params=params).json()
+        assert len(selected) == 1 and selected[0]["current_revision_id"] == article["current_revision_id"]
+        assert client.get("/api/v1/articles", params={**params, "article_id": "missing"}).json() == []
+        xml[0] = b'<rss><channel><item><guid>1</guid><title>Zmenena zprava</title></item></channel></rss>'
+        assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 200
+        assert client.get("/api/v1/articles", params=params).json() == []
+        updated = client.post(f"/api/v1/articles/{article['id']}/decision", json={"decision": "selected"}).json()
+        assert updated["current_revision_id"] != article["current_revision_id"]
+        assert client.get("/api/v1/articles", params=params).json()[0]["current_revision_id"] == updated["current_revision_id"]
+        assert client.post(f"/api/v1/articles/{article['id']}/decision", json={"decision": "rejected"}).status_code == 200
+        assert client.get("/api/v1/articles", params=params).json() == []
+    finally:
+        engine.dispose()

@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { FileText } from 'lucide-react'
 import { apiRequest } from './api'
 import { AdditionalSources } from './AdditionalSources'
+import { loadSelectedArticles, type ArticleHandoff } from './selectedArticles'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
 type Revision = { id: string; sequence: number; title: string; body: string; status: 'draft' | 'approved'; created_at: string }
@@ -38,7 +39,7 @@ function LyricHistory({ lyric }: { lyric: Lyric }) {
   </div>
 }
 
-export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number }) {
+export function LyricsPanel({ refreshVersion = 0, handoff = null }: { refreshVersion?: number; handoff?: ArticleHandoff | null }) {
   const [articles, setArticles] = useState<Article[]>([])
   const [lyrics, setLyrics] = useState<Lyric[]>([])
   const [articleId, setArticleId] = useState('')
@@ -54,6 +55,8 @@ export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const handoffApplied = useRef(false)
+  const [pinnedArticle, setPinnedArticle] = useState<ArticleHandoff | null>(null)
   const pageSize = 20
 
   useEffect(() => { if (refreshVersion > 0) setPage(0) }, [refreshVersion])
@@ -61,14 +64,19 @@ export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number })
   async function load(signal?: AbortSignal) {
     setLoading(true)
     try {
-      const [articleResponse, lyricsResponse] = await Promise.all([
-        apiRequest('/api/v1/articles?decision=selected&current_only=true&limit=200', { signal }),
+      const [selectedResult, lyricsResponse] = await Promise.all([
+        loadSelectedArticles(handoff, signal),
         apiRequest(`/api/v1/lyrics?limit=${pageSize + 1}&offset=${page * pageSize}`, { signal }),
       ])
-      const [selected, documents]: [Article[], Lyric[]] = await Promise.all([articleResponse.json(), lyricsResponse.json()])
+      const selected: Article[] = selectedResult.articles
+      const documents: Lyric[] = await lyricsResponse.json()
       if (!Array.isArray(selected) || !Array.isArray(documents)) throw new Error('Odpověď serveru není platná.')
       setArticles(selected); setLyrics(documents); setError('')
-      setArticleId(value => selected.some(item => item.id === value) ? value : '')
+      if (!handoffApplied.current && selectedResult.preferredId && handoff) {
+        handoffApplied.current = true; setArticleId(selectedResult.preferredId); setPinnedArticle(handoff)
+      } else {
+        setArticleId(value => selected.some(item => item.id === value) ? value : '')
+      }
     } catch (err) { if (!signal?.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Texty nelze načíst.') }
     finally { if (!signal?.aborted) setLoading(false) }
   }
@@ -87,6 +95,9 @@ export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number })
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const source = articles.find(article => article.id === articleId)
+    if (pinnedArticle && (!source || source.id !== pinnedArticle.id || source.current_revision_id !== pinnedArticle.revisionId)) {
+      setArticleId(''); setPinnedArticle(null); setError('Zpráva se mezitím změnila. Zkontrolujte ji a vyberte znovu.'); return
+    }
     const additional = additionalIds.map(id => articles.find(article => article.id === id))
     if (!source || additional.some(item => !item || item.id === articleId)) { setError('Obnovte výběr zpráv.'); return }
     if (await mutate('/api/v1/lyrics', { article_id: source.id, article_revision_id: source.current_revision_id,
@@ -105,7 +116,7 @@ export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number })
   return <>
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Ručně napsat text</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
       <form className="feed-form" onSubmit={event => void create(event)}>
-        <label htmlFor="lyric-article">Hlavní potvrzená zpráva</label><select id="lyric-article" required value={articleId} onChange={event => { const id = event.target.value; setArticleId(id); setAdditionalIds(ids => ids.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
+        <label htmlFor="lyric-article">Hlavní potvrzená zpráva</label><select id="lyric-article" required value={articleId} onChange={event => { const id = event.target.value; handoffApplied.current = true; setArticleId(id); setPinnedArticle(null); setAdditionalIds(ids => ids.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
         <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={setAdditionalIds} note="Každá zpráva se uloží jako podklad textu. Pokud se některá změní, bude pro další použití nutný nový návrh." />
         {!articles.length && <p>Nejprve ve Zprávách vyberte aktuální znění zprávy.</p>}
         <label htmlFor="lyric-title">Název textu</label><input id="lyric-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
