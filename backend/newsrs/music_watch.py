@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 
@@ -171,14 +172,29 @@ def main() -> int:
         previous = {number: signal.signal(number, lambda _number, _frame: stop.set()) for number in (signal.SIGINT, signal.SIGTERM)}
         try:
             reporter = Reporter(root, token)
-            if args.ready_fd is not None:
-                reporter('waiting')
-                try:
-                    if os.write(args.ready_fd, b'1') != 1:
-                        raise OSError('Incomplete readiness signal')
-                finally:
-                    os.close(args.ready_fd)
-            watch(root, stop, args.poll_seconds, reporter)
+            gpu_stop = threading.Event()
+            gpu_thread = None
+            try:
+                from newsrs.music_watch_gpu import run as report_gpu
+                candidate = threading.Thread(target=report_gpu, args=(root, token, gpu_stop), daemon=True, name='newsrs-gpu-observer')
+                candidate.start()
+                gpu_thread = candidate
+            except (ImportError, RuntimeError, OSError):
+                # A missing or unavailable optional sensor must not disable the queue.
+                pass
+            try:
+                if args.ready_fd is not None:
+                    reporter('waiting')
+                    try:
+                        if os.write(args.ready_fd, b'1') != 1:
+                            raise OSError('Incomplete readiness signal')
+                    finally:
+                        os.close(args.ready_fd)
+                watch(root, stop, args.poll_seconds, reporter)
+            finally:
+                gpu_stop.set()
+                if gpu_thread is not None:
+                    gpu_thread.join(timeout=3)
         finally:
             for number, handler in previous.items(): signal.signal(number, handler)
         return 0

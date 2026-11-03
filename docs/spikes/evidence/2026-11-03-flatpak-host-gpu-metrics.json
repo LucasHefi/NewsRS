@@ -1,0 +1,84 @@
+{
+  "ok": true,
+  "bundle_sha256": "b962a805a1aac3f663d2867a19b7e05fb456d57deb01f7ff45f9186901e7f3b5",
+  "deb_sha256": "30796d320b5130de3cd9b27a381e68fc62322ffd9ab53443ab6cebe96841b844",
+  "flatpak_queued": true,
+  "host_worker_separate": true,
+  "companion_started_from_deb": true,
+  "model": "yue2-3b-q8_0",
+  "variant_downloaded_in_disposable_data": false,
+  "engine_reported_vulkan0": true,
+  "owned_gpu_memory_reported_mb_samples": [],
+  "saw_working": true,
+  "audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+  "audio_bytes": 6842668,
+  "elapsed_seconds": 66.33,
+  "channels": 2,
+  "sample_rate": 48000,
+  "sample_width": 2,
+  "frames": 1710656,
+  "host_gpu_visible_in_flatpak_before_and_during_engine": true,
+  "gpu_during_engine": {
+    "devices": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 3070",
+        "utilization_percent": 95.0,
+        "memory_used_bytes": 4655677440,
+        "memory_total_bytes": 8589934592,
+        "temperature_celsius": 56.0
+      }
+    ],
+    "source": "samostatný hudební dohled · nvidia-smi",
+    "observed_at": "2026-11-03T21:46:04.200259+00:00"
+  },
+  "packaged_ui_displays_gpu_source_and_time": true,
+  "gpu_unavailable_after_watcher_stop": true,
+  "companion_stopped": true,
+  "test_constraints": [
+    "One RTX 3070, one synthetic Q8 task, no quality assessment",
+    "GPU values are device-wide, not only the NewsRS process",
+    "Packaged Flatpak had no device access; separate host watcher collected metrics",
+    "The UI check shared local networking for a disposable loopback server",
+    "No OBS, live platform, Windows, or system installation",
+    "Model-terms acknowledgment exists only in disposable test data"
+  ],
+  "repeat_with_sensor_start_failure_guard": {
+    "ok": true,
+    "bundle_sha256": "c5494745b67db64497d01e82cccfb77d5dd708d10a02e012ef3f212ec8e12536",
+    "deb_sha256": "618572d2048ec14620285b3f2bc6c760f45d1f9e07c9cae1fe5d7c745a22e749",
+    "flatpak_queued": true,
+    "host_worker_separate": true,
+    "companion_started_from_deb": true,
+    "model": "yue2-3b-q8_0",
+    "variant_downloaded_in_disposable_data": false,
+    "engine_reported_vulkan0": true,
+    "owned_gpu_memory_reported_mb_samples": [],
+    "saw_working": true,
+    "audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+    "audio_bytes": 6842668,
+    "elapsed_seconds": 65.83,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width": 2,
+    "frames": 1710656,
+    "host_gpu_visible_in_flatpak_before_and_during_engine": true,
+    "gpu_during_engine": {
+      "devices": [
+        {
+          "index": 0,
+          "name": "NVIDIA GeForce RTX 3070",
+          "utilization_percent": 94.0,
+          "memory_used_bytes": 4650434560,
+          "memory_total_bytes": 8589934592,
+          "temperature_celsius": 55.0
+        }
+      ],
+      "source": "samostatný hudební dohled · nvidia-smi",
+      "observed_at": "2026-11-03T21:52:26.100214+00:00"
+    },
+    "packaged_ui_displays_gpu_source_and_time": true,
+    "gpu_unavailable_after_watcher_stop": true,
+    "companion_stopped": true
+  }
+}

@@ -4,7 +4,7 @@ import { apiRequest } from './api'
 
 type Device = { index: number; name: string; utilization_percent: number | null; memory_used_bytes: number | null; memory_total_bytes: number | null; temperature_celsius: number | null }
 type Interface = { interface: string; receive_bytes_per_second: number | null; send_bytes_per_second: number | null }
-type Metrics = { observed_at: string; sample_seconds: number; cpu: { utilization_percent: number | null; source: string }; memory: { values: null | { total_bytes: number; available_bytes: number; used_estimate_bytes: number }; source: string }; gpu: { devices: Device[] | null; source: string }; network: { interfaces: Interface[] | null; truncated: boolean; source: string }; thermal: { sensors: { sensor: string; temperature_celsius: number }[] | null; truncated: boolean; source: string } }
+type Metrics = { observed_at: string; sample_seconds: number; cpu: { utilization_percent: number | null; source: string }; memory: { values: null | { total_bytes: number; available_bytes: number; used_estimate_bytes: number }; source: string }; gpu: { devices: Device[] | null; source: string; observed_at?: string }; network: { interfaces: Interface[] | null; truncated: boolean; source: string }; thermal: { sensors: { sensor: string; temperature_celsius: number }[] | null; truncated: boolean; source: string } }
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 function numberOrNull(value: unknown) { return value === null || (typeof value === 'number' && Number.isFinite(value)) }
@@ -12,7 +12,7 @@ function isMetrics(value: unknown): value is Metrics {
   if (!isRecord(value) || typeof value.observed_at !== 'string' || Number.isNaN(Date.parse(value.observed_at)) || typeof value.sample_seconds !== 'number' || !Number.isFinite(value.sample_seconds) ||
       !isRecord(value.cpu) || typeof value.cpu.source !== 'string' || !numberOrNull(value.cpu.utilization_percent) ||
       !isRecord(value.memory) || typeof value.memory.source !== 'string' ||
-      !isRecord(value.gpu) || typeof value.gpu.source !== 'string' ||
+      !isRecord(value.gpu) || typeof value.gpu.source !== 'string' || ('observed_at' in value.gpu && (typeof value.gpu.observed_at !== 'string' || Number.isNaN(Date.parse(value.gpu.observed_at)))) ||
       !isRecord(value.network) || typeof value.network.source !== 'string' || typeof value.network.truncated !== 'boolean' ||
       !isRecord(value.thermal) || typeof value.thermal.source !== 'string' || typeof value.thermal.truncated !== 'boolean') return false
   const memoryValues = value.memory.values
@@ -69,6 +69,7 @@ export function HardwareStatus() {
         <Progress label={`GPU ${device.index} · ${device.name}`} value={device.utilization_percent} />
         <p>VRAM {gib(device.memory_used_bytes)} z {gib(device.memory_total_bytes)} · teplota {device.temperature_celsius === null ? 'nedostupná' : `${device.temperature_celsius.toLocaleString('cs-CZ')} °C`}</p>
       </div>)}
+      {data.gpu.observed_at && <p>GPU měření z hudebního dohledu: {new Date(data.gpu.observed_at).toLocaleTimeString('cs-CZ')}.</p>}
       <details><summary>Zdroj měření, síť a čidla</summary><p>CPU: {data.cpu.source} (vzorek {data.sample_seconds.toLocaleString('cs-CZ')} s); RAM: {data.memory.source}; GPU: {data.gpu.source}. Čísla popisují počítač nebo dostupné prostředí, nikoli jen NewsRS. Při omezeních prostředí mohou některé údaje chybět.</p>
         <p>Síť podle {data.network.source}: rychlosti jednotlivých rozhraní za měřené období, nikoli bitrate streamu. Virtuální a fyzická rozhraní se mohou překrývat.</p>
         {data.network.interfaces === null ? <p>Síťová rozhraní nejsou dostupná.</p> : !data.network.interfaces.length ? <p>Žádné ne-loopback rozhraní nebylo zjištěno.</p> : <><ul>{data.network.interfaces.slice(0, 8).map(item => <li key={item.interface}>{item.interface}: příjem {speed(item.receive_bytes_per_second)}, odesílání {speed(item.send_bytes_per_second)}</li>)}</ul>{data.network.interfaces.length > 8 && <details><summary>Další rozhraní ({data.network.interfaces.length - 8})</summary><ul>{data.network.interfaces.slice(8).map(item => <li key={item.interface}>{item.interface}: příjem {speed(item.receive_bytes_per_second)}, odesílání {speed(item.send_bytes_per_second)}</li>)}</ul></details>}</>}{data.network.truncated && <p>Zobrazuje se nejvýše 32 rozhraní s nejvyšším naměřeným provozem.</p>}

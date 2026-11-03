@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import csv
 from io import StringIO
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -138,7 +139,7 @@ def parse_gpus(raw: str) -> list[dict] | None:
         return None
 
 
-def read_gpus(executable: Path | None = None) -> list[dict] | None:
+def read_gpu_csv(executable: Path | None = None) -> str | None:
     executable = executable or NVIDIA_SMI
     try:
         if not executable.is_file(): return None
@@ -155,9 +156,14 @@ def read_gpus(executable: Path | None = None) -> list[dict] | None:
             '--format=csv,noheader,nounits'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=2, check=False, env=environment, **options)
         if result.returncode or len(result.stdout) > 65536: return None
-        return parse_gpus(result.stdout.decode('utf-8', 'strict'))
+        return result.stdout.decode('utf-8', 'strict')
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         return None
+
+
+def read_gpus(executable: Path | None = None) -> list[dict] | None:
+    raw = read_gpu_csv(executable)
+    return parse_gpus(raw) if raw is not None else None
 
 
 def read_thermal() -> tuple[list[dict] | None, bool]:
@@ -185,6 +191,15 @@ def collect() -> dict[str, Any]:
     # NVIDIA is sampled first so the timestamp following the CPU window is close
     # to both measurements; driver absence is a normal unavailable result.
     gpus = read_gpus()
+    gpu = {'devices': gpus, 'source': 'nvidia-smi'}
+    if (gpus is None and Path('/.flatpak-info').is_file()
+            and os.environ.get('NEWSRS_MUSIC_WORKER_MODE') == 'external'):
+        from newsrs.db import default_database_path
+        from newsrs.music_watch_gpu import observe_gpu
+        measured = observe_gpu(default_database_path().parent)
+        if measured is not None:
+            gpu = {'devices': measured['devices'], 'source': 'samostatný hudební dohled · nvidia-smi',
+                   'observed_at': measured['observed_at']}
     first_cpu = parse_cpu(_read(PROC / 'stat'))
     first_network = parse_network(_read(PROC / 'net/dev'))
     start = time.monotonic()
@@ -198,7 +213,7 @@ def collect() -> dict[str, Any]:
         'sample_seconds': round(elapsed, 3),
         'cpu': {'utilization_percent': cpu_percent(first_cpu, second_cpu), 'source': '/proc/stat'},
         'memory': {'values': memory, 'source': '/proc/meminfo'},
-        'gpu': {'devices': gpus, 'source': 'nvidia-smi'},
+        'gpu': gpu,
         'network': {'interfaces': network_rates(first_network, second_network, elapsed),
                     'truncated': first_network is not None and second_network is not None and len(first_network.keys() | second_network.keys()) > 32,
                     'source': '/proc/net/dev'},
@@ -233,9 +248,35 @@ class Collector:
 
     def get(self):
         with self._lock:
-            if self._cached is None or time.monotonic() - self._last >= CACHE_SECONDS:
+            if (self._cached is None or time.monotonic() - self._last >= CACHE_SECONDS
+                    or _host_gpu_stale(self._cached) or _host_gpu_unavailable(self._cached)):
                 self._cached = collect(); self._last = time.monotonic()
             return self._cached
+
+
+def _host_gpu_stale(value):
+    gpu = value.get('gpu', {})
+    if 'observed_at' not in gpu:
+        return False
+    try:
+        from newsrs.music_watch_gpu import MAX_AGE
+        timestamp = datetime.fromisoformat(gpu['observed_at'])
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            return True
+        age = (datetime.now(timezone.utc) - timestamp).total_seconds()
+        return not -2 <= age <= MAX_AGE
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return True
+
+
+def _host_gpu_unavailable(value):
+    if 'observed_at' not in value.get('gpu', {}):
+        return False
+    if not Path('/.flatpak-info').is_file() or os.environ.get('NEWSRS_MUSIC_WORKER_MODE') != 'external':
+        return True
+    from newsrs.db import default_database_path
+    from newsrs.music_watch_gpu import observe_gpu
+    return observe_gpu(default_database_path().parent) is None
 
 
 collector = Collector()

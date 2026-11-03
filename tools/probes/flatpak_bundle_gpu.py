@@ -5,6 +5,7 @@ Runs no OBS and opens no physical audio device. A fake model-license
 acknowledgement exists only in the disposable test database.
 """
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -35,6 +36,8 @@ from newsrs.model_downloads import download_one, managed_directory_fd
 from newsrs.models import ModelLicenseAcknowledgment
 from newsrs.music_runtime import selected_runtime
 from newsrs.music_watch_status import observe
+from newsrs.music_watch_gpu import observe_gpu
+from newsrs.system_metrics import read_gpus
 from newsrs.rss_fetch import FeedResponse
 
 
@@ -76,6 +79,41 @@ with TestClient(app) as client:
         time.sleep(.5)
     else:
         raise RuntimeError('Recovery timed out')
+'''
+
+GPU_METRICS = r'''
+import json
+from fastapi.testclient import TestClient
+from newsrs.main import app
+client=TestClient(app)
+response=client.get('/api/v1/system/metrics')
+if response.status_code != 200:
+ raise RuntimeError('Metrics API unavailable')
+print(json.dumps(response.json()['gpu'],ensure_ascii=False))
+'''
+
+GPU_UI_SERVER = r'''
+import json,socket,sys,threading,time
+from pathlib import Path
+import uvicorn
+from newsrs.local_ui import mount_web
+from newsrs.main import app
+listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(64)
+origin='http://127.0.0.1:'+str(listener.getsockname()[1])
+app.state.desktop_origin=origin
+mount_web(app,Path('/app/share/newsrs/web'))
+server=uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False,lifespan='off'))
+thread=threading.Thread(target=lambda:server.run(sockets=[listener]),daemon=True);thread.start()
+try:
+ deadline=time.monotonic()+30
+ while not server.started:
+  if not thread.is_alive() or time.monotonic()>deadline:raise RuntimeError('UI server did not start')
+  time.sleep(.05)
+ print(json.dumps({'origin':origin}),flush=True)
+ if not sys.stdin.readline():raise RuntimeError('UI test did not finish')
+finally:
+ server.should_exit=True;thread.join(timeout=15);listener.close()
+ if thread.is_alive():raise RuntimeError('UI server did not stop')
 '''
 
 RETRY_ENQUEUE = r'''
@@ -181,6 +219,10 @@ def main():
                         help='Sample GPU memory only for the test-owned engine process.')
     parser.add_argument('--long-run', action='store_true',
                         help='Use a longer synthetic task for concurrent integration measurements.')
+    parser.add_argument('--verify-gpu-telemetry', action='store_true',
+                        help='Verify fresh host GPU readings in the packaged Flatpak before, during and after the watcher.')
+    parser.add_argument('--verify-gpu-ui', action='store_true', help='Also check packaged UI with a local browser.')
+    parser.add_argument('--chromium', type=Path, help='Local Chromium executable for --verify-gpu-ui.')
     parser.add_argument('--kill-companion-during-generation', action='store_true',
                         help='Prove cleanup after killing only this probe’s own companion process.')
     parser.add_argument('--retry-after-recovery', action='store_true',
@@ -196,6 +238,10 @@ def main():
         parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
     if args.reject_source_during_generation and (args.kill_companion_during_generation or not args.long_run):
         parser.error('Změna zdroje vyžaduje --long-run a nelze ji spojit se zkouškou pádu.')
+    if args.verify_gpu_telemetry and (not args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation):
+        parser.error('Ověření metrik vyžaduje --long-run bez zkoušky pádu nebo změny zdroje.')
+    if args.verify_gpu_ui and (not args.verify_gpu_telemetry or args.chromium is None or not args.chromium.is_absolute()):
+        parser.error('Ověření UI vyžaduje --verify-gpu-telemetry a absolutní cestu --chromium.')
     bundle = checked_file(args.bundle, args.bundle_sha256)
     deb = checked_file(args.deb, args.deb_sha256)
     real_home = Path.home()
@@ -297,6 +343,25 @@ esac
                     time.sleep(0.05)
                 else:
                     raise RuntimeError('Externí dohled neoznámil stav.')
+                host_gpu = read_gpus() if args.verify_gpu_telemetry else None
+                if args.verify_gpu_telemetry and not host_gpu:
+                    raise RuntimeError('Hostitelské GPU pro test není dostupné.')
+                def read_flatpak_gpu():
+                    result = subprocess.run([*base, GPU_METRICS], env=flatpak_env, stdin=subprocess.DEVNULL,
+                                            capture_output=True, text=True, timeout=25, check=True)
+                    return json.loads(result.stdout)
+                def valid_gpu(value):
+                    return (value.get('source') == 'samostatný hudební dohled · nvidia-smi'
+                            and isinstance(value.get('observed_at'), str)
+                            and isinstance(value.get('devices'), list)
+                            and [(x['index'],x['name']) for x in value['devices']] == [(x['index'],x['name']) for x in host_gpu])
+                if args.verify_gpu_telemetry:
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline and observe_gpu(test_data) is None:
+                        time.sleep(.1)
+                    initial_gpu = read_flatpak_gpu()
+                    if not valid_gpu(initial_gpu):
+                        raise RuntimeError('Flatpak nezískal čerstvý GPU údaj od hudebního dohledu.')
                 request = {'request_key': str(uuid4()), 'lyric_document_id': lyric['id'],
                            'lyric_revision_id': lyric['current']['id'], 'style': 'Czech language, melodic pop',
                            'duration_seconds': 45 if args.long_run else 10,
@@ -329,11 +394,22 @@ esac
                 gpu_memory = []
                 next_gpu_sample = 0.0
                 observed_vulkan = False
+                engine_started_at = None
+                telemetry_during = None
                 while time.monotonic() < deadline:
                     if watcher.poll() is not None:
                         raise RuntimeError('Externí dohled skončil před dokončením.')
                     job = next(item for item in client.get('/api/v1/music/jobs').json() if item['id'] == job_id)
                     if job['status'] == 'running':
+                        if args.verify_gpu_telemetry and telemetry_during is None and engine_descendant(watcher.pid) is not None:
+                            if engine_started_at is None:
+                                engine_started_at = time.time()
+                            current = observe_gpu(test_data)
+                            if current and datetime.fromisoformat(current['observed_at']).timestamp() >= engine_started_at:
+                                measured = read_flatpak_gpu()
+                                if not valid_gpu(measured):
+                                    raise RuntimeError('GPU údaj ve Flatpaku během generování nesouhlasí.')
+                                telemetry_during = measured
                         logs = list((test_data / 'music-staging').glob(f'{job_id}-*/worker.log'))
                         if len(logs) == 1:
                             try:
@@ -517,6 +593,8 @@ esac
                         raise RuntimeError('Výsledná úloha nemá zvolenou variantu modelu.')
                     if args.measure_own_gpu_memory and (not observed_vulkan or not any(v > 0 for v in gpu_memory)):
                         raise RuntimeError('Nepodařilo se doložit Vulkan0 a paměť vlastního GPU procesu.')
+                    if args.verify_gpu_telemetry and telemetry_during is None:
+                        raise RuntimeError('Čerstvé GPU měření během vlastního enginu nebylo zachyceno.')
                     summary = {'ok': True, 'bundle_sha256': args.bundle_sha256, 'deb_sha256': args.deb_sha256,
                                'flatpak_queued': True, 'host_worker_separate': True, 'companion_started_from_deb': True,
                                'model': args.model, 'variant_downloaded_in_disposable_data': args.download_variant_to_test_data,
@@ -524,6 +602,35 @@ esac
                                'owned_gpu_memory_reported_mb_samples': gpu_memory,
                                'saw_working': saw_working, 'audio_sha256': audio_hash, 'audio_bytes': audio.stat().st_size,
                                'elapsed_seconds': round(time.monotonic() - start, 2), **metadata}
+                    if args.verify_gpu_telemetry:
+                        summary['host_gpu_visible_in_flatpak_before_and_during_engine'] = True
+                        summary['gpu_during_engine'] = telemetry_during
+                    if args.verify_gpu_ui:
+                        ui_base = [arg for arg in base if arg != '--unshare=network']
+                        ui_base.insert(ui_base.index('--nodevice=all'), '--share=network')
+                        ui = subprocess.Popen([*ui_base, GPU_UI_SERVER], env=flatpak_env, stdin=subprocess.PIPE,
+                                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                        try:
+                            ready, _, _ = select.select([ui.stdout], [], [], 40)
+                            if not ready: raise RuntimeError('Zkušební UI se nespustilo.')
+                            line = ui.stdout.readline()
+                            if not line: raise RuntimeError('Zkušební UI skončilo: ' + ui.stderr.read()[-2000:])
+                            config = json.loads(line)
+                            config.update({'chromium':str(args.chromium.resolve(strict=True)), 'gpuName':host_gpu[0]['name'], 'gpuIndex':host_gpu[0]['index']})
+                            browser = subprocess.run(['node',str(Path(__file__).with_name('flatpak_gpu_browser.cjs'))],
+                                input=json.dumps(config), capture_output=True, text=True, timeout=60)
+                            if browser.returncode: raise RuntimeError('Zkušební prohlížeč selhal: ' + browser.stderr[-2000:])
+                            ui_result = json.loads(browser.stdout)
+                            if not ui_result.get('gpu_name_and_source_visible') or not ui_result.get('gpu_sample_time_visible'):
+                                raise RuntimeError('Zkušební UI nezobrazilo GPU nebo čas měření.')
+                            ui.communicate(input='done\n', timeout=25)
+                            if ui.returncode: raise RuntimeError('Zkušební UI se neukončilo.')
+                            summary['packaged_ui_displays_gpu_source_and_time'] = True
+                        finally:
+                            if ui.poll() is None:
+                                ui.terminate()
+                                try: ui.communicate(timeout=10)
+                                except subprocess.TimeoutExpired: ui.kill(); ui.communicate(timeout=10)
             finally:
                 if recovery_client and recovery_client.poll() is None:
                     recovery_client.terminate()
@@ -540,6 +647,11 @@ esac
                         watcher.kill()
                         watcher.wait(timeout=10)
                 engine.dispose()
+            if args.verify_gpu_telemetry:
+                after = read_flatpak_gpu()
+                if after.get('devices') is not None or 'observed_at' in after:
+                    raise RuntimeError('Flatpak po zastavení dohledu dál uvádí starý GPU údaj.')
+                summary['gpu_unavailable_after_watcher_stop'] = True
             expected_exit = -signal.SIGKILL if args.kill_companion_during_generation and not args.retry_after_recovery else 0
             deadline = time.monotonic() + 15
             while observe(test_data)['state'] != 'offline' and time.monotonic() < deadline:
