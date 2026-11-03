@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ObsMonitor, type ObsState } from './obsMonitor'
 
 export function useObsMonitor() {
-  const [state, setState] = useState<ObsState>({ phase: 'idle', snapshot: null, bitrateKbps: null, error: '', repeat: false, retrySeconds: null, port: null, source: null })
+  const [state, setState] = useState<ObsState>({ phase: 'idle', snapshot: null, bitrateKbps: null, inactiveAfterActive: false, error: '', repeat: false, retrySeconds: null, port: null, source: null })
   const [monitor] = useState(() => new ObsMonitor(setState))
   useEffect(() => () => monitor.dispose(), [monitor])
   return { state, monitor }

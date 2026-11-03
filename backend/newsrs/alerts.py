@@ -1,5 +1,6 @@
 """Read-only, bounded snapshot of explicitly monitored local conditions."""
 from datetime import datetime, timedelta, timezone
+import math
 import os
 
 from fastapi import APIRouter, Depends, Response
@@ -8,10 +9,13 @@ from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
+from newsrs.system_metrics import collector as metrics_collector
 
 router = APIRouter(prefix='/api/v1', tags=['alerts'])
 GIB = 1024 ** 3
 MIB = 1024 ** 2
+GPU_WARNING_C = 85
+GPU_CRITICAL_C = 95
 
 
 def disk_available() -> int | None:
@@ -21,6 +25,36 @@ def disk_available() -> int | None:
         return available if available >= 0 else None
     except (AttributeError, OSError, ValueError, OverflowError):
         return None
+
+
+def gpu_conditions():
+    """Summarize available NVIDIA temperature readings without device names."""
+    try:
+        snapshot = metrics_collector.get()
+        devices = snapshot['gpu']['devices']
+        observed_at = snapshot['observed_at']
+        if not isinstance(observed_at, str) or not isinstance(devices, list) or not 1 <= len(devices) <= 32:
+            return 'unknown', None, None
+        timestamp = datetime.fromisoformat(observed_at.replace('Z', '+00:00'))
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            return 'unknown', None, None
+        temperatures = []
+        for device in devices:
+            if not isinstance(device, dict):
+                return 'unknown', None, None
+            value = device.get('temperature_celsius')
+            if type(value) in (int, float) and math.isfinite(value) and -40 <= value <= 150:
+                temperatures.append(value)
+        if not temperatures:
+            return 'unknown', observed_at, None
+        state = 'available' if len(temperatures) == len(devices) else 'partial'
+        hot = [value for value in temperatures if value >= GPU_WARNING_C]
+        issue = ({'key': 'gpu_temperature', 'severity': 'critical' if max(hot) >= GPU_CRITICAL_C else 'warning',
+                  'count': len(hot), 'highest_celsius': max(hot)} if hot else None)
+        return state, observed_at, issue
+    except Exception:
+        # A failed optional sensor must not fabricate a healthy GPU or hide other alerts.
+        return 'unknown', None, None
 
 
 @router.get('/alerts')
@@ -35,6 +69,7 @@ def alerts(response: Response, session: Session = Depends(session_for_request)):
     jobs = session.execute(text("SELECT count(*) FROM generation_jobs WHERE status IN ('failed','interrupted') AND updated_at >= :cutoff AND updated_at <= :upper"), {'cutoff': cutoff, 'upper': upper}).scalar_one()
     session.rollback()
     free = disk_available()
+    gpu_state, gpu_observed_at, gpu_issue = gpu_conditions()
     issues = []
     if free is not None and free < GIB:
         issues.append({'key': 'disk', 'severity': 'critical' if free < 256 * MIB else 'warning', 'count': 1,
@@ -43,7 +78,9 @@ def alerts(response: Response, session: Session = Depends(session_for_request)):
         issues.append({'key': 'feeds', 'severity': 'warning', 'count': feeds})
     if jobs:
         issues.append({'key': 'jobs', 'severity': 'warning', 'count': jobs})
+    if gpu_issue:
+        issues.append(gpu_issue)
     response.headers['Cache-Control'] = 'no-store'
     return {'observed_at': now.isoformat(), 'issues': issues,
             'checks': {'feeds': 'available', 'jobs': 'available', 'disk': 'available' if free is not None else 'unknown',
-                       'obs': 'not_monitored', 'gpu': 'not_monitored'}}
+                       'obs': 'not_monitored', 'gpu': gpu_state}, 'gpu_observed_at': gpu_observed_at}

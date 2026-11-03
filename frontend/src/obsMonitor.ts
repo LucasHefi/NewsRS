@@ -3,10 +3,10 @@ export type ObsSnapshot = {
   output_bytes: number; skipped_frames: number; total_frames: number; current_scene: string | null; scenes: string[]
   scenes_truncated: boolean; width: number; height: number; fps_numerator: number; fps_denominator: number; checked_at: string
 }
-export type ObsState = { phase: 'idle' | 'checking' | 'watching' | 'snapshot' | 'retrying' | 'error'; snapshot: ObsSnapshot | null; bitrateKbps: number | null; error: string; repeat: boolean; retrySeconds: number | null; port: number | null; source: 'direct' | 'broker' | null }
+export type ObsState = { phase: 'idle' | 'checking' | 'watching' | 'snapshot' | 'retrying' | 'error'; snapshot: ObsSnapshot | null; bitrateKbps: number | null; inactiveAfterActive: boolean; error: string; repeat: boolean; retrySeconds: number | null; port: number | null; source: 'direct' | 'broker' | null }
 type Timer = ReturnType<typeof setTimeout>
 type Dependencies = { request: typeof fetch; schedule: (fn: () => void, milliseconds: number) => Timer; cancel: (timer: Timer) => void; now: () => number }
-const initial: ObsState = { phase: 'idle', snapshot: null, bitrateKbps: null, error: '', repeat: false, retrySeconds: null, port: null, source: null }
+const initial: ObsState = { phase: 'idle', snapshot: null, bitrateKbps: null, inactiveAfterActive: false, error: '', repeat: false, retrySeconds: null, port: null, source: null }
 const messages: Record<string, string> = {
   unavailable: 'OBS se nepodařilo na místním portu kontaktovat.', timeout: 'OBS neodpovědělo v časovém limitu.',
   authentication: 'OBS odmítlo přístup. Zkontrolujte heslo a verzi obs-websocket.',
@@ -38,6 +38,7 @@ export class ObsMonitor {
   private controller: AbortController | null = null
   private credentials: ({ source: 'direct'; port: number; password: string } | { source: 'broker' }) & { repeat: boolean } | null = null
   private previous: { snapshot: ObsSnapshot; received: number } | null = null
+  private lastActive: boolean | null = null
   private failures = 0
   private state: ObsState = initial
   private readonly deps: Dependencies
@@ -49,7 +50,7 @@ export class ObsMonitor {
     this.sequence++
     if (this.timer !== null) this.deps.cancel(this.timer)
     this.timer = null
-    this.controller?.abort(); this.controller = null; this.credentials = null; this.previous = null; this.failures = 0
+    this.controller?.abort(); this.controller = null; this.credentials = null; this.previous = null; this.lastActive = null; this.failures = 0
   }
   stop() { this.clear(); this.state = initial; this.publish(this.state) }
   dispose() { this.clear() }
@@ -94,7 +95,9 @@ export class ObsMonitor {
       }
       this.previous = credentials.repeat ? { snapshot, received: now } : null
       this.failures = 0
-      this.emit({ phase: credentials.repeat ? 'watching' : 'snapshot', snapshot, bitrateKbps, error: '', retrySeconds: null })
+      const inactiveAfterActive = credentials.repeat && !snapshot.active && (this.lastActive === true || this.state.inactiveAfterActive)
+      if (credentials.repeat) this.lastActive = snapshot.active
+      this.emit({ phase: credentials.repeat ? 'watching' : 'snapshot', snapshot, bitrateKbps, inactiveAfterActive, error: '', retrySeconds: null })
       if (credentials.repeat) delay = 5000
       else this.credentials = null
     } catch (error) {

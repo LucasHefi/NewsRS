@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "test:obs-monitor": "node --experimental-transform-types tests/obsMonitor.test.mjs",
+    "test:obs-alerts": "node --experimental-transform-types tests/obsAlert.test.mjs",
     "test:playlist-rules": "node --experimental-transform-types tests/playlistRules.test.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test:playback-lease": "node --experimental-transform-types tests/playbackLease.test.mjs"

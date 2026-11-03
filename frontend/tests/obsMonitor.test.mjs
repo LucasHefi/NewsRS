@@ -37,6 +37,19 @@ test('explicit monitoring reconnects with backoff, clears stale data, and stops'
   assert.ok(h.calls.every(([url, options]) => url === '/api/v1/obs/check' && options.method === 'POST'))
 })
 
+test('inactive after active persists through retries and clears after activity or stop', async () => {
+  const answer = active => new Response(JSON.stringify({ ...snapshot, active }), { status: 200 })
+  const h = harness([answer(false), answer(true), () => Promise.reject(new TypeError('offline')), answer(false), answer(false), answer(true), answer(false)])
+  h.monitor.start(4455, 'secret', true); await tick(); assert.equal(h.current().inactiveAfterActive, false)
+  h.run(); await tick(); assert.equal(h.current().inactiveAfterActive, false)
+  h.run(); await tick(); assert.equal(h.current().phase, 'retrying')
+  h.run(); await tick(); assert.equal(h.current().inactiveAfterActive, true)
+  h.run(); await tick(); assert.equal(h.current().inactiveAfterActive, true)
+  h.run(); await tick(); assert.equal(h.current().inactiveAfterActive, false)
+  h.run(); await tick(); assert.equal(h.current().inactiveAfterActive, true)
+  h.monitor.stop(); assert.equal(h.current().inactiveAfterActive, false)
+})
+
 test('authentication and protocol failures stop without retrying credentials', async () => {
   for (const code of ['authentication', 'authentication_required', 'invalid_response']) {
     const h = harness([new Response('{}', { status: 502, headers: { 'X-NewsRS-Obs-Error': code } })])

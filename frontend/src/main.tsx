@@ -339,7 +339,7 @@ function App() {
         <button className="icon-button" type="button" aria-label={theme === 'dark' ? 'Zapnout světlý motiv' : 'Zapnout tmavý motiv'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={20} aria-hidden /> : <Moon size={20} aria-hidden />}
         </button>
-        <AlertCenter />
+        <AlertCenter obs={obs.state} />
       </div>
     </header>
 
