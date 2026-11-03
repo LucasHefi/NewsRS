@@ -89,6 +89,23 @@ if not result['created'] or result['worker_started'] or result['worker_mode']!='
 print(json.dumps(result),flush=True)
 '''
 
+REJECTED_READ = r'''
+import json, sys
+from fastapi.testclient import TestClient
+from newsrs.main import app
+
+job_id=sys.argv[1]
+with TestClient(app) as client:
+    jobs=client.get('/api/v1/music/jobs')
+    tracks=client.get('/api/v1/tracks')
+    if jobs.status_code != 200 or tracks.status_code != 200:
+        raise RuntimeError('Flatpak API unavailable')
+    job=next(item for item in jobs.json() if item['id']==job_id)
+    print(json.dumps({'status':job['status'], 'failure_code':job['failure_code'],
+                      'result_id':job['result_id'],
+                      'track_published':any(item['id']==job_id for item in tracks.json())}))
+'''
+
 
 def engine_descendant(root_pid: int) -> int | None:
     """Find only a yue-synth process descended from the process started by this probe."""
@@ -136,11 +153,15 @@ def main():
                         help='Prove cleanup after killing only this probe’s own companion process.')
     parser.add_argument('--retry-after-recovery', action='store_true',
                         help='After crash recovery, explicitly retry with the real local GPU.')
+    parser.add_argument('--reject-source-during-generation', action='store_true',
+                        help='Reject only the synthetic source while the owned engine is running.')
     args = parser.parse_args()
     if not args.run_synthetic_gpu:
         parser.error('Explicitní --run-synthetic-gpu je nutný pro spuštění modelu na GPU.')
     if args.retry_after_recovery and not args.kill_companion_during_generation:
         parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
+    if args.reject_source_during_generation and (args.kill_companion_during_generation or not args.long_run):
+        parser.error('Změna zdroje vyžaduje --long-run a nelze ji spojit se zkouškou pádu.')
     bundle = checked_file(args.bundle, args.bundle_sha256)
     deb = checked_file(args.deb, args.deb_sha256)
     real_home = Path.home()
@@ -248,6 +269,8 @@ esac
                 saw_working = False
                 killed_companion = False
                 kill_time = None
+                source_rejected = False
+                source_stop_seconds = None
                 while time.monotonic() < deadline:
                     if watcher.poll() is not None:
                         raise RuntimeError('Externí dohled skončil před dokončením.')
@@ -279,9 +302,42 @@ esac
                             finally:
                                 os.close(pidfd)
                             break
+                    if args.reject_source_during_generation and job['status'] == 'running' and saw_working and not source_rejected:
+                        logs = list((test_data / 'music-staging').glob(f'{job_id}-*/worker.log'))
+                        if len(logs) != 1:
+                            time.sleep(.1)
+                            continue
+                        log = logs[0].read_bytes()
+                        # Ensure this is active semantic inference on the
+                        # selected Vulkan backend, not only process startup.
+                        if b'[Load] LM backend: Vulkan0' not in log or b'[AR] Semantic 100/' not in log:
+                            time.sleep(.1)
+                            continue
+                        engine_pid = engine_descendant(watcher.pid)
+                        if engine_pid is not None:
+                            try:
+                                pidfd = os.pidfd_open(engine_pid)
+                            except ProcessLookupError:
+                                continue
+                            try:
+                                if engine_descendant(watcher.pid) != engine_pid or select.select([pidfd], [], [], 0)[0]:
+                                    continue
+                                changed_at = time.monotonic()
+                                response = client.post(f"/api/v1/articles/{article['id']}/decision",
+                                                       json={'decision': 'rejected'})
+                                if response.status_code != 200:
+                                    raise RuntimeError('Zkušební zdroj nelze odmítnout.')
+                                source_rejected = True
+                                if not select.select([pidfd], [], [], 30)[0]:
+                                    raise RuntimeError('Engine se po odmítnutí zdroje včas neukončil.')
+                                source_stop_seconds = round(time.monotonic() - changed_at, 2)
+                            finally:
+                                os.close(pidfd)
                     if job['status'] == 'succeeded':
                         break
                     if job['status'] in ('failed', 'cancelled', 'interrupted'):
+                        if args.reject_source_during_generation and source_rejected and job['status'] == 'failed':
+                            break
                         raise RuntimeError('Zkušební úloha nedoběhla: ' + job['status'])
                     time.sleep(0.5)
                 else:
@@ -346,6 +402,25 @@ esac
                                         'retry_status': child['status'], 'published_tracks': len(tracks),
                                         'retry_audio_sha256': audio_hash,
                                         'elapsed_seconds': round(time.monotonic() - start, 2)})
+                elif args.reject_source_during_generation:
+                    if not source_rejected or job['failure_code'] != 'source_changed' or job['result_id'] is not None:
+                        raise RuntimeError('Odmítnutý zdroj nevedl k očekávanému ukončení.')
+                    reread = subprocess.run([*base, REJECTED_READ, job_id], env=flatpak_env,
+                                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40, check=True)
+                    result = json.loads(reread.stdout)
+                    if (result['status'] != 'failed' or result['failure_code'] != 'source_changed'
+                            or result['result_id'] is not None or result['track_published']
+                            or list((test_data / 'music-artifacts').glob('*.wav'))):
+                        raise RuntimeError('Změněný zdroj vedl k neočekávanému výsledku.')
+                    summary = {'ok': True, 'bundle_sha256': args.bundle_sha256, 'deb_sha256': args.deb_sha256,
+                               'flatpak_queued': True, 'host_worker_separate': True,
+                               'semantic_inference_on_vulkan_observed': True,
+                               'source_rejected_while_owned_engine_alive': True,
+                               'owned_engine_exited': True, 'seconds_from_rejection_to_exit': source_stop_seconds,
+                               'job_status': result['status'], 'failure_code': result['failure_code'],
+                               'track_published': result['track_published'],
+                               'flatpak_verified_status': True, 'requested_duration_seconds': request['duration_seconds'],
+                               'requested_steps': request['steps'], 'elapsed_seconds': round(time.monotonic() - start, 2)}
                 else:
                     audio = test_data / 'music-artifacts' / f'{job_id}.wav'
                     audio_hash = hashlib.sha256(audio.read_bytes()).hexdigest()

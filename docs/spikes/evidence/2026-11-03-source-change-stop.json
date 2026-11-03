@@ -1,0 +1,81 @@
+{
+  "date": "2026-11-03",
+  "environment": {
+    "os": "Ubuntu 26.04.1",
+    "kernel": "7.0.0-42-generic",
+    "gpu": "NVIDIA GeForce RTX 3070",
+    "driver": "595.99.02",
+    "bubblewrap": "0.11.1",
+    "flatpak": "1.16.6"
+  },
+  "sha256": {
+    "job_queue": "6a1ebd6e6c4935b04166714a2ba888f45019b82f9df05feb7c23d0ff4265b917",
+    "tests": "70a8dcbfd2098381718e1f3c1998dbd2e3d22e2df5a514822a1e83022e958077",
+    "probe": "470ab4fe88d4bd7d233dcbd8c6b42e19e71e2ce4f5db4ace489b1f38191b4b54"
+  },
+  "packages": {
+    "deb": {
+      "path": "data/build/newsrs-prototype_0.0.0~prototype20261103.12_amd64.deb",
+      "bytes": 11547338
+    },
+    "flatpak": {
+      "path": "data/build/newsrs-prototype_20261103.11_x86_64.flatpak",
+      "bytes": 11253416
+    }
+  },
+  "backend_tests": "588 passed, 8 skipped",
+  "focused_tests": "35 passed",
+  "gpu_runs": {
+    "process_running": {
+      "ok": true,
+      "bundle_sha256": "7d7e82f445feebb3cd7882ba991feb0f2f0fddd32f1004d2d99d9d1dac9f8fa3",
+      "deb_sha256": "d945c357f0cb2f3b79c8c2574a4f4e8cdc2da8daa2c584abcc24c51ea883c765",
+      "flatpak_queued": true,
+      "host_worker_separate": true,
+      "source_rejected_while_owned_engine_alive": true,
+      "owned_engine_exited": true,
+      "seconds_from_rejection_to_exit": 2.9,
+      "job_status": "failed",
+      "failure_code": "source_changed",
+      "track_published": false,
+      "flatpak_verified_status": true,
+      "requested_duration_seconds": 45,
+      "requested_steps": 64,
+      "elapsed_seconds": 26.28,
+      "companion_stopped": true
+    },
+    "during_semantic_inference": {
+      "ok": true,
+      "bundle_sha256": "7d7e82f445feebb3cd7882ba991feb0f2f0fddd32f1004d2d99d9d1dac9f8fa3",
+      "deb_sha256": "d945c357f0cb2f3b79c8c2574a4f4e8cdc2da8daa2c584abcc24c51ea883c765",
+      "flatpak_queued": true,
+      "host_worker_separate": true,
+      "semantic_inference_on_vulkan_observed": true,
+      "source_rejected_while_owned_engine_alive": true,
+      "owned_engine_exited": true,
+      "seconds_from_rejection_to_exit": 0.77,
+      "job_status": "failed",
+      "failure_code": "source_changed",
+      "track_published": false,
+      "flatpak_verified_status": true,
+      "requested_duration_seconds": 45,
+      "requested_steps": 64,
+      "elapsed_seconds": 26.18,
+      "companion_stopped": true
+    }
+  },
+  "test_conditions": {
+    "synthetic_database_and_text": true,
+    "test_only_license_acknowledgment": true,
+    "existing_model_and_engine_read_only": true,
+    "temporary_test_data_removed": true,
+    "system_installation": false,
+    "obs_or_stream": false
+  },
+  "limitations": [
+    "Single measurement during semantic Vulkan inference, plus an earlier process-running check; not a latency guarantee.",
+    "A transient input change reversed before a periodic check may not be detected.",
+    "No Windows, actual installation, real OBS, real stream or broad crash testing in these runs.",
+    "A synthetic license acknowledgment does not establish consent or distribution rights."
+  ]
+}

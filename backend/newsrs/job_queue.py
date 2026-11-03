@@ -1,8 +1,8 @@
-"""Internal durable job ledger; no audio worker or public job API is connected.
+"""Durable job ledger for the separately supervised music worker.
 
 A lease fences database state, not an OS process or filesystem. Expired jobs
-are interrupted, never automatically retried. A future supervisor must first
-prove the old process is gone and publish artifacts atomically.
+are interrupted, never automatically retried. The supervisor stops its process
+before recording completion and publishes validated artifacts atomically.
 """
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -212,6 +212,11 @@ class JobQueue:
             raise ValueError("Neplatný stav úlohy.")
         with Session(self.engine) as session:
             session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
+            if job.status == "running" and not _lyric_currently_approved(session, session.get(LyricRevision, job.lyric_revision_id)):
+                # The supervisor must stop the owned process before recording a
+                # terminal state. If it crashes while stopping, lease expiry
+                # remains the honest fallback.
+                raise JobConflict("Text nebo jeho zdroj se během generování změnil.")
             if progress is not None and job.status == "running":
                 if job.progress is not None and progress < job.progress:
                     raise JobConflict("Průběh úlohy nelze vrátit zpět.")

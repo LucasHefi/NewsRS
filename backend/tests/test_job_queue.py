@@ -236,6 +236,60 @@ def test_supervisor_does_not_publish_after_source_changes(tmp_path, monkeypatch)
     assert outcome.staging_retained
 
 
+@pytest.mark.parametrize("change", ["source", "lyric"])
+def test_supervisor_stops_running_process_after_input_changes(tmp_path, monkeypatch, change):
+    from pathlib import Path
+    from newsrs.music_supervisor import run_one
+    from newsrs.yue_worker import YueRuntime
+
+    _, _, queue, spec, client, _, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue("music-stop-on-source-change",
+                           JobSpec(spec.lyric_revision_id, "yue2", "yue2-3b-q8_0", 10, 42))
+    runtime = YueRuntime(Path("/unused"), Path("/unused"), Path("/unused"), {})
+    monkeypatch.setattr("newsrs.music_supervisor.verified_files", lambda _: nullcontext({}))
+    monkeypatch.setattr("newsrs.music_supervisor.verify_unchanged", lambda _: None)
+    monkeypatch.setattr("newsrs.music_supervisor._gpu_free_mib", lambda: 5000)
+    stopped = []
+
+    class Live:
+        class Process:
+            def poll(self): return None
+        process = Process()
+        def stop(self):
+            # A terminal database status must not precede confirmation that
+            # the process stop was requested by the supervisor.
+            stopped.append(queue.get(job.id).status)
+
+    def fake_start(_files, _request, _directory):
+        if change == "source":
+            assert client.post(f"/api/v1/articles/{article['id']}/decision",
+                               json={"decision": "rejected"}).status_code == 200
+        else:
+            assert client.post(f"/api/v1/lyrics/{lyric['id']}/revisions",
+                               json={"expected_revision_id": lyric["current"]["id"],
+                                     "title": "Změněný text", "body": "Nové znění"}).status_code == 200
+        return Live()
+
+    monkeypatch.setattr("newsrs.music_supervisor.start_verified", fake_start)
+    outcome = run_one(queue, runtime, tmp_path)
+    assert stopped == ["running"]
+    assert outcome.status == "failed" and queue.get(job.id).failure_code == "source_changed"
+    assert not list((tmp_path / "music-artifacts").glob("*.wav"))
+    assert outcome.staging_retained
+
+
+def test_source_change_does_not_override_explicit_cancellation(tmp_path, monkeypatch):
+    _, _, queue, spec, client, _, article, _, _ = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue("source-change-with-cancel", spec)
+    lease = queue.claim()
+    assert lease is not None
+    assert queue.cancel(job.id).status == "cancel_requested"
+    assert client.post(f"/api/v1/articles/{article['id']}/decision",
+                       json={"decision": "rejected"}).status_code == 200
+    assert queue.heartbeat(job.id, lease.token) is True
+    assert queue.acknowledge_cancel(job.id, lease.token).status == "cancelled"
+
+
 def test_supervisor_cancellation_does_not_publish(tmp_path, monkeypatch):
     from pathlib import Path
     from newsrs.music_supervisor import run_one
