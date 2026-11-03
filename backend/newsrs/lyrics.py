@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from newsrs.feeds import session_for_request
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument,
                            LyricDocumentSource, LyricGeneration, LyricRevision, PromptRevision)
 from newsrs.prompts import clean_text
+from newsrs.source_selection import AdditionalSource, ensure_distinct_sources
 
 router = APIRouter(prefix="/api/v1/lyrics", tags=["lyrics"])
 
@@ -20,9 +21,15 @@ class LyricCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     article_id: str = Field(min_length=1, max_length=36)
     article_revision_id: str = Field(min_length=1, max_length=36)
+    additional_sources: list[AdditionalSource] = Field(default_factory=list, max_length=9)
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=20000)
     _clean = field_validator("title", "body")(clean_text)
+
+    @model_validator(mode="after")
+    def unique_sources(self):
+        ensure_distinct_sources(self.article_id, self.article_revision_id, self.additional_sources)
+        return self
 
 
 class LyricEdit(BaseModel):
@@ -111,6 +118,21 @@ def _source_is_confirmed(session: Session, revision: ArticleRevision) -> bool:
                 and decision.revision_id == revision.id)
 
 
+def _selected_additional_sources(session: Session, inputs: list[AdditionalSource]):
+    """Resolve all source versions under the caller's write transaction."""
+    result = []
+    for item in inputs:
+        article = session.get(Article, item.article_id)
+        revision = session.get(ArticleRevision, item.article_revision_id)
+        if article is None or revision is None or revision.article_id != article.id or not _source_is_confirmed(session, revision):
+            raise HTTPException(status_code=409, detail="Některá zpráva se změnila nebo již není vybraná. Obnovte seznam.")
+        decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article.id)
+                                  .order_by(ArticleDecision.sequence.desc()).limit(1))
+        feed = session.get(Feed, article.feed_id)
+        result.append((revision, decision, feed.title, feed.url))
+    return result
+
+
 def _document_sources_confirmed(session: Session, document: LyricDocument) -> bool:
     if not _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id)):
         return False
@@ -170,10 +192,15 @@ def create_lyric(data: LyricCreate, session: Session = Depends(session_for_reque
     decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article.id)
                               .order_by(ArticleDecision.sequence.desc()).limit(1))
     feed = session.get(Feed, article.feed_id)
+    extras = _selected_additional_sources(session, data.additional_sources)
     document = LyricDocument(article_revision_id=source.id, selection_decision_id=decision.id,
                              source_title=feed.title, source_url=feed.url)
     session.add(document)
     session.flush()
+    for position, (extra, extra_decision, title, url) in enumerate(extras, 1):
+        session.add(LyricDocumentSource(document_id=document.id, position=position,
+            article_revision_id=extra.id, selection_decision_id=extra_decision.id,
+            source_title=title, source_url=url))
     session.add(LyricRevision(document_id=document.id, sequence=1, title=data.title, body=data.body, status="draft"))
     session.flush()
     result = _view(session, document)

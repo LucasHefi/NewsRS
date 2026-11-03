@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { FileText } from 'lucide-react'
 import { apiRequest } from './api'
+import { AdditionalSources } from './AdditionalSources'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
 type Revision = { id: string; sequence: number; title: string; body: string; status: 'draft' | 'approved'; created_at: string }
@@ -40,6 +41,7 @@ export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number })
   const [articles, setArticles] = useState<Article[]>([])
   const [lyrics, setLyrics] = useState<Lyric[]>([])
   const [articleId, setArticleId] = useState('')
+  const [additionalIds, setAdditionalIds] = useState<string[]>([])
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -84,9 +86,11 @@ export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number })
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const source = articles.find(article => article.id === articleId)
-    if (!source) return
-    if (await mutate('/api/v1/lyrics', { article_id: source.id, article_revision_id: source.current_revision_id, title, body }, 'Návrh je uložený.')) {
-      setTitle(''); setBody(''); if (page !== 0) setPage(0)
+    const additional = additionalIds.map(id => articles.find(article => article.id === id))
+    if (!source || additional.some(item => !item || item.id === articleId)) { setError('Obnovte výběr zpráv.'); return }
+    if (await mutate('/api/v1/lyrics', { article_id: source.id, article_revision_id: source.current_revision_id,
+      additional_sources: additional.map(item => ({ article_id: item!.id, article_revision_id: item!.current_revision_id })), title, body }, 'Návrh je uložený.')) {
+      setTitle(''); setBody(''); setAdditionalIds([]); if (page !== 0) setPage(0)
     }
   }
   async function save(event: FormEvent<HTMLFormElement>, lyric: Lyric) {
@@ -100,11 +104,12 @@ export function LyricsPanel({ refreshVersion = 0 }: { refreshVersion?: number })
   return <>
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Ručně napsat text</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
       <form className="feed-form" onSubmit={event => void create(event)}>
-        <label htmlFor="lyric-article">Potvrzená zdrojová zpráva</label><select id="lyric-article" required value={articleId} onChange={event => setArticleId(event.target.value)}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
+        <label htmlFor="lyric-article">Hlavní potvrzená zpráva</label><select id="lyric-article" required value={articleId} onChange={event => { const id = event.target.value; setArticleId(id); setAdditionalIds(ids => ids.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
+        <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={setAdditionalIds} note="Každá zpráva se uloží jako podklad textu. Pokud se některá změní, bude pro další použití nutný nový návrh." />
         {!articles.length && <p>Nejprve ve Zprávách vyberte aktuální znění zprávy.</p>}
         <label htmlFor="lyric-title">Název textu</label><input id="lyric-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
         <label htmlFor="lyric-body">Text písně</label><textarea id="lyric-body" required rows={8} maxLength={20000} value={body} onChange={event => setBody(event.target.value)} />
-        <p>Text se uloží jako ruční návrh společně s původním zněním zdroje.</p>
+        <p>Text se uloží jako ruční návrh společně s původním zněním vybraných zpráv.</p>
         <button className="primary-button" type="submit" disabled={busy || loading || !articleId}>Uložit návrh</button>
       </form>
     </section>

@@ -15,29 +15,14 @@ from newsrs.feeds import session_for_request
 from newsrs.credential_store import CredentialError, CredentialStore
 from newsrs.llm_contract import (ProviderError, ProviderRequest, SourceContext, execute_provider, prepare_input)
 from newsrs.llm_providers import AnthropicProvider, LocalOpenAICompatibleProvider, OpenAIProvider, _local_endpoint
-from newsrs.lyrics import _source_is_confirmed
+from newsrs.lyrics import _source_is_confirmed, _selected_additional_sources
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument, LyricGeneration,
                            LyricDocumentSource, LyricGenerationSource,
                            LyricRevision, PromptRevision, PromptTemplate, utc_now)
 from newsrs.prompts import clean_text, current_revision
+from newsrs.source_selection import AdditionalSource, ensure_distinct_sources
 
 router = APIRouter(prefix="/api/v1/lyric-generations", tags=["lyric-generations"])
-
-
-class AdditionalSource(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    article_id: str = Field(min_length=36, max_length=36)
-    article_revision_id: str = Field(min_length=36, max_length=36)
-
-    @field_validator("article_id", "article_revision_id")
-    @classmethod
-    def canonical_key(cls, value):
-        try:
-            if str(UUID(value)) != value:
-                raise ValueError
-        except (ValueError, AttributeError):
-            raise ValueError("Neplatný identifikátor zprávy.") from None
-        return value
 
 
 class GenerationInput(BaseModel):
@@ -57,10 +42,7 @@ class GenerationInput(BaseModel):
 
     @model_validator(mode="after")
     def unique_sources(self):
-        articles = [self.article_id, *(item.article_id for item in self.additional_sources)]
-        revisions = [self.article_revision_id, *(item.article_revision_id for item in self.additional_sources)]
-        if len(set(articles)) != len(articles) or len(set(revisions)) != len(revisions):
-            raise ValueError("Každou zprávu lze použít jen jednou.")
+        ensure_distinct_sources(self.article_id, self.article_revision_id, self.additional_sources)
         return self
 
     @field_validator("request_key", "article_id", "article_revision_id", "prompt_id", "prompt_revision_id")
@@ -197,16 +179,7 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
     decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article.id)
                               .order_by(ArticleDecision.sequence.desc()).limit(1))
     feed = session.get(Feed, article.feed_id)
-    extras = []
-    for item in data.additional_sources:
-        extra_article = session.get(Article, item.article_id)
-        extra = session.get(ArticleRevision, item.article_revision_id)
-        if extra_article is None or extra is None or extra.article_id != extra_article.id or not _source_is_confirmed(session, extra):
-            raise HTTPException(status_code=409, detail="Některá zpráva se změnila nebo již není vybraná. Obnovte seznam.")
-        extra_decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == extra_article.id)
-                                        .order_by(ArticleDecision.sequence.desc()).limit(1))
-        extra_feed = session.get(Feed, extra_article.feed_id)
-        extras.append((extra, extra_decision, extra_feed.title, extra_feed.url))
+    extras = _selected_additional_sources(session, data.additional_sources)
     prepared = prepare_input(prompt.instruction, SourceContext(source.id, feed.title, feed.url,
         source.title, source.summary, source.url), data.style, tuple(SourceContext(extra.id, title, url,
             extra.title, extra.summary, extra.url) for extra, _, title, url in extras))
