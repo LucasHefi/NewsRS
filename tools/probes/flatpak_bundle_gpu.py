@@ -35,6 +35,13 @@ from newsrs.rss_fetch import FeedResponse
 
 APP_ID = 'io.github.LucasHefi.NewsRS'
 
+
+def terminate_with_cleanup(signum, frame):
+    # The parent concurrency probe may stop us; unwind our finally blocks so
+    # that the separately sessioned companion and disposable data are cleaned.
+    raise SystemExit(128 + signum)
+
+
 RECOVERY_CLIENT = r'''
 import json, os, sys, time
 from pathlib import Path
@@ -116,12 +123,15 @@ def checked_file(path: Path, digest: str) -> Path:
 
 
 def main():
+    signal.signal(signal.SIGTERM, terminate_with_cleanup)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--bundle-sha256', required=True)
     parser.add_argument('--deb', type=Path, required=True)
     parser.add_argument('--deb-sha256', required=True)
     parser.add_argument('--run-synthetic-gpu', action='store_true')
+    parser.add_argument('--long-run', action='store_true',
+                        help='Use a longer synthetic task for concurrent integration measurements.')
     parser.add_argument('--kill-companion-during-generation', action='store_true',
                         help='Prove cleanup after killing only this probe’s own companion process.')
     parser.add_argument('--retry-after-recovery', action='store_true',
@@ -215,7 +225,8 @@ esac
                     raise RuntimeError('Externí dohled neoznámil stav.')
                 request = {'request_key': str(uuid4()), 'lyric_document_id': lyric['id'],
                            'lyric_revision_id': lyric['current']['id'], 'style': 'Czech language, melodic pop',
-                           'duration_seconds': 10, 'steps': 8, 'seed': 42}
+                           'duration_seconds': 45 if args.long_run else 10,
+                           'steps': 64 if args.long_run else 8, 'seed': 42}
                 created = subprocess.run([*base, ENQUEUE, json.dumps(request, ensure_ascii=False)], env=flatpak_env,
                                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
                 result = json.loads(created.stdout)

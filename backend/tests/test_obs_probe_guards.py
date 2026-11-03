@@ -229,6 +229,32 @@ def test_concurrent_gpu_obs_probe_needs_explicit_opt_in(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_flatpak_concurrent_probe_needs_explicit_opt_in(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'obs_flatpak_bundle_concurrency.py'),
+        '--bundle', str(tmp_path / 'unused.flatpak'), '--bundle-sha256', '0' * 64,
+        '--deb', str(tmp_path / 'unused.deb'), '--deb-sha256', '0' * 64],
+        cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and 'Explicit synthetic OBS recording' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_flatpak_concurrent_probe_stops_before_launch_when_isolation_control_fails(monkeypatch):
+    monkeypatch.syspath_prepend(str(PROBES))
+    spec = importlib.util.spec_from_file_location('flatpak_concurrency_probe',
+                                                   PROBES / 'obs_flatpak_bundle_concurrency.py')
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    monkeypatch.setattr(sys, 'argv', ['probe', '--run-synthetic-concurrency',
+        '--bundle', '/unused.flatpak', '--bundle-sha256', '0' * 64,
+        '--deb', '/unused.deb', '--deb-sha256', '0' * 64])
+    monkeypatch.setattr(probe.subprocess, 'run',
+                        lambda *args, **kwargs: SimpleNamespace(stdout='{"negative_control_pass":false}'))
+    monkeypatch.setattr(probe.subprocess, 'Popen',
+                        lambda *args, **kwargs: pytest.fail('A child was launched despite failed isolation'))
+    with pytest.raises(RuntimeError, match='Isolation negative control failed'):
+        probe.main()
+
+
 def test_vst3_sdk_realtime_requires_opt_in(tmp_path):
     result = subprocess.run(['/bin/sh', str(PROBES / 'vst3_sdk_realtime.sh')],
                             cwd=tmp_path, capture_output=True, text=True, timeout=5)
