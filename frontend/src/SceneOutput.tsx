@@ -15,7 +15,7 @@ function validScene(value: unknown, id: string): value is Scene {
     const layer = value as Record<string, unknown>
     const valid = (key: string, min: number) => Number.isInteger(layer[key]) && Number(layer[key]) >= min && Number(layer[key]) <= 100
     return typeof layer.asset_id === 'string' && uuid.test(layer.asset_id) && typeof layer.title === 'string' && layer.title.length <= 200 &&
-      typeof layer.media_type === 'string' && ['image/png', 'image/jpeg', 'image/webp'].includes(layer.media_type) &&
+      typeof layer.media_type === 'string' && types.has(layer.media_type) &&
       valid('x_percent', 0) && valid('y_percent', 0) && valid('width_percent', 1) && valid('opacity_percent', 1)
   })) return false
   return scene.items.every((value: unknown) => {

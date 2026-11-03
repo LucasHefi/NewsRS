@@ -15,7 +15,7 @@ def test_layers_are_versioned_checked_and_preserved_in_backup(visual_client, tmp
     assert response.status_code == 201
     scene = response.json(); assert scene['overlays'][0] == {**layer, 'title': 'Logo', 'media_type': 'image/png'}
     url = f"/api/v1/visual/scenes/{scene['id']}"
-    assert visual_client.post('/api/v1/visual/scenes', json={'name': 'X', 'overlays': [{'asset_id': video['id']}]}).status_code == 409
+    assert visual_client.post('/api/v1/visual/scenes', json={'name': 'X', 'overlays': [{'asset_id': '00000000-0000-0000-0000-000000000000'}]}).status_code == 409
     assert visual_client.post('/api/v1/visual/scenes', json={'name': 'X', 'overlays': [dict(layer, width_percent=0)]}).status_code == 422
     assert visual_client.post('/api/v1/visual/scenes', json={'name': 'X', 'overlays': [layer] * 11}).status_code == 422
     edited = visual_client.put(url, json={'name': 'Nová scéna', 'items': [], 'overlays': [dict(layer, x_percent=10)], 'expected_revision': 1})
@@ -65,3 +65,22 @@ def test_overlay_order_and_explicit_removal(visual_client):
     assert [item['asset_id'] for item in response.json()['overlays']] == [second['id'], first['id']]
     response = visual_client.put(url, json={'name': 'Bez vrstev', 'overlays': [], 'expected_revision': 2})
     assert response.status_code == 200 and response.json()['overlays'] == []
+
+
+def test_video_overlay_is_versioned_and_restored(visual_client, tmp_path, monkeypatch):
+    video = upload(visual_client, b'\x00\x00\x00\x0cftypisom', 'Video').json()
+    layer = {'asset_id': video['id'], 'width_percent': 40, 'opacity_percent': 75}
+    response = visual_client.post('/api/v1/visual/scenes', json={'name': 'S videem', 'overlays': [layer]})
+    assert response.status_code == 201
+    scene = response.json()
+    assert scene['overlays'][0]['media_type'] == 'video/mp4'
+    url = f"/api/v1/visual/scenes/{scene['id']}"
+    edited = visual_client.put(url, json={'name': 'Změna', 'overlays': [layer], 'expected_revision': 1})
+    assert edited.status_code == 200
+    archive = tmp_path / 'video-layer.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored-video'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert visual_client.get(url).json()['overlays'] == edited.json()['overlays']
+    assert visual_client.get(f"/api/v1/visual/assets/{video['id']}/content").content == b'\x00\x00\x00\x0cftypisom'

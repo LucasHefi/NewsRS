@@ -149,7 +149,8 @@ def test_scene_and_now_playing_validation_discard_other_fields():
         with pytest.raises(ValueError): safe_scene(bad, scene_id)
     layer = {'asset_id': scene_id, 'media_type': 'image/png', 'title': 'Logo', 'x_percent': 70, 'y_percent': 5, 'width_percent': 20, 'opacity_percent': 80, 'secret': 'x'}
     assert 'secret' not in safe_scene({**value, 'overlays': [layer]}, scene_id)['overlays'][0]
-    for bad in (dict(layer, media_type='video/mp4'), dict(layer, width_percent=0), dict(layer, x_percent=True)):
+    assert safe_scene({**value, 'overlays': [dict(layer, media_type='video/mp4')]}, scene_id)['overlays'][0]['media_type'] == 'video/mp4'
+    for bad in (dict(layer, media_type='text/html'), dict(layer, width_percent=0), dict(layer, x_percent=True)):
         with pytest.raises(ValueError): safe_scene({**value, 'overlays': [bad]}, scene_id)
 
 
@@ -315,3 +316,28 @@ print(json.dumps(result))
     result = json.loads(run.stdout)
     assert result['bytes'] == 2 * 16 * 16 * 3 and result['bridge_sha256'] == result['direct_sha256']
     assert VISUAL not in run.stdout + run.stderr
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_visual_bridge_limits_video_overlay_to_current_scene(visual_bridge_fixture):
+    ordinary, scene, asset, _, dist, env, path = visual_bridge_fixture
+    video_bytes = b'\x00\x00\x00\x0cftypisom'
+    video = upload(ordinary, video_bytes, 'Vrstva').json()
+    process, port = start_bridge(path, dist, scene['id'], env)
+    scene_path = f"/api/v1/visual/scenes/{scene['id']}"
+    video_path = f"/api/v1/visual/assets/{video['id']}/content"
+    try:
+        assert bridge_request(port, 'GET', video_path)[0] == 404
+        response = ordinary.put(scene_path, json={'name': 'Video', 'items': [{'asset_id': asset['id']}],
+                                                  'overlays': [{'asset_id': video['id']}], 'expected_revision': 1})
+        assert response.status_code == 200
+        status, body, _ = bridge_request(port, 'GET', scene_path)
+        assert status == 200 and json.loads(body)['overlays'][0]['media_type'] == 'video/mp4'
+        status, body, headers = bridge_request(port, 'GET', video_path, {'Range': 'bytes=2-7'})
+        assert status == 206 and body == video_bytes[2:8]
+        assert headers['content-type'] == 'video/mp4'
+        assert ordinary.put(scene_path, json={'name': 'Bez videa', 'items': [], 'overlays': [], 'expected_revision': 2}).status_code == 200
+        assert bridge_request(port, 'GET', video_path)[0] == 404
+    finally:
+        out, err = stop_process(process)
+    assert VISUAL not in out + err

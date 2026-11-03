@@ -100,7 +100,7 @@ def safe_scene(value, scene_id):
     clean_overlays = []
     for overlay in overlays:
         if (not isinstance(overlay, dict) or not canonical(overlay.get('asset_id'))
-            or overlay.get('media_type') not in ('image/png', 'image/jpeg', 'image/webp')
+            or overlay.get('media_type') not in ('image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm')
             or not isinstance(overlay.get('title'), str) or len(overlay['title']) > 200):
             raise ValueError('invalid overlay')
         for key, minimum in (('x_percent', 0), ('y_percent', 0), ('width_percent', 1), ('opacity_percent', 1)):

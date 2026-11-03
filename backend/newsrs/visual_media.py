@@ -324,8 +324,8 @@ def _record_scene(session: Session, scene_id: str, version: int, data: SceneInpu
             raise HTTPException(409, 'Některý soubor v návrhu již není dostupný.')
     for overlay in data.overlays:
         media_type = session.execute(text('SELECT media_type FROM visual_assets WHERE id=:id'), {'id': overlay.asset_id}).scalar_one_or_none()
-        if media_type not in ('image/png', 'image/jpeg', 'image/webp'):
-            raise HTTPException(409, 'Obrazová vrstva vyžaduje dostupný obrázek PNG, JPEG nebo WebP.')
+        if media_type not in ('image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'):
+            raise HTTPException(409, 'Vrstva vyžaduje dostupný obrázek nebo video z knihovny.')
     session.execute(text('INSERT INTO visual_scene_revisions (scene_id,sequence,name,transition,created_at) VALUES (:id,:version,:name,:transition,:now)'),
                     {'id': scene_id, 'version': version, 'name': data.name, 'transition': data.transition, 'now': now})
     for position, item in enumerate(data.items):

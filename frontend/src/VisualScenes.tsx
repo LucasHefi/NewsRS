@@ -93,7 +93,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   }
   function addOverlay() {
     const asset = assets.find(item => item.id === assetId)
-    if (!asset || !['image/png', 'image/jpeg', 'image/webp'].includes(asset.media_type) || overlays.length >= 10) return
+    if (!asset || overlays.length >= 10) return
     setPreview(false); setOverlays(current => [...current, { asset_id: asset.id, title: asset.title, media_type: asset.media_type, x_percent: 75, y_percent: 5, width_percent: 20, opacity_percent: 100 }])
   }
   function editOverlay(index: number, patch: Partial<SceneOverlay>) {
@@ -148,8 +148,8 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
         <label htmlFor={`visual-caption-${index}`}>Text přes médium (volitelně)</label><input id={`visual-caption-${index}`} maxLength={300} value={item.caption} disabled={busy} onChange={event => editItem(index, { caption: event.target.value })} />
         <div className="feed-actions"><button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)}>Posunout výše</button><button type="button" disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>Posunout níže</button><button type="button" disabled={busy} onClick={() => { setPreview(false); setItems(current => current.filter((_, position) => position !== index)) }}>Odebrat ze scény</button></div>
       </li>)}</ol>}
-      <h3>Obrazové vrstvy</h3><p>Vybraný obrázek můžete přidat nad střídající se média, například jako logo. Další vrstva se zobrazí nad předchozí; průhledné části PNG a WebP zůstávají průhledné. Poloha a šířka jsou v procentech plochy; část mimo obraz se ořízne.</p>
-      <button type="button" className="subtle-button enabled-button" disabled={busy || overlays.length >= 10 || !assets.some(asset => asset.id === assetId && ['image/png', 'image/jpeg', 'image/webp'].includes(asset.media_type))} onClick={addOverlay}>Přidat vybraný obrázek jako vrstvu</button>
+      <h3>Obrazové vrstvy</h3><p>Vybraný obrázek nebo video můžete přidat nad střídající se média. Video se přehrává opakovaně bez zvuku. Další vrstva se zobrazí nad předchozí; průhledné části PNG a WebP zůstávají průhledné. Poloha a šířka jsou v procentech plochy; část mimo obraz se ořízne.</p>
+      <button type="button" className="subtle-button enabled-button" disabled={busy || overlays.length >= 10 || !assets.some(asset => asset.id === assetId)} onClick={addOverlay}>Přidat vybrané médium jako vrstvu</button>
       {!overlays.length ? <p>Scéna zatím nemá obrazové vrstvy.</p> : <ol className="article-list">{overlays.map((layer, index) => <li key={`${index}-${layer.asset_id}`}><strong>{layer.title}</strong>
         {([['x_percent', 'Vzdálenost zleva (%)', 0], ['y_percent', 'Vzdálenost shora (%)', 0], ['width_percent', 'Šířka (%)', 1], ['opacity_percent', 'Krytí (%)', 1]] as const).map(([field, label, minimum]) => <div key={field}><label htmlFor={`visual-layer-${index}-${field}`}>{label}</label><input id={`visual-layer-${index}-${field}`} type="number" required min={minimum} max={100} value={layer[field]} disabled={busy} onChange={event => editOverlay(index, { [field]: Number(event.target.value) })} /></div>)}
         <div className="feed-actions"><button type="button" disabled={busy || index === 0} onClick={() => moveOverlay(index, -1)}>Posunout níže</button><button type="button" disabled={busy || index === overlays.length - 1} onClick={() => moveOverlay(index, 1)}>Posunout výše</button><button type="button" disabled={busy} onClick={() => { setPreview(false); setOverlays(current => current.filter((_, position) => position !== index)) }}>Odebrat vrstvu</button></div>
