@@ -1,11 +1,14 @@
 import os
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
 
 from newsrs import vst3_api, vst3_flatpak, vst3_process
 from newsrs.vst3_snapshot import stage_vst3
+
+pytestmark = pytest.mark.skipif(sys.platform != 'linux', reason='Flatpak and Linux filesystem controls')
 
 
 @pytest.fixture
@@ -28,7 +31,7 @@ def test_flatpak_snapshot_is_private_host_visible_and_cleaned(flatpak_stage):
     assert (parent / vst3_flatpak.MARKER).stat().st_mode & 0o077 == 0
     assert result['host'].read_bytes() == b'host'
     command = vst3_process._command(result['host'], result['plugin'], '--list', test_port=12345)
-    assert command[:4] == [__import__('sys').executable, '-I', '-S', '-c']
+    assert command[:4] == [sys.executable, '-I', '-S', '-c']
     assert command[4] == vst3_flatpak.PARENT_GUARD and command[5] == str(os.getpid())
     assert '--sandbox' in command and '--no-network' in command and '--watch-bus' in command
     assert '--sandbox-expose-path-ro=' + str(result['host']) in command
@@ -78,7 +81,7 @@ def test_flatpak_status_requires_portal(monkeypatch):
     monkeypatch.setattr(vst3_flatpak, 'available', lambda: False)
     assert not vst3_api._available()
     monkeypatch.setattr(vst3_flatpak, 'available', lambda: True)
-    assert vst3_api._available() is (os.name == 'posix' and __import__('sys').platform == 'linux')
+    assert vst3_api._available() is (os.name == 'posix' and sys.platform == 'linux')
 
 
 def test_flatpak_availability_requires_visible_session_socket(tmp_path, monkeypatch):

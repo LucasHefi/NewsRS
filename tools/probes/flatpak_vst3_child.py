@@ -232,11 +232,16 @@ def check_newsrs_api(source: Path, root: Path, port: int):
         output = checked(client.get(f"/api/v1/tracks/{saved['artifact_id']}/audio")).content
         if len(output) <= len(raw) or audio.read_bytes() != raw:
             raise RuntimeError('Unexpected output length or modified source audio.')
+        if any(data.glob('newsrs-vst3-snapshot-*')):
+            raise RuntimeError('Completed VST3 operations left a temporary snapshot.')
         check_parent_crash(data, port)
+        if not any(data.glob('newsrs-vst3-snapshot-*')):
+            raise RuntimeError('The synthetic crash fixture did not leave its expected snapshot.')
         return {'status_available':True,'classes':len(scanned['classes']),'parameters':len(values),'track_id':job.id,
                 'host_path':str(test_host),'plugin_path':str(test_plugin),'inputs_from_app_data':True,
                 'preview_created':True,'saved_as_draft':True,'tail_seconds':saved['tail_seconds'],
-                'source_unchanged':True,'backend_from_bundle':True,'child_exited_after_parent_crash':True}
+                'source_unchanged':True,'backend_from_bundle':True,'child_exited_after_parent_crash':True,
+                'completed_snapshots_removed':True,'crash_snapshot_left_for_review':True}
     finally:
         engine.dispose()
 
