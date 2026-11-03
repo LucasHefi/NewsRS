@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run a local Flatpak bundle in a disposable per-user installation, without OBS."""
 import argparse
+from configparser import ConfigParser
 import hashlib
 import json
 import os
@@ -50,8 +51,26 @@ def main():
             raise RuntimeError('App was not installed into the disposable installation')
         permissions = subprocess.run(['flatpak', 'info', '--user', '--show-permissions', APP_ID, 'prototype'],
                                      env=env, capture_output=True, text=True, check=True).stdout
-        if 'network' not in permissions or 'wayland' not in permissions or 'filesystems=' in permissions or 'devices=' in permissions:
+        manifest = ConfigParser()
+        manifest.read_string(permissions)
+        context = manifest['Context']
+        expected_filesystems = {
+            '~/.local/share/localhost-recording-studio/engines/yue2.cpp/build:ro',
+            '~/.local/share/localhost-recording-studio/models/yue2-3b/gguf:ro',
+        }
+        actual_filesystems = set(filter(None, context.get('filesystems', '').split(';')))
+        if ('network' not in context.get('shared', '') or 'wayland' not in context.get('sockets', '')
+                or actual_filesystems != expected_filesystems or context.get('devices', '')):
             raise RuntimeError('Unexpected bundle permissions')
+        studio = home / '.local/share/localhost-recording-studio'
+        engine = studio / 'engines/yue2.cpp/build'
+        models = studio / 'models/yue2-3b/gguf'
+        for path in (engine, models, home / '.config/obs-studio', studio / 'private'):
+            path.mkdir(parents=True)
+        (engine / 'probe').write_text('engine')
+        (models / 'probe').write_text('model')
+        (home / '.config/obs-studio/probe').write_text('private')
+        (studio / 'private/probe').write_text('private')
         identity = subprocess.run(['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
                                    '--unshare=network', '--nodevice=all', '--env=PYTHONPATH=/app/lib/newsrs/python',
                                    '--command=python3', APP_ID, '-c',
@@ -64,13 +83,33 @@ def main():
         normal = ['flatpak', 'run', '--user', '--branch=prototype', '--no-session-bus', '--unshare=network',
                   '--nodevice=all', '--nosocket=wayland', '--nosocket=x11', '--nosocket=fallback-x11',
                   '--env=PYTHONPATH=/app/lib/newsrs/python', '--command=python3', APP_ID, '-c']
+        narrow_access = '''from pathlib import Path
+h=Path.home()
+s=h/".local/share/localhost-recording-studio"
+paths=(s/"engines/yue2.cpp/build/probe",s/"models/yue2-3b/gguf/probe")
+assert [p.read_text() for p in paths]==["engine","model"]
+for p in paths:
+ try:
+  p.write_text("changed")
+ except OSError:
+  pass
+ else:
+  raise AssertionError("Studio mount is writable")
+assert not (s/"private/probe").exists()
+assert not (h/".config/obs-studio/probe").exists()
+'''
+        subprocess.run([*normal, narrow_access], env=env, capture_output=True, text=True, check=True, timeout=20)
+        assert (engine / 'probe').read_text() == 'engine' and (models / 'probe').read_text() == 'model'
         write_marker = ('from newsrs.db import default_database_path; from pathlib import Path; import sys; '
                         'p=default_database_path().parent; '
                         'assert p.is_relative_to(Path(sys.argv[1])), str(p); '
-                        'p.mkdir(mode=0o700,parents=True,exist_ok=True); (p/"flatpak-smoke-marker").write_text("test")')
+                        'p.mkdir(mode=0o700,parents=True,exist_ok=True); (p/"flatpak-smoke-marker").write_text("test"); print(p)')
         read_marker = ('from newsrs.db import default_database_path; '
                        'assert (default_database_path().parent/"flatpak-smoke-marker").read_text()=="test"')
-        subprocess.run([*normal, write_marker, str(root)], env=env, capture_output=True, text=True, check=True, timeout=20)
+        marker = subprocess.run([*normal, write_marker, str(root)], env=env, capture_output=True, text=True, check=True, timeout=20)
+        expected_data = home / '.var/app' / APP_ID / 'data/newsrs'
+        if Path(marker.stdout.strip()) != expected_data:
+            raise RuntimeError(f'Unexpected default Flatpak data path: {marker.stdout.strip()}')
         subprocess.run([*normal, read_marker], env=env, capture_output=True, text=True, check=True, timeout=20)
         (commands / 'zenity').write_text('''#!/bin/sh
 case "$1" in
@@ -139,6 +178,8 @@ esac
                           'system_installation': False, 'local_ui_and_api': True,
                           'default_data_in_disposable_directory': True,
                           'default_data_persists_between_runs': True,
+                          'default_data_matches_host_companion': True,
+                          'studio_directories_read_only': True, 'obs_and_other_studio_files_hidden': True,
                           'external_worker_mode': True, 'external_worker_running': False,
                           'foreign_origin_refused': True, 'port_closed_on_exit': True,
                           'fake_dialogs_and_browser': True, 'actual_obs_started': False}, indent=2))

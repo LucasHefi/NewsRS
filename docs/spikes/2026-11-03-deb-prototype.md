@@ -1,5 +1,7 @@
 # Místní DEB prototyp — 3. 11. 2026
 
+Novější sestava 0.0.0~prototype20261103.4 navíc obsahuje položku „NewsRS – hudební proces pro Flatpak“. V odděleném prostředí prošlo její spuštění z rozbaleného DEB, práce s testovací databází, přijetí úlohy z Flatpak prototypu a ukončení dohledu; skutečná instalace položky do nabídky zatím ověřena nebyla. Podrobnosti jsou v [popisu Flatpak prototypu](2026-11-03-flatpak-prototype.md).
+
 Sestava 0.0.0~prototype20261103.3 je novější lokální prototyp v data/build/newsrs-prototype_0.0.0~prototype20261103.3_amd64.deb (11 542 462 B, SHA-256 117db97e11f2173c5f5460bcdcbbefee3e61f6fea835e93f124c07971b65563c). Přidává položku „NewsRS (prototyp)“ do nabídky aplikací a závislosti Zenity a xdg-utils. Je to nadále webové rozhraní v externím prohlížeči, nikoli hotový Tauri shell nebo vydání. Starší balíky zůstávají zachované. [Evidence desktopového spuštění](evidence/2026-11-03-deb-desktop.json).
 
 Při prvním spuštění položky se zobrazí dotaz na vytvoření místní databáze; zamítnutí nic nevytvoří. Nová databáze vzniká nejprve v dočasném adresáři a na cílové místo se umístí pouze tehdy, pokud tam mezitím nevznikl jiný soubor. Existující databáze se při spuštění automaticky nemigruje; při jiné revizi je nutné zkontrolovat zálohu a migraci provést výslovně. Kontrola revize sama není kontrolou integrity databáze. Spouštěč zabraňuje souběhu dvou desktopových instancí nad stejným datovým adresářem; oddělený vývojový příkaz serve tento zámek nepoužívá.

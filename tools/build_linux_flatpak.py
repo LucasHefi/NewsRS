@@ -20,6 +20,8 @@ APP_ID = 'io.github.LucasHefi.NewsRS'
 BRANCH = 'prototype'
 RUNTIME = 'org.freedesktop.Platform'
 RUNTIME_VERSION = '26.08'
+STUDIO_ENGINE = '~/.local/share/localhost-recording-studio/engines/yue2.cpp/build'
+STUDIO_MODELS = '~/.local/share/localhost-recording-studio/models/yue2-3b/gguf'
 LAUNCHER = '''#!/bin/sh
 set -eu
 export PYTHONPATH=/app/lib/newsrs/python
@@ -117,7 +119,9 @@ def build(wheelhouse: Path, output: Path) -> None:
             shutil.copyfile(license_path, license_dir / f'{name}-{version}.txt')
         subprocess.run(['flatpak', 'build-finish', '--no-inherit-permissions',
                         '--command=newsrs-prototype', '--share=network', '--share=ipc',
-                        '--socket=wayland', '--socket=fallback-x11', str(stage)], check=True)
+                        '--socket=wayland', '--socket=fallback-x11',
+                        f'--filesystem={STUDIO_ENGINE}:ro', f'--filesystem={STUDIO_MODELS}:ro',
+                        str(stage)], check=True)
         subprocess.run(['flatpak', 'build-export', str(repo), str(stage), BRANCH], check=True)
         staged = root / 'prototype.flatpak'
         subprocess.run(['flatpak', 'build-bundle', '--arch=x86_64', str(repo), str(staged), APP_ID, BRANCH], check=True)

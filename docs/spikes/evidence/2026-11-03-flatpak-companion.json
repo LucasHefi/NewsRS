@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-03",
+  "flatpak": {
+    "file": "newsrs-prototype_20261103.3_x86_64.flatpak",
+    "bytes": 11248240,
+    "sha256": "c4a70940ae2db6573c718cf55a87c53d70d42c5c0a3af05d6d4309e7f5b64b31"
+  },
+  "deb": {
+    "file": "newsrs-prototype_0.0.0~prototype20261103.4_amd64.deb",
+    "bytes": 11542260,
+    "sha256": "2ac17fe4272bbeca1260cb42d037f9ed506c2be6d05eeeb3309fad5128256f71"
+  },
+  "flatpak_smoke": {
+    "script": "tools/probes/flatpak_bundle_smoke.py",
+    "disposable_installation": true,
+    "default_data_matches_companion": true,
+    "default_data_persists_between_runs": true,
+    "studio_directories_read_only": true,
+    "other_studio_and_obs_files_hidden": true,
+    "fake_dialogs_and_browser": true
+  },
+  "gpu_success": {
+    "script": "tools/probes/flatpak_bundle_gpu.py",
+    "flatpak_queued": true,
+    "companion_started_from_deb": true,
+    "host_worker_separate": true,
+    "saw_working": true,
+    "companion_stopped": true,
+    "audio_sha256": "c633f598d532488a55626b779fce0ab03e55dca983fbac3a79fb1cefc5b4cb43",
+    "audio_bytes": 1919788,
+    "elapsed_seconds": 41.66,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width": 2,
+    "frames": 479936
+  },
+  "gpu_parent_kill": {
+    "flatpak_queued": true,
+    "companion_killed_during_engine": true,
+    "owned_engine_exited": true,
+    "job_status_at_stop": "running",
+    "elapsed_seconds": [19.94, 20.26],
+    "runs": 2,
+    "companion_stopped": true
+  },
+  "targeted_tests": "29 passed: companion, watcher, DEB and Flatpak builders, runtime compatibility and desktop launch",
+  "limits": [
+    "The successful GPU test used explicitly mounted read-only engine and model directories and an overridden temporary data directory; declared default permissions were checked separately using synthetic files.",
+    "User interface clicks, desktop-menu installation, normal browser, actual OBS, real stream, and clean-system installation were not tested.",
+    "Kill test covered two SIGKILL runs of the probe's own companion while its own engine was running; the job was still marked running at observation and later recovery was not exercised. The second run rechecked process ancestry after opening pidfd.",
+    "No user license acceptance was recorded: the model acknowledgment was a synthetic fixture in a disposable database.",
+    "Application license and third-party distribution review remain undecided."
+  ]
+}

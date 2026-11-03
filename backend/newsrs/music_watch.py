@@ -132,10 +132,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='Výslovně spuštěný místní dohled nad hudební frontou.')
     parser.add_argument('--run', action='store_true')
     parser.add_argument('--poll-seconds', type=int, default=5)
+    parser.add_argument('--ready-fd', type=int, help=argparse.SUPPRESS)
+    parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     configured = os.environ.get('NEWSRS_DATA_DIR', '')
     if not args.run or not configured or not Path(configured).is_absolute() or not 1 <= args.poll_seconds <= 60:
         parser.error('Použijte --run a absolutní NEWSRS_DATA_DIR; interval musí být 1 až 60 sekund.')
+    if args.ready_fd is not None and args.ready_fd < 3:
+        parser.error('Neplatný souborový deskriptor.')
+    if args.parent_pid is not None:
+        from newsrs.parent_death import stop_when_parent_exits
+        stop_when_parent_exits(args.parent_pid)
     root = Path(configured).resolve(strict=True)
     info = root.stat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or not (root / 'newsrs.sqlite3').is_file():
@@ -163,7 +170,15 @@ def main() -> int:
         stop = StopFlag()
         previous = {number: signal.signal(number, lambda _number, _frame: stop.set()) for number in (signal.SIGINT, signal.SIGTERM)}
         try:
-            watch(root, stop, args.poll_seconds, Reporter(root, token))
+            reporter = Reporter(root, token)
+            if args.ready_fd is not None:
+                reporter('waiting')
+                try:
+                    if os.write(args.ready_fd, b'1') != 1:
+                        raise OSError('Incomplete readiness signal')
+                finally:
+                    os.close(args.ready_fd)
+            watch(root, stop, args.poll_seconds, reporter)
         finally:
             for number, handler in previous.items(): signal.signal(number, handler)
         return 0
@@ -174,6 +189,6 @@ def main() -> int:
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         print('Sledování hudební fronty nelze spustit.', file=sys.stderr)
         sys.exit(2)

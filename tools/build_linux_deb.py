@@ -17,7 +17,7 @@ import tempfile
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = '0.0.0~prototype20261103.3'
+VERSION = '0.0.0~prototype20261103.4'
 CONTROL = f'''Package: newsrs-prototype
 Version: {VERSION}
 Section: utils
@@ -33,10 +33,10 @@ LAUNCHER = '''#!/bin/sh
 set -eu
 command_name=${1:-}
 case "$command_name" in
-  init|serve|desktop) shift ;;
-  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve | desktop' >&2; exit 2 ;;
+  init|serve|desktop|flatpak-worker) shift ;;
+  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve | desktop | flatpak-worker' >&2; exit 2 ;;
 esac
-if [ "$#" -ne 0 ]; then
+if [ "$command_name" != flatpak-worker ] && [ "$#" -ne 0 ]; then
   printf '%s\\n' 'Tento prototyp nepřijímá další argumenty.' >&2
   exit 2
 fi
@@ -51,6 +51,9 @@ fi
 if [ "$command_name" = desktop ]; then
   exec /usr/bin/python3.14 -s -m newsrs.desktop_launcher --web-dir "$prefix/share/newsrs-prototype/web"
 fi
+if [ "$command_name" = flatpak-worker ]; then
+  exec /usr/bin/python3.14 -s -m newsrs.flatpak_worker_launcher "$@"
+fi
 exec /usr/bin/python3.14 -s -m newsrs.local_ui --web-dir "$prefix/share/newsrs-prototype/web"
 '''
 DESKTOP_ENTRY = '''[Desktop Entry]
@@ -58,6 +61,15 @@ Type=Application
 Name=NewsRS (prototyp)
 Comment=Místní aplikace pro zprávy, hudbu a vysílání
 Exec=/usr/bin/newsrs-prototype desktop
+Icon=applications-multimedia
+Terminal=false
+Categories=AudioVideo;Audio;
+'''
+WORKER_DESKTOP_ENTRY = '''[Desktop Entry]
+Type=Application
+Name=NewsRS – hudební proces pro Flatpak
+Comment=Spustit samostatný hudební proces pro Flatpak NewsRS
+Exec=/usr/bin/newsrs-prototype flatpak-worker
 Icon=applications-multimedia
 Terminal=false
 Categories=AudioVideo;Audio;
@@ -148,6 +160,7 @@ def build(wheelhouse: Path, output: Path) -> None:
         launcher.write_text(LAUNCHER, encoding='utf-8')
         launcher.chmod(0o755)
         (applications_dir / 'newsrs-prototype.desktop').write_text(DESKTOP_ENTRY, encoding='utf-8')
+        (applications_dir / 'newsrs-flatpak-worker.desktop').write_text(WORKER_DESKTOP_ENTRY, encoding='utf-8')
         (doc_dir / 'PROTOTYPE.txt').write_text(NOTICE, encoding='utf-8')
         shutil.copyfile(PROJECT / 'backend/requirements.txt', doc_dir / 'python-requirements.lock.txt')
         shutil.copyfile(lock_path, doc_dir / 'frontend-package-lock.json')

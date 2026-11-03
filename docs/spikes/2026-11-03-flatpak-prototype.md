@@ -1,5 +1,17 @@
 # Místní Flatpak prototyp — 3. 11. 2026
 
+## Novější prototyp s hostitelským spouštěčem
+
+Novější místní Flatpak je data/build/newsrs-prototype_20261103.3_x86_64.flatpak (11 248 240 B, SHA-256 c4a70940ae2db6573c718cf55a87c53d70d42c5c0a3af05d6d4309e7f5b64b31). Související DEB je data/build/newsrs-prototype_0.0.0~prototype20261103.4_amd64.deb (11 542 260 B, SHA-256 2ac17fe4272bbeca1260cb42d037f9ed506c2be6d05eeeb3309fad5128256f71). Nenahrazují starší soubory a nejsou vydáním.
+
+Flatpak nově deklaruje čtení pouze dvou konkrétních adresářů Local Recording Studio: sestaveného enginu YuE2 a jeho GGUF modelů. V oddělené instalaci s fiktivními soubory bylo možné oba číst, nikoli přepsat; sousední testovací soubory studia a OBS nebyly viditelné. Jde o ověření konkrétních cest, nikoli úplný bezpečnostní audit. Chybějící adresáře aplikace sama nevytváří a jiná umístění touto změnou zpřístupněna nejsou.
+
+Novější DEB připravuje položku „NewsRS – hudební proces pro Flatpak“. Po jejím spuštění hostitelský dohled používá výchozí soukromou datovou složku Flatpaku; ta ve zkoušce odpovídala výchozí složce aplikace. Existující databázi nemigruje a chybějící nevytváří. Okno ukazuje, že dohled běží, a umožňuje jej ukončit; rozpracované generování se může přerušit. Nejde o automatické spouštění a obě položky vyžadují dosud neověřenou běžnou instalaci balíků. Pro test nebo jinou datovou složku lze hostitelskému příkazu výslovně předat absolutní cestu přes volbu --data-dir.
+
+V dočasných datech oba nové balíky předaly fiktivní úlohu z Flatpaku přes takto spuštěný hostitelský dohled na GPU a načetly shodný WAV. Skutečné adresáře modelu a enginu se v GPU testu výslovně připojily pro čtení a test použil zvlášť zadanou datovou složku; výchozí oprávnění se ověřovala samostatně s fiktivními soubory. Ve dvou dalších zkouškách byl pouze vlastní spouštěč násilně ukončen během běhu vlastního enginu a sledovaný proces enginu skutečně skončil. Úloha v okamžiku kontroly stále vykazovala stav běhu; následné zotavení po vypršení oprávnění se v tomto testu neověřovalo. Skutečný prohlížeč, klikání v nabídce, OBS, stream a instalace na čistém systému zůstávají otevřené. [Evidence](evidence/2026-11-03-flatpak-companion.json).
+
+## Předchozí sestava
+
 Vznikl místní nepublikovaný balík NewsRS pro Linux x86_64 a existující runtime org.freedesktop.Platform 26.08. Soubor data/build/newsrs-prototype_20261103.1_x86_64.flatpak má 11 245 544 B a SHA-256 078ef3efc842a409201c7dc73b21034a19af8a89fb55605c0bed32d1ffa20a71. Identifikátor io.github.LucasHefi.NewsRS a větev prototype jsou pro tuto místní zkoušku; nejde o vydání ani rozhodnutí o konečném způsobu distribuce. Licence aplikace zůstává nerozhodnutá a prototyp se nemá dále šířit.
 
 Sestavení používá [místní skript](../../tools/build_linux_flatpak.py), sestavené rozhraní a připravený offline wheelhouse s kontrolou hashů. V této zkoušce se již nainstalovaný Platform runtime používá i jako SDK, protože se nic nativně nekompiluje; není to ověřený finální sestavovací řetězec. Balík zahrnuje metadata závislostí a dostupné licenční texty, ale ne modely, engine ani uživatelská data. Síť je v oprávněních pro RSS a poskytovatele, dále Wayland, záložní X11 a sdílené IPC; přímé povolení GPU ani přístup k domovské složce balík nedeklaruje. Bezpečnost X11, portálů a oprávnění před vydáním vyžaduje další posouzení.
