@@ -1,0 +1,242 @@
+{
+  "date": "2026-11-03",
+  "scope": "Three Linux isolated JACK dummy tests of process exit and preconnected dry fallback with SDK-hosted LSP VST3; synthetic signal only.",
+  "plugin": "LSP Compressor Stereo VST3 1.2.27-1",
+  "plugin_class_id": "647370206B31732020202020756E7363",
+  "sdk": "Steinberg VST3 SDK 3.8.0 hosting helpers; no JUCE host code",
+  "source_and_library_sha256": {
+    "tools/probes/vst3_sdk_jack_host.cpp": "a5ae630149bde2d7644132cbb5ce6202364d031d6cf5a9d1175e303c3498fdc5",
+    "tools/probes/vst3_sdk_jack_recovery.sh": "70c40c15d897c7b4b5ced805c0349c2cd42b5d8dd43b987718bfbb4fbb944ef1",
+    "tools/probes/vst3_dummy_recovery.py": "a37e2856431dfe53bf4544f9711f9cf486d9b350a3bf696634157d11421dfa31",
+    "/usr/lib/x86_64-linux-gnu/libjack.so.0": "869743de61436ec7e49c57b5b795670477fcdc68bf52396f14e1d8bee732f578",
+    "/usr/lib/x86_64-linux-gnu/libjackserver.so.0": "a2b849f03d1e05c7fe167df7111a673f947984d518be3cb4af6525304a2988d5"
+  },
+  "archive_sha256": {
+    "juce.deb": "1b225a3c45c086cb9b3737bfa9ae9624cb6f2217dfdf9b1a8863be4e4313264b",
+    "juce-data.deb": "e2b2e796406bc2b3fbf595238f578c83aac09bd5aaa5f85b211a299021c20f8c",
+    "lsp-vst3.deb": "90b437d9a3419d2d152ad3af1b64eaeab4121353694be267511c47d2ced56639",
+    "jackd2.deb": "ac69cc91328da233f89d4bdd59206344db3daf1a944369de1bdb9ce26211ce67"
+  },
+  "runs": [
+    {
+      "measurement": {
+        "plugin": "sdk-vst3-compressor",
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 95744,
+        "kill_frame": 47616,
+        "event_frame": 47616,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 0,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 1.762,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 1.84,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.717,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 10,
+            "longest_bad_block_run": 10,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 10,
+            "longest_bad_block_run": 10,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52608,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack_log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 0,
+        "jack_timeout_lines": []
+      }
+    },
+    {
+      "measurement": {
+        "plugin": "sdk-vst3-compressor",
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 95744,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 0,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 1.643,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 1.72,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.736,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 9,
+            "longest_bad_block_run": 9,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 9,
+            "longest_bad_block_run": 9,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack_log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 0,
+        "jack_timeout_lines": []
+      }
+    },
+    {
+      "measurement": {
+        "plugin": "sdk-vst3-compressor",
+        "sample_rate_hz": 48000,
+        "period_frames": 512,
+        "captured_frames": 95744,
+        "kill_frame": 48128,
+        "event_frame": 48128,
+        "reconnected_frame": null,
+        "switch_frame": 48128,
+        "observation_frame": 48128,
+        "control_reconnect_ms": null,
+        "xruns": 0,
+        "host_exit": 137,
+        "live_host_control": false,
+        "preconnected_dry_observed": true,
+        "automatic_host_exit_detection": true,
+        "detection_ms": 1.617,
+        "intentional_delay_ms": 0,
+        "stop_wait_ms": 1.7,
+        "actual_delay_ms": 0.07,
+        "connect_calls_ms": [],
+        "cycle_discontinuities": [],
+        "max_callback_interval_ms": 10.707,
+        "channels": [
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 9,
+            "longest_bad_block_run": 9,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          },
+          {
+            "finite": true,
+            "zero_run_start": null,
+            "zero_run_frames": 0,
+            "zero_run_ms": 0.0,
+            "pre_matching_lag_frames": null,
+            "dry_matching_lag_frames": 1024,
+            "bad_512_frame_blocks": 9,
+            "longest_bad_block_run": 9,
+            "dry_max_abs_error": 0.0,
+            "pre_event_rms": 0.188701
+          }
+        ],
+        "dry_reference": [
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          },
+          {
+            "matching_lag_frames": 512,
+            "frames_checked": 52096,
+            "max_abs_error": 0.0,
+            "nonfinite_samples": 0
+          }
+        ]
+      },
+      "jack_log": {
+        "jack_timeout_ms_requested": 500,
+        "jack_log_xruns": 0,
+        "jack_timeout_lines": []
+      }
+    }
+  ],
+  "limitations": [
+    "No hardware audio, OBS, actual streaming, Windows, production NewsRS integration, or other plugins.",
+    "JACK and clients reported inability to lock memory; zero reported xruns and no zero samples do not prove glitch-free audio or exact outage duration.",
+    "The process was deliberately killed; hanging or stalled plugin detection and restart were not tested.",
+    "Switching without crossfade may click; a dry input after the event does not prove sound quality or seamlessness.",
+    "setProcessing(true) returned kNotImplemented and was tolerated for this combination."
+  ]
+}

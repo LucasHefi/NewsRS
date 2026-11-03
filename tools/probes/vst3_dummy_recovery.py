@@ -14,6 +14,8 @@ PLUGINS = {
                             'label': 'LSP Compressor Stereo [VST]', 'unique_id': 1970172771, 'name': 'Compressor Stereo'},
     'lsp-vst3-compressor': {'type': 'vst3', 'path': 'lib/vst3/lsp-plugins.vst3',
                             'label': 'Compressor Stereo', 'unique_id': 1402510915, 'name': 'Compressor Stereo'},
+    'sdk-vst3-compressor': {'type': 'vst3', 'path': 'lib/vst3/lsp-plugins.vst3',
+                            'label': 'Compressor Stereo', 'unique_id': 0, 'name': 'NewsRS_SDK_VST'},
 }
 
 
@@ -61,7 +63,11 @@ def watch_exit(pidfd, on_exit, stop):
             return
 
 def measure():
-    child=subprocess.Popen(['xvfb-run','-a','-s','-screen 0 640x480x24 -nolisten tcp -extension GLX',sys.executable,__file__,'host'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
+    plugin_name, plugin = selected_plugin()
+    command = (['/work/sdkhost', str(ROOT/plugin['path'])] if plugin_name == 'sdk-vst3-compressor'
+               else [sys.executable, __file__, 'host'])
+    child=subprocess.Popen(['xvfb-run','-a','-s','-screen 0 640x480x24 -nolisten tcp -extension GLX',*command],stdout=subprocess.PIPE,
+                           stderr=None if plugin_name == 'sdk-vst3-compressor' else subprocess.DEVNULL,text=True,start_new_session=True)
     Path(os.environ['NEWSRS_TEST_HOST_PIDFILE']).write_text(str(child.pid))
     j=c.CDLL('libjack.so.0');j.jack_client_open.restype=c.c_void_p;j.jack_client_open.argtypes=[c.c_char_p,c.c_int,c.POINTER(c.c_int)]
     j.jack_port_register.restype=c.c_void_p;j.jack_port_register.argtypes=[c.c_void_p,c.c_char_p,c.c_char_p,c.c_ulong,c.c_ulong]
@@ -245,7 +251,11 @@ def main():
     if os.environ.get('NEWSRS_VST_ISOLATED') != '1':parser.error('Use vst_isolated_recovery.py to start this probe.')
     global ROOT
     ROOT=args.root.resolve(strict=True)
-    required=['bin/jackd','lib/x86_64-linux-gnu/jack/jack_dummy.so','lib/carla/libcarla_standalone2.so','share/carla/carla_backend.py', PLUGINS[args.plugin]['path']]
+    required=['bin/jackd','lib/x86_64-linux-gnu/jack/jack_dummy.so', PLUGINS[args.plugin]['path']]
+    if args.plugin != 'sdk-vst3-compressor':
+        required += ['lib/carla/libcarla_standalone2.so','share/carla/carla_backend.py']
+    elif not Path('/work/sdkhost').is_file():
+        parser.error('Missing isolated SDK test host.')
     if args.plugin=='lsp-vst2-compressor': required.append('lib/vst/lsp-plugins.vst/liblsp-plugins-vst2.so')
     for relative in required:
         if not (ROOT/relative).exists(): parser.error('Missing required dependency: '+relative)

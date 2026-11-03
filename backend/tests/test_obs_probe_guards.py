@@ -192,15 +192,26 @@ def test_vst3_sdk_realtime_requires_opt_in(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_vst3_sdk_realtime_rejects_changed_archives_before_extraction(tmp_path):
+def test_vst3_sdk_jack_recovery_requires_opt_in(tmp_path):
+    result = subprocess.run(['/bin/sh', str(PROBES / 'vst3_sdk_jack_recovery.sh')],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and '--run-synthetic-vst3-recovery' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(('script_name', 'flag'), [
+    ('vst3_sdk_realtime.sh', '--run-synthetic-vst3'),
+    ('vst3_sdk_jack_recovery.sh', '--run-synthetic-vst3-recovery'),
+])
+def test_vst3_sdk_rejects_changed_archives_before_extraction(tmp_path, script_name, flag):
     import shutil
     probe_dir = tmp_path / 'tools/probes'; probe_dir.mkdir(parents=True)
-    script = probe_dir / 'vst3_sdk_realtime.sh'
+    script = probe_dir / script_name
     shutil.copyfile(PROBES / script.name, script)
     archives = tmp_path / 'data/spikes/2026-11-03-vst3-selection'; archives.mkdir(parents=True)
     for name in ('juce.deb', 'juce-data.deb', 'lsp-vst3.deb'):
         (archives / name).write_bytes(b'wrong archive')
-    result = subprocess.run(['/bin/sh', str(script), '--run-synthetic-vst3'],
+    result = subprocess.run(['/bin/sh', str(script), flag],
                             cwd=tmp_path, capture_output=True, text=True, timeout=5)
     assert result.returncode != 0 and 'FAILED' in result.stderr
     assert sorted(path.name for path in archives.iterdir()) == ['juce-data.deb', 'juce.deb', 'lsp-vst3.deb']
