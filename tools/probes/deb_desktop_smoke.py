@@ -21,10 +21,24 @@ def main():
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--expected-ui-sha256')
+    parser.add_argument('--vst3-host', type=Path)
+    parser.add_argument('--vst3-host-sha256')
+    parser.add_argument('--vst3-plugin', type=Path)
+    parser.add_argument('--vst3-plugin-sha256')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to start the disposable local service.')
+    vst = (args.vst3_host, args.vst3_host_sha256, args.vst3_plugin, args.vst3_plugin_sha256)
+    if any(vst) and not all(vst):
+        parser.error('VST3 smoke requires both explicit fixture paths and their hashes.')
+    if all(vst):
+        host = args.vst3_host.resolve(strict=True)
+        plugin = args.vst3_plugin.resolve(strict=True)
+        binary = plugin / 'Contents/x86_64-linux' / f'{plugin.stem}.so'
+        if (hashlib.sha256(host.read_bytes()).hexdigest() != args.vst3_host_sha256 or
+                hashlib.sha256(binary.read_bytes()).hexdigest() != args.vst3_plugin_sha256):
+            parser.error('VST3 fixture hash does not match.')
     package = args.package.resolve(strict=True)
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     if not re.fullmatch('[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
@@ -95,6 +109,16 @@ esac
                 script_status, script = request(match.group(1).decode('ascii'))
                 assert script_status == 200 and hashlib.sha256(script).hexdigest() == args.expected_ui_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if all(vst):
+                payload = json.dumps({'host_path':str(host),'plugin_path':str(plugin),'confirmed':True}).encode()
+                scan = Request(url + '/api/v1/vst3/scan', data=payload, method='POST',
+                               headers={'Content-Type':'application/json','Origin':url})
+                with http.open(scan, timeout=35) as result:
+                    values = json.load(result)
+                matches = [item for item in values['classes']
+                           if item['class_id'] == '647370206B31732020202020756E7363']
+                assert len(matches) == 1 and matches[0]['name'] == 'Compressor Stereo'
+                assert values['compatibility_verified'] is False
             assert request('/api/v1/feeds', url)[0] == 422
             assert request('/api/v1/feeds', 'http://localhost:5173')[0] == 403
             assert request('/api/v1/feeds', 'https://example.org')[0] == 403
@@ -129,6 +153,7 @@ esac
 
         print(json.dumps({'package_sha256': digest, 'desktop_file_valid': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
+                          'vst3_scan_checked': bool(all(vst)),
                           'decline_creates_no_data': True, 'first_run_creates_database': True,
                           'packaged_web_and_api': True, 'foreign_origins_refused': True,
                           'second_instance_refused': True, 'desktop_stop_closes_port': True,

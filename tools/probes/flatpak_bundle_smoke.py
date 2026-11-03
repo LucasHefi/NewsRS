@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--expected-ui-sha256')
+    parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -161,6 +162,9 @@ esac
                 script_status, script = request(match.group(1).decode('ascii'))
                 assert script_status == 200 and hashlib.sha256(script).hexdigest() == args.expected_ui_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.expect_vst3_unavailable:
+                status_code, status_body = request('/api/v1/vst3/status')
+                assert status_code == 200 and json.loads(status_body) == {'available': False}
             music = json.loads(request('/api/v1/music/runtime')[1])
             assert music['worker_mode'] == 'external' and music['external_worker']['state'] != 'recent'
             assert request('/api/v1/feeds', url)[0] == 422
@@ -183,6 +187,7 @@ esac
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
                           'system_installation': False, 'local_ui_and_api': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
+                          'vst3_unavailable_checked': args.expect_vst3_unavailable,
                           'default_data_in_disposable_directory': True,
                           'default_data_persists_between_runs': True,
                           'default_data_matches_host_companion': True,

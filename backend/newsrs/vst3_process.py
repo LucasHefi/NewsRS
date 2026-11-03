@@ -27,6 +27,7 @@ class Vst3Error(Exception):
 
 
 _MAGIC = b'NRSV3\x01\x00\x00'
+_LIST_MAGIC = b'NRSV3L\x01\x00'
 _CLASS_ID = re.compile(r'[0-9A-Fa-f]{32}\Z')
 _GUARD = r'''
 import os, socket, stat, sys
@@ -83,7 +84,7 @@ def _validate_path(value, *, plugin=False):
 
 def _command(host: Path, plugin: Path, class_id: str, *, test_port: int,
              leak: Path | None = None, share_network: bool = False):
-    if not isinstance(class_id, str) or not _CLASS_ID.fullmatch(class_id):
+    if not isinstance(class_id, str) or (class_id != '--list' and not _CLASS_ID.fullmatch(class_id)):
         raise Vst3Error('Neplatný identifikátor třídy VST3.')
     bubblewrap = '/usr/bin/bwrap'
     if not Path(bubblewrap).is_file():
@@ -100,7 +101,7 @@ def _command(host: Path, plugin: Path, class_id: str, *, test_port: int,
         cmd.extend(['--ro-bind', str(leak), '/guard-leak'])
     cmd.extend(['--clearenv', '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/tmp',
                 '--setenv', 'LANG', 'C.UTF-8', '--chdir', '/tmp', '/usr/bin/python3', '-I', '-S', '-c', _GUARD,
-                class_id.upper(), '/effect/' + plugin.name, str(test_port)])
+                class_id if class_id == '--list' else class_id.upper(), '/effect/' + plugin.name, str(test_port)])
     return cmd
 
 
@@ -164,6 +165,73 @@ def isolation_negative_control(host, plugin, class_id) -> bool:
                 if result.returncode != 97 or result.stdout != b'NRSV3_GUARD_REJECTED':
                     return False
         return True
+
+
+def scan_vst3_classes(host, plugin, *, timeout: float = 20) -> list[dict[str, str]]:
+    """Enumerate declared audio classes in the same guarded child, not in the API process."""
+    if sys.platform != 'linux':
+        raise Vst3Error('Tento experiment podporuje pouze Linux.')
+    if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 0 < timeout <= 300:
+        raise Vst3Error('Neplatný časový limit efektu.')
+    host, plugin = _validate_path(host), _validate_path(plugin, plugin=True)
+    if not isolation_negative_control(host, plugin, '--list'):
+        raise Vst3Error('Kontrola izolace efektu selhala; efekt nebyl spuštěn.')
+    process = None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:
+            sentinel.bind(('127.0.0.1', 0)); sentinel.listen(1)
+            process = subprocess.Popen(_command(host, plugin, '--list', test_port=sentinel.getsockname()[1]),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                close_fds=True, start_new_session=True, bufsize=0)
+            os.set_blocking(process.stdout.fileno(), False)
+            deadline = time.monotonic() + timeout
+            def take(length):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise Vst3Error('Načtení seznamu efektů překročilo časový limit.')
+                return _io(process.stdout.fileno(), length=length, timeout=remaining)
+            if take(len(_LIST_MAGIC)) != _LIST_MAGIC:
+                raise Vst3Error('Efekt vrátil neplatný seznam tříd.')
+            count = struct.unpack('<I', take(4))[0]
+            if count > 512:
+                raise Vst3Error('Balík obsahuje příliš mnoho tříd.')
+            found = []
+            identifiers = set()
+            for _ in range(count):
+                identifier = take(32).decode('ascii').upper()
+                if not _CLASS_ID.fullmatch(identifier) or identifier in identifiers:
+                    raise Vst3Error('Efekt vrátil neplatný identifikátor třídy.')
+                identifiers.add(identifier)
+                fields = []
+                for _ in range(3):
+                    size = struct.unpack('<I', take(4))[0]
+                    if size > 1024:
+                        raise Vst3Error('Efekt vrátil příliš dlouhý údaj.')
+                    value = take(size).decode('utf-8')
+                    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+                        raise Vst3Error('Efekt vrátil neplatný údaj.')
+                    fields.append(value)
+                if not fields[0]:
+                    raise Vst3Error('Efekt nemá název.')
+                found.append({'class_id': identifier, 'name': fields[0], 'vendor': fields[1], 'version': fields[2]})
+            try:
+                process.wait(timeout=max(.01, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                raise Vst3Error('Načtení seznamu efektů překročilo časový limit.') from None
+            if process.returncode != 0:
+                raise Vst3Error('Načtení seznamu efektů selhalo.')
+            try:
+                extra = os.read(process.stdout.fileno(), 1)
+            except BlockingIOError:
+                raise Vst3Error('Efekt neukončil svůj proces.') from None
+            if extra:
+                raise Vst3Error('Efekt vrátil neplatný seznam tříd.')
+            return found
+    except (OSError, UnicodeError, struct.error):
+        raise Vst3Error('Seznam efektů nelze bezpečně načíst.') from None
+    finally:
+        if process is not None:
+            _stop(process)
 
 
 class IsolatedVst3Process:

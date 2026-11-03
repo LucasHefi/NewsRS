@@ -1,0 +1,126 @@
+{
+  "date": "2026-11-03",
+  "environment": "Ubuntu 26.04.1 x86_64; Python 3.14; VST3 SDK 3.8.0; LSP Compressor Stereo VST3 1.2.27-1",
+  "source_sha256": {
+    "backend/newsrs/main.py": "ec0e2421a05f0f2cf64a0b3d42f641f1b50fecdc50289c2500b4c64567d2fb04",
+    "backend/newsrs/vst3_api.py": "c205e3276e34002f89671b0bf0c1a82d5f4f592abedc4b2680ab68dda60a973d",
+    "backend/newsrs/vst3_process.py": "16abc2c5299bbf3178497eaf5532a5e7404525c45618458fc230ece181b73c91",
+    "backend/tests/test_vst3_api.py": "77a5587ffdb86fc8fccd3de1a46b5d92e11a16572b557e08bf08c5057a2c357d",
+    "native/vst3_host/main.cpp": "07c69fefc09ab0a6907074de9325de41e942eae2d07b6c9b8665cbe6b289925a",
+    "frontend/src/Vst3Scan.tsx": "5a23267a3a7e15044596abe685c221307c0c1bbcfc25034ea0c77a3defa82d7d",
+    "frontend/src/MusicPanel.tsx": "8faaff4f2ac4268df8ca40d8dace1953cff2d192b5216f7d70acae6f8a9cfb34",
+    "frontend/src/styles.css": "a3f7b375fa1be64fabf589dfd9f775b0fbeb2a1e26772f8859fd938b5093926a",
+    "frontend/dist/assets/index-DsLdAbVO.js": "c2a5293ab98cbbaff5e5a7bac5aa4b0c61ed36bd9bca3bad97a676ee638376f6",
+    "tools/probes/vst3_scan_smoke.py": "058c164b54b6e5d14d18dc9006a72902845f4e9d08d911a3a5aac6ec31c624d1",
+    "tools/probes/deb_desktop_smoke.py": "59f81afce60ae456df996c5b0caadfc2c44e13ab082b842492d0d6792d326210",
+    "tools/probes/flatpak_bundle_smoke.py": "baac6a264f50364445510c2b37eab7595636642a0d3a216cd72faf7a7ab62d2c",
+    "tools/build_linux_deb.py": "8813294a27b6db1f35095475a021455fc04891daad49c7eead6928a69c4d412e"
+  },
+  "isolated_scan": {
+    "ok": true,
+    "real_class_count": 194,
+    "compressor_found_once": true,
+    "confirmation_and_origin_enforced": true,
+    "paths_not_returned": true,
+    "compatibility_not_claimed": true,
+    "rejected_malformed_responses": [
+      "oversized_count",
+      "duplicate_id",
+      "oversized_name",
+      "invalid_utf8",
+      "truncated",
+      "trailing_data"
+    ],
+    "stalled_scan_rejected": true,
+    "host_sha256": "83d16690b2722b51f6a74bdfa5def46c7a3a720b20ff4bf5790c61f87a240ba3",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "system_configuration_changed": false
+  },
+  "offline_render_regression": {
+    "ok": true,
+    "negative_file_and_network_controls": true,
+    "wrong_class_rejected": true,
+    "source_unchanged": true,
+    "different_output": true,
+    "stereo_frequency_ratios": [
+      9464.78,
+      9464.1
+    ],
+    "owned_crash_contained": true,
+    "stalled_child_stopped": true,
+    "owned_descendants_exited": true,
+    "nonfinite_input_rejected": true,
+    "failed_render_no_result_or_partial": true,
+    "render": {
+      "frames": 144000,
+      "sample_rate": 48000,
+      "channels": 2,
+      "clipped_samples": 0,
+      "effect_class_id": "647370206B31732020202020756E7363",
+      "latency_compensated": false,
+      "tail_included": false,
+      "input_pcm_sha256": "c2c01f937297e47447b48278e53b7f40ff748c2a1376401ffb9605ac2248adba",
+      "output_pcm_sha256": "4d32bae9ec88cc7b79d44af4eb131054e2f43c66479375e0ce8b5bf2c4c4aa57"
+    },
+    "host_sha256": "83d16690b2722b51f6a74bdfa5def46c7a3a720b20ff4bf5790c61f87a240ba3",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "system_configuration_changed": false
+  },
+  "deb_prototype": {
+    "package_sha256": "8c2eb38aca95e507a70b938749f1ac086a949a19827d1d32c5c955b5a8aa71de",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "vst3_scan_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_prototype": {
+    "bundle_sha256": "44f97f88f81ab6171e69d6e2235d188061b1b8cdfd6c93cfe0a6c14a7f44b995",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "vst3_unavailable_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "browser_test": {
+    "synthetic_disposable_database": true,
+    "real_plugin_scanned": true,
+    "selected_compressor_id_verified": true,
+    "changing_path_cleared_selection_and_confirmation": true,
+    "system_installation": false,
+    "change_path_test_note": "Observed on previous UI build with unchanged form logic, before the platform availability indicator was added."
+  },
+  "limitations": [
+    "Class enumeration does not verify effect compatibility",
+    "Offline WAV rendering remains command-line only",
+    "No library, playlist or OBS integration",
+    "Flatpak and Windows scanning unavailable",
+    "Host binary and SDK not bundled; distribution rights undecided"
+  ],
+  "backend_tests": {
+    "passed": 662,
+    "skipped": 8
+  },
+  "targeted_tests": {
+    "passed": 15
+  },
+  "full_suite_previous_attempt": "Interrupted with exit 143 during concurrent package testing; subsequently passed when run alone."
+}

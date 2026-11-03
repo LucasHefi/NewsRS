@@ -33,6 +33,7 @@ from newsrs.obs_scene import router as obs_scene_router
 from newsrs.obs_hls_runtime import router as obs_hls_runtime_router, manager as hls_runtime_manager
 from newsrs.obs_video_apply import router as obs_video_apply_router
 from newsrs.obs_vst import router as obs_vst_router
+from newsrs.vst3_api import router as vst3_router
 from newsrs.obs_stream_control import router as obs_stream_control_router
 from newsrs.obs_scene_control import router as obs_scene_control_router
 from newsrs.obs_playlist_sync import router as obs_playlist_sync_router
@@ -79,6 +80,7 @@ app.include_router(stream_profiles_router)
 app.include_router(obs_status_router)
 app.include_router(obs_video_apply_router)
 app.include_router(obs_vst_router)
+app.include_router(vst3_router)
 app.include_router(obs_stream_control_router)
 app.include_router(obs_scene_control_router)
 app.include_router(obs_scene_router)

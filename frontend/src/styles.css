@@ -132,6 +132,8 @@ h3 { font-size: 14px; margin: 0; }
 .feed-form .generation-sources input { flex: none; width: auto; margin: 2px 0 0; padding: 0; }
 .feed-form label, .edit-feed label { font-size: 12px; font-weight: 700; margin-top: 5px; }
 .feed-form input, .feed-form select, .feed-form textarea, .edit-feed input, .edit-feed textarea { width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; font: inherit; font-size: 13px; }
+.feed-form .form-checkbox { display: flex; align-items: flex-start; gap: 8px; }
+.feed-form .form-checkbox input { width: auto; flex: none; margin: 2px 0 0; accent-color: var(--accent); }
 .feed-form p, .feed-list p { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .feed-form p { margin: 4px 0; }
 .feed-form .obs-source { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 4px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }

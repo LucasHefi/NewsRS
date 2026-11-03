@@ -44,6 +44,11 @@ static bool write_exact(const void* data, size_t size) {
  }
  return true;
 }
+static bool write_text(const std::string& value) {
+ if(value.size()>1024) return false;
+ auto size=static_cast<uint32_t>(value.size());
+ return write_exact(&size,sizeof(size)) && write_exact(value.data(),value.size());
+}
 struct ComponentGuard {
  IComponent* component=nullptr;
  IAudioProcessor* processor=nullptr;
@@ -56,13 +61,31 @@ struct ComponentGuard {
 };
 
 int main(int argc, char** argv) {
- if(argc!=3 || std::strlen(argv[2])!=32) return 2;
- auto wanted=UID::fromString(std::string(argv[2]));
- if(!wanted) return 2;
+ if(argc!=3) return 2;
+ const bool listing=std::strcmp(argv[2],"--list")==0;
+ if(!listing && std::strlen(argv[2])!=32) return 2;
  std::string error;
  auto module=Module::create(argv[1],error);
  if(!module) { std::fprintf(stderr,"VST3 module could not be loaded: %s\n",error.c_str()); return 3; }
  auto& factory=module->getFactory();
+ if(listing) {
+  if(factory.classCount()>512) return 19;
+  const auto classes=factory.classInfos();
+  uint32_t count=0;
+  for(const auto& entry:classes) if(entry.category()==kVstAudioEffectClass) ++count;
+  if(count>512) return 19;
+  constexpr std::array<char,8> listMagic={'N','R','S','V','3','L',1,0};
+  if(!write_exact(listMagic.data(),listMagic.size()) || !write_exact(&count,sizeof(count))) return 20;
+  for(const auto& entry:classes) {
+   if(entry.category()!=kVstAudioEffectClass) continue;
+   auto id=entry.ID().toString();
+   if(id.size()!=32 || !write_exact(id.data(),id.size()) || !write_text(entry.name()) ||
+      !write_text(entry.vendor()) || !write_text(entry.version())) return 21;
+  }
+  return 0;
+ }
+ auto wanted=UID::fromString(std::string(argv[2]));
+ if(!wanted) return 2;
  int matches=0;
  for(const auto& entry:factory.classInfos())
   if(entry.category()==kVstAudioEffectClass && entry.ID()==*wanted) ++matches;
