@@ -11,7 +11,7 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.article_revisions import ensure_current_revision, latest_revision
-from newsrs.feed_conflict_assignment_schema import assignment_guard
+from newsrs.feed_conflict_assignment_schema import assignment_guard, creation_guard
 from newsrs.feeds import get_feed, session_for_request
 from newsrs.models import Article, ArticleDecision, ArticleRevision, Feed, utc_now
 
@@ -59,9 +59,10 @@ def record_conflict(session, feed_id, entry, matches, timestamp, *, batch_peers=
         raise HTTPException(507, 'Sporná položka je příliš rozsáhlá k uložení; obnova nebyla uložena.')
     assignment = session.execute(text('''SELECT r.id FROM feed_conflict_records AS r
         JOIN feed_conflict_assignments AS a ON a.id = r.active_assignment_id
-        WHERE r.feed_id=:feed AND r.ignored_at IS NOT NULL AND a.guard_fingerprint=:guard
+        WHERE r.feed_id=:feed AND r.ignored_at IS NOT NULL AND a.guard_fingerprint IN (:guard,:creation_guard)
         AND a.conflict_id=r.id LIMIT 1'''),
-        {'feed': feed_id, 'guard': assignment_guard(snapshot)}).mappings().first()
+        {'feed': feed_id, 'guard': assignment_guard(snapshot),
+         'creation_guard': creation_guard(snapshot) if len(candidates) == 1 else ''}).mappings().first()
     if assignment:
         session.execute(text('UPDATE feed_conflict_records SET last_seen=:now WHERE id=:id'),
                         {'now': timestamp, 'id': assignment['id']})
@@ -93,13 +94,19 @@ class AssignmentInput(BaseModel):
     expected_revision_id: str = Field(min_length=36, max_length=36)
 
 
+class CreateArticleInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    expected_state: Literal['pending']
+
+
 def _view(row):
     state = 'assigned' if row['active_assignment_id'] else 'skipped' if row['ignored_at'] else 'pending'
-    return {'id': row['id'], 'snapshot': json.loads(row['snapshot']), 'first_seen': row['first_seen'],
+    snapshot = json.loads(row['snapshot'])
+    return {'id': row['id'], 'snapshot': snapshot, 'first_seen': row['first_seen'],
             'last_seen': row['last_seen'], 'state': state,
             'skipped_at': row['ignored_at'] if state == 'skipped' else None,
             'assignment': {'article_id': row['assigned_article_id'], 'revision_id': row['assigned_revision_id'],
-                           'created_at': row['ignored_at']} if state == 'assigned' else None}
+                           'created_at': row['ignored_at'], 'created_article': not snapshot['candidates']} if state == 'assigned' else None}
 
 
 @router.get('/{feed_id}/conflicts')
@@ -107,7 +114,7 @@ def list_conflicts(feed_id: str, response: Response, state: Literal['pending', '
                    offset: int = Query(default=0, ge=0, le=1000000), session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN'))
-    get_feed(session, feed_id)
+    feed = get_feed(session, feed_id)
     clause = {'pending': 'r.ignored_at IS NULL', 'skipped': 'r.ignored_at IS NOT NULL AND r.active_assignment_id IS NULL',
               'assigned': 'r.active_assignment_id IS NOT NULL'}[state]
     rows = session.execute(text(f'''SELECT r.id,r.snapshot,r.first_seen,r.last_seen,r.ignored_at,r.active_assignment_id,
@@ -115,7 +122,15 @@ def list_conflicts(feed_id: str, response: Response, state: Literal['pending', '
         FROM feed_conflict_records r LEFT JOIN feed_conflict_assignments a ON a.id=r.active_assignment_id
         WHERE r.feed_id=:feed AND {clause} ORDER BY r.last_seen DESC,r.id LIMIT 51 OFFSET :offset'''),
         {'feed': feed_id, 'offset': offset}).mappings().all()
-    return {'items': [_view(row) for row in rows[:50]], 'next_offset': offset + 50 if len(rows) > 50 and offset + 50 <= 1000000 else None}
+    items = []
+    for row in rows[:50]:
+        view = _view(row)
+        if state == 'pending' and not view['snapshot']['candidates']:
+            view['creation_available'] = bool(
+                feed.last_refresh_batch is not None and row['last_seen'] == time_text(feed.last_refresh_batch)
+                and not _matching_articles(session, feed_id, view['snapshot']['item']))
+        items.append(view)
+    return {'items': items, 'next_offset': offset + 50 if len(rows) > 50 and offset + 50 <= 1000000 else None}
 
 
 def _revision_view(revision):
@@ -125,13 +140,17 @@ def _revision_view(revision):
             'inferred': revision.inferred}
 
 
-def _assignment_proposal(session, feed, row, snapshot, article):
-    """Check the entire captured match set and explain fields that cannot be adopted."""
-    item = snapshot['item']
+def _matching_articles(session, feed_id, item):
     conditions = [Article.identity_key == item['identity_key']]
     if item['external_id']: conditions.append(Article.external_id == item['external_id'])
     if item['url']: conditions.append(Article.url == item['url'])
-    matches = list(session.scalars(select(Article).where(Article.feed_id == feed.id, or_(*conditions))))
+    return list(session.scalars(select(Article).where(Article.feed_id == feed_id, or_(*conditions))))
+
+
+def _assignment_proposal(session, feed, row, snapshot, article):
+    """Check the entire captured match set and explain fields that cannot be adopted."""
+    item = snapshot['item']
+    matches = _matching_articles(session, feed.id, item)
     expected = {candidate['id']: candidate['revision_id'] for candidate in snapshot['candidates']}
     unchanged = {match.id for match in matches} == set(expected)
     for match in matches:
@@ -190,6 +209,45 @@ def _update_conflict_count(session, feed):
         feed.last_refresh_conflicts = session.execute(text('''SELECT count(*) FROM feed_conflict_records
             WHERE feed_id=:feed AND ignored_at IS NULL AND last_seen=:seen'''),
             {'feed': feed.id, 'seen': time_text(feed.last_refresh_batch)}).scalar_one()
+
+
+@router.post('/{feed_id}/conflicts/{conflict_id}/create-article')
+def create_article_from_conflict(feed_id: str, conflict_id: str, data: CreateArticleInput, response: Response,
+                                 session: Session = Depends(session_for_request)):
+    """Create only from a still-current observation with no matching article."""
+    response.headers['Cache-Control'] = 'no-store'
+    session.execute(text('BEGIN IMMEDIATE'))
+    feed = session.get(Feed, feed_id)
+    row = session.execute(text('SELECT snapshot,last_seen,ignored_at FROM feed_conflict_records WHERE id=:id AND feed_id=:feed'),
+                          {'id': conflict_id, 'feed': feed_id}).mappings().first()
+    if feed is None or row is None:
+        raise HTTPException(404, 'Sporná položka nebyla nalezena.')
+    snapshot = json.loads(row['snapshot'])
+    if (row['ignored_at'] is not None or snapshot['candidates']
+            or feed.last_refresh_batch is None or row['last_seen'] != time_text(feed.last_refresh_batch)
+            or _matching_articles(session, feed_id, snapshot['item'])):
+        raise HTTPException(409, 'Položka nebo odpovídající zprávy se změnily. Načtěte zdroj a položky znovu.')
+    item = snapshot['item']
+    article = Article(feed_id=feed_id, identity_key=item['identity_key'], external_id=item['external_id'],
+                      url=item['url'], title=item['title'], summary=item['summary'],
+                      published_at=datetime.fromisoformat(item['published_at'].replace('Z', '+00:00')) if item['published_at'] else None)
+    session.add(article)
+    session.flush()
+    revision = ensure_current_revision(session, article)
+    snapshot['candidates'] = [{'id': article.id, 'revision_id': revision.id}]
+    assignment_id, now = str(uuid4()), time_text(utc_now())
+    session.execute(text('''INSERT INTO feed_conflict_assignments
+        (id,conflict_id,article_id,previous_revision_id,result_revision_id,guard_fingerprint,created_at)
+        VALUES (:id,:conflict,:article,:revision,:revision,:guard,:now)'''),
+        {'id': assignment_id, 'conflict': conflict_id, 'article': article.id,
+         'revision': revision.id, 'guard': creation_guard(snapshot), 'now': now})
+    session.execute(text('UPDATE feed_conflict_records SET ignored_at=:now,active_assignment_id=:assignment WHERE id=:id'),
+                    {'now': now, 'assignment': assignment_id, 'id': conflict_id})
+    _update_conflict_count(session, feed)
+    feed.etag = feed.last_modified = None
+    session.commit()
+    return {'id': conflict_id, 'state': 'assigned', 'article_id': article.id,
+            'revision_id': revision.id, 'last_refresh_conflicts': feed.last_refresh_conflicts}
 
 
 @router.post('/{feed_id}/conflicts/{conflict_id}/assign')

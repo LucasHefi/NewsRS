@@ -98,6 +98,39 @@ def test_0025_upgrade_preserves_skipped_conflict_and_allows_new_assignments(tmp_
                            'expected_revision_id': candidate['revision_id']}).status_code == 200
 
 
+def test_0026_upgrade_preserves_existing_assignment_and_replay(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    database = tmp_path / 'newsrs.sqlite3'
+    upgrade_database(database)
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Zdroj', 'url': 'https://example.org/feed'}).json()
+    body = {'data': b'''<rss><channel><item><guid>one</guid><title>Prvni</title>
+      <link>https://example.org/1</link></item><item><guid>two</guid><title>Druha</title>
+      <link>https://example.org/2</link></item></channel></rss>'''}
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, body['data'], None, None, url))
+    path = '/api/v1/feeds/' + feed['id']
+    assert client.post(path + '/refresh').json()['added'] == 2
+    body['data'] = b'<rss><channel><item><guid>one</guid><title>Novy</title><link>https://example.org/2</link></item></channel></rss>'
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    candidate = conflict['snapshot']['candidates'][0]
+    assert client.post(path + '/conflicts/' + conflict['id'] + '/assign',
+                       json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE alembic_version SET version_num='0026_feed_assignments'")
+    archive = tmp_path / 'old26.zip'
+    backup_bundle.create_backup(tmp_path, archive, source_schema='0026_feed_assignments')
+    restored = tmp_path / 'restored26'
+    backup_bundle.restore_backup(archive, restored)
+    upgrade_database(database)
+    for source in (tmp_path, restored):
+        monkeypatch.setenv('NEWSRS_DATA_DIR', str(source))
+        assigned = client.get(path + '/conflicts?state=assigned').json()['items']
+        assert len(assigned) == 1 and assigned[0]['id'] == conflict['id']
+        assert assigned[0]['assignment']['created_article'] is False
+        assert client.post(path + '/refresh').json()['conflicts'] == 0
+
+
 def test_0023_backup_upgrades_without_fabricating_observations(tmp_path, monkeypatch):
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
     database = tmp_path / 'newsrs.sqlite3'

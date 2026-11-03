@@ -10,6 +10,16 @@ def assignment_guard(snapshot):
                              separators=(',', ':')).encode('utf-8')).hexdigest()
 
 
+def creation_guard(snapshot):
+    # A newly created article changes the peer group's match reasons. The
+    # exact observation and the sole matching article revision are stable;
+    # other observations remain independent conflicts and are not approved.
+    guarded = {'kind': 'created', 'item': snapshot['item'],
+               'candidates': sorted((c['id'], c['revision_id']) for c in snapshot['candidates'])}
+    return sha256(json.dumps(guarded, ensure_ascii=False, sort_keys=True,
+                             separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
 STATEMENTS = (
     '''CREATE TABLE feed_conflict_assignments (
         id VARCHAR(36) NOT NULL PRIMARY KEY,

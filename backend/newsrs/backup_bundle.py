@@ -34,10 +34,10 @@ from newsrs.feed_conflict_schema import STATEMENT as FEED_CONFLICT_SCHEMA
 from newsrs.feed_conflict_record_schema import STATEMENTS as FEED_CONFLICT_RECORD_SCHEMA
 from newsrs.job_retry_schema import STATEMENTS as JOB_RETRY_SCHEMA
 from newsrs.feed_conflict_assignment_schema import STATEMENTS as FEED_ASSIGNMENT_SCHEMA
-from newsrs.feed_conflict_assignment_schema import assignment_guard
+from newsrs.feed_conflict_assignment_schema import assignment_guard, creation_guard
 
-SCHEMA = '0026_feed_assignments'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments'}
+SCHEMA = '0027_feed_creations'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -87,16 +87,28 @@ def _db_info(path: Path, expected_schema: str | None = None):
                     WHERE a.feed_id!=c.feed_id OR p.article_id!=a.id OR n.article_id!=a.id LIMIT 1''').fetchone()
                 if invalid_assignment:
                     raise BackupError('Databáze obsahuje neplatné přiřazení zprávy.')
-                for snapshot_text, article_id, previous_id, result_id, guard in db.execute('''SELECT
-                    c.snapshot,x.article_id,x.previous_revision_id,x.result_revision_id,x.guard_fingerprint
-                    FROM feed_conflict_assignments x JOIN feed_conflict_records c ON c.id=x.conflict_id'''):
+                for snapshot_text, article_id, previous_id, result_id, guard, identity, sequence, title, summary, external_id, url, published in db.execute('''SELECT
+                    c.snapshot,x.article_id,x.previous_revision_id,x.result_revision_id,x.guard_fingerprint,
+                    a.identity_key,n.sequence,n.title,n.summary,n.external_id,n.url,n.published_at
+                    FROM feed_conflict_assignments x JOIN feed_conflict_records c ON c.id=x.conflict_id
+                    JOIN articles a ON a.id=x.article_id JOIN article_revisions n ON n.id=x.result_revision_id'''):
                     try:
                         snapshot = json.loads(snapshot_text)
-                        candidate = next(c for c in snapshot['candidates'] if c['id'] == article_id)
-                        if candidate['revision_id'] != previous_id:
-                            raise ValueError
-                        candidate['revision_id'] = result_id
-                        if assignment_guard(snapshot) != guard:
+                        if not snapshot['candidates']:
+                            item = snapshot['item']
+                            if (int(expected_schema[:4]) < 27 or previous_id != result_id or sequence != 1
+                                    or (identity, title, summary, external_id, url, published) !=
+                                    (item['identity_key'], item['title'], item['summary'], item['external_id'], item['url'], item['published_at'])):
+                                raise ValueError
+                            snapshot['candidates'] = [{'id': article_id, 'revision_id': result_id}]
+                            checked_guard = creation_guard(snapshot)
+                        else:
+                            candidate = next(c for c in snapshot['candidates'] if c['id'] == article_id)
+                            if candidate['revision_id'] != previous_id:
+                                raise ValueError
+                            candidate['revision_id'] = result_id
+                            checked_guard = assignment_guard(snapshot)
+                        if checked_guard != guard:
                             raise ValueError
                     except (ValueError, TypeError, KeyError, StopIteration, AttributeError, RecursionError):
                         raise BackupError('Databáze obsahuje neplatné přiřazení zprávy.') from None

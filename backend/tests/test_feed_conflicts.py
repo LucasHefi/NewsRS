@@ -346,6 +346,159 @@ def test_backup_rejects_tampered_assignment_evidence(setup, tmp_path):
         backup_bundle.create_backup(tmp_path, tmp_path / 'tampered-assignment.zip')
 
 
+def test_create_article_from_unmatched_conflict_preserves_peers_and_backup(setup, tmp_path, monkeypatch):
+    client, feed, current, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel>
+      <item><guid>new</guid><title>Varianta A</title><description>Obsah A</description><link>https://example.org/new</link><pubDate>Mon, 02 Nov 2026 11:00:00 +0100</pubDate></item>
+      <item><guid>new</guid><title>Varianta B</title><description>Obsah B</description><link>https://example.org/new</link></item>
+      </channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    conflicts = client.get(path + '/conflicts').json()['items']
+    chosen = next(item for item in conflicts if item['snapshot']['item']['title'] == 'Varianta A')
+    other = next(item for item in conflicts if item['id'] != chosen['id'])
+    assert chosen['snapshot']['candidates'] == other['snapshot']['candidates'] == []
+    assert chosen['creation_available'] and other['creation_available']
+    url = path + '/conflicts/' + chosen['id'] + '/create-article'
+    response = client.post(url, json={'expected_state': 'pending'})
+    assert response.status_code == 200
+    created = response.json()
+    article = client.get('/api/v1/articles', params={'article_id': created['article_id']}).json()[0]
+    assert (article['title'], article['summary'], article['url'], article['decision']) == (
+        'Varianta A', 'Obsah A', 'https://example.org/new', None)
+    assert client.post('/api/v1/articles/' + article['id'] + '/decision', json={'decision': 'selected'}).status_code == 200
+    article = client.get('/api/v1/articles', params={'article_id': created['article_id']}).json()[0]
+    assert article['decision'] == 'selected' and article['decision_stale'] is False
+    assert client.post(url, json={'expected_state': 'pending'}).status_code == 409
+    assert client.post(path + '/conflicts/' + other['id'] + '/create-article',
+                       json={'expected_state': 'pending'}).status_code == 409
+    assert client.get(path + '/conflicts').json()['items'][0]['creation_available'] is False
+    with sqlite3.connect(database) as db:
+        assert db.execute('SELECT count(*) FROM articles').fetchone() == (3,)
+        assert db.execute('SELECT previous_revision_id,result_revision_id FROM feed_conflict_assignments').fetchone() == (
+            created['revision_id'], created['revision_id'])
+    assigned = client.get(path + '/conflicts?state=assigned').json()['items'][0]
+    assert assigned['id'] == chosen['id'] and assigned['assignment']['created_article'] is True
+    result = client.post(path + '/refresh').json()
+    assert result['conflicts'] == 1 and result['added'] == result['updated'] == 0
+    assert client.get('/api/v1/articles', params={'article_id': article['id']}).json() == [article]
+    assert any(c['snapshot']['item']['title'] == 'Varianta B' for c in client.get(path + '/conflicts').json()['items'])
+    current['body'] = current['body'].replace(b'Obsah B', b'Novy obsah B')
+    result = client.post(path + '/refresh').json()
+    assert result['conflicts'] == 1 and result['added'] == result['updated'] == 0
+    assert client.get('/api/v1/articles', params={'article_id': article['id']}).json() == [article]
+
+    archive = tmp_path / 'created-article.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored-created'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert client.get(path + '/conflicts?state=assigned').json()['items'][0]['assignment']['created_article'] is True
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    assert client.get('/api/v1/articles', params={'article_id': article['id']}).json() == [article]
+
+
+def test_create_conflict_article_rejects_old_or_existing_candidate_without_changes(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    # The setup's conflict matches two existing articles, so cannot create.
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    before = client.get('/api/v1/articles').json()
+    url = path + '/conflicts/' + conflict['id'] + '/create-article'
+    assert client.post(url, json={'expected_state': 'pending'}).status_code == 409
+    assert client.post(url, json={'expected_state': 'skipped'}).status_code == 422
+    assert client.get('/api/v1/articles').json() == before
+    current['body'] = b'''<rss><channel><item><guid>new</guid><title>A</title></item>
+      <item><guid>new</guid><title>B</title></item></channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    unmatched = next(c for c in client.get(path + '/conflicts').json()['items'] if not c['snapshot']['candidates'])
+    current['body'] = INITIAL
+    assert client.post(path + '/refresh').status_code == 200
+    assert client.post(path + '/conflicts/' + unmatched['id'] + '/create-article',
+                       json={'expected_state': 'pending'}).status_code == 409
+    assert client.get('/api/v1/articles').json() == before
+
+
+def test_concurrent_creation_from_conflict_creates_exactly_one_article(setup):
+    client, feed, current, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel><item><guid>new</guid><title>A</title></item>
+      <item><guid>new</guid><title>B</title></item></channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    url = path + '/conflicts/' + conflict['id'] + '/create-article'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(lambda _: client.post(url, json={'expected_state': 'pending'}).status_code, range(2)))
+    assert sorted(statuses) == [200, 409]
+    with sqlite3.connect(database) as db:
+        assert db.execute('SELECT count(*) FROM articles').fetchone() == (3,)
+        assert db.execute('SELECT count(*) FROM feed_conflict_assignments').fetchone() == (1,)
+
+
+def test_creation_evidence_is_rejected_as_older_schema_and_when_tampered(setup, tmp_path):
+    client, feed, current, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel><item><guid>new</guid><title>A</title></item>
+      <item><guid>new</guid><title>B</title></item></channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    conflict = client.get(path + '/conflicts').json()['items'][0]
+    assert client.post(path + '/conflicts/' + conflict['id'] + '/create-article',
+                       json={'expected_state': 'pending'}).status_code == 200
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE alembic_version SET version_num='0026_feed_assignments'")
+    with pytest.raises(backup_bundle.BackupError, match='neplatné přiřazení'):
+        backup_bundle.create_backup(tmp_path, tmp_path / 'wrong-version.zip', source_schema='0026_feed_assignments')
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE alembic_version SET version_num='0027_feed_creations'")
+        db.execute('DROP TRIGGER feed_conflict_assignments_no_update')
+        db.execute('UPDATE feed_conflict_assignments SET guard_fingerprint=?', ('0' * 64,))
+    with pytest.raises(backup_bundle.BackupError, match='neplatné přiřazení'):
+        backup_bundle.create_backup(tmp_path, tmp_path / 'tampered-creation.zip')
+
+
+def test_created_article_and_skipped_alternatives_stabilize_on_repeat(setup, monkeypatch):
+    client, feed, current, calls, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel><item><guid>new</guid><title>A</title></item>
+      <item><guid>new</guid><title>B</title></item></channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    conflict = next(c for c in client.get(path + '/conflicts').json()['items'] if c['snapshot']['item']['title'] == 'A')
+    assert client.post(path + '/conflicts/' + conflict['id'] + '/create-article',
+                       json={'expected_state': 'pending'}).status_code == 200
+    assert client.post(path + '/refresh').json()['conflicts'] == 1
+    for item in client.get(path + '/conflicts').json()['items']:
+        assert item['snapshot']['item']['title'] == 'B'
+        assert client.post(path + '/conflicts/' + item['id'] + '/decision',
+                           json={'action': 'skip', 'expected_state': 'pending'}).status_code == 200
+    result = client.post(path + '/refresh').json()
+    assert result['conflicts'] == result['added'] == result['updated'] == 0
+    assert calls[-1]['etag'] is None
+    assert client.post(path + '/refresh').json()['conflicts'] == 0
+    assert calls[-1]['etag'] == '"etag"'
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(304, b'', None, None, url))
+    assert client.post(path + '/refresh').json()['unchanged'] is True
+    assert len(client.get('/api/v1/articles').json()) == 3
+
+
+def test_changed_created_observation_requires_review_without_changing_selected_article(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel><item><guid>new</guid><title>Original</title></item>
+      <item><guid>new</guid><title>Alternative</title></item></channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    conflict = next(c for c in client.get(path + '/conflicts').json()['items'] if c['snapshot']['item']['title'] == 'Original')
+    created = client.post(path + '/conflicts/' + conflict['id'] + '/create-article',
+                          json={'expected_state': 'pending'}).json()
+    assert client.post('/api/v1/articles/' + created['article_id'] + '/decision', json={'decision': 'selected'}).status_code == 200
+    before = client.get('/api/v1/articles', params={'article_id': created['article_id']}).json()
+    current['body'] = current['body'].replace(b'Original', b'Changed')
+    result = client.post(path + '/refresh').json()
+    assert result['conflicts'] == 2 and result['updated'] == 0
+    assert client.get('/api/v1/articles', params={'article_id': created['article_id']}).json() == before
+    assert any(c['snapshot']['item']['title'] == 'Changed' for c in client.get(path + '/conflicts').json()['items'])
+
+
 def test_late_duplicate_identity_does_not_change_selected_article(setup):
     client, feed, current, _, _ = setup
     path = f"/api/v1/feeds/{feed['id']}"

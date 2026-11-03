@@ -1,0 +1,72 @@
+{
+  "date": "2026-11-03",
+  "scope": "Create an unselected RSS article from a reviewed observation without saved candidates; isolated prototype",
+  "sha256": {
+    "backend/newsrs/feed_conflicts.py": "b28baf64e1302fa52fcab9f6946f8e58b59c95c3520296fb9a82cf0046308c73",
+    "backend/newsrs/feed_conflict_assignment_schema.py": "3507a4df25bef8eb7357be72d59a7a5538af5e432002d37e7108142ce559f586",
+    "backend/newsrs/migrations/versions/0027_feed_conflict_creation.py": "e148a454716924e91858dd3245737a3620f2989aed00a68106a47c85253de366",
+    "backend/newsrs/backup_bundle.py": "a1ef8887eaa724569dde34e19d4bcb38bd000378d4b44f9a25f5cd1454613424",
+    "backend/tests/test_feed_conflicts.py": "cd9a124bb37cb74db7e8fdc2d60c19589814b5deae190a643186e6e8573a70c8",
+    "backend/tests/test_feed_conflict_migration.py": "a7ea772396af6c2084ec04b0c22b30c6318211ed89a7664208f2db3f3de289fb",
+    "frontend/src/FeedConflicts.tsx": "c9863082c46c3a77c10fcb7b37c801f16ddf568a8a793e5d2ce29e5bb557b3d9",
+    "frontend/dist/assets/index-DgEelpsC.js": "4d795ad0db6626957ffa645799b3e877a796812b183c27524ffb43052e6f194c",
+    "data/build/newsrs-prototype_0.0.0~prototype20261103.20_amd64.deb": "86bd2ff35753fcc5a42ebbacd7bb86a57bf519508c06178f95aa2d7011457017",
+    "data/build/newsrs-prototype_20261103.19_x86_64.flatpak": "bfd791c700f330586532c9d287a27552e0916cd96b62ee7b6a623ec6ddc0b947"
+  },
+  "tests": {
+    "backend_before_final_targeted": "629 passed, 8 skipped",
+    "later_targeted": "selection survives refresh and restore; changed selected observation remains unchanged and requires review",
+    "frontend": "TypeScript and Vite build passed",
+    "behavior": [
+      "create exact item as unselected article; retain auditable initial revision",
+      "concurrent creation produces one article",
+      "existing candidate, stale observation or repeat submission rejected",
+      "new matching article hides duplicate creation action",
+      "exact item remains approved on repeat while other changed peers remain independent conflicts",
+      "skip all alternatives and conditional refresh stabilize without duplicates",
+      "backup and restore preserve created evidence and initial timestamp",
+      "tampered creation evidence and creation evidence falsely labeled schema 0026 rejected",
+      "schema 0026 assignment backup migrates and still replays"
+    ],
+    "browser": "IAB with disposable synthetic feed: create one of two variants, alternative becomes unavailable to create, select article, hand off to manual and AI text forms, refresh and retain selection"
+  },
+  "deb_smoke": {
+    "package_sha256": "86bd2ff35753fcc5a42ebbacd7bb86a57bf519508c06178f95aa2d7011457017",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "bfd791c700f330586532c9d287a27552e0916cd96b62ee7b6a623ec6ddc0b947",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "limitations": [
+    "Different peer observations remain independently pending and may need review of old and new evidence",
+    "Creation guard covers the exact selected item and its sole candidate revision; other peer changes are handled as separate conflicts",
+    "Merging existing articles is not implemented",
+    "Packaged GUI was not clicked independently",
+    "No Windows, real OBS, external platforms or real feed was tested for conflict creation"
+  ]
+}
