@@ -3,19 +3,29 @@ import { AudioLines } from 'lucide-react'
 import { apiRequest } from './api'
 
 type VstClass = { class_id: string; name: string; vendor: string; version: string }
+type ScanResult = { classes: VstClass[]; compatibility_verified: boolean; snapshot_signature: string }
+type PreviewTrack = { id: string; title: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; file_present: boolean; source_current: boolean; lyric_current: boolean }
+type Preview = { url: string; trackId: string; sequence: number; title: string; clipped: number }
 
-type ScanResult = { classes: VstClass[]; compatibility_verified: boolean }
+function eligible(track: PreviewTrack): boolean {
+  return track.status === 'approved' && track.decision_sequence > 0 && track.file_present && track.source_current && track.lyric_current
+}
 
-export function Vst3Scan() {
+export function Vst3Scan({ tracks }: { tracks: PreviewTrack[] }) {
   const [host, setHost] = useState('')
   const [plugin, setPlugin] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [classes, setClasses] = useState<VstClass[] | null>(null)
+  const [signature, setSignature] = useState('')
   const [selected, setSelected] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [trackId, setTrackId] = useState('')
+  const [previewConfirmed, setPreviewConfirmed] = useState(false)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [phase, setPhase] = useState<'scanning' | 'rendering' | null>(null)
   const [error, setError] = useState('')
   const [availability, setAvailability] = useState<'checking' | 'available' | 'unavailable' | 'unknown'>('checking')
   const controller = useRef<AbortController | null>(null)
+  const previewUrl = useRef<string | null>(null)
   useEffect(() => {
     const status = new AbortController()
     void apiRequest('/api/v1/vst3/status', { signal: status.signal, cache: 'no-store' })
@@ -26,32 +36,73 @@ export function Vst3Scan() {
         setAvailability((data as { available: boolean }).available ? 'available' : 'unavailable')
       })
       .catch(() => { if (!status.signal.aborted) setAvailability('unknown') })
-    return () => { status.abort(); controller.current?.abort() }
+    return () => { status.abort(); controller.current?.abort(); if (previewUrl.current) URL.revokeObjectURL(previewUrl.current) }
   }, [])
+  useEffect(() => {
+    if (preview && !tracks.some(track => track.id === preview.trackId && track.decision_sequence === preview.sequence && eligible(track))) {
+      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
+      previewUrl.current = null; setPreview(null); setPreviewConfirmed(false)
+    }
+  }, [tracks, preview])
 
-  function clear() { setClasses(null); setSelected(''); setError(''); setConfirmed(false) }
+  function clearPreview() {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
+    previewUrl.current = null; setPreview(null); setPreviewConfirmed(false)
+  }
+  function clear() { clearPreview(); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setError(''); setConfirmed(false) }
   async function scan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !confirmed) return
+    if (phase || !confirmed) return
     const request = new AbortController()
     controller.current = request
-    setBusy(true); setError(''); setClasses(null); setSelected('')
+    clearPreview(); setPhase('scanning'); setError(''); setClasses(null); setSignature(''); setSelected(''); setTrackId('')
     try {
       const response = await apiRequest('/api/v1/vst3/scan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
         body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true }),
       })
       const result = await response.json() as ScanResult
-      if (!Array.isArray(result.classes)) throw new Error('Seznam efektů nelze načíst.')
-      setClasses(result.classes)
+      if (!Array.isArray(result.classes) || !/^[0-9a-f]{64}$/.test(result.snapshot_signature)) throw new Error('Seznam efektů nelze načíst.')
+      setClasses(result.classes); setSignature(result.snapshot_signature)
     } catch (reason) {
       if (!request.signal.aborted) setError(reason instanceof Error ? reason.message : 'Efekty se nepodařilo načíst.')
     } finally {
-      if (!request.signal.aborted) setBusy(false)
+      if (!request.signal.aborted) setPhase(null)
+      if (controller.current === request) controller.current = null
+    }
+  }
+  async function renderPreview() {
+    const track = tracks.find(item => item.id === trackId && eligible(item))
+    if (phase || !previewConfirmed || !track || !selected || !signature) return
+    const request = new AbortController()
+    controller.current = request
+    clearPreview(); setPhase('rendering'); setError('')
+    try {
+      const response = await apiRequest('/api/v1/vst3/preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
+        body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true, class_id: selected,
+          snapshot_signature: signature, artifact_id: track.id, expected_decision_sequence: track.decision_sequence }),
+      })
+      const count = response.headers.get('X-NewsRS-Clipped-Samples')
+      const clipped = count === null ? NaN : Number(count)
+      if (response.headers.get('X-NewsRS-Source-Artifact') !== track.id || response.headers.get('X-NewsRS-Effect-Class') !== selected ||
+          !Number.isSafeInteger(clipped) || clipped < 0 || !response.headers.get('content-type')?.startsWith('audio/wav'))
+        throw new Error('Odpověď náhledu nelze ověřit.')
+      const audio = await response.blob()
+      if (!audio.size || audio.size > 48_000 * 600 * 4 + 1024 * 1024) throw new Error('Zvukový náhled má neplatnou velikost.')
+      if (request.signal.aborted) return
+      const url = URL.createObjectURL(audio); previewUrl.current = url
+      setPreview({ url, trackId: track.id, sequence: track.decision_sequence, title: track.title, clipped })
+    } catch (reason) {
+      if (!request.signal.aborted) setError(reason instanceof Error ? reason.message : 'Náhled se nepodařilo vytvořit.')
+    } finally {
+      if (!request.signal.aborted) setPhase(null)
       if (controller.current === request) controller.current = null
     }
   }
   const current = classes?.find(item => item.class_id === selected)
+  const availableTracks = tracks.filter(eligible)
+  const currentTrack = availableTracks.find(item => item.id === trackId)
   return <section className="panel articles-panel">
     <div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>VST3 efekty · experiment</h2></div></div>
     {availability === 'checking' && <p className="article-content" role="status">Ověřuji dostupnost…</p>}
@@ -60,22 +111,36 @@ export function Vst3Scan() {
     {availability === 'available' && <form className="feed-form" onSubmit={scan}>
       <p>Na Linuxu můžete načíst seznam tříd ze zvoleného VST3 balíku. Načtení spustí nativní kód efektu v odděleném procesu; použijte důvěryhodný balík a předem sestavený hostitel.</p>
       <label htmlFor="vst3-host">Úplná cesta k hostiteli</label>
-      <input id="vst3-host" value={host} disabled={busy} required onChange={event => { setHost(event.target.value); clear() }} />
+      <input id="vst3-host" value={host} disabled={!!phase} required onChange={event => { setHost(event.target.value); clear() }} />
       <label htmlFor="vst3-plugin">Úplná cesta k VST3 balíku</label>
-      <input id="vst3-plugin" value={plugin} disabled={busy} required onChange={event => { setPlugin(event.target.value); clear() }} />
-      <label className="form-checkbox"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} /> Souhlasím s načtením vybraného nativního efektu.</label>
-      <button className="subtle-button enabled-button" type="submit" disabled={busy || !confirmed || !host || !plugin}>Načíst efekty</button>
-      {busy && <p role="status">Načítám seznam v odděleném procesu…</p>}
+      <input id="vst3-plugin" value={plugin} disabled={!!phase} required onChange={event => { setPlugin(event.target.value); clear() }} />
+      <label className="form-checkbox"><input type="checkbox" checked={confirmed} disabled={!!phase} onChange={event => setConfirmed(event.target.checked)} /> Souhlasím s načtením vybraného nativního efektu.</label>
+      <button className="subtle-button enabled-button" type="submit" disabled={!!phase || !confirmed || !host || !plugin}>Načíst efekty</button>
+      {phase === 'scanning' && <p role="status">Načítám seznam v odděleném procesu…</p>}
       {error && <p role="alert" className="error-message">{error}</p>}
       {classes && classes.length === 0 && <p role="status">Balík neobsahuje žádnou rozpoznanou zvukovou třídu.</p>}
       {classes && classes.length > 0 && <>
         <label htmlFor="vst3-class">Nalezená třída</label>
-        <select id="vst3-class" value={selected} onChange={event => setSelected(event.target.value)}>
+        <select id="vst3-class" value={selected} disabled={!!phase} onChange={event => { setSelected(event.target.value); clearPreview() }}>
           <option value="">Vyberte efekt</option>
           {classes.map(item => <option key={item.class_id} value={item.class_id}>{item.name}{item.vendor ? ` · ${item.vendor}` : ''}</option>)}
         </select>
         {current && <p>Identifikátor: <code>{current.class_id}</code>{current.version && <> · verze {current.version}</>}</p>}
-        <p>Seznam sám neověřuje kompatibilitu. Použití efektu na skladbu v aplikaci se připravuje; výběr jej zatím nespustí ani nemění playlist.</p>
+        <p>Seznam sám neověřuje kompatibilitu. Vybraný stereo efekt s výchozím nastavením lze použít na dočasný náhled schválené skladby z této stránky knihovny.</p>
+        <label htmlFor="vst3-track">Skladba pro náhled</label>
+        <select id="vst3-track" value={trackId} disabled={!!phase} onChange={event => { setTrackId(event.target.value); clearPreview() }}>
+          <option value="">Vyberte skladbu</option>
+          {availableTracks.map(track => <option key={track.id} value={track.id}>{track.title}</option>)}
+        </select>
+        {!availableTracks.length && <p>Na této stránce knihovny není schválená skladba s aktuálním textem a zdrojem.</p>}
+        <label className="form-checkbox"><input type="checkbox" checked={previewConfirmed} disabled={!!phase || !currentTrack || !current} onChange={event => setPreviewConfirmed(event.target.checked)} /> Souhlasím se zpracováním kopie vybrané skladby tímto efektem.</label>
+        <p>Latence se zatím nekompenzuje a dozvuk za koncem skladby se nepřidává. Náhled se neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
+        <button className="subtle-button enabled-button" type="button" disabled={!!phase || !previewConfirmed || !currentTrack || !current} onClick={() => void renderPreview()}>Vytvořit náhled</button>
+        {phase === 'rendering' && <p role="status">Připravuji náhled v odděleném procesu…</p>}
+        {preview && <div><p role="status">Náhled: {preview.title} · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
+          <audio controls preload="none" aria-label={`Náhled efektu: ${preview.title}`} src={preview.url} />
+          <p><a className="subtle-button enabled-button" href={preview.url} download="NewsRS-VST3-nahled.wav">Uložit náhled WAV</a></p>
+        </div>}
       </>}
     </form>}
   </section>

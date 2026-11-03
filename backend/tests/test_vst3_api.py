@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from contextlib import contextmanager
 import pytest
 
 from newsrs import vst3_api
@@ -10,6 +11,14 @@ def client(): return TestClient(app, client=('127.0.0.1', 1234))
 def payload(): return {'host_path':'/tmp/vst3-host','plugin_path':'/tmp/Fake.vst3','confirmed':True}
 
 
+@pytest.fixture(autouse=True)
+def fake_snapshot(monkeypatch):
+    @contextmanager
+    def stage(host, plugin):
+        yield {'host':host,'plugin':plugin,'signature':'a'*64}
+    monkeypatch.setattr(vst3_api, 'stage_vst3', stage)
+
+
 def test_scan_returns_classes_without_exposing_paths(monkeypatch):
     calls=[]
     monkeypatch.setattr(vst3_api, 'scan_vst3_classes', lambda host, plugin: calls.append((host,plugin)) or [
@@ -17,6 +26,7 @@ def test_scan_returns_classes_without_exposing_paths(monkeypatch):
     response=client().post('/api/v1/vst3/scan',json=payload())
     assert response.status_code==200 and response.headers['cache-control']=='no-store'
     assert response.json()['classes'][0]['name']=='Test' and response.json()['compatibility_verified'] is False
+    assert response.json()['snapshot_signature']=='a'*64
     assert '/tmp/' not in response.text and calls==[('/tmp/vst3-host','/tmp/Fake.vst3')]
 
 

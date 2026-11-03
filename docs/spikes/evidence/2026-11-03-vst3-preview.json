@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-03",
+  "scope": "Experimental offline preview of an approved library track on host Linux",
+  "synthetic_end_to_end": {
+    "probe": "tools/probes/vst3_preview_smoke.py",
+    "host_sha256": "83d16690b2722b51f6a74bdfa5def46c7a3a720b20ff4bf5790c61f87a240ba3",
+    "plugin": "LSP Compressor Stereo VST3, LSP 1.2.27-1",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "class_id": "647370206B31732020202020756E7363",
+    "declared_classes": 194,
+    "input_frames": 144000,
+    "source_sha256": "0efe2879aa675aa61b44bf7ef031be10637fb1cb928c137c7d6dcda4bd521a20",
+    "preview_sha256": "d4ab61237e2307b7acbfc44ca9270df1c688045cee8622e4432a4bde36c3fb54",
+    "clipped_samples": 0,
+    "source_unchanged": true,
+    "approval_and_playlist_unchanged": true,
+    "modified_plugin_rejected": true,
+    "temporary_files_cleaned": true
+  },
+  "browser_test": {
+    "data": "Disposable database with synthetic approved track",
+    "result": "Actual plugin scan and audio preview succeeded; rejecting the track removed the preview.",
+    "actual_audio_playback_checked": false
+  },
+  "tests": {
+    "backend_full_suite": "674 passed, 8 skipped",
+    "timing": "Full suite preceded the final bounded-read change in the snapshot copier.",
+    "targeted_after_final_change": "28 passed, covering VST3 snapshots, API, preview and renderer.",
+    "frontend": "TypeScript and Vite production build passed"
+  },
+  "packages": {
+    "deb": {
+      "file": "data/build/newsrs-prototype_20261103.24_amd64.deb",
+      "sha256": "34687f043d58114077b209352ebae0529df37406eb15e1666db0b38d076bc4fb",
+      "check": "Extracted desktop launcher served the current UI and API and scanned the actual fixture; preview processing itself was not tested in the extracted package."
+    },
+    "flatpak": {
+      "file": "data/build/newsrs-prototype_20261103.22_x86_64.flatpak",
+      "sha256": "5db08043a1e32e3b0424624d3664608f8fa05b4c431ca03740f5f54dfdf41bf1",
+      "check": "Disposable installation served the current UI and reported VST3 unavailable."
+    },
+    "ui_javascript_sha256": "f32552ba9552d9afbaacbed01c49fab5094934a1562637afd3161a3f823bb897",
+    "system_installation": false
+  },
+  "limitations": [
+    "Only one plugin and synthetic audio were verified through the application preview.",
+    "No editor, parameter controls, presets, persistent derived-track provenance, playlist effect, real-time audio, OBS integration or Windows validation.",
+    "The ordinary Flatpak does not expose this VST3 feature.",
+    "No latency compensation or audio tail beyond the source; maximum 10 minutes of stereo 48 kHz PCM16.",
+    "A copy already returned or saved cannot be recalled when approval is later withdrawn.",
+    "Forced termination may leave private temporary files; closing the page does not immediately stop server-side processing.",
+    "Application licensing and third-party redistribution review remain undecided."
+  ]
+}
