@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Run the pre-installed ACE-Step snapshot without network, audio or user home.
 set -euo pipefail
-if [ "$#" -ne 2 ]; then
-  printf 'Použití: %s CESTA_K_ACE_STEP CESTA_K_PRÁZDNÉMU_VÝSTUPU\n' "$0" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  printf 'Použití: %s CESTA_K_ACE_STEP CESTA_K_PRÁZDNÉMU_VÝSTUPU [oom|cancel]\n' "$0" >&2
   exit 2
+fi
+probe_script=acestep_dit.py
+probe_args=()
+if [ "$#" -eq 3 ]; then
+  case "$3" in oom|cancel) probe_script=acestep_failure_worker.py; probe_args=("$3");; *) exit 2;; esac
 fi
 upstream_dir=$(realpath "$1")
 output_dir=$(realpath -m "$2")
@@ -34,7 +39,7 @@ trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
 timeout 1200 bwrap --unshare-all --die-with-parent \
   --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
   --ro-bind "$python_root" "$python_alias" --ro-bind "$upstream_dir" /work \
-  --ro-bind "$probe_dir/acestep_dit.py" /probe.py \
+  --ro-bind "$probe_dir/$probe_script" /probe.py \
   --ro-bind "$upstream_dir/acestep/models/turbo/configuration_acestep_v15.py" /work/checkpoints/acestep-v15-turbo/configuration_acestep_v15.py \
   --ro-bind "$upstream_dir/acestep/models/turbo/modeling_acestep_v15_turbo.py" /work/checkpoints/acestep-v15-turbo/modeling_acestep_v15_turbo.py \
   --bind "$output_dir" /output --proc /proc --dev /dev \
@@ -45,4 +50,4 @@ timeout 1200 bwrap --unshare-all --die-with-parent \
   --setenv TRANSFORMERS_OFFLINE 1 --setenv HF_HUB_DISABLE_TELEMETRY 1 \
   --setenv ACESTEP_CHECKPOINTS_DIR /work/checkpoints --setenv TOKENIZERS_PARALLELISM false \
   --setenv NUMBA_CACHE_DIR /tmp/numba --setenv MPLCONFIGDIR /tmp/mpl \
-  /work/.venv/bin/python /probe.py 2>&1 | tee "$output_dir/run.log"
+  /work/.venv/bin/python /probe.py "${probe_args[@]}" 2>&1 | tee "$output_dir/run.log"

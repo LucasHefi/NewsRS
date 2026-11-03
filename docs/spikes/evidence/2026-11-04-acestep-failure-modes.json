@@ -1,0 +1,162 @@
+{
+  "date": "2026-11-04",
+  "scope": "Offline standalone ACE-Step process; synthetic Czech lyrics; no NewsRS queue, OBS or livestream",
+  "environment": "Ubuntu 26.04.1; NVIDIA RTX 3070 8192 MiB; CUDA; separate bubblewrap without network, home or audio devices",
+  "engine_revision": "ca1e85fe9430179831e6bc6be790c332190a3866",
+  "model_revision": "19671f406d603126926c1b7e2adc169acbcade22",
+  "parameters": {
+    "model": "acestep-v15-turbo",
+    "mode": "DiT-only",
+    "quantization": "int8_weight_only",
+    "requested_seconds": 45,
+    "steps": 8,
+    "seed": 42
+  },
+  "oom_setup": "torch.cuda.set_per_process_memory_fraction(0.10) applied only to test process; driver/context memory is additional; not global exhaustion",
+  "first_attempt": {
+    "controller_exit_code": 1,
+    "oom_state": {
+      "mode": "oom",
+      "phase": "failed",
+      "stage": "generation",
+      "oom": true,
+      "monotonic": 313973.50672438,
+      "audio_count": 0
+    },
+    "cancellation": "Outer process-group SIGTERM did not prevent completed output; exact underlying signal handling not determined",
+    "final_state": {
+      "mode": "cancel",
+      "phase": "completed",
+      "stage": "generation",
+      "oom": false,
+      "monotonic": 314004.764916931,
+      "audio_count": 1
+    },
+    "wav_frames": 2160000,
+    "wav_sample_rate": 48000,
+    "wav_channels": 2,
+    "wav_sha256": "ff5f9c9d258c029be21846da8191fd8742856156757ef9e456f546ccab2d1b29"
+  },
+  "targeted_pidfd_trials": [
+    {
+      "gpu_free_before_mib": 6536,
+      "oom": {
+        "exit_code": 2,
+        "state": {
+          "mode": "oom",
+          "phase": "failed",
+          "stage": "generation",
+          "oom": true,
+          "monotonic": 314117.279562703,
+          "audio_count": 0
+        },
+        "wav_count": 0
+      },
+      "cancel": {
+        "exit_code": -15,
+        "generation_marker": {
+          "mode": "cancel",
+          "phase": "generating",
+          "monotonic": 314138.637388135,
+          "actual_quantization": "int8_weight_only"
+        },
+        "observed_monotonic": 314139.499670595,
+        "gpu_pid": 1743073,
+        "pid_start_ticks": 31412331,
+        "model_sigterm_monotonic": 314139.500190046,
+        "signal_method": "verified-pidfd",
+        "gpu_memory_mib": 574,
+        "same_process_gone_and_gpu_released": true,
+        "wav_count": 0
+      },
+      "gpu_free_after_mib": 6532,
+      "ok": true
+    },
+    {
+      "gpu_free_before_mib": 6543,
+      "oom": {
+        "exit_code": 2,
+        "state": {
+          "mode": "oom",
+          "phase": "failed",
+          "stage": "generation",
+          "oom": true,
+          "monotonic": 314215.861746645,
+          "audio_count": 0
+        },
+        "wav_count": 0
+      },
+      "cancel": {
+        "exit_code": -15,
+        "generation_marker": {
+          "mode": "cancel",
+          "phase": "generating",
+          "monotonic": 314237.240677617,
+          "actual_quantization": "int8_weight_only"
+        },
+        "observed_monotonic": 314242.173348518,
+        "gpu_pid": 1757433,
+        "pid_start_ticks": 31422199,
+        "model_sigterm_monotonic": 314242.174329228,
+        "signal_method": "verified-pidfd",
+        "diffusion_log_marker_observed": true,
+        "gpu_memory_mib": 3466,
+        "same_process_gone_and_gpu_released": true,
+        "wav_count": 0
+      },
+      "gpu_free_after_mib": 6541,
+      "ok": true
+    },
+    {
+      "gpu_free_before_mib": 6536,
+      "oom": {
+        "exit_code": 2,
+        "state": {
+          "mode": "oom",
+          "phase": "failed",
+          "stage": "generation",
+          "oom": true,
+          "monotonic": 314415.778713123,
+          "audio_count": 0
+        },
+        "wav_count": 0
+      },
+      "cancel": {
+        "exit_code": -15,
+        "generation_marker": {
+          "mode": "cancel",
+          "phase": "generating",
+          "monotonic": 314437.745706592,
+          "actual_quantization": "int8_weight_only"
+        },
+        "observed_monotonic": 314442.988129804,
+        "gpu_pid": 1847145,
+        "pid_start_ticks": 31442201,
+        "model_sigterm_monotonic": 314442.988588273,
+        "signal_method": "verified-pidfd",
+        "diffusion_log_marker_observed": true,
+        "gpu_memory_mib": 3466,
+        "same_process_gone_and_gpu_released": true,
+        "wav_count": 0
+      },
+      "gpu_free_after_mib": 6730,
+      "ok": true
+    }
+  ],
+  "trial_details": [
+    "run2 terminated during generate_music preparation with 574 MiB allocated to the verified process",
+    "run3 required the DiT CUDA diffusion log marker and at least 2500 MiB in the verified model process",
+    "run4 repeated DiT diffusion cancellation with strict rejection of unparseable GPU process rows"
+  ],
+  "tests": {
+    "source_tests_passed": 9,
+    "scope": "failure probe identity, own group termination, opt-in, stage marker and existing OBS probe safety tests"
+  },
+  "limitations": [
+    "OOM is induced by a per-process allocator cap, not exhaustion of the entire GPU",
+    "No NewsRS ACE-Step worker or queue integration was tested",
+    "No guarantee of cleanup after SIGKILL of the controller or every driver/OS failure",
+    "No inference about audible quality, real streaming, Windows or prolonged operation",
+    "The ProcessLookupError cleanup adjustment and strict GPU row parsing were added after the earlier runs and before run4"
+  ]
+}
