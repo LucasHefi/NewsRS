@@ -14,9 +14,9 @@ from test_obs_status import FakeObs
 
 
 class SceneObs(FakeObs):
-    def __init__(self, *, fail=None, drop=None, browser=True, vlc=False, fail_audio=False, drop_audio=False):
+    def __init__(self, *, fail=None, drop=None, browser=True, vlc=False, ffmpeg=False, fail_audio=False, drop_audio=False):
         super().__init__()
-        self.fail = fail; self.drop = drop; self.browser = browser; self.vlc = vlc
+        self.fail = fail; self.drop = drop; self.browser = browser; self.vlc = vlc; self.ffmpeg = ffmpeg
         self.fail_audio = fail_audio; self.drop_audio = drop_audio
         self.scenes = []; self.inputs = []; self.payloads = []
 
@@ -32,11 +32,11 @@ class SceneObs(FakeObs):
             async for raw in ws:
                 message = json.loads(raw)['d']; name = message['requestType']; data = message.get('requestData', {})
                 self.requests.append(name); self.payloads.append((name, data))
-                values = {'GetInputKindList': {'inputKinds': (['browser_source'] if self.browser else []) + (['vlc_source'] if self.vlc else [])},
+                values = {'GetInputKindList': {'inputKinds': (['browser_source'] if self.browser else []) + (['vlc_source'] if self.vlc else []) + (['ffmpeg_source'] if self.ffmpeg else [])},
                           'GetVideoSettings': {'baseWidth': 1920, 'baseHeight': 1080},
                           'GetSceneList': {'scenes': [{'sceneName': s} for s in self.scenes]},
                           'GetInputList': {'inputs': [{'inputName': s} for s in self.inputs]}}
-                audio = name == 'CreateInput' and data.get('inputKind') == 'vlc_source'
+                audio = name == 'CreateInput' and data.get('inputKind') in ('vlc_source', 'ffmpeg_source')
                 rejected = name == self.fail or (audio and self.fail_audio)
                 if name == 'CreateScene' and not rejected: self.scenes.append(data['sceneName'])
                 if name == 'CreateInput' and not rejected: self.inputs.append(data['inputName'])
@@ -178,3 +178,22 @@ def test_audio_bridge_port_is_optional_and_only_allowed_with_audio(tmp_path, mon
         assert audio['inputSettings']['playlist'] == [{'value':f"http://127.0.0.1:19321/api/v1/playlist/entries/{entry['id']}/audio"} for entry in playlist['entries']]
         assert client.post('/api/v1/obs/create-visual-scene', json={**payload(scene, obs.port), 'audio_port':19321}).status_code == 422
         assert client.post('/api/v1/obs/create-visual-scene', json={**payload(scene, obs.port), 'include_playlist_audio':True, 'audio_port':0}).status_code == 422
+
+
+def test_hls_scene_explicitly_creates_disabled_local_ffmpeg_source(tmp_path, monkeypatch):
+    client, scene, playlist = fixture_playlist_scene(tmp_path, monkeypatch)
+    with SceneObs(ffmpeg=True) as obs:
+        body = {**payload(scene, obs.port), 'include_playlist_audio':True, 'audio_kind':'hls', 'audio_port':19321}
+        result = client.post('/api/v1/obs/create-visual-scene', json=body).json()
+        assert result['outcome'] == 'created' and result['playlist_revision'] == playlist['revision']
+        source = obs.payloads[-1][1]
+        assert source['inputKind'] == 'ffmpeg_source' and source['sceneItemEnabled'] is False
+        assert source['inputSettings'] == {'is_local_file':False, 'input':'http://127.0.0.1:19321/hls/index.m3u8',
+                                           'input_format':'hls', 'restart_on_activate':True, 'close_when_inactive':True}
+        assert 'SetCurrentProgramScene' not in obs.requests
+    with SceneObs(vlc=True) as obs:
+        body = {**payload(scene, obs.port), 'include_playlist_audio':True, 'audio_kind':'hls', 'audio_port':19321}
+        assert client.post('/api/v1/obs/create-visual-scene', json=body).json()['outcome'] == 'audio_unsupported'
+        assert not obs.scenes
+        assert client.post('/api/v1/obs/create-visual-scene', json={**body, 'audio_port':None}).status_code == 422
+        assert client.post('/api/v1/obs/create-visual-scene', json={**body, 'include_playlist_audio':False}).status_code == 422

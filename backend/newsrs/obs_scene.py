@@ -6,6 +6,7 @@ result; never retry a mutating request automatically.
 import asyncio
 import ipaddress
 import math
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -36,6 +37,7 @@ class SceneInput(CheckInput):
     show_current: bool = False
     include_playlist_audio: bool = False
     audio_port: int | None = Field(default=None, ge=1, le=65535)
+    audio_kind: Literal['vlc', 'hls'] = 'vlc'
 
     @field_validator('visual_scene_id', 'operation_id')
     @classmethod
@@ -48,6 +50,8 @@ class SceneInput(CheckInput):
     def audio_port_requires_audio(self):
         if self.audio_port is not None and not self.include_playlist_audio:
             raise ValueError('Zvukový port vyžaduje zvukový zdroj.')
+        if self.audio_kind == 'hls' and (not self.include_playlist_audio or self.audio_port is None):
+            raise ValueError('HLS vyžaduje zvukový zdroj a port HLS mostu.')
         return self
 
 
@@ -115,7 +119,8 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
                     raise ObsProblem('invalid_response')
                 if 'browser_source' not in kinds:
                     return {'outcome': 'unsupported', **details}
-                if playlist is not None and 'vlc_source' not in kinds:
+                audio_source_kind = 'ffmpeg_source' if data.audio_kind == 'hls' else 'vlc_source'
+                if playlist is not None and audio_source_kind not in kinds:
                     return {'outcome': 'audio_unsupported', **details}
                 video = await _call(socket, 'GetVideoSettings')
                 width = _integer(video.get('baseWidth'), 8192); height = _integer(video.get('baseHeight'), 8192)
@@ -141,12 +146,16 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
                 if playlist is not None:
                     phase = 'audio_sent'
                     audio_port = data.audio_port or data.page_port
-                    urls = [{'value': f'http://127.0.0.1:{audio_port}/api/v1/playlist/entries/{entry_id}/audio'}
-                            for entry_id in playlist['ids']]
+                    if data.audio_kind == 'hls':
+                        settings = {'is_local_file': False, 'input': f'http://127.0.0.1:{audio_port}/hls/index.m3u8',
+                                    'input_format': 'hls', 'restart_on_activate': True, 'close_when_inactive': True}
+                    else:
+                        urls = [{'value': f'http://127.0.0.1:{audio_port}/api/v1/playlist/entries/{entry_id}/audio'}
+                                for entry_id in playlist['ids']]
+                        settings = {'playlist': urls, 'loop': False, 'shuffle': False, 'playback_behavior': 'stop_restart'}
                     try:
                         await _call(socket, 'CreateInput', {'sceneName': scene_name, 'inputName': audio_name,
-                            'inputKind': 'vlc_source', 'inputSettings': {'playlist': urls, 'loop': False,
-                            'shuffle': False, 'playback_behavior': 'stop_restart'}, 'sceneItemEnabled': False})
+                            'inputKind': audio_source_kind, 'inputSettings': settings, 'sceneItemEnabled': False})
                     except RequestRejected:
                         return {'outcome': 'audio_rejected', **details}
                 snapshot = {'playlist_revision': playlist['revision'], 'playlist_entries': len(playlist['ids'])} if playlist is not None else {}

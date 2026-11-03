@@ -64,3 +64,18 @@ Pokud spojení nebo odpověď selže, výsledek změny může být neznámý: kl
 ## Oprávnění k obrazové scéně — 3. 11. 2026
 
 Volitelný `NEWSRS_AGENT_VISUAL_TOKEN` je sedmé oddělené oprávnění a musí se lišit od ostatních. `NEWSRS_AGENT_VISUAL_SCENE_ID` vymezuje jedinou scénu; nové požadavky na média se ověřují vůči její aktuální verzi. Hlášení aktuální skladby je implicitně vypnuté a povoluje se zvlášť. Token nepřidává obrazový MCP nástroj. Nastavení, přenos do izolovaného prostředí a bezpečnostní hranice popisuje [obrazový most](2026-11-03-obrazovy-most.md).
+
+## Experimentální HLS most pro OBS bez VLC — 3. 11. 2026
+
+`backend/newsrs/sandbox_hls_bridge.py` zpřístupní na místní IPv4 adrese seznam aktuálně schváleného playlistu pro zdroj FFmpeg v OBS. Každou skladbu na požádání převede z kontrolovaného stereo WAV na AAC/MPEG-TS pomocí samostatného FFmpegu. Před převodem i před odesláním segmentu znovu kontroluje verzi a obsah playlistu, schválení, zdroje a hash zvuku. Soubory neupravuje ani trvale neukládá. Změněný playlist znamená odmítnutí starých segmentů; pro nové pořadí je třeba zdroj znovu načíst. Převod používá paměť a procesor, může způsobit prodlevu a každý segment znovu převádí. Povolena je nejvýše jedna souběžná konverze, soubor do 128 MiB, 1 000 položek a celková délka 24 hodin; překročení nebo nedostupnost příslušné služby vede k odmítnutí. AAC je ztrátové a podmínky použitých kodeků je nutné posoudit samostatně.
+
+Most je výslovně experimentální, zatím pouze pro Linux; nespouští se sám ani nepřipravuje Flatpak. Vyžaduje spuštěné unixové audio API s oddělenými platnými `NEWSRS_AGENT_AUDIO_TOKEN` a `NEWSRS_AGENT_PLAYLIST_TOKEN`, cestu k jeho socketu a funkční lokální FFmpeg s AAC a MPEG-TS. Příklad pro shell, který už má obě hodnoty v proměnných a cestu socketu v `NEWSRS_AGENT_SOCKET`:
+
+```sh
+printf '%s\n%s\n' "$NEWSRS_AGENT_AUDIO_TOKEN" "$NEWSRS_AGENT_PLAYLIST_TOKEN" | \
+  python3 -I -S backend/newsrs/sandbox_hls_bridge.py --socket "$NEWSRS_AGENT_SOCKET" --allow-local-clients
+```
+
+Případně lze tokeny zadat skrytě do terminálu; `--ffmpeg` vybírá absolutní cestu k programu, výchozí je `/usr/bin/ffmpeg`, a `--port` volí port. Most vypíše místní URL seznamu. V obrazové scéně NewsRS lze zvolit **FFmpeg s HLS mostem** a zadat tento port; nová zvuková položka v OBS vznikne vypnutá. Most i OBS musí mít stejný síťový prostor a cesta k socketu musí být dostupná; samostatné spuštění běžného OBS Flatpaku tuto podmínku samo nesplňuje. Výslovná volba `--allow-local-clients` dovoluje místním procesům přístup ke schválenému zvuku bez dalšího přihlášení. Tokeny nejsou v URL ani logu; volitelné `--trace` zaznamenává pouze časy a pořadová čísla požadavků. Nejčastěji spuštění vyžaduje ruční sestavení těchto částí podle konkrétní instalace.
+
+**Načtené audio nelze zpětně odvolat.** V přímé izolované zkoušce OBS načetlo druhý čtyřsekundový segment již asi 0,38 s po aktivaci. Odvolání po jedné sekundě další požadavky odmítlo, ale OBS již načtenou druhou skladbu přehrálo. Kontrola před odesláním také není atomická s případnou další změnou. Při změně schválení nebo playlistu proto musí provozovatel přehrávání v OBS zastavit a ověřit stav; most neposkytuje okamžitou revokaci, automatický restart, zjištění právě hrající skladby ani nepřerušovaný provoz. Zkoušky nepokrývají dlouhé skladby a playlisty, výpadky, běžné `flatpak run`, skutečný stream, Windows, dálkový přístup ani konečnou instalaci. Výsledek záznamu obou tónů a neúspěšné okamžité revokace je v [evidenci](evidence/2026-11-03-obs-hls-product.json); NEWSRS-005 a 024–025 zůstávají OPEN.

@@ -4,10 +4,11 @@ import { apiRequest } from './api'
 type Result = { outcome: string; scene_name: string; input_name: string; audio_name?: string; playlist_revision?: number; playlist_entries?: number; width?: number; height?: number }
 
 /** An explicit, one-shot request; no automatic retries after uncertain writes. */
-export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { sceneId: string; showCurrent: boolean; onCreatedAudio: (name: string, port: number) => void }) {
+export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { sceneId: string; showCurrent: boolean; onCreatedAudio: (name: string | null, port: number | null) => void }) {
   const [port, setPort] = useState('4455')
   const [password, setPassword] = useState('')
   const [includeAudio, setIncludeAudio] = useState(false)
+  const [audioKind, setAudioKind] = useState<'vlc' | 'hls'>('vlc')
   const [audioPort, setAudioPort] = useState('')
   const [visualPort, setVisualPort] = useState('')
   const [attempt, setAttempt] = useState(() => crypto.randomUUID())
@@ -31,13 +32,16 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { scene
         method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ port: Number(port), password: secret, visual_scene_id: sceneId,
           operation_id: attempt, page_port: visualPort ? Number(visualPort) : Number(location.port), show_current: showCurrent, include_playlist_audio: includeAudio,
-          audio_port: includeAudio && audioPort ? Number(audioPort) : null }),
+          audio_port: includeAudio && audioPort ? Number(audioPort) : null, audio_kind: includeAudio ? audioKind : 'vlc' }),
       })
       const value: unknown = await response.json()
       if (!value || typeof value !== 'object' || !('outcome' in value) || !('scene_name' in value) || !('input_name' in value) ||
           typeof value.outcome !== 'string' || typeof value.scene_name !== 'string' || typeof value.input_name !== 'string') throw new Error('Odpověď nebyla platná.')
       setResult(value as Result)
-      if (value.outcome === 'created' && 'audio_name' in value && typeof value.audio_name === 'string') onCreatedAudio(value.audio_name, Number(audioPort || visualPort || location.port))
+      if (value.outcome === 'created') {
+        if (includeAudio && audioKind === 'vlc' && 'audio_name' in value && typeof value.audio_name === 'string') onCreatedAudio(value.audio_name, Number(audioPort || visualPort || location.port))
+        else onCreatedAudio(null, null)
+      }
     } catch (err) {
       setError(`${err instanceof Error ? err.message : 'Operaci se nepodařilo potvrdit.'} Zkontrolujte v OBS, zda scéna nebo zdroj nevznikly; spojení se mohlo přerušit po jejich vytvoření.`)
     } finally { window.clearTimeout(timeout); active.current = false; setBusy(false) }
@@ -45,7 +49,7 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { scene
   const messages: Record<string, string> = {
     created: 'OBS potvrdilo vytvoření scény a obrazového zdroje. Přístupnost obrazu a jeho vzhled je nutné ověřit v OBS.',
     unsupported: 'OBS nenabízí zdroj prohlížeče; nic se nepokoušelo vytvořit.',
-    audio_unsupported: 'OBS nenabízí zdroj VLC; nic se nepokoušelo vytvořit.',
+    audio_unsupported: 'OBS nenabízí vybraný druh zvukového zdroje; nic se nepokoušelo vytvořit.',
     already_exists: 'Název pro tento pokus už v OBS existuje. Zkontrolujte scénu a zdroj; nic se nepřepisovalo.',
     scene_rejected: 'OBS odmítlo vytvoření scény. Ověřte v OBS, zda název již neexistuje.',
     input_rejected: 'OBS potvrdilo vytvoření scény, ale odmítlo obrazový zdroj. Zkontrolujte scénu v OBS.',
@@ -57,9 +61,11 @@ export function ObsSceneCreate({ sceneId, showCurrent, onCreatedAudio }: { scene
     <p>Experimentální přímé místní připojení. Po stisknutí vznikne nová scéna a nový zdroj prohlížeče v aktuální kolekci OBS. Aplikace neposílá příkaz ke změně aktivní scény ani spuštění streamu. Skutečné OBS ani přístup z jeho Flatpaku zatím nebyly ověřeny.</p>
     <p>OBS musí mít zapnutý WebSocket s heslem a dostupný zdroj prohlížeče. Ověřte správný port: jiná místní služba se může za OBS vydávat. Obraz zůstane závislý na běžící místní aplikaci.</p>
     <label htmlFor="obs-visual-port">Port místního obrazového mostu (volitelné)</label><input id="obs-visual-port" type="number" min={1} max={65535} value={visualPort} disabled={busy} onChange={event => setVisualPort(event.target.value)} /><p>Vyplňte jen pro experimentální obrazový most běžící ve stejném síťovém prostoru jako OBS. Jinak zůstane zdrojem port této aplikace.</p>
-    <label><input type="checkbox" checked={includeAudio} disabled={busy} onChange={event => setIncludeAudio(event.target.checked)} /> Připravit také vypnutý zdroj VLC s aktuálním playlistem</label>
-    {includeAudio && <><p>OBS musí podporovat zdroj VLC. Pořadí je snímek v okamžiku vytvoření; pozdější změny lze ručně zkontrolovat a aktualizovat níže. Před použitím zapněte zdroj v OBS a ověřte zvuk; nepřehrávejte současně playlist v NewsRS. VLC nehlásí právě hrající skladbu pro titulek ve scéně. Chování se skutečným OBS a ve Flatpaku zatím nebylo ověřeno.</p>
-      <label htmlFor="obs-audio-port">Port místního audio mostu (volitelné)</label><input id="obs-audio-port" type="number" min={1} max={65535} value={audioPort} disabled={busy} onChange={event => setAudioPort(event.target.value)} /><p>Vyplňte jen pro experimentální most běžící ve stejném síťovém prostoru jako OBS. Jinak zůstane zdrojem port této aplikace.</p></>}
+    <label><input type="checkbox" checked={includeAudio} disabled={busy} onChange={event => setIncludeAudio(event.target.checked)} /> Připravit také vypnutý zvukový zdroj playlistu</label>
+    {includeAudio && <><label htmlFor="obs-audio-kind">Druh zvukového zdroje</label><select id="obs-audio-kind" value={audioKind} disabled={busy} onChange={event => setAudioKind(event.target.value as 'vlc' | 'hls')}><option value="vlc">VLC</option><option value="hls">FFmpeg s HLS mostem (experimentální)</option></select>
+      {audioKind === 'vlc' ? <p>OBS musí podporovat zdroj VLC. Pořadí je snímek v okamžiku vytvoření; pozdější změny lze ručně aktualizovat níže.</p> : <p>Vyžaduje samostatně spuštěný HLS most ve stejném síťovém prostoru jako OBS. Most kontroluje playlist při dalším načtení. OBS ale může skladby načíst předem, takže již načtený zvuk může pokračovat i po změně nebo odvolání schválení. Po změně ověřte stav v OBS a zdroj znovu zapněte. Tento způsob je experimentální.</p>}
+      <p>Před použitím zapněte zdroj v OBS a ověřte zvuk. Nepřehrávejte současně playlist v NewsRS. Zdroj nehlásí právě hrající skladbu pro titulek ve scéně.</p>
+      <label htmlFor="obs-audio-port">Port {audioKind === 'hls' ? 'HLS mostu' : 'místního audio mostu (volitelné)'}</label><input id="obs-audio-port" type="number" min={1} max={65535} required={audioKind === 'hls'} value={audioPort} disabled={busy} onChange={event => setAudioPort(event.target.value)} /><p>Most musí běžet ve stejném síťovém prostoru jako OBS. U VLC může prázdné pole použít port obrazového výstupu.</p></>}
     <label htmlFor="obs-scene-port">Port WebSocketu OBS</label><input id="obs-scene-port" type="number" required min={1} max={65535} value={port} disabled={busy} onChange={event => setPort(event.target.value)} />
     <label htmlFor="obs-scene-password">Heslo WebSocketu OBS</label><input id="obs-scene-password" type="password" required maxLength={1024} autoComplete="off" spellCheck={false} value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
     <button type="submit" className="subtle-button enabled-button" disabled={busy || !password}>Vytvořit novou scénu v OBS</button>

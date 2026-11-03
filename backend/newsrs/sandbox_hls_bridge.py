@@ -1,0 +1,270 @@
+"""Local, opt-in OBS HLS bridge for approved NewsRS playlist entries.
+
+The listener is unauthenticated loopback, just like sandbox_audio_bridge: run
+it in the media client's network namespace only when local access is intended.
+Two distinct scoped agent tokens are read from standard input, never argv.
+"""
+import argparse
+import getpass
+import hashlib
+import http.client
+import io
+import ipaddress
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import threading
+import time
+import warnings
+import wave
+from uuid import UUID
+
+# The script may be run with -I -S inside the media namespace.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sandbox_audio_bridge import (BridgeServer, Handler, UnixConnection, TOKEN, ETAG,
+                                  MAX_AUDIO, checked_socket)
+
+MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
+MAX_OUTPUT_BYTES = 32 * 1024 * 1024
+MAX_FRAMES = (MAX_AUDIO - 44) // 4
+MAX_TOTAL_FRAMES = 24 * 60 * 60 * 48000
+SEGMENT = re.compile(r'/hls/(0|[1-9][0-9]{0,18})/(0|[1-9][0-9]{0,3})/([0-9a-f-]{36})\.ts\Z', re.ASCII)
+
+
+class BridgeError(Exception):
+    def __init__(self, status=502):
+        self.status = status
+
+
+def canonical(value):
+    try:
+        return isinstance(value, str) and str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def request_agent(server, path, token, method='GET', limit=MAX_PLAYLIST_BYTES):
+    connection = UnixConnection(server.socket_path)
+    try:
+        connection.request(method, path, headers={'Authorization': 'Bearer ' + token,
+                           'Host': '127.0.0.1', 'Connection': 'close'})
+        response = connection.getresponse()
+        if response.status in (404, 409):
+            raise BridgeError(response.status)
+        if response.status != 200 or response.getheader('Transfer-Encoding') is not None:
+            raise BridgeError()
+        lengths = response.headers.get_all('Content-Length', [])
+        if len(lengths) != 1 or not re.fullmatch(r'\d{1,9}', lengths[0]):
+            raise BridgeError()
+        length = int(lengths[0])
+        if not 0 < length <= limit:
+            raise BridgeError()
+        headers = {key.lower(): value for key, value in response.getheaders()}
+        body = b'' if method == 'HEAD' else response.read(length + 1)
+        if method != 'HEAD' and len(body) != length:
+            raise BridgeError()
+        return body, headers, length
+    except (OSError, http.client.HTTPException, ValueError):
+        raise BridgeError() from None
+    finally:
+        connection.close()
+
+
+def snapshot(server):
+    body, headers, _ = request_agent(server, '/api/v1/playlist', server.playlist_token)
+    if headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json':
+        raise BridgeError()
+    try:
+        value = json.loads(body)
+        revision = value['revision']; entries = value['entries']
+        if type(revision) is not int or not 0 <= revision <= 2**63 - 1 or not isinstance(entries, list) or not 1 <= len(entries) <= 1000:
+            raise BridgeError(409)
+        result = []; total = 0; seen = set()
+        for entry in entries:
+            identifier = entry['id']; duration = entry['duration_seconds']
+            if (not canonical(identifier) or identifier in seen or type(duration) not in (int, float)
+                    or not math.isfinite(duration) or duration <= 0
+                    or not all(entry.get(key) is True for key in ('approved', 'source_current', 'lyric_current', 'file_present'))):
+                raise BridgeError(409)
+            frames = round(duration * 48000)
+            if not 1 <= frames <= MAX_FRAMES or abs(duration - frames / 48000) > 1e-8:
+                raise BridgeError(409)
+            result.append((identifier, frames, total)); seen.add(identifier); total += frames
+        if total > MAX_TOTAL_FRAMES:
+            raise BridgeError(409)
+        return revision, tuple(result)
+    except (KeyError, TypeError, ValueError, RecursionError, UnicodeError):
+        raise BridgeError() from None
+
+
+def audio(server, identifier, expected_frames, *, head=False):
+    path = f'/api/v1/playlist/entries/{identifier}/audio'
+    body, headers, length = request_agent(server, path, server.token, 'HEAD' if head else 'GET', MAX_AUDIO)
+    etag = headers.get('etag', '')
+    if not ETAG.fullmatch(etag) or headers.get('content-type', '').split(';', 1)[0].lower() != 'audio/wav':
+        raise BridgeError()
+    if not head:
+        if hashlib.sha256(body).hexdigest() != etag[1:-1]:
+            raise BridgeError()
+        try:
+            with wave.open(io.BytesIO(body), 'rb') as wav:
+                if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes(), wav.getcomptype()) != (2, 2, 48000, expected_frames, 'NONE'):
+                    raise BridgeError(409)
+                remaining = expected_frames
+                while remaining:
+                    frames = min(remaining, 16384)
+                    if len(wav.readframes(frames)) != frames * 4:
+                        raise BridgeError(409)
+                    remaining -= frames
+        except (wave.Error, EOFError):
+            raise BridgeError() from None
+    return body, etag, length
+
+
+def encode(server, pcm, offset_frames):
+    offset = f'{offset_frames / 48000:.6f}'
+    command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe', '-f', 'wav', '-i', 'pipe:0',
+               '-vn', '-sn', '-dn', '-c:a', 'aac', '-b:a', '160k', '-muxdelay', '0',
+               '-output_ts_offset', offset, '-f', 'mpegts', 'pipe:1']
+    try:
+        result = subprocess.run(command, input=pcm, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=120, close_fds=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise BridgeError() from None
+    if result.returncode != 0 or not 0 < len(result.stdout) <= MAX_OUTPUT_BYTES:
+        raise BridgeError()
+    return result.stdout
+
+
+class HlsServer(BridgeServer):
+    def __init__(self, port, socket_path, audio_token, playlist_token, ffmpeg, trace=False):
+        self.playlist_token = playlist_token
+        self.ffmpeg = ffmpeg
+        self.trace = trace
+        self.encoder_slot = threading.BoundedSemaphore(1)
+        super().__init__(port, socket_path, audio_token)
+        self.RequestHandlerClass = HlsHandler
+
+
+class HlsHandler(Handler):
+    def do_GET(self):
+        if self.path == '/hls/index.m3u8' or SEGMENT.fullmatch(self.path):
+            return self.hls()
+        return self.forward()
+
+    def do_HEAD(self):
+        if self.path.startswith('/hls/'):
+            return self.error_response(405)
+        return self.forward()
+
+    def hls(self):
+        try:
+            if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                return self.error_response(403)
+            port = self.server.server_port
+            if self.headers.get_all('Host', []) not in ([f'127.0.0.1:{port}'], [f'localhost:{port}']):
+                return self.error_response(403)
+            if ('Origin' in self.headers or 'Sec-Fetch-Site' in self.headers or 'Sec-Fetch-Mode' in self.headers
+                or 'Authorization' in self.headers or 'Cookie' in self.headers or 'Forwarded' in self.headers
+                or any(key.lower().startswith('x-forwarded-') for key in self.headers)
+                or 'Transfer-Encoding' in self.headers or self.headers.get_all('Content-Length', []) not in ([], ['0'])):
+                return self.error_response(403)
+            if self.server.trace:
+                match = SEGMENT.fullmatch(self.path)
+                print('NEWSRS_TRACE ' + json.dumps({'event': 'segment' if match else 'manifest',
+                      'index': int(match[2]) if match else None, 'monotonic': time.monotonic()}), file=sys.stderr, flush=True)
+            current = snapshot(self.server)
+            revision, entries = current
+            if self.path == '/hls/index.m3u8':
+                lines = ['#EXTM3U', '#EXT-X-VERSION:3', f'#EXT-X-TARGETDURATION:{math.ceil(max(row[1] for row in entries) / 48000)}',
+                         '#EXT-X-MEDIA-SEQUENCE:0']
+                for index, (identifier, frames, _) in enumerate(entries):
+                    lines.extend((f'#EXTINF:{frames / 48000:.6f},', f'/hls/{revision}/{index}/{identifier}.ts'))
+                lines.append('#EXT-X-ENDLIST')
+                return self.send_body(('\n'.join(lines) + '\n').encode(), 'application/vnd.apple.mpegurl')
+            match = SEGMENT.fullmatch(self.path)
+            requested_revision, index, identifier = int(match[1]), int(match[2]), match[3]
+            if not canonical(identifier) or requested_revision != revision or index >= len(entries) or entries[index][0] != identifier:
+                raise BridgeError(409)
+            if not self.server.encoder_slot.acquire(blocking=False):
+                raise BridgeError(503)
+            try:
+                pcm, etag, length = audio(self.server, identifier, entries[index][1])
+                segment = encode(self.server, pcm, entries[index][2])
+                if snapshot(self.server) != current:
+                    raise BridgeError(409)
+                _, after_etag, after_length = audio(self.server, identifier, entries[index][1], head=True)
+                if (after_etag, after_length) != (etag, length) or snapshot(self.server) != current:
+                    raise BridgeError(409)
+                return self.send_body(segment, 'video/mp2t')
+            finally:
+                self.server.encoder_slot.release()
+        except BridgeError as error:
+            return self.error_response(error.status)
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            return self.error_response(502)
+
+    def send_body(self, body, content_type):
+        self.send_response_only(200)
+        for key, value in (('Content-Type', content_type), ('Content-Length', str(len(body))),
+                           ('Cache-Control', 'private, no-store'), ('X-Content-Type-Options', 'nosniff'),
+                           ('Cross-Origin-Resource-Policy', 'same-origin'), ('Connection', 'close')):
+            self.send_header(key, value)
+        self.end_headers(); self.close_connection = True
+        try:
+            self.wfile.write(body)
+        except OSError:
+            self.close_connection = True
+
+
+def read_token(prompt):
+    if sys.stdin.isatty():
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', getpass.GetPassWarning)
+            value = getpass.getpass(prompt)
+    else:
+        raw = sys.stdin.buffer.readline(46)
+        if not raw.endswith(b'\n') or len(raw) != 44:
+            raise ValueError('invalid token')
+        value = raw[:-1].decode('ascii')
+    if not TOKEN.fullmatch(value):
+        raise ValueError('invalid token')
+    return value
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Experimentální místní HLS most pro schválený playlist.')
+    parser.add_argument('--socket', type=Path, required=True)
+    parser.add_argument('--port', type=int, default=0)
+    parser.add_argument('--ffmpeg', type=Path, default=Path('/usr/bin/ffmpeg'))
+    parser.add_argument('--allow-local-clients', required=True, action='store_true')
+    parser.add_argument('--trace', action='store_true', help='Zapsat anonymní diagnostiku načítání segmentů.')
+    args = parser.parse_args()
+    if not sys.platform.startswith('linux') or not 0 <= args.port <= 65535 or not args.ffmpeg.is_absolute():
+        parser.error('Vyžaduje Linux, absolutní cestu k FFmpeg a platný port.')
+    try:
+        audio_token = read_token('Audio token: ')
+        playlist_token = read_token('Playlist token: ')
+        if audio_token == playlist_token or not args.ffmpeg.is_file() or not os.access(args.ffmpeg, os.X_OK):
+            raise ValueError('invalid settings')
+        checked_socket(args.socket)
+        server = HlsServer(args.port, args.socket, audio_token, playlist_token, args.ffmpeg, args.trace)
+    except (OSError, ValueError, UnicodeError, EOFError, getpass.GetPassWarning):
+        print('HLS most nelze bezpečně spustit.', file=sys.stderr)
+        return 2
+    print(json.dumps({'url': f'http://127.0.0.1:{server.server_port}/hls/index.m3u8', 'scope': 'approved-playlist-hls'}), flush=True)
+    try:
+        server.serve_forever(poll_interval=.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

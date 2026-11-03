@@ -87,3 +87,11 @@ def test_revocation_requires_segment_isolation(monkeypatch):
     monkeypatch.delenv('RUN_NEWSRS_AUDIO_HLS_TS', raising=False)
     with pytest.raises(SystemExit, match='Revocation requires isolated segments'):
         exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})
+
+
+def test_product_bridge_requires_segment_isolation(monkeypatch):
+    monkeypatch.setattr(subprocess, 'Popen', forbid_process)
+    monkeypatch.setenv('RUN_NEWSRS_AUDIO_PRODUCT', '1')
+    monkeypatch.delenv('RUN_NEWSRS_AUDIO_HLS_TS', raising=False)
+    with pytest.raises(SystemExit, match='Product bridge requires isolated segments'):
+        exec(probe.SMOKE, {'result':dict(probe.EXPECTED), 'EXPECTED':probe.EXPECTED, 'os':__import__('os')})

@@ -168,6 +168,6 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí.</p></div>}
       {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény"><SceneSlideshow items={items} transition={transition} /><SceneOverlays overlays={overlays} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
     </form>
-    {selected && <><ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} onCreatedAudio={(name, audioPort) => setObsAudio({ name, audioPort })} /><ObsPlaylistSync key={`${selected.id}-audio-sync`} prefill={obsAudio} /></>}
+    {selected && <><ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} onCreatedAudio={(name, audioPort) => setObsAudio(name && audioPort ? { name, audioPort } : null)} /><ObsPlaylistSync key={`${selected.id}-audio-sync-${obsAudio?.name ?? 'none'}`} prefill={obsAudio} /></>}
   </section>
 }
