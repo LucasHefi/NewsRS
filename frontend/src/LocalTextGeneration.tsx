@@ -109,7 +109,7 @@ export function LocalTextGeneration({ articles, templates, onCreated }: { articl
       <label htmlFor="local-gen-model">Název modelu ve službě</label><input id="local-gen-model" required maxLength={200} value={model} onChange={event => setModel(event.target.value)} />
       <label htmlFor="local-gen-style">Styl (volitelně)</label><input id="local-gen-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
       <label htmlFor="local-gen-limit">Nejvýše výstupních tokenů</label><input id="local-gen-limit" type="number" required min={provider === 'local' || provider === 'plugin' ? 1 : 16} max={8192} step={1} value={limit} onChange={event => setLimit(event.target.value)} />
-      <p>Výsledek se uloží jako neschválený návrh. Model může doplnit neověřené údaje; před schválením text porovnejte se zdrojem.</p>
+      <p>Výsledek se uloží jako neschválený návrh. Model může doplnit neověřené údaje nebo převzít pokyny vložené do zprávy. Před schválením porovnejte text i obsah zprávy se zdrojem.</p>
       {provider !== 'local' && <p><label><input type="checkbox" required checked={confirmExternal} onChange={event => setConfirmExternal(event.target.checked)} /> {provider === 'plugin' ? 'Souhlasím s předáním uvedených podkladů zobrazenému pluginu pro tento návrh.' : 'Chci předat uvedené údaje vybranému poskytovateli pro tento návrh.'}</label></p>}
       <button className="primary-button" type="submit" disabled={busy || !articleId || !templateId || (provider !== 'local' && !confirmExternal) || (provider === 'plugin' && !pluginStatus?.configured)}>Vytvořit návrh</button>
       {busy && <p role="status">Čekám na odpověď…</p>}

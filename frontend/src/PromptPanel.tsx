@@ -10,7 +10,14 @@ type SelectedArticle = { id: string; title: string; feed_title: string; current_
 type Preview = { prompt_revision_id: string; article_revision_id: string; system_instruction: string; source_message: string }
 type TransferPreview = { count: number; total_revisions: number; prompts: { name: string; enabled: boolean; revisions: number; current_instruction: string }[] }
 
-const example = 'Z dostupných informací napiš český text písně se slokou a refrénem. Nepřidávej neověřená tvrzení.'
+const examples = [
+  { id: 'news', name: 'Zpravodajská píseň', description: 'Sloka a refrén vycházející z vybrané zprávy.',
+    instruction: 'Napiš český text písně určený ke zpěvu. Vrať pouze text písně: nejprve [verse] a čtyři krátké verše, pak [chorus] a čtyři krátké verše. Piš konkrétně o informacích ve zprávě. Nevymýšlej jména, místa ani další fakta, která nejsou v podkladu. Nepopisuj úkol, zdroj, metadata ani jejich důvěryhodnost. Nepiš komentář před textem ani po něm.' },
+  { id: 'short', name: 'Krátká píseň', description: 'Kratší návrh se slokou a refrénem.',
+    instruction: 'Napiš krátký český text písně určený ke zpěvu. Vrať pouze [verse] se čtyřmi krátkými verši a [chorus] se dvěma krátkými verši. Vycházej z dostupných údajů; nevymýšlej jména, místa, čísla ani jiná fakta. Nepopisuj zadání ani zdroj a nepřidávej úvod nebo vysvětlení.' },
+  { id: 'multiple', name: 'Píseň z více zpráv', description: 'Společné téma z více vybraných zpráv.',
+    instruction: 'Napiš český text písně určený ke zpěvu podle vybraných zpráv. Vrať pouze [verse] se čtyřmi krátkými verši a [chorus] se čtyřmi krátkými verši. Spoj zprávy společným tématem, ale nevytvářej mezi nimi nepotvrzené souvislosti ani další fakta. Pokud se zprávy liší, nepředstírej, že jsou rozdíly ověřené. Nepopisuj zadání, zdroje ani jejich metadata.' },
+] as const
 const jsonHeaders = { 'Content-Type': 'application/json' }
 
 function TemplateHistory({ template }: { template: Template }) {
@@ -39,6 +46,7 @@ export function PromptPanel() {
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [instruction, setInstruction] = useState('')
+  const [exampleId, setExampleId] = useState<string>(examples[0].id)
   const [editing, setEditing] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
@@ -158,9 +166,11 @@ export function PromptPanel() {
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>
         <form className="feed-form" onSubmit={create}>
           <label htmlFor="prompt-name">Název</label><input id="prompt-name" value={name} maxLength={160} required onChange={event => setName(event.target.value)} placeholder="Například Zpravodajská píseň" />
-          <label htmlFor="prompt-instruction">Pokyny pro tvorbu textu</label><textarea id="prompt-instruction" value={instruction} maxLength={12000} required onChange={event => setInstruction(event.target.value)} placeholder={example} rows={7} />
+          <label htmlFor="prompt-instruction">Pokyny pro tvorbu textu</label><textarea id="prompt-instruction" value={instruction} maxLength={12000} required onChange={event => setInstruction(event.target.value)} placeholder="Popište, jak má návrh písně vzniknout." rows={7} />
           <p>Při každé úpravě pokynů vznikne nová verze. Zpráva se v náhledu přidá odděleně.</p>
-          <button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setName('Zpravodajská píseň'); setInstruction(example) }}>Použít příklad pokynů</button>
+          <label htmlFor="prompt-example">Příklad pokynů</label><select id="prompt-example" value={exampleId} onChange={event => setExampleId(event.target.value)}>{examples.map(example => <option key={example.id} value={example.id}>{example.name}</option>)}</select>
+          <p>{examples.find(example => example.id === exampleId)?.description} Výsledek závisí na modelu a je potřeba jej zkontrolovat. Vložení nahradí aktuální neuložený název a pokyny.</p>
+          <button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { const example = examples.find(item => item.id === exampleId); if (example) { setName(example.name); setInstruction(example.instruction) } }}>Vložit vybraný příklad</button>
           <button className="primary-button" type="submit" disabled={busy || loading}>Uložit prompt</button>
         </form>
       </section>
