@@ -1,6 +1,7 @@
 """Apply database migrations explicitly via ``python -m newsrs.migrate``."""
 from pathlib import Path
 import os
+import sys
 
 from alembic import command
 from alembic.config import Config
@@ -36,7 +37,25 @@ def upgrade_database(path: Path) -> None:
         engine.dispose()
 
 
-if __name__ == "__main__":
+def main() -> int:
+    from newsrs.local_ui_error import LocalUIError
     db_path = default_database_path()
-    upgrade_database(db_path)
+    try:
+        if sys.platform.startswith('linux') or sys.platform == 'win32':
+            from newsrs.app_lock import desktop_lock
+            # The lock resides beside the database; do not create the database
+            # itself until the exclusive application lock is held.
+            db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with desktop_lock(db_path):
+                upgrade_database(db_path)
+        else:
+            upgrade_database(db_path)
+    except LocalUIError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     print(f"Databáze je připravená: {db_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

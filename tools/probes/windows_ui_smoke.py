@@ -194,6 +194,10 @@ def main():
                 duplicate = subprocess.run(command, env=alias_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
                 if duplicate.returncode != 2 or 'už s touto databází běží' not in duplicate.stderr.decode('utf-8', errors='replace'):
                     raise RuntimeError('A second launcher was not rejected by the shared data-directory lock')
+                migration = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=alias_env,
+                                           stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+                if migration.returncode != 2 or 'už s touto databází běží' not in migration.stderr.decode('utf-8', errors='replace'):
+                    raise RuntimeError('A migration was not rejected while the application held its lock')
                 other = root / 'other-data'
                 other.mkdir()
                 lock_code = ('from pathlib import Path\nfrom newsrs.app_lock import desktop_lock\n'
@@ -235,6 +239,7 @@ def main():
                     'explicit_migration': True, 'browser_source_created': True, 'public_rss_loaded': True,
                     'article_count': len(articles), 'browser_article_selected': True,
                     'same_directory_second_instance_rejected': True, 'case_alias_rejected': True,
+                    'migration_while_running_rejected': True,
                     'different_directory_lock_available': True, 'lock_released_after_forced_stop': True,
                     'source_and_selection_survived_restart': True, 'port': 18765}), flush=True)
         except BaseException:

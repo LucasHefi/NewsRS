@@ -1,4 +1,7 @@
 import sqlite3
+import os
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -15,6 +18,22 @@ from newsrs.backup import backup_database
 from newsrs.db import create_sqlite_engine
 from newsrs.migrate import upgrade_database
 from newsrs.models import Article, ArticleDecision, Base, Feed
+
+
+def test_migration_command_respects_desktop_lock_and_never_creates_database_while_busy(tmp_path):
+    from newsrs.app_lock import desktop_lock
+    path = tmp_path / 'newsrs.sqlite3'
+    env = {**os.environ, 'NEWSRS_DATA_DIR': str(tmp_path), 'PYTHONUTF8': '1'}
+    with desktop_lock(path):
+        result = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=env,
+                                capture_output=True, text=True, timeout=15)
+        assert result.returncode == 2
+        assert 'už s touto databází běží' in result.stderr
+        assert not path.exists()
+    result = subprocess.run([sys.executable, '-m', 'newsrs.migrate'], env=env,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert path.is_file()
 
 
 def test_migration_is_repeatable_and_enforces_provenance(tmp_path):
