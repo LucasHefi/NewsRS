@@ -242,7 +242,21 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
              'filterSettings':{'plugin_path':'/work/vst/compressor-stereo.so'}})
   vst_info=await call('GetSourceFilter',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2'})
   if vst_info.get('filterKind')!='vst_filter' or (vst_info.get('filterSettings') or {}).get('plugin_path')!='/work/vst/compressor-stereo.so':raise RuntimeError('unexpected VST filter')
-  await call('SetSourceFilterEnabled',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterEnabled':False})
+  async def set_vst(enabled):
+   if os.environ.get('RUN_NEWSRS_VST_MANAGED')!='1':
+    await call('SetSourceFilterEnabled',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterEnabled':enabled});return
+   credentials={'port':config['port'],'password':config['password'],'source_name':source_name}
+   response=client.post('/api/v1/obs/vst/inspect',json=credentials)
+   if response.status_code!=200:raise RuntimeError('VST inspect failed: '+str(response.status_code))
+   snap=response.json();filters=[f for f in snap['filters'] if f['name']=='NewsRS synthetic VST2']
+   if len(filters)!=1:raise RuntimeError('VST filter not found')
+   f=filters[0]
+   result=client.post('/api/v1/obs/vst/toggle',json={**credentials,'source_uuid':snap['source_uuid'],
+     'filter_name':f['name'],'expected_settings_sha256':f['settings_sha256'],'expected_index':f['index'],
+     'expected_enabled':f['enabled'],'expected_stream_active':snap['stream_active'],
+     'expected_recording_active':snap['recording_active'],'enabled':enabled,'confirmed':True})
+   if result.status_code!=200 or result.json().get('outcome') not in ('changed','unchanged'):raise RuntimeError('VST product toggle failed: '+str(result.status_code)+' '+str(result.json().get('outcome')))
+  await set_vst(False)
  started=False;recorded=None;state=None;active_initial=None;active_later=None
  try:
   if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('stream active')
@@ -253,9 +267,9 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
   await call('SetSceneItemEnabled',{'sceneName':scene_name,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
   if vst_test:
    await asyncio.sleep(2)
-   await call('SetSourceFilterEnabled',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterEnabled':True})
+   await set_vst(True)
    await asyncio.sleep(3)
-   await call('SetSourceFilterEnabled',{'sourceName':source_name,'filterName':'NewsRS synthetic VST2','filterEnabled':False})
+   await set_vst(False)
    await asyncio.sleep(3)
   elif os.environ.get('RUN_NEWSRS_AUDIO_REVOKE')=='1':
    await asyncio.sleep(1)
@@ -310,7 +324,7 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
   return {'decoded_seconds':round(len(values)/96000,2),'dry_before_rms':[round(v[0],5) for v in before],
           'wet_rms':[round(v[0],5) for v in wet],'dry_after_rms':[round(v[0],5) for v in after],
           'dominant_frequency_ratios':[[round(row[1],2) for row in phase] for phase in (before,wet,after)],
-          'vst_libraries_mapped':mapped,'filter_path_verified':True,
+          'vst_libraries_mapped':mapped,'filter_path_verified':True,'managed_vst':os.environ.get('RUN_NEWSRS_VST_MANAGED')=='1',
           'media_state':state,'recording_stopped':True,'audio_ok':bool(mapped and effect)}
  # A synthetic 440 Hz sine should dominate nearby off-frequency energy.
  def magnitude(freq):
@@ -704,14 +718,15 @@ def prepare_vst_fixture(root):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--vst-negative-control]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     version = sys.argv[1:] == ['--obs-version']
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed']
     vst_negative = sys.argv[1:] == ['--vst-negative-control']
-    vst = sys.argv[1:] == ['--obs-vst'] or vst_negative
+    vst_managed = sys.argv[1:] == ['--obs-vst-managed']
+    vst = sys.argv[1:] == ['--obs-vst'] or vst_managed or vst_negative
     video_apply = sys.argv[1:] == ['--obs-video-apply']
     product_audio = sys.argv[1:] in (['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke']) or managed_audio
     audio_revoke = sys.argv[1:] in (['--obs-audio-playlist-revoke'], ['--obs-audio-hls-revoke'])
@@ -787,6 +802,7 @@ def main():
                 if product_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PRODUCT','1']
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
                 if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
+                if vst_managed: cmd += ['--setenv','RUN_NEWSRS_VST_MANAGED','1']
                 if video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,

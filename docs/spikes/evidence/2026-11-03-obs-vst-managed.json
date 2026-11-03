@@ -1,0 +1,150 @@
+{
+  "date": "2026-11-03",
+  "description": "NewsRS controlled VST2 dry-wet-dry stereo processing in isolated OBS",
+  "sha256": {
+    "tools/probes/obs_runtime_isolation.py": "2c3b38e0becf5bc31e6e14a6223b9268c4b06137ccce06da974d5f1603946b1c",
+    "backend/newsrs/obs_vst.py": "b08f9a8e1079f49415ffcfb23966363d6831743f72c3d9705b8834a7829068b1",
+    "backend/newsrs/main.py": "f7f42f3597077a4673f84ba6338b2a3849f6f7a238ecd4ba8e7298f0c90e5dce"
+  },
+  "result": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "backend_exists": true,
+    "backend_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": false,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: false"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "integration": {
+        "audio_bridge_matches": true,
+        "audio_outcome": "audio_unsupported",
+        "audio_recording": {
+          "audio_ok": true,
+          "decoded_seconds": 8.85,
+          "dominant_frequency_ratios": [
+            [
+              147669.08,
+              471385.78
+            ],
+            [
+              6198.66,
+              5016.5
+            ],
+            [
+              151540.93,
+              439838.68
+            ]
+          ],
+          "dry_after_rms": [
+            0.53014,
+            0.53015
+          ],
+          "dry_before_rms": [
+            0.53016,
+            0.53014
+          ],
+          "filter_path_verified": true,
+          "managed_vst": true,
+          "media_state": "OBS_MEDIA_STATE_PLAYING",
+          "recording_stopped": true,
+          "vst_libraries_mapped": true,
+          "wet_rms": [
+            0.37907,
+            0.37908
+          ]
+        },
+        "audio_test_ok": true,
+        "bridge_image_matches": true,
+        "browser_active": true,
+        "browser_showing": true,
+        "color_control": {
+          "mean_rgba": [
+            240.0,
+            32.0,
+            32.0,
+            255.0
+          ],
+          "red_pixels": 2304
+        },
+        "decoder_self_test": 2304,
+        "managed_stopped": null,
+        "ok": true,
+        "output_active_after": false,
+        "pixels": {
+          "mean_rgba": [
+            240.0,
+            32.0,
+            32.0,
+            255.0
+          ],
+          "red_pixels": 2304
+        },
+        "playlist_denials": [],
+        "playlist_entries": 2,
+        "playlist_request_offsets": [],
+        "playlist_test_requests": [],
+        "product_revoked_status": null,
+        "product_trace": [],
+        "product_video": null,
+        "render_ok": true,
+        "setup_ok": true,
+        "status_check_ok": true,
+        "video_before": {
+          "fpsDenominator": 1,
+          "fpsNumerator": 30,
+          "outputHeight": 480,
+          "outputWidth": 640
+        },
+        "visual_outcome": "created"
+      },
+      "integration_exit_code": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "packages_exist": true,
+    "packages_writable": false,
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "visual_exists": true,
+    "visual_writable": false,
+    "vst_mounts_valid": true,
+    "x_entries": [
+      "X87"
+    ]
+  }
+}

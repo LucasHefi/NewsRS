@@ -6,6 +6,8 @@ Projekt je ve vývoji. Místní základ obsahuje backend, databázi, český Př
 
 Pro OBS bez zdroje VLC lze na Linuxu experimentální [místní HLS most](docs/spikes/2026-11-02-agent-audio-api.md) spustit z nastavení zvukového zdroje scény. Vyžaduje dostupný FFmpeg a síťový prostor dosažitelný z OBS; před spuštěním zkusí převést krátký umělý stereo zvuk do AAC/MPEG-TS a zpět. Při ukončení backendu se most zastaví. OBS může zvuk načíst předem, takže po odvolání schválení může již načtená skladba pokračovat v přehrávání.
 
+V části Stream lze experimentálně načíst existující VST2 filtry konkrétního zdroje OBS a po potvrzení některý zapnout nebo vypnout. Plugin je třeba předem nastavit v OBS; změna ovlivňuje zdroj ve všech scénách včetně vysílání a nahrávání. Aplikace před přepnutím znovu kontroluje stav a výsledek načítá zpět. Nastavení efektů, presety, VST3 a zotavení po pádu zatím nepodporuje. [Postup a omezení](docs/spikes/2026-11-02-integrace.md).
+
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 
 ## Místní vývoj na Linuxu
