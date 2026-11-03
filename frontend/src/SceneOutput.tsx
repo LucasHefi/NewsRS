@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { SceneSlideshow, type SceneItem, type SceneTransition } from './SceneSlideshow'
 import { SceneOverlays, type SceneOverlay } from './SceneOverlays'
+import { SceneTextLayers, type SceneTextLayer } from './SceneTextLayers'
 
-type Scene = { id: string; revision: number; transition: SceneTransition; items: SceneItem[]; overlays: SceneOverlay[] }
+type Scene = { id: string; revision: number; transition: SceneTransition; items: SceneItem[]; overlays: SceneOverlay[]; text_layers?: SceneTextLayer[] }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const types = new Set(['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'])
 
@@ -17,6 +18,17 @@ function validScene(value: unknown, id: string): value is Scene {
     return typeof layer.asset_id === 'string' && uuid.test(layer.asset_id) && typeof layer.title === 'string' && layer.title.length <= 200 &&
       typeof layer.media_type === 'string' && types.has(layer.media_type) &&
       valid('x_percent', 0) && valid('y_percent', 0) && valid('width_percent', 1) && valid('opacity_percent', 1)
+  })) return false
+  const textLayers = scene.text_layers ?? []
+  if (!Array.isArray(textLayers) || textLayers.length > 10 || !textLayers.every((value: unknown) => {
+    if (!value || typeof value !== 'object') return false
+    const layer = value as Record<string, unknown>
+    const valid = (key: string, min: number, max: number) => Number.isInteger(layer[key]) && Number(layer[key]) >= min && Number(layer[key]) <= max
+    return typeof layer.content === 'string' && !!layer.content.trim() && Array.from(layer.content).length <= 300 && !layer.content.includes('\0') &&
+      typeof layer.color === 'string' && /^#[0-9A-F]{6}$/.test(layer.color) && (layer.background === 'none' || layer.background === 'dark') &&
+      (layer.alignment === 'left' || layer.alignment === 'center' || layer.alignment === 'right') &&
+      valid('x_percent', 0, 100) && valid('y_percent', 0, 100) && valid('width_percent', 1, 100) &&
+      valid('size_percent', 1, 12) && valid('opacity_percent', 1, 100)
   })) return false
   return scene.items.every((value: unknown) => {
     if (!value || typeof value !== 'object') return false
@@ -92,7 +104,7 @@ export function SceneOutput({ id, showCurrent = false }: { id: string; showCurre
     return () => { stopped = true; active?.abort(); if (timer !== undefined) window.clearTimeout(timer) }
   }, [showCurrent])
   return <main className="scene-output" aria-label="Obrazová scéna">
-    {scene ? <><SceneSlideshow key={`${scene.id}-${scene.revision}`} items={scene.items} transition={scene.transition} output /><SceneOverlays key={`${scene.id}-${scene.revision}-layers`} overlays={scene.overlays} /></> : <div className="scene-output-fallback" role="status">Obraz není k dispozici.</div>}
+    {scene ? <>{(scene.items.length > 0 || (!scene.overlays.length && !(scene.text_layers?.length))) && <SceneSlideshow key={`${scene.id}-${scene.revision}`} items={scene.items} transition={scene.transition} output />}<SceneOverlays key={`${scene.id}-${scene.revision}-layers`} overlays={scene.overlays} /><SceneTextLayers layers={scene.text_layers ?? []} /></> : <div className="scene-output-fallback" role="status">Obraz není k dispozici.</div>}
     {scene && currentTrack && <div className="scene-output-current">{currentTrack.title}{currentTrack.source && ` · ${currentTrack.source}`}</div>}
   </main>
 }

@@ -127,9 +127,10 @@ def test_visual_bridge_exposes_only_current_overlay_images(visual_bridge_fixture
     try:
         assert bridge_request(port, 'GET', image_path)[0] == 404
         assert ordinary.put(scene_path, json={'name': 'Logo', 'items': [{'asset_id': asset['id']}],
-            'overlays': [{'asset_id': overlay['id']}], 'expected_revision': 1}).status_code == 200
+            'overlays': [{'asset_id': overlay['id']}], 'text_layers': [{'content': 'České zprávy'}], 'expected_revision': 1}).status_code == 200
         status, body, _ = bridge_request(port, 'GET', scene_path)
         assert status == 200 and json.loads(body)['overlays'][0]['asset_id'] == overlay['id']
+        assert json.loads(body)['text_layers'][0]['content'] == 'České zprávy'
         assert bridge_request(port, 'GET', image_path)[:2] == (200, PNG)
         assert ordinary.put(scene_path, json={'name': 'Bez loga', 'items': [{'asset_id': asset['id']}],
             'overlays': [], 'expected_revision': 2}).status_code == 200

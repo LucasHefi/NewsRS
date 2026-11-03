@@ -40,6 +40,7 @@ def main():
     parser.add_argument('--check-playlist-autofill', action='store_true')
     parser.add_argument('--check-vst3-derivations', action='store_true')
     parser.add_argument('--check-vst3-publications', action='store_true')
+    parser.add_argument('--check-visual-text-layers', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -52,6 +53,8 @@ def main():
         parser.error('VST3 provenance check requires the 0030 to 0031 upgrade.')
     if args.check_vst3_publications and (args.old_schema != '0031_vst3_derivations' or args.new_schema != '0032_vst3_publications'):
         parser.error('VST3 recovery check requires the 0031 to 0032 upgrade.')
+    if args.check_visual_text_layers and (args.old_schema != '0032_vst3_publications' or args.new_schema != '0033_visual_text_layers'):
+        parser.error('Text layer check requires the 0032 to 0033 upgrade.')
     old = package(args.old_deb, args.old_sha256)
     new = package(args.new_deb, args.new_sha256)
     bundle = package(args.flatpak, args.flatpak_sha256)
@@ -102,6 +105,7 @@ esac
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30)
             database = data / 'newsrs.sqlite3'
             feed_id = str(uuid4())
+            scene_id = str(uuid4())
             with sqlite3.connect(database) as db:
                 db.create_function('newsrs_casefold', 1, lambda value: value.casefold() if value else '', deterministic=True)
                 assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.old_schema,)
@@ -114,6 +118,10 @@ esac
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
                 if args.check_playlist_autofill:
                     db.execute("INSERT INTO playlist_rules (id,repeat,skip_invalid,revision) VALUES ('main',1,0,1)")
+                if args.check_visual_text_layers:
+                    assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='visual_scene_text_layers'").fetchone() is None
+                    db.execute('INSERT INTO visual_scenes(id,current_revision,created_at,updated_at) VALUES (?,1,?,?)', (scene_id, stamp, stamp))
+                    db.execute('INSERT INTO visual_scene_revisions(scene_id,sequence,name,created_at,transition) VALUES (?,1,?,?,?)', (scene_id, 'Původní scéna', stamp, 'cut'))
             if kind == 'deb':
                 launch = [str(new_dir / 'usr/bin/newsrs-prototype'), 'desktop']
             else:
@@ -174,6 +182,17 @@ esac
                                       headers={'Content-Type': 'application/json', 'Origin': address})
                     with http.open(request, timeout=5) as response:
                         assert json.load(response) == {'repeat': True, 'skip_invalid': False, 'auto_add_approved': True, 'revision': 2}
+                if args.check_visual_text_layers:
+                    http = build_opener(ProxyHandler({}))
+                    scene_url = address + '/api/v1/visual/scenes/' + scene_id
+                    with http.open(scene_url, timeout=5) as response:
+                        scene = json.load(response)
+                    assert scene['name'] == 'Původní scéna' and scene['text_layers'] == []
+                    payload = json.dumps({'name': 'Původní scéna', 'expected_revision': 1, 'text_layers': [{'content': 'Zkušební titulek'}]}).encode()
+                    request = Request(scene_url, data=payload, method='PUT', headers={'Content-Type': 'application/json', 'Origin': address})
+                    with http.open(request, timeout=5) as response:
+                        scene = json.load(response)
+                    assert scene['revision'] == 2 and scene['text_layers'][0]['content'] == 'Zkušební titulek'
                 archives = list((data / 'backups').glob('*.zip'))
                 assert len(archives) == 1
                 with zipfile.ZipFile(archives[0]) as archive:
@@ -201,6 +220,7 @@ esac
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
                              'vst3_derivations_checked': args.check_vst3_derivations,
                              'vst3_publications_checked': args.check_vst3_publications,
+                             'visual_text_layers_checked': args.check_visual_text_layers,
                              'playlist_autofill_checked': args.check_playlist_autofill}
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,

@@ -110,7 +110,20 @@ def safe_scene(value, scene_id):
         for key, minimum in (('x_percent', 0), ('y_percent', 0), ('width_percent', 1), ('opacity_percent', 1)):
             if type(overlay.get(key)) is not int or not minimum <= overlay[key] <= 100: raise ValueError('invalid overlay setting')
         clean_overlays.append({key: overlay[key] for key in ('asset_id', 'media_type', 'title', 'x_percent', 'y_percent', 'width_percent', 'opacity_percent')})
-    return {'id': scene_id, 'revision': value['revision'], 'transition': value['transition'], 'items': clean, 'overlays': clean_overlays}
+    text_layers = value.get('text_layers', [])
+    if not isinstance(text_layers, list) or len(text_layers) > 10: raise ValueError('invalid text layers')
+    clean_text_layers = []
+    for layer in text_layers:
+        if (not isinstance(layer, dict) or not isinstance(layer.get('content'), str)
+                or not 1 <= len(layer['content']) <= 300 or not layer['content'].strip()
+                or any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in layer['content'])
+                or not isinstance(layer.get('color'), str) or not re.fullmatch(r'#[0-9A-F]{6}', layer['color'])
+                or layer.get('background') not in ('none', 'dark') or layer.get('alignment') not in ('left', 'center', 'right')):
+            raise ValueError('invalid text layer')
+        for key, minimum, maximum in (('x_percent', 0, 100), ('y_percent', 0, 100), ('width_percent', 1, 100), ('size_percent', 1, 12), ('opacity_percent', 1, 100)):
+            if type(layer.get(key)) is not int or not minimum <= layer[key] <= maximum: raise ValueError('invalid text layer setting')
+        clean_text_layers.append({key: layer[key] for key in ('content', 'x_percent', 'y_percent', 'width_percent', 'size_percent', 'opacity_percent', 'color', 'background', 'alignment')})
+    return {'id': scene_id, 'revision': value['revision'], 'transition': value['transition'], 'items': clean, 'overlays': clean_overlays, 'text_layers': clean_text_layers}
 
 
 def safe_current(value):

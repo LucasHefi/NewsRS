@@ -1,8 +1,8 @@
 # Obrazová média a místní návrh scény – dílčí ověření
 
-Stav NEWSRS-025: **částečně hotovo, úkol zůstává otevřený**. V části Stream lze importovat místní PNG, JPEG, WebP, MP4 a WebM do 1 GiB, média seřadit v návrhu, nastavit délku 2–600 sekund, přizpůsobení obrazu a jednu textovou vrstvu. Scény mají ukládané verze; při souběžné úpravě se odmítá zastaralá verze. Ve scéně lze položky přesouvat a odebrat; smazání souboru z knihovny zatím chybí.
+Stav NEWSRS-025: **částečně hotovo, úkol zůstává otevřený**. V části Stream lze importovat místní PNG, JPEG, WebP, MP4 a WebM do 1 GiB, média seřadit v návrhu, nastavit délku 2–600 sekund, přizpůsobení obrazu a popisek jednotlivého média. Scény mají ukládané verze; při souběžné úpravě se odmítá zastaralá verze. Ve scéně lze položky přesouvat a odebrat; smazání souboru z knihovny zatím chybí.
 
-Náhled probíhá pouze v prohlížeči a video je ztlumené. Scéna umožňuje střih nebo rozjasnění z tmavé. Při chybě načtení se zobrazí náhradní obrazovka. Předání scény do OBS je experimentální a ověřené pouze simulací, viz níže. Od 3. 11. lze přidat i obrazové překryvy popsané níže; samostatné textové a video vrstvy, jiné přechody, synchronizace s hudbou a plné ověření výsledného vysílání chybí.
+Náhled probíhá pouze v prohlížeči a video je ztlumené. Scéna umožňuje střih nebo rozjasnění z tmavé. Při chybě načtení se zobrazí náhradní obrazovka. Předání scény do OBS je experimentální; jednotlivé izolované zkoušky jsou popsané níže. Od 3. 11. lze přidat také obrazové, video a samostatné textové vrstvy. Další přechody, synchronizace s hudbou a plné ověření výsledného vysílání chybí.
 
 ## Obrazové vrstvy — 3. 11. 2026
 
@@ -71,6 +71,18 @@ Formulář pro experimentální vytvoření scény umožňuje volitelně zadat p
 Nad prezentaci obrázků a videí lze v návrhu scény přidat také video MP4 nebo WebM jako samostatnou vrstvu. Stejně jako u obrázku lze nastavit pořadí, pozici, šířku a krytí; video se opakuje a je vždy ztlumené. Uložení, historie i záloha využívají existující schéma vrstev. Obrazový most dovolí načíst jen video aktuální povolené scény a po odebrání vrstvy jeho přístup skončí. Schopnost přehrát konkrétní kodek nadále závisí na prohlížeči; po chybě vrstvy se zobrazí náhrada a přibližně po 30 sekundách se načtení zkusí znovu. Běžící video se jen kvůli kontrole dostupnosti každých 30 sekund nerestartuje; u již načteného videa proto nelze zaručit okamžité zjištění odstraněného zdrojového souboru.
 
 Prošlo 30 testů ukládání, historie, zálohy, povolení přístupu a související obrazové knihovny; dva podmíněné testy Flatpaku byly přeskočeny. Sestavení hlavního i samostatného obrazového rozhraní proběhlo úspěšně. V odděleném Chromium testu se na syntetickém WebM ověřilo ztlumené přehrávání ve smyčce, umístění a krytí vrstvy; ručně vyvolaná chyba ukázala náhradu a po urychleném vyvolání opakování video znovu začalo hrát. Použily se simulované HTTP odpovědi a dočasný profil; lokální testovací skript je v ignorovaném `data/spikes/2026-11-03-video-layer/browser.cjs`. Nešlo o skutečné OBS ani jeho prohlížeč; přenos, synchronizace, všechny kodeky a Windows nebyly ověřeny. NEWSRS-025 zůstává OPEN.
+
+## Samostatné textové vrstvy — 3. 11. 2026
+
+Do scény lze přidat až deset nezávislých textů, každý do 300 znaků. Editor umožňuje nastavit polohu, šířku, velikost písma vzhledem k šířce obrazu, barvu, krytí, zarovnání a volitelný tmavý průsvitný podklad. Pořadí určuje překrytí mezi texty. Texty se zobrazují nad všemi obrazovými a video vrstvami; vzájemné prokládání těchto dvou skupin zatím není možné. Volitelný údaj o aktuální skladbě může text překrýt. Přesah mimo obraz se ořízne. Písma se přizpůsobují šířce pomocí jednotek kontejneru, proto záleží na jejich podpoře v použitém prohlížeči. Vrstva obsahuje statický text, nikoli automaticky aktualizovaný titulek ze zprávy.
+
+Texty se ukládají do neměnné historie scény a do záloh. Starší klient, který při úpravě pole nepošle, je zachová; výslovně prázdné pole je z nové verze odebere. Migrace 0032→0033 a obnova předchozí zálohy zachovávají starší scény. Obrazový most předává pouze ověřená pole vybrané scény. Text se vykresluje jako text, ne jako HTML.
+
+Ve skutečném Chromium nad dočasnou databází a také s rozbaleným DEB prošlo přidání textů a obrazové vrstvy, náhled, uložení, změna pořadí, aktualizace samostatného obrazového výstupu a přepočet velikosti při změně rozlišení. Vložený řetězec připomínající HTML zůstal textem. [Záznam](evidence/2026-11-03-visual-text-deb-browser.json), opakování `tools/probes/visual_text_layers_browser.cjs` vyžaduje Playwright a zadaný Chromium. Zkoušky [DEB](evidence/2026-11-03-visual-text-deb.json) a [Flatpaku](evidence/2026-11-03-visual-text-flatpak.json) se syntetickými daty ověřily spuštění a předání textu místním obrazovým mostem; Flatpak použil dočasnou uživatelskou instalaci. Tyto zkoušky nepředstavují ověření textu ve vestavěném prohlížeči OBS, skutečného vysílání ani Windows. NEWSRS-025 zůstává OPEN.
+
+Přechod ze schématu 0032 na 0033 prošel v obou testovacích balících: odmítnutí ponechalo starou databázi, po potvrzení se zachoval syntetický zdroj a původní scéna, vznikla dostupná záloha a do nové verze scény šel přidat text. [Záznam přechodu](evidence/2026-11-03-visual-text-upgrade.json). Šlo o oddělená data a simulované dialogy, nikoli aktualizaci uživatelské instalace.
+
+Úplná sada backendu po změně: 812 testů prošlo, 8 podmíněných bylo přeskočeno; sestavení hlavního i samostatného obrazového rozhraní prošlo. Zkušební balíky nejsou vydání a nebyly nainstalovány do běžného systému; licence aplikace zůstává nerozhodnutá.
 
 ## Ruční aktualizace playlistu zdroje OBS — 3. 11. 2026
 

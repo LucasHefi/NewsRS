@@ -4,6 +4,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from hashlib import sha256
 import os
+import re
 import stat
 from threading import BoundedSemaphore, Lock
 from typing import Literal
@@ -67,11 +68,34 @@ class Overlay(BaseModel):
         return value
 
 
+class TextLayer(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    content: str = Field(min_length=1, max_length=300)
+    x_percent: int = Field(default=5, ge=0, le=100)
+    y_percent: int = Field(default=10, ge=0, le=100)
+    width_percent: int = Field(default=60, ge=1, le=100)
+    size_percent: int = Field(default=4, ge=1, le=12)
+    opacity_percent: int = Field(default=100, ge=1, le=100)
+    color: str = '#FFFFFF'
+    background: Literal['none', 'dark'] = 'dark'
+    alignment: Literal['left', 'center', 'right'] = 'left'
+
+    _content = field_validator('content')(clean_text)
+
+    @field_validator('color')
+    @classmethod
+    def valid_color(cls, value):
+        if not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+            raise ValueError('Barva musí být ve tvaru #RRGGBB.')
+        return value.upper()
+
+
 class SceneInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     name: str = Field(min_length=1, max_length=200)
     items: list[Item] = Field(default_factory=list, max_length=MAX_SCENE_ITEMS)
     overlays: list[Overlay] = Field(default_factory=list, max_length=10)
+    text_layers: list[TextLayer] = Field(default_factory=list, max_length=10)
     transition: Literal['cut', 'fade'] = 'cut'
     _name = field_validator('name')(clean_text)
 
@@ -313,9 +337,12 @@ def _scene(session: Session, scene_id: str):
     overlays = session.execute(text('''SELECT o.asset_id,o.x_percent,o.y_percent,o.width_percent,o.opacity_percent,a.title,a.media_type
         FROM visual_scene_overlays o JOIN visual_assets a ON a.id=o.asset_id
         WHERE o.scene_id=:id AND o.sequence=:sequence ORDER BY o.position'''), {'id': scene_id, 'sequence': head['sequence']}).mappings()
+    text_layers = session.execute(text('''SELECT content,x_percent,y_percent,width_percent,size_percent,opacity_percent,color,background,alignment
+        FROM visual_scene_text_layers WHERE scene_id=:id AND sequence=:sequence ORDER BY position'''),
+        {'id': scene_id, 'sequence': head['sequence']}).mappings()
     return {'id': head['id'], 'revision': head['sequence'], 'name': head['name'], 'created_at': head['created_at'],
             'updated_at': head['updated_at'], 'transition': head['transition'], 'items': [dict(item) for item in items],
-            'overlays': [dict(overlay) for overlay in overlays]}
+            'overlays': [dict(overlay) for overlay in overlays], 'text_layers': [dict(layer) for layer in text_layers]}
 
 
 def _record_scene(session: Session, scene_id: str, version: int, data: SceneInput, now: str):
@@ -338,6 +365,12 @@ def _record_scene(session: Session, scene_id: str, version: int, data: SceneInpu
             VALUES (:id,:version,:position,:asset,:x,:y,:width,:opacity)'''),
             {'id': scene_id, 'version': version, 'position': position, 'asset': overlay.asset_id,
              'x': overlay.x_percent, 'y': overlay.y_percent, 'width': overlay.width_percent, 'opacity': overlay.opacity_percent})
+    for position, layer in enumerate(data.text_layers):
+        session.execute(text('''INSERT INTO visual_scene_text_layers (scene_id,sequence,position,content,x_percent,y_percent,width_percent,size_percent,opacity_percent,color,background,alignment)
+            VALUES (:id,:version,:position,:content,:x,:y,:width,:size,:opacity,:color,:background,:alignment)'''),
+            {'id': scene_id, 'version': version, 'position': position, 'content': layer.content,
+             'x': layer.x_percent, 'y': layer.y_percent, 'width': layer.width_percent, 'size': layer.size_percent,
+             'opacity': layer.opacity_percent, 'color': layer.color, 'background': layer.background, 'alignment': layer.alignment})
 
 
 @router.get('/scenes')
@@ -375,6 +408,8 @@ def update_scene(scene_id: str, data: SceneUpdate, session: Session = Depends(se
     if 'overlays' not in data.model_fields_set:
         keys = ('asset_id', 'x_percent', 'y_percent', 'width_percent', 'opacity_percent')
         data = data.model_copy(update={'overlays': [Overlay.model_validate({key: layer[key] for key in keys}) for layer in previous['overlays']]})
+    if 'text_layers' not in data.model_fields_set:
+        data = data.model_copy(update={'text_layers': [TextLayer.model_validate(layer) for layer in previous['text_layers']]})
     version = data.expected_revision + 1; now = _now()
     _record_scene(session, scene_id, version, data, now)
     session.execute(text('UPDATE visual_scenes SET current_revision=:version,updated_at=:now WHERE id=:id'), {'id': scene_id, 'version': version, 'now': now})

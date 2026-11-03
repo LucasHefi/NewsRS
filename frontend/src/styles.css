@@ -95,7 +95,7 @@ h3 { font-size: 14px; margin: 0; }
 .hardware details { margin-top: 12px; font-size: 11px; line-height: 1.5; }
 .hardware details summary { cursor: pointer; }
 .hardware details ul { padding-left: 18px; overflow-wrap: anywhere; }
-.visual-preview { position: relative; width: min(100%, 960px); aspect-ratio: 16 / 9; overflow: hidden; background: #080b10; display: grid; place-items: center; margin: 12px 0; }
+.visual-preview { position: relative; width: min(100%, 960px); aspect-ratio: 16 / 9; overflow: hidden; background: #080b10; display: grid; place-items: center; margin: 12px 0; container-type: inline-size; }
 .scene-slide { position: absolute; inset: 0; display: grid; place-items: center; background: #080b10; }
 .scene-slide-pending { opacity: 0; }
 .scene-slide-fade { animation: newsrs-scene-fade-in 0.5s ease both; }
@@ -107,7 +107,8 @@ h3 { font-size: 14px; margin: 0; }
 .visual-preview img, .visual-preview video { width: 100%; height: 100%; display: block; }
 .visual-fallback { color: #edf2f7; padding: 20px; text-align: center; }
 .visual-caption { position: absolute; left: 5%; right: 5%; bottom: 8%; padding: 10px 14px; color: #fff; background: rgb(0 0 0 / 75%); font-size: clamp(14px, 2vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
-.scene-output { position: fixed; inset: 0; display: grid; place-items: center; padding: 0; overflow: hidden; background: #080b10; color: #fff; }
+.scene-output { position: fixed; inset: 0; display: grid; place-items: center; padding: 0; overflow: hidden; background: #080b10; color: #fff; container-type: inline-size; }
+.scene-text-layer { position: absolute; z-index: 2; box-sizing: border-box; padding: .2em .35em; line-height: 1.2; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
 .scene-output img, .scene-output video { display: block; width: 100%; height: 100%; }
 .visual-preview .scene-image-layer img, .scene-output .scene-image-layer img, .visual-preview .scene-image-layer video, .scene-output .scene-image-layer video { width: 100%; height: auto; }
 .scene-output-fallback { color: #fff; font-size: clamp(16px, 2vw, 32px); text-align: center; padding: 1rem; }

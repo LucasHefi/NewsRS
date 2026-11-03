@@ -557,3 +557,20 @@ class VisualSceneOverlay(Base):
     y_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('y_percent BETWEEN 0 AND 100'), nullable=False)
     width_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('width_percent BETWEEN 1 AND 100'), nullable=False)
     opacity_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('opacity_percent BETWEEN 1 AND 100'), nullable=False)
+
+
+class VisualSceneTextLayer(Base):
+    __tablename__ = 'visual_scene_text_layers'
+    __table_args__ = (ForeignKeyConstraint(['scene_id', 'sequence'], ['visual_scene_revisions.scene_id', 'visual_scene_revisions.sequence'], ondelete='RESTRICT'),)
+    scene_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, CheckConstraint('position BETWEEN 0 AND 9'), primary_key=True)
+    content: Mapped[str] = mapped_column(String(300), CheckConstraint('length(content) BETWEEN 1 AND 300'), nullable=False)
+    x_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('x_percent BETWEEN 0 AND 100'), nullable=False)
+    y_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('y_percent BETWEEN 0 AND 100'), nullable=False)
+    width_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('width_percent BETWEEN 1 AND 100'), nullable=False)
+    size_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('size_percent BETWEEN 1 AND 12'), nullable=False)
+    opacity_percent: Mapped[int] = mapped_column(Integer, CheckConstraint('opacity_percent BETWEEN 1 AND 100'), nullable=False)
+    color: Mapped[str] = mapped_column(String(7), CheckConstraint("color GLOB '#[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]'"), nullable=False)
+    background: Mapped[str] = mapped_column(String(8), CheckConstraint("background IN ('none', 'dark')"), nullable=False)
+    alignment: Mapped[str] = mapped_column(String(8), CheckConstraint("alignment IN ('left', 'center', 'right')"), nullable=False)

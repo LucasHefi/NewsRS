@@ -9,7 +9,7 @@ def start_visual_probe(opener, origin):
                           headers={'Content-Type': 'application/json', 'Origin': origin})
         with opener.open(request, timeout=20) as response:
             return response.status, json.load(response)
-    code, scene = post('/api/v1/visual/scenes', {'name':'Syntetická scéna'})
+    code, scene = post('/api/v1/visual/scenes', {'name':'Syntetická scéna', 'text_layers': [{'content': 'Syntetický titulek'}]})
     if code != 201:
         raise RuntimeError('Synthetic visual scene could not be created')
     code, started = post('/api/v1/obs/visual-bridge/start',
@@ -21,6 +21,10 @@ def start_visual_probe(opener, origin):
     with opener.open(base + '/?newsrs_visual_scene=' + scene['id'] + '&now_playing=1', timeout=10) as response:
         if response.status != 200 or b'<html' not in response.read().lower():
             raise RuntimeError('Packaged visual output unavailable')
+    with opener.open(base + '/api/v1/visual/scenes/' + scene['id'], timeout=10) as response:
+        layers = json.load(response).get('text_layers')
+        if not isinstance(layers, list) or len(layers) != 1 or layers[0].get('content') != 'Syntetický titulek':
+            raise RuntimeError('Text layer is missing from the packaged visual bridge')
     with opener.open(base + '/api/v1/playback/lease/current', timeout=10) as response:
         if json.load(response) != {'reported':None}:
             raise RuntimeError('Unexpected synthetic playback report')

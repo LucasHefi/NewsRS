@@ -117,6 +117,7 @@ def test_0026_upgrade_preserves_existing_assignment_and_replay(tmp_path, monkeyp
     assert client.post(path + '/conflicts/' + conflict['id'] + '/assign',
                        json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE visual_scene_text_layers')
         db.execute('DROP TABLE vst3_publications')
         db.execute('DROP TABLE vst3_derivations')
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')

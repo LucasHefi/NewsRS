@@ -2,6 +2,7 @@
 
 
 def remove_feed_assignment_schema(database):
+    database.execute('DROP TABLE visual_scene_text_layers')
     database.execute('DROP TABLE vst3_publications')
     database.execute('DROP TABLE vst3_derivations')
     database.execute('ALTER TABLE playlist_events DROP COLUMN origin')

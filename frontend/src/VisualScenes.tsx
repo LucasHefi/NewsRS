@@ -3,12 +3,13 @@ import { ImagePlus } from 'lucide-react'
 import { apiRequest } from './api'
 import { SceneSlideshow, type SceneItem as Item, type SceneTransition } from './SceneSlideshow'
 import { SceneOverlays, type SceneOverlay } from './SceneOverlays'
+import { SceneTextLayers, type SceneTextLayer } from './SceneTextLayers'
 import { ObsSceneCreate } from './ObsSceneCreate'
 import { ObsPlaylistSync } from './ObsPlaylistSync'
 import { ObsSceneControl, type ObsSceneTarget } from './ObsSceneControl'
 
 type Asset = { id: string; title: string; media_type: string; size_bytes: number; created_at: string }
-type Scene = { id: string; revision: number; name: string; transition: SceneTransition; items: Item[]; overlays: SceneOverlay[]; created_at: string; updated_at: string }
+type Scene = { id: string; revision: number; name: string; transition: SceneTransition; items: Item[]; overlays: SceneOverlay[]; text_layers?: SceneTextLayer[]; created_at: string; updated_at: string }
 type History = { sequence: number; name: string; created_at: string }
 const maxFile = 1024 ** 3
 const payloadItems = (items: Item[]) => items.map(({ asset_id, duration_seconds, fit, caption }) => ({ asset_id, duration_seconds, fit, caption }))
@@ -26,8 +27,9 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [name, setName] = useState('')
   const [items, setItems] = useState<Item[]>([])
   const [overlays, setOverlays] = useState<SceneOverlay[]>([])
+  const [textLayers, setTextLayers] = useState<SceneTextLayer[]>([])
   const [transition, setTransition] = useState<SceneTransition>('cut')
-  const [baseline, setBaseline] = useState('{"name":"","items":[],"overlays":[],"transition":"cut"}')
+  const [baseline, setBaseline] = useState('{"name":"","items":[],"overlays":[],"text_layers":[],"transition":"cut"}')
   const [selected, setSelected] = useState<Scene | null>(null)
   const [history, setHistory] = useState<History[] | null>(null)
   const [preview, setPreview] = useState(false)
@@ -40,9 +42,10 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [message, setMessage] = useState('')
   const active = useRef(false)
   const requestNumber = useRef(0)
-  const fingerprint = useMemo(() => JSON.stringify({ name, items: payloadItems(items), overlays: payloadOverlays(overlays), transition }), [name, items, overlays, transition])
+  const fingerprint = useMemo(() => JSON.stringify({ name, items: payloadItems(items), overlays: payloadOverlays(overlays), text_layers: textLayers, transition }), [name, items, overlays, textLayers, transition])
   const dirty = fingerprint !== baseline || file !== null
   const invalidOverlays = overlays.some(layer => ![layer.x_percent, layer.y_percent, layer.width_percent, layer.opacity_percent].every(Number.isInteger) || layer.x_percent < 0 || layer.x_percent > 100 || layer.y_percent < 0 || layer.y_percent > 100 || layer.width_percent < 1 || layer.width_percent > 100 || layer.opacity_percent < 1 || layer.opacity_percent > 100)
+  const invalidTextLayers = textLayers.some(layer => !layer.content.trim() || Array.from(layer.content).length > 300 || layer.content.includes('\0') || !/^#[0-9a-f]{6}$/i.test(layer.color) || ![layer.x_percent, layer.y_percent, layer.width_percent, layer.size_percent, layer.opacity_percent].every(Number.isInteger) || layer.x_percent < 0 || layer.x_percent > 100 || layer.y_percent < 0 || layer.y_percent > 100 || layer.width_percent < 1 || layer.width_percent > 100 || layer.size_percent < 1 || layer.size_percent > 12 || layer.opacity_percent < 1 || layer.opacity_percent > 100)
   useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])
   useEffect(() => {
     if (!dirty) return
@@ -81,9 +84,9 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   }
   function switchScene(scene: Scene | null) {
     if (dirty && !window.confirm('Máte neuložené změny scény nebo vybraný soubor. Chcete je zahodit?')) return
-    const nextName = scene?.name ?? ''; const nextItems = scene?.items.map(item => ({ ...item })) ?? []; const nextOverlays = scene?.overlays.map(layer => ({ ...layer })) ?? []
+    const nextName = scene?.name ?? ''; const nextItems = scene?.items.map(item => ({ ...item })) ?? []; const nextOverlays = scene?.overlays.map(layer => ({ ...layer })) ?? []; const nextTextLayers = scene?.text_layers?.map(layer => ({ ...layer })) ?? []
     const nextTransition = scene?.transition ?? 'cut'
-    setSelected(scene); setName(nextName); setItems(nextItems); setOverlays(nextOverlays); setTransition(nextTransition); setBaseline(JSON.stringify({ name: nextName, items: payloadItems(nextItems), overlays: payloadOverlays(nextOverlays), transition: nextTransition }))
+    setSelected(scene); setName(nextName); setItems(nextItems); setOverlays(nextOverlays); setTextLayers(nextTextLayers); setTransition(nextTransition); setBaseline(JSON.stringify({ name: nextName, items: payloadItems(nextItems), overlays: payloadOverlays(nextOverlays), text_layers: nextTextLayers, transition: nextTransition }))
     setFile(null); setTitle(''); setFileKey(current => current + 1); setPreview(false); setHistory(null); setObsAudio(null); setObsTarget(null); setError(''); setMessage('')
   }
   function editItem(index: number, patch: Partial<Item>) { setPreview(false); setItems(current => current.map((item, position) => position === index ? { ...item, ...patch } : item)); setMessage('') }
@@ -106,15 +109,22 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   function moveOverlay(index: number, direction: number) {
     setPreview(false); setOverlays(current => { const next = [...current]; const target = index + direction; if (target < 0 || target >= next.length) return current; [next[index], next[target]] = [next[target], next[index]]; return next })
   }
+  function editTextLayer(index: number, patch: Partial<SceneTextLayer>) {
+    setPreview(false); setTextLayers(current => current.map((layer, position) => position === index ? { ...layer, ...patch } : layer)); setMessage('')
+  }
+  function moveTextLayer(index: number, direction: number) {
+    setPreview(false); setTextLayers(current => { const next = [...current]; const target = index + direction; if (target < 0 || target >= next.length) return current; [next[index], next[target]] = [next[target], next[index]]; return next }); setMessage('')
+  }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (active.current) return
     active.current = true; setBusy(true); setError(''); setMessage('')
     try {
-      const body = { name, items: payloadItems(items), overlays: payloadOverlays(overlays), transition, ...(selected ? { expected_revision: selected.revision } : {}) }
+      const body = { name, items: payloadItems(items), overlays: payloadOverlays(overlays), text_layers: textLayers, transition, ...(selected ? { expected_revision: selected.revision } : {}) }
       const response = await apiRequest(selected ? `/api/v1/visual/scenes/${encodeURIComponent(selected.id)}` : '/api/v1/visual/scenes', { method: selected ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const saved = await response.json() as Scene
-      setSelected(saved); setName(saved.name); setItems(saved.items); setOverlays(saved.overlays); setTransition(saved.transition); setBaseline(JSON.stringify({ name: saved.name, items: payloadItems(saved.items), overlays: payloadOverlays(saved.overlays), transition: saved.transition })); setHistory(null)
+      const savedTextLayers = saved.text_layers ?? []
+      setSelected(saved); setName(saved.name); setItems(saved.items); setOverlays(saved.overlays); setTextLayers(savedTextLayers); setTransition(saved.transition); setBaseline(JSON.stringify({ name: saved.name, items: payloadItems(saved.items), overlays: payloadOverlays(saved.overlays), text_layers: savedTextLayers, transition: saved.transition })); setHistory(null)
       setMessage('Scéna je uložená v aplikaci. Do OBS se nic nezapsalo.')
       if (scenePage !== 0) setScenePage(0); else await load(assetPage, 0)
     } catch (err) { setError(err instanceof TypeError ? 'Spojení se přerušilo. Před opakováním obnovte seznam; uložení mohlo proběhnout.' : err instanceof Error ? err.message : 'Scénu nelze uložit.') }
@@ -146,12 +156,22 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       <label htmlFor="visual-scene-name">Název scény</label><input id="visual-scene-name" required maxLength={200} value={name} disabled={busy} onChange={event => { setName(event.target.value); setMessage('') }} />
       <label htmlFor="visual-asset-select">Médium v knihovně</label><select id="visual-asset-select" value={assetId} disabled={busy} onChange={event => setAssetId(event.target.value)}><option value="">Vyberte médium</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.title} · {asset.media_type}</option>)}</select>
       <div className="feed-actions"><button type="button" disabled={busy || loading || assetPage === 0} onClick={() => { setAssetPage(page => page - 1); setAssetId('') }}>Předchozí média</button><span>Strana {assetPage + 1}</span><button type="button" disabled={busy || loading || assets.length < 100} onClick={() => { setAssetPage(page => page + 1); setAssetId('') }}>Další média</button><button type="button" className="subtle-button enabled-button" disabled={busy || !assetId || !assets.some(asset => asset.id === assetId) || items.length >= 100} onClick={addAsset}>Přidat do scény</button></div>
-      {!items.length ? <p>Prázdná scéna nemá co zobrazit.</p> : <ol className="article-list">{items.map((item, index) => <li key={`${index}-${item.asset_id}`}><strong>{item.title}</strong> · {item.media_type}
+      {!items.length ? <p>Scéna zatím nemá střídající se média.</p> : <ol className="article-list">{items.map((item, index) => <li key={`${index}-${item.asset_id}`}><strong>{item.title}</strong> · {item.media_type}
         <label htmlFor={`visual-duration-${index}`}>Délka v sekundách</label><input id={`visual-duration-${index}`} type="number" required min={2} max={600} value={item.duration_seconds} disabled={busy} onChange={event => editItem(index, { duration_seconds: Number(event.target.value) })} />
         <label htmlFor={`visual-fit-${index}`}>Umístění média</label><select id={`visual-fit-${index}`} value={item.fit} disabled={busy} onChange={event => editItem(index, { fit: event.target.value as Item['fit'] })}><option value="contain">Celé médium s okraji</option><option value="cover">Vyplnit obraz s ořezem</option></select>
         <label htmlFor={`visual-caption-${index}`}>Text přes médium (volitelně)</label><input id={`visual-caption-${index}`} maxLength={300} value={item.caption} disabled={busy} onChange={event => editItem(index, { caption: event.target.value })} />
         <div className="feed-actions"><button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)}>Posunout výše</button><button type="button" disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>Posunout níže</button><button type="button" disabled={busy} onClick={() => { setPreview(false); setItems(current => current.filter((_, position) => position !== index)) }}>Odebrat ze scény</button></div>
       </li>)}</ol>}
+      <h3>Textové vrstvy</h3><p>Text se zobrazuje nad obrázky a videem; další textová vrstva překrývá předchozí. Poloha a šířka jsou v procentech plochy, velikost písma v procentech šířky obrazu. Část mimo obraz se ořízne.</p>
+      <button type="button" className="subtle-button enabled-button" disabled={busy || textLayers.length >= 10} onClick={() => { setPreview(false); setTextLayers(current => [...current, { content: 'Nový text', x_percent: 5, y_percent: 10, width_percent: 60, size_percent: 4, opacity_percent: 100, color: '#FFFFFF', background: 'dark', alignment: 'left' }]); setMessage('') }}>Přidat textovou vrstvu</button>
+      {!textLayers.length ? <p>Scéna zatím nemá textové vrstvy.</p> : <ol className="article-list">{textLayers.map((layer, index) => <li key={index}><fieldset><legend>Textová vrstva {index + 1}</legend>
+        <label htmlFor={`visual-text-${index}`}>Text</label><textarea id={`visual-text-${index}`} required maxLength={300} rows={3} value={layer.content} disabled={busy} onChange={event => editTextLayer(index, { content: event.target.value })} />
+        {([['x_percent', 'Vzdálenost zleva (%)', 0, 100], ['y_percent', 'Vzdálenost shora (%)', 0, 100], ['width_percent', 'Šířka (%)', 1, 100], ['size_percent', 'Velikost písma (% šířky obrazu)', 1, 12], ['opacity_percent', 'Krytí (%)', 1, 100]] as const).map(([field, label, minimum, maximum]) => <div key={field}><label htmlFor={`visual-text-${index}-${field}`}>{label}</label><input id={`visual-text-${index}-${field}`} type="number" required min={minimum} max={maximum} value={layer[field]} disabled={busy} onChange={event => editTextLayer(index, { [field]: Number(event.target.value) })} /></div>)}
+        <label htmlFor={`visual-text-${index}-color`}>Barva písma</label><input id={`visual-text-${index}-color`} type="color" value={layer.color} disabled={busy} onChange={event => editTextLayer(index, { color: event.target.value })} />
+        <label htmlFor={`visual-text-${index}-background`}>Podklad</label><select id={`visual-text-${index}-background`} value={layer.background} disabled={busy} onChange={event => editTextLayer(index, { background: event.target.value as SceneTextLayer['background'] })}><option value="dark">Tmavý průsvitný</option><option value="none">Bez podkladu</option></select>
+        <label htmlFor={`visual-text-${index}-alignment`}>Zarovnání</label><select id={`visual-text-${index}-alignment`} value={layer.alignment} disabled={busy} onChange={event => editTextLayer(index, { alignment: event.target.value as SceneTextLayer['alignment'] })}><option value="left">Vlevo</option><option value="center">Na střed</option><option value="right">Vpravo</option></select>
+        <div className="feed-actions"><button type="button" disabled={busy || index === 0} onClick={() => moveTextLayer(index, -1)}>Posunout níže</button><button type="button" disabled={busy || index === textLayers.length - 1} onClick={() => moveTextLayer(index, 1)}>Posunout výše</button><button type="button" disabled={busy} onClick={() => { setPreview(false); setTextLayers(current => current.filter((_, position) => position !== index)); setMessage('') }}>Odebrat textovou vrstvu</button></div>
+      </fieldset></li>)}</ol>}
       <h3>Obrazové vrstvy</h3><p>Vybraný obrázek nebo video můžete přidat nad střídající se média. Video se přehrává opakovaně bez zvuku. Další vrstva se zobrazí nad předchozí; průhledné části PNG a WebP zůstávají průhledné. Poloha a šířka jsou v procentech plochy; část mimo obraz se ořízne.</p>
       <button type="button" className="subtle-button enabled-button" disabled={busy || overlays.length >= 10 || !assets.some(asset => asset.id === assetId)} onClick={addOverlay}>Přidat vybrané médium jako vrstvu</button>
       {!overlays.length ? <p>Scéna zatím nemá obrazové vrstvy.</p> : <ol className="article-list">{overlays.map((layer, index) => <li key={`${index}-${layer.asset_id}`}><strong>{layer.title}</strong>
@@ -166,9 +186,9 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
         <label htmlFor="visual-output-url">Místní adresa výstupu</label><input id="visual-output-url" readOnly value={`${window.location.origin}/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} onFocus={event => event.currentTarget.select()} />
         <a href={`/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} target="_blank" rel="noopener noreferrer">Otevřít obrazový výstup</a>
       </div>}
-      <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy}>Uložit scénu</button><button type="button" className="subtle-button enabled-button" disabled={busy || (!items.length && !overlays.length) || preview || items.some(item => !Number.isInteger(item.duration_seconds) || item.duration_seconds < 2 || item.duration_seconds > 600) || invalidOverlays} onClick={() => setPreview(true)}>Spustit místní náhled</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie scény</button>}</div>
+      <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy || invalidTextLayers}>Uložit scénu</button><button type="button" className="subtle-button enabled-button" disabled={busy || (!items.length && !overlays.length && !textLayers.length) || preview || items.some(item => !Number.isInteger(item.duration_seconds) || item.duration_seconds < 2 || item.duration_seconds > 600) || invalidOverlays || invalidTextLayers} onClick={() => setPreview(true)}>Spustit místní náhled</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie scény</button>}</div>
       {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí.</p></div>}
-      {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény"><SceneSlideshow items={items} transition={transition} /><SceneOverlays overlays={overlays} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
+      {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény">{(items.length > 0 || (!overlays.length && !textLayers.length)) && <SceneSlideshow items={items} transition={transition} />}<SceneOverlays overlays={overlays} /><SceneTextLayers layers={textLayers} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
     </form>
     {selected && <><ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} onCreatedScene={setObsTarget} onCreatedAudio={(name, audioPort) => setObsAudio(name && audioPort ? { name, audioPort } : null)} /><ObsSceneControl key={`${selected.id}-scene-control`} target={obsTarget} /><ObsPlaylistSync key={`${selected.id}-audio-sync-${obsAudio?.name ?? 'none'}`} prefill={obsAudio} /></>}
   </section>
