@@ -109,17 +109,22 @@ def _inspect_live(port: int):
         if len(raw) != length:
             return {'state': 'unavailable'}
         value = json.loads(raw)
-        if not isinstance(value, dict) or set(value) != {'phase', 'entry_id'}:
+        if not isinstance(value, dict) or set(value) != {'phase', 'entry_id', 'skipped', 'last_skipped_entry_id'}:
             return {'state': 'unavailable'}
-        phase, entry = value['phase'], value['entry_id']
-        if phase not in ('idle', 'starting', 'sending', 'waiting', 'failed'):
+        phase, entry, skipped, last = value['phase'], value['entry_id'], value['skipped'], value['last_skipped_entry_id']
+        if phase not in ('idle', 'starting', 'sending', 'waiting', 'waiting_invalid', 'failed') or type(skipped) is not int or not 0 <= skipped <= 1000:
             return {'state': 'unavailable'}
         if phase == 'sending':
             if not isinstance(entry, str) or str(UUID(entry)) != entry:
                 return {'state': 'unavailable'}
         elif entry is not None:
             return {'state': 'unavailable'}
-        return {'state': 'ready', 'phase': phase, 'entry_id': entry}
+        if skipped:
+            if not isinstance(last, str) or str(UUID(last)) != last:
+                return {'state': 'unavailable'}
+        elif last is not None:
+            return {'state': 'unavailable'}
+        return {'state': 'ready', 'phase': phase, 'entry_id': entry, 'skipped': skipped, 'last_skipped_entry_id': last}
     except (OSError, ValueError, TypeError, RecursionError, UnicodeError, http.client.HTTPException):
         return {'state': 'unavailable'}
     finally:

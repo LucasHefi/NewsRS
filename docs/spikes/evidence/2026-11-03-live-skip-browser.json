@@ -1,0 +1,10 @@
+{
+  "date": "2026-11-03",
+  "environment": "Headless Chromium, disposable local NewsRS data, current built frontend",
+  "bridge_and_playlist_responses": "simulated by request interception",
+  "states_observed": ["sending", "waiting", "waiting_invalid", "failed", "unavailable", "request timeout"],
+  "skipped_count_visible": true,
+  "last_skipped_title_visible": true,
+  "no_audibility_or_obs_identity_claim_visible": true,
+  "actual_obs_or_stream_tested": false
+}

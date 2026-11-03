@@ -79,7 +79,7 @@ def request_agent(server, path, token, method='GET', limit=MAX_PLAYLIST_BYTES):
         connection.close()
 
 
-def snapshot(server, *, allow_empty=False):
+def snapshot(server, *, allow_empty=False, allow_invalid=False):
     body, headers, _ = request_agent(server, '/api/v1/playlist', server.playlist_token)
     if headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json':
         raise BridgeError()
@@ -91,14 +91,18 @@ def snapshot(server, *, allow_empty=False):
         result = []; total = 0; seen = set()
         for entry in entries:
             identifier = entry['id']; duration = entry['duration_seconds']
+            flags = [entry.get(key) for key in ('approved', 'source_current', 'lyric_current', 'file_present')]
             if (not canonical(identifier) or identifier in seen or type(duration) not in (int, float)
-                    or not math.isfinite(duration) or duration <= 0
-                    or not all(entry.get(key) is True for key in ('approved', 'source_current', 'lyric_current', 'file_present'))):
+                    or not math.isfinite(duration) or duration <= 0 or not all(type(flag) is bool for flag in flags)):
+                raise BridgeError(409)
+            valid = all(flags)
+            if not allow_invalid and not valid:
                 raise BridgeError(409)
             frames = round(duration * 48000)
             if not 1 <= frames <= MAX_FRAMES or abs(duration - frames / 48000) > 1e-8:
                 raise BridgeError(409)
-            result.append((identifier, frames, total)); seen.add(identifier); total += frames
+            row = (identifier, frames, total)
+            result.append((*row, valid) if allow_invalid else row); seen.add(identifier); total += frames
         if total > MAX_TOTAL_FRAMES:
             raise BridgeError(409)
         return revision, tuple(result)
@@ -126,11 +130,11 @@ def audio(server, identifier, expected_frames, *, head=False):
                         raise BridgeError(409)
                     remaining -= frames
         except (wave.Error, EOFError):
-            raise BridgeError() from None
+            raise BridgeError(409) from None
     return body, etag, length
 
 
-def repeat_enabled(server):
+def live_rules(server):
     body, headers, _ = request_agent(server, '/api/v1/playlist/rules', server.playlist_token, limit=4096)
     if headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json':
         raise BridgeError()
@@ -140,7 +144,7 @@ def repeat_enabled(server):
                 or type(value.get('skip_invalid')) is not bool or type(value.get('auto_add_approved')) is not bool
                 or type(value.get('revision')) is not int or not 0 <= value['revision'] <= 2**31 - 1):
             raise BridgeError()
-        return value['repeat']
+        return value['repeat'], value['skip_invalid']
     except (ValueError, TypeError, RecursionError, UnicodeError):
         raise BridgeError() from None
 
@@ -166,7 +170,7 @@ class HlsServer(BridgeServer):
         self.live_slot = threading.BoundedSemaphore(1)
         self.live_lock = threading.Lock()
         self.live_session = None
-        self.live_status = {'phase': 'idle', 'entry_id': None}
+        self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
         self.snapshot_lock = threading.Lock()
         self.manifests = OrderedDict()
         super().__init__(port, socket_path, audio_token)
@@ -193,19 +197,21 @@ class HlsServer(BridgeServer):
         with self.live_lock:
             token = object()
             self.live_session = token
-            self.live_status = {'phase': 'starting', 'entry_id': None}
+            self.live_status = {'phase': 'starting', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
             return token
 
-    def update_live(self, token, phase, entry_id=None):
+    def update_live(self, token, phase, entry_id=None, skipped=None, last_skipped_entry_id=None):
         with self.live_lock:
             if self.live_session is token:
-                self.live_status = {'phase': phase, 'entry_id': entry_id}
+                count = self.live_status['skipped'] if skipped is None else skipped
+                last = self.live_status['last_skipped_entry_id'] if last_skipped_entry_id is None else last_skipped_entry_id
+                self.live_status = {'phase': phase, 'entry_id': entry_id, 'skipped': count, 'last_skipped_entry_id': last}
 
     def end_live(self, token):
         with self.live_lock:
             if self.live_session is token:
                 if self.live_status['phase'] != 'failed':
-                    self.live_status = {'phase': 'idle', 'entry_id': None}
+                    self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
                 self.live_session = None
 
     def read_live(self):
@@ -219,6 +225,12 @@ def append_compatible(revision, entries, current):
     added = len(current_entries) - len(entries)
     return (added >= 0 and current_revision - revision == added
             and current_entries[:len(entries)] == entries)
+
+
+def live_append_compatible(revision, entries, current):
+    current_revision, current_entries = current
+    return append_compatible(revision, tuple(row[:3] for row in entries),
+                             (current_revision, tuple(row[:3] for row in current_entries)))
 
 
 class HlsHandler(Handler):
@@ -251,8 +263,11 @@ class HlsHandler(Handler):
                     return self.error_response(503)
                 token = self.server.begin_live()
                 try:
-                    initial = snapshot(self.server, allow_empty=True)
-                    return stream_live(self, initial, snapshot, audio, append_compatible, repeat_enabled, token)
+                    initial = snapshot(self.server, allow_empty=True, allow_invalid=True)
+                    initial_rules = live_rules(self.server)
+                    if not initial_rules[1] and any(not row[3] for row in initial[1]):
+                        raise BridgeError(409)
+                    return stream_live(self, initial, snapshot, audio, live_append_compatible, live_rules, token, BridgeError)
                 except Exception:
                     self.server.update_live(token, 'failed')
                     raise

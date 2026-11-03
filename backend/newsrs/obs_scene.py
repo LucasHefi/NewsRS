@@ -17,6 +17,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from newsrs.feeds import session_for_request
+from newsrs.models import PlaylistRules
 from newsrs.obs_status import CheckInput, MAX_MESSAGE, MESSAGES, ObsProblem, _dictionary, _integer, _log, _receive, _send, _string, _token
 from newsrs.tracks import _canonical
 from newsrs.visual_media import _scene
@@ -176,14 +177,21 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
         raise ObsProblem('invalid_response') from None
 
 
-def playlist_snapshot(session: Session, *, allow_empty: bool = False):
+def playlist_snapshot(session: Session, *, allow_empty: bool = False, live: bool = False):
     """Read a complete, currently playable playlist under the caller's transaction."""
     view = _playlist_view(session, _playlist_state(session))
     entries = view['entries']
-    if (not entries and not allow_empty) or len(entries) > 1000 or any(not _canonical(entry['id']) or not math.isfinite(entry['duration_seconds']) or entry['duration_seconds'] <= 0
-                          or not all(entry[key] for key in ('approved', 'source_current', 'lyric_current', 'file_present')) for entry in entries):
+    rules = session.get(PlaylistRules, 'main') if live else None
+    skip_invalid = bool(rules.skip_invalid) if rules else False
+    validity = [all(entry[key] for key in ('approved', 'source_current', 'lyric_current', 'file_present')) for entry in entries]
+    if ((not entries and not allow_empty) or len(entries) > 1000
+            or any(not _canonical(entry['id']) or not math.isfinite(entry['duration_seconds']) or entry['duration_seconds'] <= 0 for entry in entries)
+            or (not skip_invalid and not all(validity))):
         raise HTTPException(409, 'Playlist je prázdný nebo některá skladba vyžaduje kontrolu.')
-    return {'revision': view['revision'], 'ids': [entry['id'] for entry in entries]}
+    result = {'revision': view['revision'], 'ids': [entry['id'] for entry in entries]}
+    if live:
+        result.update(validity=validity, skip_invalid=skip_invalid, rules_revision=rules.revision if rules else 0)
+    return result
 
 
 @router.post('/create-visual-scene')
@@ -198,7 +206,7 @@ async def create_visual_scene(data: SceneInput, request: Request, response: Resp
     _scene(session, data.visual_scene_id)
     playlist = None
     if data.include_playlist_audio:
-        playlist = playlist_snapshot(session, allow_empty=data.audio_kind == 'live')
+        playlist = playlist_snapshot(session, allow_empty=data.audio_kind == 'live', live=data.audio_kind == 'live')
     session.rollback()  # Do not hold a read transaction across the OBS exchange.
     try:
         return await create_scene(data, playlist)

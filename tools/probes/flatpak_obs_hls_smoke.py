@@ -134,6 +134,7 @@ def arguments():
     parser.add_argument('--control-audio', action='store_true', help='Record the independent synthetic control source in the same private network.')
     parser.add_argument('--live-audio', action='store_true', help='Record the packaged continuous audio stream instead of the HLS snapshot.')
     parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
+    parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -144,6 +145,8 @@ def arguments():
         parser.error('Control audio and live audio are separate experiments.')
     if args.repeat and not args.live_audio:
         parser.error('Repeat experiment requires live audio.')
+    if args.skip and (not args.live_audio or args.repeat):
+        parser.error('Skip experiment requires live audio and excludes repeat.')
     args.bundle=args.bundle.resolve(strict=True)
     if not re.fullmatch('[a-f0-9]{64}',args.expected_sha256) or hashlib.sha256(args.bundle.read_bytes()).hexdigest()!=args.expected_sha256:
         parser.error('Bundle hash does not match.')
@@ -193,6 +196,30 @@ def inner(args):
             new="   check(client.put('/api/v1/playlist/rules',json={'repeat':True,'skip_invalid':False,'expected_revision':0}))\n"+old
             if old not in runner:raise RuntimeError('Repeat fixture mismatch.')
             runner=runner.replace(old,new,1)
+        if args.skip:
+            old="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
+            setup="""   job2,_=queue.enqueue('flatpak-live-skip-second',JobSpec(lyric['current']['id'],'yue2','synthetic',10,42))
+   lease2=queue.claim();artifact2=folder/(job2.id+'.wav')
+   with wave.open(str(artifact2),'wb') as out:
+    out.setparams((2,2,48000,0,'NONE','not compressed'))
+    pcm2=b''.join(struct.pack('<hh',int(8192*math.sin(2*math.pi*660*i/48000)),int(8192*math.sin(2*math.pi*440*i/48000))) for i in range(48000))
+    out.writeframes(pcm2*6)
+   artifact2.chmod(0o600);raw2=artifact2.read_bytes()
+   queue.finish_artifact(job2.id,lease2.token,hashlib.sha256(raw2).hexdigest(),{'bytes':len(raw2),'frames':288000,'sample_rate':48000,'channels':2,'sample_width':2})
+   check(client.post(f'/api/v1/tracks/{job2.id}/decisions',json={'decision':'approved','expected_sequence':0}),201)
+   check(client.post('/api/v1/playlist/entries',json={'artifact_id':job2.id,'expected_revision':1}),201)
+   check(client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}))
+"""
+            if old not in runner or "'revision':1,'entries':1" not in runner or 'len(paths)!=1' not in runner:
+                raise RuntimeError('Skip fixture mismatch.')
+            runner=runner.replace(old,setup+old,1).replace("'revision':1,'entries':1", "'revision':2,'entries':2",1).replace('len(paths)!=1','len(paths)!=2',1)
+            anchor="    if sys.stdin.readline().strip()!='revoke':raise RuntimeError('Invalid test control')"
+            before="""    skipped_entry=check(client.get('/api/v1/playlist'))['entries'][0]['id']
+    check(client.post(f'/api/v1/tracks/{job.id}/decisions',json={'decision':'rejected','expected_sequence':1}),201)
+    print(json.dumps({'phase':'skip_ready','entry_id':skipped_entry}),flush=True)
+"""
+            if anchor not in runner:raise RuntimeError('Skip coordination fixture mismatch.')
+            runner=runner.replace(anchor,before+anchor,1)
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
         command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
         process=None
@@ -206,6 +233,10 @@ def inner(args):
                     ready.get('runtime_ref')!='runtime/org.freedesktop.Platform/x86_64/26.08' or
                     ready.get('runtime_choice_status')!=200 or ready.get('selected_source')!='flatpak_runtime'):
                     raise RuntimeError('Invalid packaged HLS result.')
+                if args.skip:
+                    skip_ready=hls.read_event(process)
+                    if skip_ready.get('phase')!='skip_ready' or not re.fullmatch('[0-9a-f-]{36}',str(skip_ready.get('entry_id'))):
+                        raise RuntimeError('Skip setup failed.')
                 experiment=OBS_EXPERIMENT
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
@@ -218,6 +249,14 @@ def inner(args):
                     experiment=experiment.replace(old,new,1).replace(check,"  if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')",1)
                     if "'matching_stereo_windows':good," not in experiment:raise RuntimeError('Repeat output fixture mismatch.')
                     experiment=experiment.replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
+                if args.skip:
+                    old="   await asyncio.sleep(8)"
+                    new="   await asyncio.sleep(2)\n   import urllib.request\n   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n   if live_status.get('phase')!='sending' or live_status.get('skipped')!=1 or live_status.get('last_skipped_entry_id')!="+repr(skip_ready['entry_id'])+":raise RuntimeError('Live skip status mismatch')\n   await asyncio.sleep(6)"
+                    old_good="if l440>300 and r660>300 and l440>4*l660 and r660>4*r440"
+                    new_good="if l660>300 and r440>300 and l660>4*l440 and r440>4*r660"
+                    if old not in experiment or old_good not in experiment or "'matching_stereo_windows':good," not in experiment:
+                        raise RuntimeError('Skip OBS fixture mismatch.')
+                    experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
                 child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
                                      stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
                 if child.returncode:
@@ -235,7 +274,7 @@ def inner(args):
                 process.stdin.write('stop\n');process.stdin.flush()
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
-                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,
+                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
@@ -260,6 +299,7 @@ def main():
         if args.control_audio:command.append('--control-audio')
         if args.live_audio:command.append('--live-audio')
         if args.repeat:command.append('--repeat')
+        if args.skip:command.append('--skip')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
 
 if __name__=='__main__':

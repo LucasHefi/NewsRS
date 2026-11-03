@@ -84,7 +84,7 @@ def test_playlist_check_reads_real_manifest_and_reflects_revocation(configured):
     assert client.get('/api/v1/obs/hls-bridge/check-playlist').json() == {'state': 'stopped'}
     assert client.get('/api/v1/obs/hls-bridge/live-status').json() == {'state': 'stopped'}
     assert client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder)}).status_code == 200
-    assert client.get('/api/v1/obs/hls-bridge/live-status').json() == {'state':'ready','phase':'idle','entry_id':None}
+    assert client.get('/api/v1/obs/hls-bridge/live-status').json() == {'state':'ready','phase':'idle','entry_id':None,'skipped':0,'last_skipped_entry_id':None}
     result = client.get('/api/v1/obs/hls-bridge/check-playlist')
     assert result.json() == {'state':'ready', 'revision':1, 'entries':1}
     assert result.headers['cache-control'] == 'no-store' and not marker.exists()
@@ -134,9 +134,10 @@ def test_check_discards_result_if_bridge_changes(monkeypatch):
 
 
 @pytest.mark.parametrize('value', [
-    {'phase':'sending','entry_id':None}, {'phase':'waiting','entry_id':'bad'},
-    {'phase':'unknown','entry_id':None}, {'phase':'idle','entry_id':None,'extra':1},
-    {'phase':'sending','entry_id':'not-a-uuid'},
+    {'phase':'sending','entry_id':None,'skipped':0,'last_skipped_entry_id':None}, {'phase':'waiting','entry_id':'bad','skipped':0,'last_skipped_entry_id':None},
+    {'phase':'unknown','entry_id':None,'skipped':0,'last_skipped_entry_id':None}, {'phase':'idle','entry_id':None,'skipped':0,'last_skipped_entry_id':None,'extra':1},
+    {'phase':'sending','entry_id':'not-a-uuid','skipped':0,'last_skipped_entry_id':None}, {'phase':'idle','entry_id':None,'skipped':True,'last_skipped_entry_id':None},
+    {'phase':'idle','entry_id':None,'skipped':1001,'last_skipped_entry_id':None}, {'phase':'waiting','entry_id':None,'skipped':1,'last_skipped_entry_id':None},
 ])
 def test_live_inspection_rejects_malformed_bridge_status(monkeypatch, value):
     body=json.dumps(value).encode()

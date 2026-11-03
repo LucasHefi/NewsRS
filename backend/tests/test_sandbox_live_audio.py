@@ -30,16 +30,16 @@ def open_live(port):
     return connection, connection.getresponse()
 
 
-def constant_track(tmp_path, queue, lyric_id, name, sample):
+def constant_track(tmp_path, queue, lyric_id, name, sample, seconds=1):
     job, _ = queue.enqueue(name, JobSpec(lyric_id, 'yue2', 'model', 10, 42))
     lease = queue.claim()
     path = tmp_path / 'music-artifacts' / f'{job.id}.wav'
     with wave.open(str(path), 'wb') as output:
         output.setnchannels(2); output.setsampwidth(2); output.setframerate(48000)
-        output.writeframes(bytes([sample, 0, sample, 0]) * 48000)
+        output.writeframes(bytes([sample, 0, sample, 0]) * (48000 * seconds))
     raw = path.read_bytes()
     queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
-                          {'bytes':len(raw), 'frames':48000, 'sample_rate':48000, 'channels':2, 'sample_width':2})
+                          {'bytes':len(raw), 'frames':48000 * seconds, 'sample_rate':48000, 'channels':2, 'sample_width':2})
     return job.id
 
 
@@ -53,12 +53,12 @@ def test_live_stream_waits_in_silence_and_plays_newly_approved_track(prepared, t
         assert bridge_request(port, 'GET', '/live/audio.ts', {'Origin':'http://evil.invalid'})[0] == 403
         assert bridge_request(port, 'HEAD', '/live/audio.ts')[0] == 405
         assert bridge_request(port, 'GET', '/live/status', {'Origin':'http://evil.invalid'})[0] == 403
-        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'idle','entry_id':None}
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'idle','entry_id':None,'skipped':0,'last_skipped_entry_id':None}
         connection, response = open_live(port)
         assert response.status == 200 and response.getheader('content-type') == 'video/mp2t'
         assert response.read(400) == b'\1\0\1\0' * 100
         assert response.read(19200) == bytes(19200)
-        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'waiting','entry_id':None}
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'waiting','entry_id':None,'skipped':0,'last_skipped_entry_id':None}
         second, second_response = open_live(port)
         try:
             assert second_response.status == 503
@@ -119,7 +119,7 @@ def test_live_stream_ends_when_played_track_becomes_invalid(prepared, tmp_path, 
     try:
         connection, response = open_live(port)
         assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
-        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'sending','entry_id':active_entry}
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'sending','entry_id':active_entry,'skipped':0,'last_skipped_entry_id':None}
         if failure == 'rejected':
             assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
         else:
@@ -127,7 +127,7 @@ def test_live_stream_ends_when_played_track_becomes_invalid(prepared, tmp_path, 
                 output.seek(-1, 2); output.write(b'\xff')
         # The writer closes after the next check; audio already sent cannot be revoked.
         assert len(response.read()) < 400000
-        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'failed','entry_id':None}
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'failed','entry_id':None,'skipped':0,'last_skipped_entry_id':None}
     finally:
         if connection is not None: connection.close()
         stop_process(process)
@@ -215,6 +215,154 @@ def test_repeat_plays_a_new_tail_before_wrapping_and_stops_at_end_when_disabled(
         assert response.read(192000 - 400) == b'\1\0\1\0' * (48000 - 100)
         assert response.read(192000) == b'\2\0\2\0' * 48000
         assert response.read(19200) == bytes(19200)
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_skip_invalid_starts_with_valid_tail_and_disabling_it_stops_stream(prepared, tmp_path, pcm_encoder):
+    path, first_entry, _, first, client, env = prepared
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, first).lyric_revision_id
+        second = constant_track(tmp_path, JobQueue(engine), lyric_id, 'skip-tail', 2)
+        assert client.post(f'/api/v1/tracks/{second}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
+        added = client.post('/api/v1/playlist/entries',json={'artifact_id':second,'expected_revision':1})
+        assert added.status_code == 201
+        tail_id = added.json()['entries'][-1]['id']
+        assert client.post(f'/api/v1/tracks/{first}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
+        assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    finally:
+        engine.dispose()
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\2\0\2\0' * 100
+        status = json.loads(bridge_request(port, 'GET', '/live/status')[1])
+        assert status == {'phase':'sending','entry_id':tail_id,'skipped':1,'last_skipped_entry_id':first_entry}
+        assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':False,'expected_revision':1}).status_code == 200
+        assert len(response.read()) < 400000
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'failed','entry_id':None,'skipped':1,'last_skipped_entry_id':first_entry}
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_skip_corrupt_file_plays_following_track_without_sending_bad_audio(prepared, tmp_path, pcm_encoder):
+    path, _, _, first, client, env = prepared
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, first).lyric_revision_id
+        queue = JobQueue(engine)
+        bad = constant_track(tmp_path, queue, lyric_id, 'skip-corrupt', 2)
+        good = constant_track(tmp_path, queue, lyric_id, 'skip-good', 3)
+        for index, track in enumerate((bad, good), 1):
+            assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
+            assert client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':index}).status_code == 201
+        with (tmp_path / 'music-artifacts' / f'{bad}.wav').open('r+b') as output:
+            output.seek(-1, 2); output.write(b'\xff')
+        assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    finally:
+        engine.dispose()
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        assert response.read(400) == b'\3\0\3\0' * 100
+        status=json.loads(bridge_request(port, 'GET', '/live/status')[1])
+        assert status['phase']=='sending' and status['skipped']==1
+        playlist=client.get('/api/v1/playlist').json()
+        ids=[item['id'] for item in playlist['entries']]
+        assert client.put('/api/v1/playlist/order',json={'entry_ids':ids[::-1],'expected_revision':playlist['revision']}).status_code == 200
+        assert len(response.read()) < 400000
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase']=='failed'
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_invalid_playlist_is_rejected_before_stream_when_skipping_is_disabled(prepared, pcm_encoder):
+    path, _, _, track, client, env = prepared
+    assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
+    process, port = start_hls(path, env, pcm_encoder)
+    try:
+        assert bridge_request(port, 'GET', '/live/audio.ts')[0] == 409
+        assert json.loads(bridge_request(port, 'GET', '/live/status')[1]) == {'phase':'failed','entry_id':None,'skipped':0,'last_skipped_entry_id':None}
+    finally:
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+@pytest.mark.parametrize('failure', ['rejected', 'changed_file'])
+def test_invalid_current_track_skips_remainder_and_plays_next(prepared, tmp_path, pcm_encoder, failure):
+    path, entry, _, initial, client, env = prepared
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, initial).lyric_revision_id
+        queue = JobQueue(engine)
+        first = constant_track(tmp_path, queue, lyric_id, 'revoke-current', 1, seconds=4)
+        second = constant_track(tmp_path, queue, lyric_id, 'after-current', 2)
+        assert client.post(f'/api/v1/playlist/entries/{entry}/remove',json={'expected_revision':1}).status_code == 200
+        for index, track in enumerate((first, second), 2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
+            assert client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':index}).status_code == 201
+        assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    finally:
+        engine.dispose()
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        if failure == 'rejected':
+            assert client.post(f'/api/v1/tracks/{first}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
+        else:
+            with (tmp_path/'music-artifacts'/f'{first}.wav').open('r+b') as output:
+                output.seek(-1, 2); output.write(b'\xff')
+        preceding = 0
+        while preceding < 400000:
+            block=response.read(400)
+            if block == b'\2\0\2\0' * 100:
+                break
+            assert block == b'\1\0\1\0' * 100
+            preceding += len(block)
+        else:
+            pytest.fail('next approved track did not start after the current track became invalid')
+        status=json.loads(bridge_request(port, 'GET', '/live/status')[1])
+        assert status['phase']=='sending' and status['skipped']==1
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+@pytest.mark.parametrize('repeat', [False, True])
+def test_all_invalid_waits_in_silence_then_plays_restored_track(prepared, pcm_encoder, repeat):
+    path, entry, _, track, client, env = prepared
+    assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
+    assert client.put('/api/v1/playlist/rules',json={'repeat':repeat,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(19200) == bytes(19200)
+        status=json.loads(bridge_request(port, 'GET', '/live/status')[1])
+        assert status == {'phase':'waiting_invalid','entry_id':None,'skipped':1,'last_skipped_entry_id':entry}
+        assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':2}).status_code == 201
+        deadline=time.monotonic()+5
+        while time.monotonic()<deadline:
+            if response.read(400)==b'\1\0\1\0'*100:
+                break
+        else:
+            pytest.fail('restored track was not resumed')
     finally:
         if connection is not None: connection.close()
         stop_process(process)

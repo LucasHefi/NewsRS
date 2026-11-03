@@ -27,6 +27,8 @@ def main():
     parser.add_argument('--expected-hls-sha256')
     parser.add_argument('--expected-live-sha256')
     parser.add_argument('--expected-hls-runtime-sha256')
+    parser.add_argument('--expected-obs-scene-sha256')
+    parser.add_argument('--expected-obs-scene-control-sha256')
     parser.add_argument('--expected-mcp-sha256')
     parser.add_argument('--vst3-host', type=Path)
     parser.add_argument('--vst3-host-sha256')
@@ -64,6 +66,8 @@ def main():
                                ('sandbox_hls_bridge.py', args.expected_hls_sha256),
                                ('sandbox_live_audio.py', args.expected_live_sha256),
                                ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
+                               ('obs_scene.py', args.expected_obs_scene_sha256),
+                               ('obs_scene_control.py', args.expected_obs_scene_control_sha256),
                                ('mcp_audio_server.py', args.expected_mcp_sha256)):
             if expected:
                 source = extracted / 'usr/lib/newsrs-prototype/python/newsrs' / name
@@ -181,6 +185,8 @@ esac
                           'hls_source_hash_checked': bool(args.expected_hls_sha256),
                           'live_source_hash_checked': bool(args.expected_live_sha256),
                           'hls_runtime_hash_checked': bool(args.expected_hls_runtime_sha256),
+                          'obs_scene_hash_checked': bool(args.expected_obs_scene_sha256),
+                          'obs_scene_control_hash_checked': bool(args.expected_obs_scene_control_sha256),
                           'mcp_source_hash_checked': bool(args.expected_mcp_sha256),
                           'vst3_scan_checked': bool(all(vst)),
                           'decline_creates_no_data': True, 'first_run_creates_database': True,

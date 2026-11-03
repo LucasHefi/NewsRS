@@ -94,6 +94,22 @@ def test_live_audio_control_checks_source_and_accepts_empty_playlist(tmp_path,mo
         assert response.json()['outcome'] in ('unrecognized_audio','conflict') and not obs.enabled
 
 
+def test_live_control_rechecks_skip_rule_before_enabling(tmp_path,monkeypatch):
+    client,_,playlist=fixture_playlist_scene(tmp_path,monkeypatch)
+    first=playlist['entries'][0]['artifact_id']
+    assert client.post(f'/api/v1/tracks/{first}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
+    assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    with SceneControlObs() as obs:
+        obs.settings={'is_local_file':False,'input':'http://127.0.0.1:19321/live/audio.ts',
+                      'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'}
+        body={**data(obs,'audio_on'),'audio_kind':'live'}
+        preview=client.post('/api/v1/obs/scene-control/preview',json=body)
+        assert preview.status_code==200 and preview.json()['outcome']=='preview'
+        assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':False,'expected_revision':1}).status_code==200
+        result=client.post('/api/v1/obs/scene-control/execute',json={**body,'ticket':preview.json()['ticket'],'confirmed':True})
+        assert result.json()['outcome']=='playlist_changed' and not obs.enabled
+
+
 def test_modified_obs_state_or_audio_settings_blocks_write(tmp_path,monkeypatch):
     client,_,_=fixture_playlist_scene(tmp_path,monkeypatch)
     for change in ('scene_uuid','source_uuid','item','enabled','settings','collection','stream'):

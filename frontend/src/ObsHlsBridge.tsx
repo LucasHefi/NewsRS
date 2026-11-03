@@ -4,8 +4,8 @@ import { apiRequest } from './api'
 type Status = { status: 'running' | 'stopped'; port: number | null }
 type PlaylistCheck = { state: 'ready'; revision: number; entries: number } |
   { state: 'stopped' | 'changed' | 'not_ready' | 'unavailable' }
-type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'failed'
-type LiveCheck = { state: 'ready'; phase: LivePhase; entry_id: string | null; title?: string } |
+type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'waiting_invalid' | 'failed'
+type LiveCheck = { state: 'ready'; phase: LivePhase; entry_id: string | null; skipped: number; last_skipped_entry_id: string | null; title?: string; lastSkippedTitle?: string } |
   { state: 'stopped' | 'changed' | 'unavailable' }
 
 /** Explicitly start a local service; it is not started on page load. */
@@ -75,20 +75,25 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
         if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid status')
         const result = value as Record<string, unknown>
         if (result.state === 'ready') {
-          if (!['idle','starting','sending','waiting','failed'].includes(String(result.phase)) ||
-              (result.phase === 'sending' ? typeof result.entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.entry_id) : result.entry_id !== null)) throw new Error('invalid status')
+          if (!['idle','starting','sending','waiting','waiting_invalid','failed'].includes(String(result.phase)) ||
+              !Number.isInteger(result.skipped) || Number(result.skipped) < 0 || Number(result.skipped) > 1000 ||
+              (result.phase === 'sending' ? typeof result.entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.entry_id) : result.entry_id !== null) ||
+              (Number(result.skipped) ? typeof result.last_skipped_entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.last_skipped_entry_id) : result.last_skipped_entry_id !== null)) throw new Error('invalid status')
           let title: string | undefined
-          if (result.phase === 'sending') {
+          let lastSkippedTitle: string | undefined
+          if (result.phase === 'sending' || Number(result.skipped) > 0) {
             try {
               const playlist = await apiRequest('/api/v1/playlist', { cache: 'no-store', signal: controller.signal })
               const data: unknown = await playlist.json()
               if (data && typeof data === 'object' && 'entries' in data && Array.isArray(data.entries)) {
                 const entry: unknown = data.entries.find((item: unknown) => !!item && typeof item === 'object' && 'id' in item && item.id === result.entry_id)
                 if (entry && typeof entry === 'object' && 'title' in entry && typeof entry.title === 'string') title = entry.title
+                const skippedEntry: unknown = data.entries.find((item: unknown) => !!item && typeof item === 'object' && 'id' in item && item.id === result.last_skipped_entry_id)
+                if (skippedEntry && typeof skippedEntry === 'object' && 'title' in skippedEntry && typeof skippedEntry.title === 'string') lastSkippedTitle = skippedEntry.title
               }
             } catch { /* Status remains useful even if the title cannot be loaded. */ }
           }
-          if (!cancelled) setLiveCheck({ state:'ready', phase:result.phase as LivePhase, entry_id:result.entry_id as string | null, title })
+          if (!cancelled) setLiveCheck({ state:'ready', phase:result.phase as LivePhase, entry_id:result.entry_id as string | null, skipped:Number(result.skipped), last_skipped_entry_id:result.last_skipped_entry_id as string | null, title, lastSkippedTitle })
         } else if (['stopped','changed','unavailable'].includes(String(result.state))) {
           if (!cancelled) setLiveCheck({ state:result.state as 'stopped' | 'changed' | 'unavailable' })
         } else throw new Error('invalid status')
@@ -149,8 +154,10 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
       liveCheck.phase === 'idle' ? 'K průběžnému toku není připojen žádný posluchač.' :
       liveCheck.phase === 'starting' ? 'Most připravuje průběžný tok.' :
       liveCheck.phase === 'waiting' ? 'Posluchač je připojen; most čeká na další skladbu a připravuje ticho.' :
+      liveCheck.phase === 'waiting_invalid' ? 'Posluchač je připojen; žádnou dostupnou skladbu nelze přehrát, most připravuje ticho. Zkontrolujte playlist.' :
       liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
       'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
+      {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Přeskočené různé skladby v tomto připojení: {liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
       <p>Stav pochází z mostu a může mít zpoždění. Nepotvrzuje, že posluchačem je OBS ani že je zvuk slyšet nebo vysílán.</p></div>}
     {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">FFmpeg dostupný aplikaci</option><option value="flatpak_runtime">Flatpak runtime 26.08 (Linux x86_64)</option></select>
       {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pole ponechte prázdné, pokud je FFmpeg dostupný aplikaci. Ve Flatpaku se hledá uvnitř jeho prostředí.</p></> : <p>Na hostiteli použije nainstalovaný freedesktop runtime 26.08. V NewsRS Flatpaku použije FFmpeg z jeho ověřeného runtime 26.08. Tento způsob je experimentální.</p>}

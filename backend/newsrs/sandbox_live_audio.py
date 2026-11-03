@@ -17,7 +17,7 @@ FRAMES = 4800  # Write 100 ms at a time; encoder and client buffers add latency.
 CHECK_SECONDS = 1.0
 
 
-def stream_live(handler, initial, snapshot, audio, append_compatible, repeat_enabled, status_token):
+def stream_live(handler, initial, snapshot, audio, append_compatible, live_rules, status_token, bridge_error):
     server = handler.server
     command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
                '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
@@ -34,52 +34,101 @@ def stream_live(handler, initial, snapshot, audio, append_compatible, repeat_ena
         current = None
         identity = None
         repeat = False
+        skip_invalid = False
+        skipped = set()
+        retry_after = {}
+        played_any = False
         next_check = 0.0
         deadline = time.monotonic()
         phase = 'starting'
 
         def refresh():
-            nonlocal revision, entries
-            candidate = snapshot(server, allow_empty=True)
+            nonlocal revision, entries, repeat, skip_invalid
+            repeat, skip_invalid = live_rules(server)
+            candidate = snapshot(server, allow_empty=True, allow_invalid=True)
             if not append_compatible(revision, entries, candidate):
                 raise ValueError('playlist changed')
             revision, entries = candidate
+            if not skip_invalid and any(not row[3] for row in entries):
+                raise ValueError('playlist contains invalid entries')
 
         def check_audio():
-            if identity is not None:
+            if identity is None:
+                return True
+            if not entries[index][3]:
+                return False
+            try:
                 _, etag, length = audio(server, identity[0], identity[1], head=True)
-                if (etag, length) != identity[2:]:
-                    raise ValueError('audio changed')
+            except bridge_error as error:
+                if skip_invalid and error.status in (404, 409):
+                    return False
+                raise
+            return (etag, length) == identity[2:]
+
+        def mark_skipped(identifier):
+            nonlocal phase
+            skipped.add(identifier)
+            # Avoid a busy loop if every entry is invalid, while permitting
+            # transiently unavailable or repaired files to be retried.
+            retry_after[identifier] = time.monotonic() + CHECK_SECONDS
+            server.update_live(status_token, 'starting', skipped=len(skipped), last_skipped_entry_id=identifier)
+            phase = 'starting'
+
+        def playable(row):
+            return row[3] and retry_after.get(row[0], 0.0) <= time.monotonic()
 
         try:
             while not stop.is_set():
                 now = time.monotonic()
                 if now >= next_check:
                     refresh()
-                    check_audio()
-                    repeat = repeat_enabled(server)
                     next_check = time.monotonic() + CHECK_SECONDS
-                if current is None and entries and index >= len(entries) and repeat:
-                    # Observe appends and the latest rule before wrapping so a
-                    # new tail takes precedence over replaying from the start.
-                    refresh()
-                    repeat = repeat_enabled(server)
-                    if repeat and index >= len(entries):
+                    if identity is not None and not check_audio():
+                        if not skip_invalid:
+                            raise ValueError('audio changed')
+                        current.close(); current = None
+                        mark_skipped(identity[0]); identity = None
+                        phase = 'starting'; index += 1
+                if current is None and entries and index >= len(entries):
+                    # With repeat, one pass is traversed at most once before
+                    # waiting. Without repeat, retry only if no track has yet
+                    # played and every original candidate was skipped.
+                    if (repeat or (skip_invalid and not played_any and skipped)) and any(playable(row) for row in entries):
                         index = 0
                 if current is None and index < len(entries):
-                    identifier, frames, _ = entries[index]
-                    data, etag, length = audio(server, identifier, frames)
+                    identifier, frames, _, valid = entries[index]
+                    if skip_invalid and not playable(entries[index]):
+                        mark_skipped(identifier); index += 1
+                        continue
+                    if not valid:
+                        raise ValueError('playlist entry is invalid')
+                    try:
+                        data, etag, length = audio(server, identifier, frames)
+                    except bridge_error as error:
+                        if not skip_invalid or error.status not in (404, 409):
+                            raise
+                        refresh()
+                        if not skip_invalid:
+                            raise
+                        mark_skipped(identifier); index += 1
+                        continue
                     identity = (identifier, frames, etag, length)
                     refresh()
-                    check_audio()
+                    if not check_audio():
+                        if not skip_invalid:
+                            raise ValueError('audio changed')
+                        mark_skipped(identifier); identity = None; data = None; index += 1
+                        continue
                     current = wave.open(io.BytesIO(data), 'rb')
                     data = None
+                    played_any = True
                     # A slow file read must not make later audio race ahead.
                     deadline = max(deadline, time.monotonic())
                 if current is None:
-                    if phase != 'waiting':
-                        server.update_live(status_token, 'waiting')
-                        phase = 'waiting'
+                    waiting = 'waiting_invalid' if entries and skipped and not any(playable(row) for row in entries) else 'waiting'
+                    if phase != waiting:
+                        server.update_live(status_token, waiting)
+                        phase = waiting
                     chunk = bytes(FRAMES * 4)
                 else:
                     if phase != 'sending':

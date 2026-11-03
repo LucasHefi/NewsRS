@@ -127,9 +127,9 @@ async def _snapshot(ws,data,playlist):
     return result
 
 
-def _playlist(session, *, allow_empty=False):
+def _playlist(session, *, live=False):
     session.execute(text('BEGIN'))
-    try: return playlist_snapshot(session, allow_empty=allow_empty)
+    try: return playlist_snapshot(session, allow_empty=live, live=live)
     finally: session.rollback()
 
 
@@ -152,14 +152,14 @@ async def exchange(data,session,playlist,prior=None,expires=None):
                 if 'outcome' in before: return before
                 if prior is None:
                     if data.action=='scene' and before['audio'] is not None and before['audio']['enabled']:
-                        playlist=_playlist(session, allow_empty=data.audio_kind=='live')
+                        playlist=_playlist(session, live=data.audio_kind=='live')
                         before=await _snapshot(ws,data,playlist)
                         if 'outcome' in before:return before
                     return {'outcome':'preview',**before,'_playlist':playlist}
                 if before!=prior: return {'outcome':'conflict'}
                 if expires is None or time.monotonic()>=expires: return {'outcome':'expired'}
                 if playlist is not None:
-                    try: latest=_playlist(session, allow_empty=data.audio_kind=='live')
+                    try: latest=_playlist(session, live=data.audio_kind=='live')
                     except HTTPException: return {'outcome':'playlist_changed'}
                     if latest!=playlist: return {'outcome':'playlist_changed'}
                 if data.action=='scene':
@@ -182,7 +182,7 @@ async def exchange(data,session,playlist,prior=None,expires=None):
                            after['audio']['scene_item_id']==before['audio']['scene_item_id'] and after['audio']['enabled']==desired and
                            compare_digest(after['audio']['settings_hash'],before['audio']['settings_hash']))
                 if playlist is not None:
-                    try: latest=_playlist(session, allow_empty=data.audio_kind=='live')
+                    try: latest=_playlist(session, live=data.audio_kind=='live')
                     except HTTPException: return {'outcome':'playlist_changed_after'}
                     if latest!=playlist: return {'outcome':'playlist_changed_after'}
                 return {'outcome':'changed' if valid else 'uncertain'}
@@ -214,7 +214,7 @@ async def preview(data: Intent,request: Request,response: Response,session: Sess
     _local(request); response.headers['Cache-Control']='no-store'
     if not _lock.acquire(blocking=False):raise HTTPException(409,'Jiné ovládání scény právě probíhá.')
     try:
-        playlist=_playlist(session, allow_empty=data.audio_kind=='live') if data.action=='audio_on' else None
+        playlist=_playlist(session, live=data.audio_kind=='live') if data.action=='audio_on' else None
         try: result=await exchange(data,session,playlist)
         except ObsProblem as error:raise HTTPException(409 if error.code=='authentication_required' else 502,MESSAGES[error.code],headers={'Cache-Control':'no-store'}) from None
         if result.get('outcome')=='preview':

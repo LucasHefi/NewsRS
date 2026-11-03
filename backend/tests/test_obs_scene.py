@@ -216,3 +216,15 @@ def test_live_scene_allows_empty_playlist_and_creates_disabled_local_source(tmp_
             'input_format':'mpegts', 'ffmpeg_options':'probesize=32768 analyzeduration=0',
             'restart_on_activate':True, 'close_when_inactive':True}
         assert 'SetCurrentProgramScene' not in obs.requests
+
+
+def test_live_scene_allows_invalid_items_only_when_skipping_is_enabled(tmp_path, monkeypatch):
+    client, scene, playlist = fixture_playlist_scene(tmp_path, monkeypatch)
+    first = playlist['entries'][0]['artifact_id']
+    assert client.post(f'/api/v1/tracks/{first}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
+    with SceneObs(ffmpeg=True) as obs:
+        body = {**payload(scene, obs.port), 'include_playlist_audio':True, 'audio_kind':'live', 'audio_port':19321}
+        assert client.post('/api/v1/obs/create-visual-scene',json=body).status_code == 409
+        assert client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+        assert client.post('/api/v1/obs/create-visual-scene',json=body).json()['outcome'] == 'created'
+        assert client.post('/api/v1/obs/create-visual-scene',json={**body,'audio_kind':'hls'}).status_code == 409
