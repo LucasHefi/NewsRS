@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-03",
+  "kernel": "7.0.0-42-generic",
+  "scope": "Offline Linux test in isolated user, network, PID and mount namespaces, minimal /dev and private Xvfb; no OBS, audio hardware or stream.",
+  "host": "Standalone temporary program using Steinberg VST3 SDK 3.8.0 hosting helpers bundled in Ubuntu JUCE 8.0.12+ds-1; no JUCE host code linked.",
+  "licensing": "The bundled VST3 SDK includes an MIT license. Dependencies and plugin rights require separate review; no decision on NewsRS licensing.",
+  "plugin": "LSP Compressor Stereo VST3, lsp-plugins 1.2.27-1",
+  "sha256": {
+    "probe.cpp": "e5ddb89048d3adbd6aaf5c4d62260d4bd1d49e814f1c9a9038d8cf9324ba8de5",
+    "juce.deb": "1b225a3c45c086cb9b3737bfa9ae9624cb6f2217dfdf9b1a8863be4e4313264b",
+    "juce-data.deb": "e2b2e796406bc2b3fbf595238f578c83aac09bd5aaa5f85b211a299021c20f8c",
+    "lsp-vst3.deb": "90b437d9a3419d2d152ad3af1b64eaeab4121353694be267511c47d2ced56639"
+  },
+  "test_result": {
+    "audio_classes": 194,
+    "selected_index_zero_based": 19,
+    "class_id": "647370206B31732020202020756E7363",
+    "invalid_class_rejected": true,
+    "set_processing_result": 3,
+    "set_processing_result_name": "kNotImplemented",
+    "inputs": 2,
+    "outputs": 2,
+    "frames": 153600,
+    "finite": true,
+    "input_energy": 75263.999461,
+    "output_energy": 27353.767529,
+    "difference_energy": 11976.616905
+  },
+  "earlier_failure": "The first program treated kNotImplemented as failure and exited without terminating its initialized component. Module unloading while plugin worker threads remained live led to a segmentation fault. The local probe was corrected to clean up; this was a host-probe error, not a production NewsRS failure.",
+  "limitations": "One offline configuration, one plugin and machine. The test tolerated kNotImplemented from setProcessing and observed output; compatibility and lifecycle behavior require further investigation. No real-time, latency, controller, parameter automation, editor, preset, crash recovery, OBS, stream, packaging or Windows test. Plugin-supplied metadata is not cryptographic attestation."
+}
