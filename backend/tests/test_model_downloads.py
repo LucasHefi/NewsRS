@@ -127,7 +127,7 @@ def test_one_download_manager_holds_cross_instance_lock(tmp_path, monkeypatch):
         assert entered.wait(5)
         assert second.status()['external'] is True and second.status()['running'] is True
         with pytest.raises(DownloadError, match='jiné instanci'):
-            second.start()
+            second.start('import')
     finally:
         release.set()
         first._thread.join(5)
@@ -181,3 +181,119 @@ def test_insufficient_disk_fails_before_network(tmp_path, monkeypatch):
     with pytest.raises(DownloadError, match='není dost místa'):
         manager.start()
     assert not manager.status()['running']
+
+
+def test_import_resumes_valid_partial_and_rechecks_existing(tmp_path):
+    from newsrs.model_downloads import import_one
+    data = b'local model content' * 100
+    spec = item(data)
+    source = tmp_path / 'source'; source.mkdir()
+    target = tmp_path / 'target'; target.mkdir()
+    (source / spec.name).write_bytes(data)
+    partial = target / (spec.name + '.part'); partial.write_bytes(data[:37]); partial.chmod(0o600)
+    fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        progress = []
+        import_one(fd, source, spec, Event(), lambda *args: progress.append(args))
+        assert (target / spec.name).read_bytes() == data and not partial.exists()
+        assert [phase for _, phase, _ in progress] == ['copying', 'verifying']
+        (source / spec.name).unlink()
+        import_one(fd, source, spec, Event(), lambda *_: None)
+        (target / spec.name).write_bytes(b'bad')
+        with pytest.raises(DownloadError, match='nebyl přepsán'):
+            import_one(fd, source, spec, Event(), lambda *_: None)
+        assert (target / spec.name).read_bytes() == b'bad'
+    finally:
+        os.close(fd)
+
+
+def test_import_rejects_mismatching_partial_bad_source_and_links(tmp_path):
+    from newsrs.model_downloads import import_one
+    data = b'the valid model'; spec = item(data)
+    source = tmp_path / 'source'; source.mkdir()
+    target = tmp_path / 'target'; target.mkdir()
+    original = source / spec.name; original.write_bytes(data)
+    partial = target / (spec.name + '.part'); partial.write_bytes(b'wrong'); partial.chmod(0o600)
+    fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(DownloadError, match='Rozpracovaný soubor neodpovídá'):
+            import_one(fd, source, spec, Event(), lambda *_: None)
+        assert partial.read_bytes() == b'wrong'
+        partial.unlink()
+        original.write_bytes(b'x' * len(data))
+        with pytest.raises(DownloadError, match='kontrolní součet'):
+            import_one(fd, source, spec, Event(), lambda *_: None)
+        assert not (target / spec.name).exists()
+        partial.unlink()
+        original.unlink(); original.symlink_to(tmp_path / 'elsewhere')
+        with pytest.raises(DownloadError):
+            import_one(fd, source, spec, Event(), lambda *_: None)
+        assert not partial.exists()
+    finally:
+        os.close(fd)
+
+
+def test_import_rejects_fifo_target_without_waiting(tmp_path):
+    from newsrs.model_downloads import import_one
+    source = tmp_path / 'source'; source.mkdir()
+    target = tmp_path / 'target'; target.mkdir()
+    os.mkfifo(target / 'model.gguf')
+    fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(DownloadError):
+            import_one(fd, source, item(b'data'), Event(), lambda *_: None)
+    finally:
+        os.close(fd)
+
+
+def test_import_cancellation_keeps_resumable_partial(tmp_path, monkeypatch):
+    from newsrs.model_downloads import import_one
+    data = b'data'; spec = item(data)
+    source = tmp_path / 'source'; source.mkdir()
+    target = tmp_path / 'target'; target.mkdir()
+    (source / spec.name).write_bytes(data)
+    fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+    stop = Event()
+    monkeypatch.setattr('newsrs.model_downloads.BUFFER', 2)
+    try:
+        with pytest.raises(DownloadCancelled):
+            import_one(fd, source, spec, stop, lambda *_: stop.set())
+        assert not (target / spec.name).exists()
+        assert (target / (spec.name + '.part')).read_bytes() == data[:2]
+        stop.clear()
+        import_one(fd, source, spec, stop, lambda *_: None)
+        assert (target / spec.name).read_bytes() == data
+    finally:
+        os.close(fd)
+
+
+def test_import_endpoint_requires_acknowledgment(tmp_path, monkeypatch):
+    from test_job_queue import fixture_queue
+    from newsrs.models_api import manager
+    _, _, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    assert client.post('/api/v1/models/import-local').status_code == 409
+    assert client.post('/api/v1/models/acknowledgment', json={'acknowledge': True}).status_code == 200
+    calls = []
+    monkeypatch.setattr(manager, 'start', lambda operation: calls.append(operation))
+    assert client.post('/api/v1/models/import-local').status_code == 202
+    assert calls == ['import']
+
+
+def test_import_manager_publishes_through_api(tmp_path, monkeypatch):
+    from test_job_queue import fixture_queue
+    from newsrs.models_api import manager
+    _, _, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    data = b'model from studio'; spec = item(data)
+    home = tmp_path / 'home'
+    source = home / '.local/share/localhost-recording-studio/models/yue2-3b/gguf'
+    source.mkdir(parents=True)
+    (source / spec.name).write_bytes(data)
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setattr('newsrs.model_downloads.FILES', (spec,))
+    assert client.post('/api/v1/models/acknowledgment', json={'acknowledge': True}).status_code == 200
+    assert client.post('/api/v1/models/import-local').status_code == 202
+    manager._thread.join(5)
+    status = manager.status()
+    assert not status['running'] and status['state'] == 'complete' and status['operation'] == 'import'
+    from newsrs.model_downloads import REVISION
+    assert (tmp_path / 'models/yue2-gguf' / REVISION / spec.name).read_bytes() == data

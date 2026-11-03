@@ -161,10 +161,21 @@ def download(session: Session = Depends(session_for_request)):
     return {'started': True}
 
 
+@router.post('/import-local', status_code=202)
+def import_local(session: Session = Depends(session_for_request)):
+    if not _ack(session):
+        raise HTTPException(409, 'Nejprve potvrďte seznámení s podmínkami této verze modelu.')
+    try:
+        manager.start('import')
+    except (DownloadError, OSError) as error:
+        raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
+    return {'started': True}
+
+
 @router.post('/download/cancel')
 def cancel_download():
     if not manager.cancel():
-        raise HTTPException(409, 'Stahování v této instanci právě neběží.')
+        raise HTTPException(409, 'Příprava modelů v této instanci právě neběží.')
     return {'cancel_requested': True}
 
 

@@ -86,7 +86,7 @@ def _digest(fd: int, cancel: Event) -> str:
 
 def _open_owned(dir_fd: int, name: str, flags: int) -> int:
     try:
-        fd = os.open(name, flags | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dir_fd)
     except OSError:
         raise DownloadError("Soubor modelu nelze bezpečně otevřít.") from None
     info = os.fstat(fd)
@@ -194,6 +194,87 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         os.close(dir_fd)
 
 
+def import_one(directory: int, source_directory: Path, file: ModelFile, cancel: Event, report) -> None:
+    """Resume a private partial from a pinned local file, then verify both copies."""
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.gguf', file.name):
+        raise DownloadError('Neplatný název souboru modelu.')
+    part_name = file.name + '.part'
+    target_fd = source_fd = None
+    try:
+        try:
+            target_fd = _open_owned(directory, file.name, os.O_RDONLY)
+        except DownloadError:
+            try:
+                os.stat(file.name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise
+        if target_fd is not None:
+            before = os.fstat(target_fd)
+            report(file.name, 'verifying', before.st_size)
+            if before.st_size != file.size or _digest(target_fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(target_fd)):
+                raise DownloadError('Existující soubor modelu nesouhlasí; nebyl přepsán.')
+            return
+
+        source_fd = os.open(source_directory / file.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        source_before = os.fstat(source_fd)
+        if not stat.S_ISREG(source_before.st_mode) or source_before.st_size != file.size:
+            raise DownloadError('Místní model není běžný soubor očekávané velikosti.')
+        target_fd = _open_owned(directory, part_name, os.O_RDWR | os.O_CREAT)
+        offset = os.fstat(target_fd).st_size
+        if offset > file.size:
+            raise DownloadError('Rozpracovaný soubor je větší než očekávaný model.')
+        # Check an existing prefix before appending; it may come from a download.
+        digest = sha256()
+        position = 0
+        while position < file.size:
+            if cancel.is_set():
+                raise DownloadCancelled()
+            chunk = os.read(source_fd, min(BUFFER, file.size - position))
+            if not chunk:
+                raise DownloadError('Místní model se během kopírování změnil.')
+            digest.update(chunk)
+            prefix = min(len(chunk), max(0, offset - position))
+            compared = 0
+            while compared < prefix:
+                existing = os.read(target_fd, prefix - compared)
+                if not existing or existing != chunk[compared:compared + len(existing)]:
+                    raise DownloadError('Rozpracovaný soubor neodpovídá místní kopii; odstraňte jej a zkuste to znovu.')
+                compared += len(existing)
+            remaining = memoryview(chunk)[prefix:]
+            while remaining:
+                count = os.write(target_fd, remaining)
+                if count <= 0:
+                    raise DownloadError('Kopii modelu nelze uložit.')
+                remaining = remaining[count:]
+            position += len(chunk)
+            report(file.name, 'copying', position)
+        os.fsync(target_fd)
+        if digest.hexdigest() != file.sha256 or _signature(source_before) != _signature(os.fstat(source_fd)):
+            raise DownloadError('Místní model se změnil nebo nesouhlasí jeho kontrolní součet.')
+        report(file.name, 'verifying', position)
+        before = os.fstat(target_fd)
+        if before.st_size != file.size or _digest(target_fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(target_fd)):
+            raise DownloadError('Kontrolní součet kopie modelu nesouhlasí.')
+        current = os.stat(part_name, dir_fd=directory, follow_symlinks=False)
+        if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):
+            raise DownloadError('Rozpracovaný soubor se během kontroly změnil.')
+        try:
+            os.link(part_name, file.name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+        except FileExistsError:
+            raise DownloadError('Cílový soubor již existuje; nebyl přepsán.') from None
+        os.unlink(part_name, dir_fd=directory)
+        os.fsync(directory)
+    except OSError:
+        raise DownloadError('Místní model nelze přečíst nebo kopii uložit; rozpracovaný soubor zůstal zachován.') from None
+    finally:
+        if source_fd is not None:
+            os.close(source_fd)
+        if target_fd is not None:
+            os.close(target_fd)
+
+
 class DownloadManager:
     def __init__(self):
         self._guard = Lock()
@@ -203,26 +284,29 @@ class DownloadManager:
         self._file: str | None = None
         self._bytes = 0
         self._error: str | None = None
+        self._operation: str | None = None
 
     def status(self):
         with self._guard:
             result = {'state': self._state, 'file': self._file, 'bytes': self._bytes, 'error': self._error,
-                      'running': bool(self._thread and self._thread.is_alive()), 'external': False}
+                      'running': bool(self._thread and self._thread.is_alive()), 'external': False, 'operation': self._operation}
         if not result['running'] and _locked_by_other_instance():
-            return {'state': 'external', 'file': None, 'bytes': 0, 'error': None, 'running': True, 'external': True}
+            return {'state': 'external', 'file': None, 'bytes': 0, 'error': None, 'running': True, 'external': True, 'operation': None}
         return result
 
     def _report(self, name, phase, amount):
         with self._guard:
             self._file = name; self._state = phase; self._bytes = amount
 
-    def start(self) -> None:
+    def start(self, operation: str = 'download') -> None:
+        if operation not in ('download', 'import'):
+            raise ValueError('Neznámá operace modelu.')
         if not sys.platform.startswith('linux'):
             raise DownloadError('Správa stažených modelů je zatím dostupná pouze na Linuxu.')
         import fcntl
         with self._guard:
             if self._thread and self._thread.is_alive():
-                raise DownloadError('Stahování již probíhá.')
+                raise DownloadError('Příprava modelů již probíhá.')
             try:
                 root_fd = managed_directory_fd()
                 lock_fd = _open_owned(root_fd, '.download.lock', os.O_RDWR | os.O_CREAT)
@@ -230,7 +314,7 @@ class DownloadManager:
                     fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     os.close(lock_fd)
-                    raise DownloadError('Stahování již probíhá v jiné instanci aplikace.') from None
+                    raise DownloadError('Příprava modelů již probíhá v jiné instanci aplikace.') from None
                 required = 0
                 for item in FILES:
                     try:
@@ -259,19 +343,24 @@ class DownloadManager:
                     except OSError: pass
                 raise
             self._cancel = Event()
-            self._state = 'starting'; self._file = None; self._bytes = 0; self._error = None
-            self._thread = Thread(target=self._run, args=(root_fd, lock_fd, self._cancel), daemon=True, name='newsrs-model-download')
+            self._state = 'starting'; self._file = None; self._bytes = 0; self._error = None; self._operation = operation
+            self._thread = Thread(target=self._run, args=(root_fd, lock_fd, self._cancel, operation), daemon=True, name='newsrs-model-download')
             try:
                 self._thread.start()
             except Exception:
                 os.close(lock_fd); os.close(root_fd); self._thread = None; self._state = 'failed'
                 raise
 
-    def _run(self, root_fd: int, lock_fd: int, cancel: Event) -> None:
+    def _run(self, root_fd: int, lock_fd: int, cancel: Event, operation: str) -> None:
         try:
-            with httpx.Client(follow_redirects=False, timeout=httpx.Timeout(30, connect=10), trust_env=True) as client:
+            if operation == 'import':
+                source = Path.home() / '.local/share/localhost-recording-studio/models/yue2-3b/gguf'
                 for item in FILES:
-                    download_one(client, root_fd, item, cancel, self._report)
+                    import_one(root_fd, source, item, cancel, self._report)
+            else:
+                with httpx.Client(follow_redirects=False, timeout=httpx.Timeout(30, connect=10), trust_env=True) as client:
+                    for item in FILES:
+                        download_one(client, root_fd, item, cancel, self._report)
             with self._guard:
                 self._state = 'complete'; self._file = None; self._bytes = 0
         except DownloadCancelled:
@@ -280,7 +369,7 @@ class DownloadManager:
         except Exception as error:
             with self._guard:
                 self._state = 'failed'; self._file = None; self._bytes = 0
-                self._error = str(error) if isinstance(error, DownloadError) else 'Stažení modelu se nezdařilo.'
+                self._error = str(error) if isinstance(error, DownloadError) else 'Příprava modelu se nezdařila.'
         finally:
             os.close(lock_fd)
             os.close(root_fd)
