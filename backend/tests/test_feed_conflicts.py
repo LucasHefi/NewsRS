@@ -1,4 +1,5 @@
 import sqlite3
+import tracemalloc
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +8,8 @@ from newsrs import backup_bundle
 from newsrs.main import app
 from newsrs.migrate import upgrade_database
 from newsrs.rss_fetch import FeedResponse
+from newsrs.rss_parse import parse_feed
+from newsrs.refresh import _batch_conflicts
 
 INITIAL = b'''<rss><channel>
 <item><guid>one</guid><title>Prvni</title><link>https://example.org/1</link></item>
@@ -14,6 +17,38 @@ INITIAL = b'''<rss><channel>
 </channel></rss>'''
 CONFLICT = b'''<rss><channel><item><guid>one</guid><title>Sporna</title>
 <link>https://example.org/2</link><description>Obsah</description></item></channel></rss>'''
+
+
+def test_previous_batch_fingerprint_remains_valid():
+    body = b'''<rss><channel><item><guid>same</guid><title>Prvni</title></item>
+    <item><guid>same</guid><title>Druha</title></item>
+    <item><guid>same</guid><title>Treti</title></item></channel></rss>'''
+    entries = parse_feed(body, 'https://example.org/feed')
+    peers = _batch_conflicts(entries, [[], [], []])[0]
+    # Fingerprint captured from the previous release: changing it would
+    # reopen previously skipped records even when the source did not change.
+    assert peers['fingerprint'] == '0335d67ae5d17294d32e89b0e8ec62f87bf3e758f4f104fd7d4d590564440da8'
+
+
+def test_large_ambiguous_batch_has_bounded_memory_and_records_all_peers():
+    body = ('<rss><channel>' + ''.join(
+        f'<item><guid>same</guid><title>Zprava {i}</title></item>' for i in range(1000))
+        + '</channel></rss>').encode()
+    entries = parse_feed(body, 'https://example.org/feed')
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    baseline, _ = tracemalloc.get_traced_memory()
+    tracemalloc.reset_peak()
+    try:
+        groups = _batch_conflicts(entries, [[] for _ in entries])
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+    assert len(groups) == 1000
+    assert all(group['count'] == 999 and len(group['items']) == 5 for group in groups.values())
+    assert peak - baseline < 12 * 1024 * 1024
 
 
 @pytest.fixture
@@ -108,6 +143,60 @@ def test_conflict_record_limit_rolls_back_refresh(setup, monkeypatch):
     assert client.post(path + '/refresh').status_code == 507
     assert client.get('/api/v1/articles').json() == before
     assert client.get(path + '/conflicts').json()['items'] == []
+
+
+def test_late_duplicate_identity_does_not_change_selected_article(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    original = next(a for a in client.get('/api/v1/articles').json() if a['title'] == 'Prvni')
+    assert client.post(f"/api/v1/articles/{original['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    selected = next(a for a in client.get('/api/v1/articles').json() if a['id'] == original['id'])
+    other = b''.join(f'<item><guid>new-{i}</guid><title>Nová {i}</title></item>'.encode() for i in range(199))
+    current['body'] = (b'<rss><channel>'
+                       b'<item><guid>one</guid><title>Prvni</title><link>https://example.org/1</link></item>'
+                       + other
+                       + '<item><guid>one</guid><title>Kolize za dvoustou položkou</title></item>'.encode()
+                       + b'</channel></rss>')
+    result = client.post(path + '/refresh').json()
+    assert (result['added'], result['updated'], result['conflicts']) == (199, 0, 2)
+    assert client.get('/api/v1/articles', params={'article_id': original['id']}).json() == [selected]
+    conflicts = client.get(path + '/conflicts').json()['items']
+    assert {c['snapshot']['item']['title'] for c in conflicts} == {'Prvni', 'Kolize za dvoustou položkou'}
+
+
+def test_thousand_distinct_articles_are_imported_and_pageable(setup):
+    client, feed, current, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = (b'<rss><channel>' + b''.join(
+        f'<item><guid>new-{i}</guid><title>Zprava {i}</title></item>'.encode() for i in range(1000))
+        + b'</channel></rss>')
+    result = client.post(path + '/refresh')
+    assert result.status_code == 200
+    assert result.json()['added'] == 1000 and result.json()['conflicts'] == 0
+    with sqlite3.connect(database) as db:
+        assert db.execute('SELECT COUNT(*) FROM articles WHERE feed_id = ?', (feed['id'],)).fetchone()[0] == 1002
+    pages = [client.get('/api/v1/articles', params={'feed_id': feed['id'], 'limit': 200, 'offset': offset}).json()
+             for offset in range(0, 1200, 200)]
+    assert sum(map(len, pages)) == 1002
+    assert len({article['id'] for page in pages for article in page}) == 1002
+
+
+def test_overlong_feed_fails_before_changing_articles_or_http_validators(setup):
+    client, feed, current, _, database = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    before_articles = client.get('/api/v1/articles').json()
+    with sqlite3.connect(database) as db:
+        before_feed = db.execute('SELECT etag, last_modified, last_fetched_at FROM feeds WHERE id = ?', (feed['id'],)).fetchone()
+    extra = b''.join(f'<item><guid>new-{i}</guid><title>Nová {i}</title></item>'.encode() for i in range(1000))
+    current['body'] = (b'<rss><channel><item><guid>one</guid><title>Zmenena</title></item>'
+                       + extra + b'</channel></rss>')
+    response = client.post(path + '/refresh')
+    assert response.status_code == 502
+    assert 'více než 1000 různých položek' in response.json()['detail']
+    assert client.get('/api/v1/articles').json() == before_articles
+    assert client.get(path + '/conflicts').json()['items'] == []
+    with sqlite3.connect(database) as db:
+        assert db.execute('SELECT etag, last_modified, last_fetched_at FROM feeds WHERE id = ?', (feed['id'],)).fetchone() == before_feed
 
 
 def test_changed_matching_article_revision_requires_another_decision(setup):

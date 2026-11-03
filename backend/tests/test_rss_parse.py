@@ -2,7 +2,18 @@ from datetime import datetime, timezone
 
 import pytest
 
-from newsrs.rss_parse import FeedParseError, parse_feed
+from newsrs.rss_parse import FeedParseError, MAX_ITEMS, parse_feed
+
+
+def test_item_limit_includes_late_exact_duplicates_without_silently_truncating():
+    items = [f'<item><guid>{i}</guid><title>Zprava {i}</title></item>' for i in range(MAX_ITEMS)]
+    body = lambda parts: ('<rss><channel>' + ''.join(parts) + '</channel></rss>').encode()
+    parsed = parse_feed(body(items + [items[0]]), 'https://example.org/feed')
+    assert len(parsed) == MAX_ITEMS
+    assert parsed[-1].title == f'Zprava {MAX_ITEMS - 1}'
+    with pytest.raises(FeedParseError, match='více než 1000 různých položek'):
+        parse_feed(body(items + ['<item><guid>0</guid><title>Jiná podoba</title></item>']),
+                   'https://example.org/feed')
 
 
 def test_preserves_distinct_observations_with_shared_identifiers():

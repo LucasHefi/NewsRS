@@ -1,0 +1,150 @@
+{
+  "date": "2026-11-03",
+  "scope": "Bounded RSS/Atom processing and conflict detection; local prototype only",
+  "source_sha256": {
+    "backend/newsrs/rss_parse.py": "ccbdc1beb490eabd10896727fddcee4727babbb76f7246a1ab9209614f1c7ff9",
+    "backend/newsrs/refresh.py": "6624f3bbbf8f190c07089d915e812c843ae0f1c742a3a6cc24bc71e5581e1511",
+    "tools/probes/rss_public_refresh.py": "f8e165b73903b760d70de6aa38003c0f083b1e860f34524250bf0b93c3aec914",
+    "frontend/dist/assets/index-CGHpo3Nr.js": "78a463708a5736eef4a5b1c02e24bcc36da1038fb8af2dd38e92f52ed524c106",
+    "data/build/newsrs-prototype_0.0.0~prototype20261103.15_amd64.deb": "6f6dee731bc690712e12f6203e898c742ee17d0e698f0ee50a5e0e4204b1ce2c",
+    "data/build/newsrs-prototype_20261103.14_x86_64.flatpak": "95b163dd2144cc5473b9a89ccde50e112bd90fbdb376ea93d93ed6b5a05bd092"
+  },
+  "tests": {
+    "backend_suite_before_final_scheduler_test": "611 passed, 8 skipped",
+    "final_targeted": "3 passed",
+    "parser_limit": 1000,
+    "exact_duplicate_after_limit": "accepted",
+    "distinct_1001st": "rejected before article or validator changes",
+    "collision_after_200": "both observations recorded; selected article unchanged",
+    "distinct_1000": "imported and paginated",
+    "large_ambiguous_group": "1000 observations, each with 999 peers; old fingerprint fixture preserved",
+    "tracemalloc_separate_run": {
+      "peak_mib": 2.95,
+      "seconds": 9.46,
+      "caveat": "traced allocations only; instrumentation overhead; not whole-process memory or end-to-end refresh"
+    }
+  },
+  "browser": {
+    "type": "IAB, isolated mock feed and disposable database",
+    "result": "Czech limit error visible; selected article retained",
+    "packaged_gui_clicked": false
+  },
+  "public_rss": {
+    "ok": true,
+    "sources": [
+      {
+        "source": "ct24",
+        "first": {
+          "added": 30,
+          "updated": 0,
+          "changed": 0,
+          "selections_stale": 0,
+          "conflicts": 0,
+          "unchanged": false
+        },
+        "second": {
+          "added": 0,
+          "updated": 30,
+          "changed": 0,
+          "selections_stale": 0,
+          "conflicts": 0,
+          "unchanged": false
+        },
+        "first_count": 30,
+        "second_count": 30,
+        "same_article_ids": true,
+        "selected_same_revision": true,
+        "selected_retained_when_unchanged": true
+      },
+      {
+        "source": "ct-brno",
+        "first": {
+          "added": 30,
+          "updated": 0,
+          "changed": 0,
+          "selections_stale": 0,
+          "conflicts": 0,
+          "unchanged": false
+        },
+        "second": {
+          "added": 0,
+          "updated": 30,
+          "changed": 0,
+          "selections_stale": 0,
+          "conflicts": 0,
+          "unchanged": false
+        },
+        "first_count": 30,
+        "second_count": 30,
+        "same_article_ids": true,
+        "selected_same_revision": true,
+        "selected_retained_when_unchanged": true
+      },
+      {
+        "source": "irozhlas",
+        "first": {
+          "added": 20,
+          "updated": 0,
+          "changed": 0,
+          "selections_stale": 0,
+          "conflicts": 0,
+          "unchanged": false
+        },
+        "second": {
+          "added": 0,
+          "updated": 0,
+          "changed": 0,
+          "selections_stale": 0,
+          "conflicts": 0,
+          "unchanged": true
+        },
+        "first_count": 20,
+        "second_count": 20,
+        "same_article_ids": true,
+        "selected_same_revision": true,
+        "selected_retained_when_unchanged": true
+      }
+    ],
+    "temporary_data_removed_after_exit": true
+  },
+  "deb_smoke": {
+    "package_sha256": "6f6dee731bc690712e12f6203e898c742ee17d0e698f0ee50a5e0e4204b1ce2c",
+    "desktop_file_valid": true,
+    "ui_asset_hash_checked": true,
+    "decline_creates_no_data": true,
+    "first_run_creates_database": true,
+    "packaged_web_and_api": true,
+    "foreign_origins_refused": true,
+    "second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "real_zenity_or_browser": false,
+    "system_installation": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "95b163dd2144cc5473b9a89ccde50e112bd90fbdb376ea93d93ed6b5a05bd092",
+    "disposable_user_installation": true,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "limitations": [
+    "XML byte and node limits apply independently",
+    "Over 1000 distinct observations rejects the entire refresh",
+    "Historical omissions cannot be reconstructed",
+    "No Windows or live OBS test performed here",
+    "Package startup probes use fake browser and dialogs; no system installation",
+    "Application licensing remains undecided"
+  ]
+}

@@ -29,6 +29,31 @@ def setup_feed(tmp_path, monkeypatch):
     return path, client, feed["id"]
 
 
+def test_overlong_feed_records_actionable_error_without_importing_articles(tmp_path, monkeypatch):
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    current = datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)
+    body = ('<rss><channel>' + ''.join(
+        f'<item><guid>{i}</guid><title>Zprava {i}</title></item>' for i in range(1001))
+        + '</channel></rss>').encode()
+    monkeypatch.setattr('newsrs.refresh.fetch_feed',
+                        lambda url, **_headers: FeedResponse(200, body, '"new"', None, url))
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = current
+            session.commit()
+        assert run_one(path, clock=lambda: current) is True
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert 'více než 1000 různých položek' in feed.last_refresh_error
+            assert feed.refresh_failures == 1
+            assert feed.next_refresh_at == current + timedelta(minutes=5)
+            assert feed.etag is None
+        assert client.get('/api/v1/articles').json() == []
+    finally:
+        engine.dispose()
+
+
 def test_retry_backoff_is_persistent_and_success_resets_it(tmp_path, monkeypatch):
     path, client, feed_id = setup_feed(tmp_path, monkeypatch)
     engine = create_sqlite_engine(path)

@@ -13,7 +13,7 @@ from defusedxml.common import DefusedXmlException
 
 from newsrs.feeds import validate_feed_url
 
-MAX_ITEMS = 200
+MAX_ITEMS = 1000
 MAX_NODES = 20000
 MAX_DEPTH = 64
 MAX_BYTES = 2 * 1024 * 1024
@@ -184,8 +184,6 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
     articles = []
     seen_entries = set()
     for node in nodes:
-        if len(articles) >= MAX_ITEMS:
-            break
         title = _text(_first(node, "title"), 1000)
         if not title:
             continue
@@ -207,6 +205,8 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         # records them for review instead of silently preferring one.
         if entry in seen_entries:
             continue
+        if len(articles) >= MAX_ITEMS:
+            raise FeedParseError(f"Zdroj obsahuje více než {MAX_ITEMS} různých položek. Žádné zprávy nebyly změněny; zvolte menší zdroj.")
         articles.append(entry)
         seen_entries.add(entry)
     return articles

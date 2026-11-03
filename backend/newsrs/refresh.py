@@ -36,20 +36,17 @@ def _origin(url: str):
 def _batch_conflicts(entries, existing_matches):
     """Find distinct observations in this response that share an identity."""
     keys = {}
+    entry_keys = []
     for index, entry in enumerate(entries):
+        current_keys = []
         for kind, value in (('identity', entry.identity_key), ('external_id', entry.external_id), ('url', entry.url)):
             if value:
-                keys.setdefault((kind, value), []).append(index)
+                current_keys.append((kind, value))
         for article in existing_matches[index]:
-            keys.setdefault(('stored_article', article.id), []).append(index)
-    related = [{} for _ in entries]
-    for (kind, _), indexes in keys.items():
-        if len(indexes) < 2:
-            continue
-        for index in indexes:
-            for other in indexes:
-                if index != other:
-                    related[index].setdefault(other, set()).add(kind)
+            current_keys.append(('stored_article', article.id))
+        entry_keys.append(current_keys)
+        for key in current_keys:
+            keys.setdefault(key, []).append(index)
     # Hash complete peers once; the record must change even if an altered
     # peer falls beyond the five titles shown in the interface.
     fingerprints = [sha256(json.dumps({
@@ -58,16 +55,23 @@ def _batch_conflicts(entries, existing_matches):
         'published_at': entry.published_at.isoformat() if entry.published_at else None,
     }, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
                     for entry in entries]
+    # A large ambiguous group must not allocate a quadratic matrix of sets.
+    # Process each observation separately while retaining the old stable
+    # fingerprint format, so existing review decisions remain meaningful.
+    ordered_all = sorted(range(len(entries)), key=lambda other: (
+        entries[other].identity_key, entries[other].external_id or '', entries[other].url or '',
+        entries[other].title, entries[other].summary or '',
+        entries[other].published_at.isoformat() if entries[other].published_at else ''))
     result = {}
-    for index, matches in enumerate(related):
+    for index, current_keys in enumerate(entry_keys):
+        matches = {}
+        for kind, value in current_keys:
+            for other in keys[(kind, value)]:
+                if index != other:
+                    matches.setdefault(other, set()).add(kind)
         if not matches:
             continue
-        # Sort by the complete parsed observation, rather than feed order, so
-        # a reordered response does not create new conflict records.
-        ordered = sorted(matches, key=lambda other: (
-            entries[other].identity_key, entries[other].external_id or '', entries[other].url or '',
-            entries[other].title, entries[other].summary or '',
-            entries[other].published_at.isoformat() if entries[other].published_at else ''))
+        ordered = [other for other in ordered_all if other in matches]
         digest = sha256(json.dumps(
             [[fingerprints[other], sorted(matches[other])] for other in ordered],
             separators=(',', ':')).encode('ascii')).hexdigest()
