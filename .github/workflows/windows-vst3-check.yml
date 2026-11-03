@@ -2,6 +2,12 @@ name: Windows VST3 synthetic check
 
 on:
   workflow_dispatch:
+    inputs:
+      real_plugin:
+        description: 'Also test pinned DISTRHO 3 Band EQ VST3'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -36,4 +42,28 @@ jobs:
         shell: pwsh
         run: |
           py -3.14 tools/probes/windows_vst3/check.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_fixture.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Fetch and verify one third-party effect
+        if: ${{ inputs.real_plugin }}
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP/dpf-win64.zip"
+          $pluginDir = "$env:RUNNER_TEMP/3BandEQ.vst3/Contents/x86_64-win"
+          $plugin = "$pluginDir/3BandEQ.vst3"
+          Invoke-WebRequest -Uri 'https://github.com/DISTRHO/DPF-Plugins/releases/download/v1.7/DPF-Plugins-v1.7-win64.zip' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'fdc609e0936e9c999395b9ddd98a9a72739cb672d8838ab71849469aee50ad98') { throw 'Unexpected effect archive hash' }
+          New-Item -ItemType Directory -Force $pluginDir | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+            $entries = @($zip.Entries | Where-Object FullName -eq 'DPF-Plugins-v1.7/3BandEQ.vst3/Contents/x86_64-win/3BandEQ.vst3')
+            if ($entries.Count -ne 1 -or $entries[0].Length -ne 1139712) { throw 'Unexpected effect archive entry' }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $plugin)
+          } finally { $zip.Dispose() }
+          if ((Get-FileHash -Algorithm SHA256 $plugin).Hash -ne '6ee75ed5a854d4e939c3ca1abfcf15ae58889a1682cc1620851ea7c4754f7bbf') { throw 'Unexpected effect binary hash' }
+      - name: Check third-party VST3 stereo processing
+        if: ${{ inputs.real_plugin }}
+        shell: pwsh
+        run: |
+          py -3.14 tools/probes/windows_vst3/check_real.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/3BandEQ.vst3"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
