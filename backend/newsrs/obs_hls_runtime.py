@@ -5,17 +5,20 @@ import json
 import math
 import os
 from pathlib import Path
+import platform
 import queue
 import select
 import shutil
 import subprocess
 import struct
 import sys
+import tempfile
 import threading
+from typing import Literal
 import wave
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from newsrs.db import default_database_path
 from newsrs.ffmpeg_audio import hls_encode_command
@@ -27,6 +30,13 @@ class StartInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     allow_local_clients: bool
     ffmpeg_path: str | None = Field(default=None, min_length=1, max_length=4096)
+    ffmpeg_source: Literal['system', 'flatpak_runtime'] = 'system'
+
+    @model_validator(mode='after')
+    def source_matches_path(self):
+        if self.ffmpeg_source == 'flatpak_runtime' and self.ffmpeg_path is not None:
+            raise ValueError('Pro Flatpak runtime nelze současně zadat cestu k jinému FFmpegu.')
+        return self
 
 
 def local_only(request: Request):
@@ -103,11 +113,43 @@ def find_ffmpeg(requested: str | None) -> Path:
     return path
 
 
+def flatpak_ffmpeg_wrapper(directory: Path) -> Path:
+    """Create a temporary launcher for the locally installed freedesktop runtime."""
+    if platform.machine() != 'x86_64':
+        raise HTTPException(409, 'FFmpeg z Flatpak runtime je zatím dostupný pouze pro Linux x86_64.')
+    try:
+        result = subprocess.run(['/usr/bin/flatpak', 'info', '--show-location',
+            'org.freedesktop.Platform/x86_64/26.08'], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=5, check=True)
+        lines = result.stdout.splitlines()
+        if len(lines) != 1 or not Path(lines[0]).is_absolute():
+            raise ValueError('invalid runtime location')
+        root = (Path(lines[0]) / 'files').resolve(strict=True)
+        loader = (root / 'lib64/ld-linux-x86-64.so.2').resolve(strict=True)
+        libraries = (root / 'lib/x86_64-linux-gnu').resolve(strict=True)
+        binary = (root / 'bin/ffmpeg').resolve(strict=True)
+        if (not all(path.is_relative_to(root) for path in (loader, libraries, binary))
+                or not libraries.is_dir() or not loader.is_file() or not binary.is_file()
+                or not os.access(loader, os.X_OK) or not os.access(binary, os.X_OK)):
+            raise ValueError('runtime components unavailable')
+        wrapper = directory / 'ffmpeg'
+        content = ('#!/usr/bin/python3\nimport os, sys\n'
+                   f'os.execv({str(loader)!r}, [{str(loader)!r}, "--library-path", '
+                   f'{str(libraries)!r}, {str(binary)!r}, *sys.argv[1:]])\n')
+        fd = os.open(wrapper, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
+        with os.fdopen(fd, 'w', encoding='utf-8') as output:
+            output.write(content)
+        return wrapper
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        raise HTTPException(409, 'Flatpak runtime 26.08 s FFmpegem nebyl nalezen nebo není dostupný.') from None
+
+
 class HlsManager:
     def __init__(self):
         self._lock = threading.RLock()
         self._process = None
         self._port = None
+        self._ffmpeg_temp = None
         self._launcher = None
         self._launch_queue = None
 
@@ -141,20 +183,29 @@ class HlsManager:
             self._process.wait()
             if self._process.stdout: self._process.stdout.close()
             self._process = None; self._port = None
+            if self._ffmpeg_temp is not None:
+                self._ffmpeg_temp.cleanup(); self._ffmpeg_temp = None
         return {'status': 'running' if self._process is not None else 'stopped', 'port': self._port}
 
     def status(self):
         with self._lock:
             return self._status()
 
-    def start(self, ffmpeg_path: str | None):
+    def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system'):
         if not sys.platform.startswith('linux'):
             raise HTTPException(409, 'Automatické spuštění mostu je zatím dostupné pouze na Linuxu.')
         with self._lock:
             if self._status()['status'] == 'running':
                 return self._status()
-            executable = find_ffmpeg(ffmpeg_path)
+            temporary = None
             try:
+                if ffmpeg_source == 'flatpak_runtime':
+                    temporary = tempfile.TemporaryDirectory(prefix='newsrs-ffmpeg-')
+                    executable = find_ffmpeg(str(flatpak_ffmpeg_wrapper(Path(temporary.name))))
+                elif ffmpeg_source == 'system':
+                    executable = find_ffmpeg(ffmpeg_path)
+                else:
+                    raise HTTPException(422, 'Neznámý zdroj FFmpegu.')
                 root = default_database_path().parent.resolve(strict=True)
                 env = os.environ.copy()
                 for key in tuple(env):
@@ -177,6 +228,7 @@ class HlsManager:
                     self._stop_process(process)
                     raise HTTPException(503, 'HLS most se nepodařilo spustit. Ověřte databázi a FFmpeg.')
                 self._process, self._port = process, port
+                self._ffmpeg_temp, temporary = temporary, None
                 return self._status()
             except HTTPException:
                 raise
@@ -184,6 +236,9 @@ class HlsManager:
                 if 'process' in locals():
                     self._stop_process(process)
                 raise HTTPException(503, 'HLS most se nepodařilo spustit. Ověřte databázi a FFmpeg.') from None
+            finally:
+                if temporary is not None:
+                    temporary.cleanup()
 
     @staticmethod
     def _stop_process(process):
@@ -203,6 +258,8 @@ class HlsManager:
             self._process = None; self._port = None
             if process is not None:
                 self._stop_process(process)
+            if self._ffmpeg_temp is not None:
+                self._ffmpeg_temp.cleanup(); self._ffmpeg_temp = None
             return self._status()
 
     def close(self):
@@ -228,7 +285,7 @@ def start_bridge(data: StartInput, request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
     if data.allow_local_clients is not True:
         raise HTTPException(422, 'Spuštění vyžaduje povolení místního přístupu ke schválenému zvuku.')
-    return manager.start(data.ffmpeg_path)
+    return manager.start(data.ffmpeg_path, data.ffmpeg_source)
 
 
 @router.post('/stop')

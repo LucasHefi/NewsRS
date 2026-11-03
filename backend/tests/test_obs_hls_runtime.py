@@ -15,7 +15,7 @@ import pytest
 
 from newsrs.main import app
 from newsrs.obs_hls_runtime import HlsManager, manager
-from newsrs.obs_hls_runtime import verify_ffmpeg
+from newsrs.obs_hls_runtime import verify_ffmpeg, flatpak_ffmpeg_wrapper
 from test_job_queue import fixture_queue
 from test_playlist import make_track
 from test_sandbox_audio_bridge import bridge_request
@@ -92,6 +92,81 @@ def test_ffmpeg_preflight_rejects_swapped_channels(monkeypatch, tmp_path):
                      subprocess.CompletedProcess([], 0, samples)])
     monkeypatch.setattr('newsrs.obs_hls_runtime.subprocess.run', lambda *args, **kwargs: next(outcomes))
     assert not verify_ffmpeg(tmp_path / 'ffmpeg')
+
+
+def test_flatpak_wrapper_rejects_escaping_runtime_paths(monkeypatch, tmp_path):
+    runtime = tmp_path / 'runtime'; root = runtime / 'files'
+    (root / 'lib64').mkdir(parents=True); (root / 'lib/x86_64-linux-gnu').mkdir(parents=True); (root / 'bin').mkdir()
+    loader = root / 'lib64/ld-linux-x86-64.so.2'; loader.write_text('#!/bin/sh\nexit 0\n'); loader.chmod(0o700)
+    binary = root / 'bin/ffmpeg'; binary.write_text('#!/bin/sh\nexit 0\n'); binary.chmod(0o700)
+    monkeypatch.setattr('newsrs.obs_hls_runtime.platform.machine', lambda: 'x86_64')
+    monkeypatch.setattr('newsrs.obs_hls_runtime.subprocess.run', lambda *args, **kwargs:
+        subprocess.CompletedProcess(args[0], 0, str(runtime)+'\n'))
+    destination = tmp_path / 'output'; destination.mkdir()
+    wrapper = flatpak_ffmpeg_wrapper(destination)
+    assert wrapper.is_file() and wrapper.stat().st_mode & 0o777 == 0o700
+    assert str(loader) in wrapper.read_text() and str(binary) in wrapper.read_text()
+    wrapper.unlink(); binary.unlink(); binary.symlink_to('/bin/true')
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as error: flatpak_ffmpeg_wrapper(destination)
+    assert error.value.status_code == 409 and not wrapper.exists()
+
+
+def test_flatpak_source_cannot_be_combined_with_explicit_path(configured):
+    client, encoder, _ = configured
+    response = client.post('/api/v1/obs/hls-bridge/start', json={
+        'allow_local_clients':True, 'ffmpeg_source':'flatpak_runtime', 'ffmpeg_path':str(encoder)})
+    assert response.status_code == 422
+    assert client.get('/api/v1/obs/hls-bridge').json() == {'status':'stopped','port':None}
+
+
+def test_flatpak_temporary_launcher_removed_if_preflight_fails(configured, monkeypatch):
+    client, _, _ = configured
+    created = []
+    def wrapper(directory):
+        created.append(directory)
+        path = directory / 'ffmpeg'; path.write_text('invalid'); return path
+    monkeypatch.setattr('newsrs.obs_hls_runtime.flatpak_ffmpeg_wrapper', wrapper)
+    response = client.post('/api/v1/obs/hls-bridge/start', json={
+        'allow_local_clients':True, 'ffmpeg_source':'flatpak_runtime'})
+    assert response.status_code == 409 and len(created) == 1 and not created[0].exists()
+    assert client.get('/api/v1/obs/hls-bridge').json()['status'] == 'stopped'
+
+
+def test_flatpak_temporary_launcher_removed_after_unexpected_exit(configured, monkeypatch):
+    import shutil
+    client, encoder, _ = configured
+    def wrapper(directory):
+        path = directory / 'ffmpeg'; shutil.copyfile(encoder, path); path.chmod(0o700); return path
+    monkeypatch.setattr('newsrs.obs_hls_runtime.flatpak_ffmpeg_wrapper', wrapper)
+    response = client.post('/api/v1/obs/hls-bridge/start', json={
+        'allow_local_clients':True, 'ffmpeg_source':'flatpak_runtime'})
+    assert response.status_code == 200
+    directory = Path(manager._ffmpeg_temp.name); process = manager._process
+    assert directory.is_dir()
+    process.kill(); process.wait(timeout=8)
+    assert client.get('/api/v1/obs/hls-bridge').json() == {'status':'stopped','port':None}
+    assert not directory.exists()
+
+
+@pytest.mark.skipif(not os.environ.get('NEWSRS_TEST_FLATPAK_FFMPEG'), reason='Explicit local Flatpak runtime test required')
+def test_real_flatpak_runtime_managed_bridge(configured, monkeypatch):
+    client, _, _ = configured
+    monkeypatch.setattr('newsrs.obs_hls_runtime.verify_ffmpeg', verify_ffmpeg)
+    response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_source':'flatpak_runtime'})
+    assert response.status_code == 200, response.text
+    port = response.json()['port']
+    temporary = Path(manager._ffmpeg_temp.name)
+    try:
+        assert (temporary / 'ffmpeg').is_file()
+        status, manifest, _ = bridge_request(port, 'GET', '/hls/index.m3u8')
+        assert status == 200
+        segment = next(line for line in manifest.decode().splitlines() if line.startswith('/hls/'))
+        status, transport, _ = bridge_request(port, 'GET', segment)
+        assert status == 200 and transport[0] == 0x47 and len(transport) % 188 == 0
+    finally:
+        assert client.post('/api/v1/obs/hls-bridge/stop').json()['status'] == 'stopped'
+    assert not temporary.exists() and port_closed(port)
 
 
 @pytest.mark.skipif(not os.environ.get('NEWSRS_TEST_FFMPEG'), reason='Explicit real FFmpeg path required')

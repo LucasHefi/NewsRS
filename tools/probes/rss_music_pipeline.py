@@ -50,18 +50,25 @@ def stop(process):
             process.wait(timeout=10)
 
 
-def test_hls(client, audio, article_id, ffmpeg_path=None):
+def test_hls(client, audio, article_id, ffmpeg_path=None, ffmpeg_source='system'):
     """Exercise the actual local HLS bridge and reject a revoked source."""
-    ffmpeg = ffmpeg_path or shutil.which('ffmpeg')
-    if not ffmpeg:
-        raise RuntimeError('FFmpeg was not found.')
-    ffmpeg = str(Path(ffmpeg).resolve(strict=True))
+    ffmpeg = None
+    if ffmpeg_source == 'system':
+        ffmpeg = ffmpeg_path or shutil.which('ffmpeg')
+        if not ffmpeg:
+            raise RuntimeError('FFmpeg was not found.')
+        ffmpeg = str(Path(ffmpeg).resolve(strict=True))
     started = check(client.post('/api/v1/obs/hls-bridge/start', json={
-        'allow_local_clients': True, 'ffmpeg_path': ffmpeg}))
+        'allow_local_clients': True, 'ffmpeg_path': ffmpeg, 'ffmpeg_source':ffmpeg_source}))
     if started['status'] != 'running':
         raise RuntimeError('HLS bridge did not start.')
     base = f"http://127.0.0.1:{started['port']}"
     try:
+        if ffmpeg_source == 'flatpak_runtime':
+            from newsrs.obs_hls_runtime import manager
+            if manager._ffmpeg_temp is None:
+                raise RuntimeError('Temporary runtime launcher unavailable.')
+            ffmpeg = str(Path(manager._ffmpeg_temp.name) / 'ffmpeg')
         with httpx.Client(trust_env=False, timeout=120) as http:
             manifest = http.get(base + '/hls/index.m3u8')
             if manifest.status_code != 200:
@@ -106,12 +113,15 @@ def main():
     parser.add_argument('--run-synthetic-gpu', action='store_true')
     parser.add_argument('--test-hls', action='store_true', help='Also run the local HLS bridge on generated audio.')
     parser.add_argument('--ffmpeg', type=Path, help='Absolute FFmpeg executable path for the optional HLS check.')
+    parser.add_argument('--hls-flatpak-runtime', action='store_true', help='Use the installed Flatpak runtime FFmpeg for HLS.')
     parser.add_argument('--ollama-install', type=Path, required=True)
     parser.add_argument('--ollama-models', type=Path, required=True)
     parser.add_argument('--text-model', required=True)
     args = parser.parse_args()
     if not args.run_synthetic_gpu:
         parser.error('The test starts a local text model and a GPU worker; supply --run-synthetic-gpu.')
+    if args.hls_flatpak_runtime and (not args.test_hls or args.ffmpeg):
+        parser.error('Flatpak runtime requires --test-hls and cannot be combined with --ffmpeg.')
     install = args.ollama_install.resolve(strict=True)
     models = args.ollama_models.resolve(strict=True)
     if not (install / 'bin/ollama').is_file() or not models.is_dir():
@@ -238,7 +248,8 @@ def main():
                             audio_info['full_scale_samples'] = sum(abs(value) >= 32767 for value in samples)
                             audio_info['total_samples'] = len(samples)
                             assert audio_info['peak_pcm16'] > 0
-                        hls_result = test_hls(client, audio.content, article['id'], args.ffmpeg) if args.test_hls else None
+                        hls_result = test_hls(client, audio.content, article['id'], args.ffmpeg,
+                                              'flatpak_runtime' if args.hls_flatpak_runtime else 'system') if args.test_hls else None
                         if not args.test_hls:
                             check(client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'rejected'}))
                         revoked = check(client.get('/api/v1/playlist'))['entries'][0]

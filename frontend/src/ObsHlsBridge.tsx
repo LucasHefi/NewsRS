@@ -7,6 +7,7 @@ type Status = { status: 'running' | 'stopped'; port: number | null }
 export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [ffmpeg, setFfmpeg] = useState('')
+  const [ffmpegSource, setFfmpegSource] = useState<'system' | 'flatpak_runtime'>('system')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const active = useRef(false)
@@ -54,7 +55,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
     active.current = true; sequence.current++; setBusy(true); setError('')
     try {
       const response = await apiRequest(`/api/v1/obs/hls-bridge/${action}`, action === 'start'
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allow_local_clients: true, ffmpeg_path: ffmpeg.trim() || null }) }
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allow_local_clients: true, ffmpeg_source: ffmpegSource, ffmpeg_path: ffmpegSource === 'system' ? ffmpeg.trim() || null : null }) }
         : { method: 'POST' })
       const value: unknown = await response.json()
       if (mounted.current) accept(value)
@@ -69,7 +70,9 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>
-    {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pokud je FFmpeg dostupný v systému, pole ponechte prázdné. Před spuštěním se ověří převod krátkého umělého stereo zvuku.</p></>}
+    {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">Systémový FFmpeg</option><option value="flatpak_runtime">Nainstalovaný Flatpak runtime 26.08 (Linux x86_64)</option></select>
+      {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pokud je FFmpeg dostupný v systému, pole ponechte prázdné.</p></> : <p>Spustí FFmpeg přímo v místním systému ze souborů nainstalovaného prostředí freedesktop 26.08. Tento způsob je experimentální a vyžaduje dostupný Flatpak runtime.</p>}
+      <p>Před spuštěním se ověří převod krátkého umělého stereo zvuku.</p></>}
     <button type="button" className="subtle-button enabled-button" disabled={busy || !status} onClick={() => void change(status?.status === 'running' ? 'stop' : 'start')}>{status?.status === 'running' ? 'Ukončit místní most' : 'Spustit místní most'}</button>
     {busy && <p role="status">Měním stav mostu…</p>}{error && <p role="alert" className="error-message">{error}</p>}
   </div>

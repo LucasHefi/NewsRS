@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-03",
+  "scope": "Local Linux x86_64 experimental managed HLS bridge using FFmpeg from an installed freedesktop Flatpak runtime, executed on the host.",
+  "runtime": "org.freedesktop.Platform/x86_64/26.08",
+  "runtime_ffmpeg_version": "8.1.3",
+  "source_sha256": {
+    "backend/newsrs/obs_hls_runtime.py": "b985b404a87b0cebeeca7c7459ee4948d5182c0909f5d20c82281afdf79ada00",
+    "frontend/src/ObsHlsBridge.tsx": "4174b6e25b438cf504fafe5d983166996a605730d1d717f7cd1960586484f941",
+    "tools/probes/rss_music_pipeline.py": "fdf3c4d64262d3a000a44c71fbbdfc2bcb710d016b12cc808dabce6afe222a68"
+  },
+  "runtime_ffmpeg_sha256": "725aee62fbbf6b0d6bc0d07d3a51be70ee865b641d308cba3ec4f14c8eee4705",
+  "runtime_loader_sha256": "6b887f408400b77f99a5c0e99f380c84264eef29156c191713b3343189cb0391",
+  "end_to_end_synthetic_run": {
+    "ok": true,
+    "rss_fetch": "synthetic_fixture",
+    "text_model": "qwen2.5:7b-instruct",
+    "text_service": "isolated_cpu_ollama_read_only_models",
+    "lyric": "Zpráva o otevření nové knihovny ve městě je fiktivní a nedůvěryhodná.",
+    "source_and_prompt_match": true,
+    "generated_draft_then_approved": true,
+    "music_worker": "external_yue2_gpu",
+    "music_job_succeeded": true,
+    "track_draft_then_approved": true,
+    "playlist_audio_matches_artifact": true,
+    "source_rejection_blocks_new_audio_request": true,
+    "audio_sha256": "11ebc57ec0ec6e159cbc57a51b3db0b5adec192f738aec4d31fda442f6585729",
+    "hls": {
+      "segment_matches_independent_encoding": true,
+      "segment_sha256": "74d48ac373b116c88ef86744273eff2e6edaafa96e26d81c6a670bd720dd0a4d",
+      "segment_bytes": 306816,
+      "decoded_stereo_frames": 481280,
+      "decoded_nonzero": true,
+      "revoked_manifest_status": 409,
+      "revoked_segment_status": 409
+    },
+    "audio_bytes": 1919788,
+    "frames": 479936,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width": 2,
+    "peak_pcm16": 32767,
+    "full_scale_samples": 11,
+    "total_samples": 959872,
+    "elapsed_seconds": 48.52
+  },
+  "validation": "17 related tests passed and one optional external-FFmpeg test was skipped; UI choice checked in a browser with simulated responses.",
+  "limitations": [
+    "Uses local runtime files on the host, not inside a Flatpak sandbox.",
+    "Only tested for installed freedesktop runtime 26.08 on this Linux x86_64 host; runtime or libraries can change.",
+    "No actual OBS, physical audio output, external stream, Windows or rights determination in this run.",
+    "The existing DEB prototype predates this change.",
+    "Synthetic RSS, text/track approval and model acknowledgment are disposable fixtures, not user decisions."
+  ]
+}
