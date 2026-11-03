@@ -5,6 +5,8 @@ All data and the browser profile are newly created below RUNNER_TEMP. The
 single public RSS read uses no account, credentials, or user content.
 """
 from contextlib import closing
+import ctypes
+from ctypes import wintypes
 import json
 import os
 from pathlib import Path
@@ -45,14 +47,71 @@ def wait_for(test, timeout=30):
     raise RuntimeError('Timed out waiting for test state')
 
 
-def stop(process):
+def stop(process, *, tree=False):
     if process and process.poll() is None:
-        process.terminate()
+        if tree:
+            # The Windows venv launcher starts the interpreter as a child.
+            # Target only this still-running process and its descendants.
+            result = subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+            if result.returncode and process.poll() is None:
+                raise RuntimeError('Could not stop the test process tree')
+        else:
+            process.terminate()
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+
+
+def descendants(root, parents):
+    """Return the launched process and children in a single process snapshot."""
+    result = {root}
+    for _ in range(len(parents)):
+        expanded = result | {pid for pid, parent in parents.items() if parent in result}
+        if expanded == result:
+            break
+        result = expanded
+    return result
+
+
+def process_tree(pid):
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = [('size', wintypes.DWORD), ('usage', wintypes.DWORD), ('pid', wintypes.DWORD),
+                    ('heap', ctypes.c_size_t), ('module', wintypes.DWORD), ('threads', wintypes.DWORD),
+                    ('parent', wintypes.DWORD), ('priority', wintypes.LONG), ('flags', wintypes.DWORD),
+                    ('name', wintypes.WCHAR * 260)]
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
+    if snapshot == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = ProcessEntry()
+        entry.size = ctypes.sizeof(entry)
+        parents = {}
+        ok = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while ok:
+            parents[entry.pid] = entry.parent
+            ok = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        if pid not in parents:
+            return set()
+        return descendants(pid, parents)
+    finally:
+        kernel.CloseHandle(snapshot)
+
+
+def app_ready(process):
+    if process.poll() is not None:
+        raise RuntimeError('The test NewsRS process exited before readiness')
+    if not any(listener_owned_by(18765, pid) for pid in process_tree(process.pid)):
+        return False
+    return json.loads(request(BASE + '/api/v1/health')[1])['service'] == 'newsrs-backend'
 
 
 class Browser:
@@ -130,8 +189,7 @@ def main():
         try:
             with log_path.open('wb') as log:
                 application = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
-                wait_for(lambda: application.poll() is None and listener_owned_by(18765, application.pid)
-                         and json.loads(request(BASE + '/api/v1/health')[1])['service'] == 'newsrs-backend')
+                wait_for(lambda: app_ready(application))
                 browser = Browser(root)
                 browser.run('POST', '/url', {'url': BASE + '/'})
                 browser.element('aside[aria-label="Hlavní navigace"]')
@@ -153,11 +211,10 @@ def main():
                     raise RuntimeError('Browser did not select exactly one article')
                 selected_id = selected[0]['id']
                 browser.close(); browser = None
-                stop(application); application = None
+                stop(application, tree=True); application = None
             with log_path.open('ab') as log:
                 application = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
-                wait_for(lambda: application.poll() is None and listener_owned_by(18765, application.pid)
-                         and request(BASE + '/api/v1/health')[0] == 200)
+                wait_for(lambda: app_ready(application))
                 persisted_feeds = json.loads(request(BASE + '/api/v1/feeds')[1])
                 persisted_selected = json.loads(request(BASE + '/api/v1/articles?decision=selected')[1])
                 if len(persisted_feeds) != 1 or len(persisted_selected) != 1 or persisted_selected[0]['id'] != selected_id:
@@ -173,7 +230,7 @@ def main():
         finally:
             if browser:
                 browser.close()
-            stop(application)
+            stop(application, tree=True)
 
 
 if __name__ == '__main__':
