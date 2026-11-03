@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Opt-in GPU/NVENC probe in a private OBS runtime; never use a user's profile.
+
+Negative-control mode intentionally exposes a synthetic marker and must stop
+before OBS launches. No host network, sound devices, profile or portals are
+mounted. Output contains only synthetic media in the disposable namespace.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+from obs_runtime_isolation import CHECK, EXPECTED, location
+
+ROOT = Path(__file__).resolve().parents[2]
+NVIDIA_RUNTIME = 'org.freedesktop.Platform.GL.nvidia-595-99-02/x86_64/1.4'
+DEVICES = ('nvidia0', 'nvidiactl', 'nvidia-uvm')
+GUEST = r'''
+import asyncio, base64, hashlib, json, os, secrets, signal, socket, stat, subprocess, sys, time
+from pathlib import Path
+valid=all(result.get(k)==v for k,v in EXPECTED.items())
+valid=valid and all(stat.S_ISCHR(Path('/dev/'+name).stat().st_mode) for name in ('nvidia0','nvidiactl','nvidia-uvm'))
+valid=valid and Path('/nvidia/lib/libcuda.so.1').is_file() and Path('/nvidia/lib/libnvidia-encode.so.1').is_file()
+valid=valid and Path('/work/packages/websockets/__init__.py').is_file()
+for path in ('/nvidia','/work/packages'):
+ try:
+  fd=os.open(path+'/newsrs-probe-write',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd);valid=False
+ except OSError:pass
+if not valid:
+ print(json.dumps({'launched':False,'guard_rejected':True}),flush=True)
+ raise SystemExit(3)
+os.chmod('/work/runtime',0o700)
+env=dict(os.environ)
+env.update({'XDG_CONFIG_HOME':'/work/home/.config','XDG_DATA_HOME':'/work/home/.local/share',
+            'XDG_CACHE_HOME':'/work/home/.cache','XDG_STATE_HOME':'/work/home/.local/state',
+            'QT_QPA_PLATFORM':'xcb','XDG_SESSION_TYPE':'x11','NO_AT_BRIDGE':'1',
+            'ALSA_CONFIG_PATH':'/dev/null','PULSE_SERVER':'unix:/work/runtime/no-pulse',
+            '__EGL_VENDOR_LIBRARY_FILENAMES':'/mesa/glvnd/egl_vendor.d/50_mesa.json'})
+config=Path(env['XDG_CONFIG_HOME'])/'obs-studio/plugin_config/obs-websocket/config.json'
+config.parent.mkdir(parents=True,mode=0o700)
+(Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')
+(Path(env['XDG_CONFIG_HOME'])/'obs-studio/global.ini').write_text('[General]\nBrowserHWAccel=false\n')
+output=Path('/work/home/synthetic-recordings');output.mkdir(mode=0o700)
+profile=Path(env['XDG_CONFIG_HOME'])/'obs-studio/basic/profiles/Untitled';profile.mkdir(parents=True,mode=0o700)
+(profile/'basic.ini').write_text('[General]\nName=Untitled\n[Video]\nBaseCX=640\nBaseCY=360\nOutputCX=640\nOutputCY=360\nFPSType=0\nFPSCommon=15\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=/work/home/synthetic-recordings\nRecQuality=Small\nRecEncoder=nvenc\nRecAudioEncoder=aac\nRecTracks=1\nRecFormat2=mkv\n')
+with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
+ probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
+password=secrets.token_urlsafe(32)
+config.write_text(json.dumps({'first_load':False,'server_enabled':True,'server_port':port,
+                              'auth_required':True,'server_password':password,'alerts_enabled':False}))
+sys.path.insert(0,'/work/packages')
+from websockets.asyncio.client import connect
+async def observe():
+ async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
+  async def recv():return json.loads(await ws.recv())
+  hello=await recv();auth=hello['d']['authentication']
+  secret=base64.b64encode(hashlib.sha256((password+auth['salt']).encode()).digest()).decode()
+  token=base64.b64encode(hashlib.sha256((secret+auth['challenge']).encode()).digest()).decode()
+  await ws.send(json.dumps({'op':1,'d':{'rpcVersion':1,'authentication':token,'eventSubscriptions':0}}))
+  if (await recv()).get('op')!=2:raise RuntimeError('Authentication failed')
+  index=0
+  async def call(kind,data=None):
+   nonlocal index
+   index+=1;request={'requestType':kind,'requestId':str(index)}
+   if data is not None:request['requestData']=data
+   await ws.send(json.dumps({'op':6,'d':request}))
+   while True:
+    reply=await recv()
+    if reply.get('op')==7 and reply['d'].get('requestId')==str(index):break
+   if reply['d']['requestStatus']['result'] is not True:raise RuntimeError(kind+' rejected: '+str(reply['d']['requestStatus']))
+   return reply['d'].get('responseData',{})
+  # The websocket accepts connections before the OBS frontend is ready.
+  # Retry only this read-only readiness request; never repeat mutations.
+  for _ in range(80):
+   try:stream_status=await call('GetStreamStatus');break
+   except RuntimeError as exc:
+    if "'code': 207" not in str(exc):raise
+    await asyncio.sleep(.25)
+  else:raise RuntimeError('OBS frontend did not become ready')
+  if stream_status['outputActive'] is not False:raise RuntimeError('Unexpected stream')
+  if (await call('GetRecordStatus'))['outputActive'] is not False:raise RuntimeError('Unexpected recording')
+  version=await call('GetVersion')
+  video=await call('GetVideoSettings')
+  if (video.get('outputWidth'),video.get('outputHeight'))!=(640,360):raise RuntimeError('Unexpected video settings')
+  kinds=(await call('GetInputKindList'))['inputKinds']
+  color=next((k for k in ('color_source_v3','color_source_v2','color_source') if k in kinds),None)
+  if color is None:raise RuntimeError('Color source unavailable')
+  await call('CreateScene',{'sceneName':'NewsRS synthetic GPU scene'})
+  await call('CreateInput',{'sceneName':'NewsRS synthetic GPU scene','inputName':'Synthetic color',
+       'inputKind':color,'inputSettings':{'width':640,'height':360,'color':4278190335},'sceneItemEnabled':True})
+  await call('SetCurrentProgramScene',{'sceneName':'NewsRS synthetic GPU scene'})
+  for section,key,value in [('Output','Mode','Simple'),('SimpleOutput','RecQuality','Small'),
+                            ('SimpleOutput','RecEncoder','nvenc'),('SimpleOutput','RecFormat2','mkv')]:
+   await call('SetProfileParameter',{'parameterCategory':section,'parameterName':key,'parameterValue':value})
+  await call('SetRecordDirectory',{'recordDirectory':str(output)})
+  if (await call('GetRecordDirectory'))['recordDirectory']!=str(output):raise RuntimeError('Unexpected output path')
+  started=False
+  try:
+   await call('StartRecord');started=True
+   await asyncio.sleep(1)
+   first=await call('GetRecordStatus')
+   first_time=time.monotonic()
+   await asyncio.sleep(4)
+   last=await call('GetRecordStatus')
+   last_time=time.monotonic()
+   if first['outputActive'] is not True or last['outputActive'] is not True:raise RuntimeError('Recording did not stay active')
+   if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('Unexpected stream')
+  finally:
+   if started:stopped=await call('StopRecord')
+  for _ in range(60):
+   if (await call('GetRecordStatus'))['outputActive'] is False:break
+   await asyncio.sleep(.1)
+  else:raise RuntimeError('Recording did not stop')
+  path=Path(stopped['outputPath']).resolve(strict=True)
+  if path.parent!=output.resolve() or not path.is_file() or path.stat().st_size>100*1024*1024:raise RuntimeError('Unexpected recording path')
+  probe=subprocess.run(['/usr/bin/ffprobe','-v','error','-count_frames','-select_streams','v:0',
+      '-show_entries','stream=codec_name,width,height,nb_read_frames','-of','json',str(path)],capture_output=True,text=True,timeout=20,check=True)
+  media=json.loads(probe.stdout)['streams'][0]
+  if media.get('codec_name')!='h264' or media.get('width')!=640 or media.get('height')!=360 or int(media.get('nb_read_frames','0'))<15:
+   raise RuntimeError('Unexpected recorded video')
+  return {'obs_version':version['obsVersion'],'recording_active':True,'recording_stopped':True,
+          'stream_active':False,'video':media,'recording_bytes':path.stat().st_size,
+          'video_settings':video,
+          'active_initial_monotonic':first_time,'active_later_monotonic':last_time}
+log=Path('/work/home/obs-test.log');out={'launched':False,'guard_rejected':False,'ok':False}
+with log.open('wb') as logfile:
+ process=subprocess.Popen(['/app/bin/obs','--multi','--disable-updater','--only-bundled-plugins','--disable-missing-files-check'],
+                          stdin=subprocess.DEVNULL,stdout=logfile,stderr=subprocess.STDOUT,env=env,close_fds=True,start_new_session=True)
+ out['launched']=True
+ try:
+  for _ in range(200):
+   if process.poll() is not None:raise RuntimeError('OBS exited early')
+   try:
+    with socket.create_connection(('127.0.0.1',port),timeout=.1):break
+   except OSError:time.sleep(.1)
+  else:raise RuntimeError('Websocket unavailable')
+  for attempt in range(8):
+   try:out['recording']=asyncio.run(observe());break
+   except (OSError,ConnectionError):
+    if attempt==7:raise
+    time.sleep(.5)
+ except Exception as exc:
+  out['error']=(type(exc).__name__+': '+str(exc)).replace(password,'[redacted]')[:500]
+ finally:
+  if process.poll() is None:
+   process.send_signal(signal.SIGINT)
+   try:process.wait(timeout=5)
+   except subprocess.TimeoutExpired:process.kill();process.wait(timeout=3)
+  out['obs_exit_code']=process.returncode
+  logfile.flush()
+  lines=log.read_text(errors='replace').splitlines()
+  out['encoder_log']=[line.replace(password,'[redacted]')[:400] for line in lines if any(x in line.lower() for x in ('nvenc','encoder','recording','cuda','failed','error'))][-50:]
+  if 'recording' not in out:
+   out['log_tail']=[line.replace(password,'[redacted]')[:400] for line in lines[-40:]]
+  out['nvenc_session_initialized']=any("[obs-nvenc: 'simple_video_recording'] settings:" in line for line in lines)
+  out['cuda_gl_interop_failed']=any('Failed to get a CUDA device for the current OpenGL context' in line for line in lines)
+  out['ok']='recording' in out and process.returncode==0 and out['nvenc_session_initialized']
+print(json.dumps(out,sort_keys=True),flush=True)
+'''
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--negative-control', action='store_true')
+    group.add_argument('--run-synthetic-nvenc', action='store_true')
+    args = parser.parse_args()
+    if args.run_synthetic_nvenc:
+        control = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--negative-control'],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, timeout=30, check=True)
+        if json.loads(control.stdout).get('negative_control_pass') is not True:
+            raise RuntimeError('Isolation negative control failed; OBS was not launched.')
+    app, runtime, mesa, nvidia = (location(ref) for ref in ('com.obsproject.Studio',
+        'org.freedesktop.Platform/x86_64/26.08', 'org.freedesktop.Platform.GL.default/x86_64/26.08', NVIDIA_RUNTIME))
+    for device in DEVICES:
+        if not stat.S_ISCHR((Path('/dev') / device).stat().st_mode):
+            raise RuntimeError('Expected GPU character device is unavailable.')
+    packages = ROOT / '.venv/lib/python3.14/site-packages'
+    if not (packages / 'websockets/__init__.py').is_file():raise RuntimeError('Missing test WebSocket dependency.')
+    with tempfile.TemporaryDirectory(prefix='newsrs-obs-nvenc-') as temporary:
+        root = Path(temporary); x11 = root / 'x11'; x11.mkdir(mode=0o700)
+        leak = root / 'leak'; leak.write_text('synthetic marker')
+        display = ['bwrap','--die-with-parent','--unshare-all','--new-session','--uid','0','--gid','0',
+                   '--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib',
+                   '--symlink','usr/lib64','/lib64','--proc','/proc','--dev','/dev','--tmpfs','/tmp',
+                   '--bind',str(x11),'/tmp/.X11-unix','--tmpfs','/run','--tmpfs','/home','--tmpfs','/var',
+                   '--clearenv','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/tmp',
+                   '--setenv','LIBGL_ALWAYS_SOFTWARE','1','--setenv','__GLX_VENDOR_LIBRARY_NAME','mesa',
+                   '--setenv','__EGL_VENDOR_LIBRARY_FILENAMES','/usr/share/glvnd/egl_vendor.d/50_mesa.json',
+                   '/usr/bin/Xvfb',':87','-screen','0','640x480x24','-nolisten','tcp','-ac','-noreset']
+        server = subprocess.Popen(display,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,close_fds=True)
+        try:
+            for _ in range(100):
+                if (x11/'X87').is_socket():break
+                if server.poll() is not None:raise RuntimeError('Private X server exited.')
+                time.sleep(.05)
+            else:raise RuntimeError('Private X server did not start.')
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as host:
+                host.bind(('127.0.0.1',0));host.listen(2);host.settimeout(2)
+                port=host.getsockname()[1]
+                with socket.create_connection(('127.0.0.1',port),timeout=2):accepted,_=host.accept();accepted.close()
+                cmd=['bwrap','--die-with-parent','--unshare-all','--new-session','--uid','0','--gid','0',
+                     '--ro-bind',str(runtime),'/usr','--ro-bind',str(app),'/app','--ro-bind',str(mesa),'/mesa',
+                     '--ro-bind',str(nvidia),'/nvidia','--symlink','usr/bin','/bin','--symlink','usr/lib','/lib',
+                     '--symlink','usr/lib64','/lib64','--ro-bind',str(runtime/'etc'),'/etc','--proc','/proc','--dev','/dev']
+                for device in DEVICES:cmd += ['--dev-bind','/dev/'+device,'/dev/'+device]
+                cmd += ['--tmpfs','/tmp','--ro-bind',str(x11),'/tmp/.X11-unix','--tmpfs','/run','--tmpfs','/home',
+                        '--tmpfs','/var','--dir','/work','--dir','/work/home','--dir','/work/runtime',
+                        '--ro-bind',str(packages),'/work/packages']
+                if args.negative_control:cmd += ['--ro-bind',str(leak),'/test-leak']
+                cmd += ['--clearenv','--setenv','PATH','/usr/bin:/app/bin','--setenv','HOME','/work/home',
+                        '--setenv','XDG_RUNTIME_DIR','/work/runtime','--setenv','DISPLAY',':87',
+                        '--setenv','LD_LIBRARY_PATH','/app/lib:/mesa/lib:/nvidia/lib:/usr/lib/x86_64-linux-gnu',
+                        '--setenv','LIBGL_DRIVERS_PATH','/mesa/lib/dri','--setenv','LIBGL_ALWAYS_SOFTWARE','1',
+                        '--setenv','__GLX_VENDOR_LIBRARY_NAME','mesa','--setenv','TEST_PORT',str(port),
+                        '--setenv','LANG','C.UTF-8','/usr/bin/python3','-I','-S','-c',CHECK+'\nEXPECTED='+repr(EXPECTED)+'\n'+GUEST]
+                trial=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                                     text=True,timeout=95,check=False,close_fds=True)
+                lines=trial.stdout.splitlines()
+                if len(lines)<2:raise RuntimeError('Probe did not return isolation evidence: '+trial.stderr[-600:])
+                isolation, observation = map(json.loads,lines[-2:])
+                negative_ok=(args.negative_control and isolation.get('test_leak_visible') is True
+                             and observation.get('guard_rejected') is True and observation.get('launched') is False
+                             and trial.returncode==3)
+                if args.negative_control:
+                    print(json.dumps({'negative_control_pass':negative_ok,'obs_launched':observation.get('launched')}))
+                    return 0 if negative_ok else 1
+                isolation_ok=all(isolation.get(k)==value for k,value in EXPECTED.items())
+                print(json.dumps({'negative_control_pass':True,'isolation_pass':isolation_ok,'gpu_devices':list(DEVICES),
+                                  'test':observation,'guest_exit_code':trial.returncode},indent=2))
+                return 0 if isolation_ok and observation.get('ok') and trial.returncode==0 else 1
+        finally:
+            server.terminate()
+            try:server.wait(timeout=3)
+            except subprocess.TimeoutExpired:server.kill();server.wait(timeout=3)
+            if server.stderr:server.stderr.close()
+
+
+if __name__ == '__main__':
+    sys.exit(main())
