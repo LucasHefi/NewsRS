@@ -1,6 +1,6 @@
 # Textový plugin – experimentální kontrakt, 3. 11. 2026
 
-NEWSRS-037 zůstává **OPEN**. Přibyl experimentální jednorázový host textového poskytovatele, který používá existující interní kontrakt `TextProvider` a spouští plugin jako samostatný proces. Zatím není připojen k uživatelskému rozhraní, generování textů v aplikaci, instalaci pluginů ani ke správě oprávnění v databázi. Příklad je formátovač titulku, nikoli AI model.
+NEWSRS-037 zůstává **OPEN**. Experimentální jednorázový host textového poskytovatele používá existující interní kontrakt `TextProvider` a spouští plugin jako samostatný proces. Propojení s tvorbou textů umožňuje použít jeden plugin předem nastavený provozovatelem; instalace pluginů ani trvalá správa oprávnění v aplikaci zatím nejsou hotové. Příklad je formátovač titulku, nikoli AI model.
 
 ## Podoba kontraktu
 
@@ -13,6 +13,16 @@ Manifest v JSON uvádí verzi manifestu `1`, verzi protokolu `1.0`, identifikát
 Na ověřeném Linuxu používá host `/usr/bin/bwrap`, vlastní uživatelský, PID a síťový prostor, vypnuté vytváření dalších uživatelských prostorů, omezené prostředí, vlastní `/proc` a `/dev`, pouze pro čtení připojené systémové knihovny a kořen bez zápisu. Není připojena domovská složka, zvuková zařízení ani GPU. Síťový prostor je oddělený; tento režim neumožňuje cloudový provider. Proces má dále nastaveny limity adresního prostoru 512 MiB, jednotlivého souboru 8 MiB, 64 otevřených deskriptorů a nulovou velikost core dumpu. Nejde o souhrnnou kvótu pro všechny potomky a neexistuje kontrola počtu procesů. Při nedostupnosti potřebného prostředí se plugin nespustí v náhradním neizolovaném režimu.
 
 Tyto kontroly a testy **neprokazují bezpečné spouštění nepřátelského kódu**. Plugin dostane veškerý výslovně předaný text, který může vrátit ve výsledku; systémové soubory pod `/usr` jsou čitelné a zůstávají rizika jádra, vyčerpání prostředků a souběžných zásahů procesů se stejnými oprávněními. Zatím podporovat pouze kontrolované pluginy. Ověření se týká této linuxové sestavy; Windows, Flatpak, distribuce, revokace, více oprávnění, síťové či hudební pluginy, kompatibilita dalších verzí a bezpečnostní audit chybí.
+
+## Použití v aplikaci
+
+Před spuštěním backendu může provozovatel nastavit `NEWSRS_TEXT_PLUGIN_MANIFEST` na **absolutní cestu** k manifestu kontrolovaného lokálního pluginu. Běžný formulář nevybírá cestu ani kód z počítače: zobrazí identitu, verzi a otisky manifestu a kódu jediného takto předem nastaveného pluginu. Kontrola v tomto kroku nespouští plugin a neověřuje, zda je dostupný Bubblewrap. U ukázkového pluginu se jako model zadává `demo-template`.
+
+Například při spuštění backendu z adresáře `backend` lze před příkaz pro backend přidat nastavení `NEWSRS_TEXT_PLUGIN_MANIFEST=/absolutni/cesta/k/manifest.json`; po změně nastavení je třeba backend restartovat. Nastavení se nezapisuje do databáze ani zálohy. Uživatel odpovídá za výběr a kontrolu kódu před tímto nastavením.
+
+Uživatel pro každý návrh potvrdí předání promptu, stylu a všech vybraných zpráv zobrazenému pluginu. Backend znovu kontroluje identitu, verzi a otisk; pokud se nastavení nebo soubory změnily, nový požadavek odmítne nebo skončí chybou. Ověřený host nepoužije neizolovanou náhradu. Výsledek je neschválený návrh s původními verzemi zpráv, identitou pluginu, verzí a oběma otisky. Opakování stejného požadavku nevyvolá další běh. Schválení, fronta a přehrávání dál kontrolují všechny zdroje. Deklarovaný limit tokenů se pluginu předává; pokud neuvede počet tokenů, aplikace jej nezávisle neověří.
+
+Migrace `0021_plugin_generation` přidává samostatný neměnný záznam původu pluginu; dřívější databázová hodnota `local` se zachovává kvůli kompatibilitě a aktuální rozhraní podle tohoto záznamu správně uvádí původ `plugin`. Nové zálohy údaje zachovávají a obnova podporovaných starších záloh doplní schéma. Pluginové soubory, jejich instalaci ani oprávnění záloha nespravuje. Zobrazení v aplikaci není správcem nebo bezpečnostním schválením pluginu.
 
 ## Reprodukce ukázky
 
@@ -31,3 +41,5 @@ Předaný JSON může obsahovat vlastní texty: neposílat je do příkazů či 
 ## Ověření
 
 Testy zkoušely skutečný oddělený příklad přes `execute_provider` i příkazový řádek, chybějící souhlas, nekompatibilní verzi, neznámá oprávnění, změnu hashe a symbolický odkaz či FIFO. V samostatném běhu plugin neviděl testovací soubor a proměnnou prostředí, nepřipojil se k vlastním testovacím TCP ani abstraktním unixovým soketům hostitele a nezapsal do pracovní složky; kladná kontrola ověřila dosažitelnost obou soketů z hostitele. Ověřeny byly nastavené limity adresního prostoru a deskriptorů, příliš velká a chybná odpověď, nesprávná identita a ukončení po časovém limitu. Celá backendová sada prošla: 292 testů, 3 vynechané. Jde o testy konkrétních cest, nikoli úplný bezpečnostní audit.
+
+Po propojení s aplikací prošly testy zamítnutí chybějícího souhlasu a změněné identity, idempotence, změny jednoho zdroje při běhu, neměnnosti původu v databázi, čtení přes oddělené místní API a obnovení nové i starší zálohy. V prohlížeči s oddělenou databází vytvořil příklad návrh z fiktivní zprávy až po potvrzení; uložený text zobrazil identitu, verzi a oba otisky. Sestavení rozhraní prošlo, celá backendová sada měla 296 úspěšných a 3 vynechané testy; doplněné pojistky byly ověřeny ještě samostatně. Žádný externí plugin ani skutečná síťová služba se v tomto testu nepoužily.

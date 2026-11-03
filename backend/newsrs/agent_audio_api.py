@@ -107,7 +107,7 @@ def jobs_permission(request: Request):
 class LyricListItem(BaseModel):
     id: str
     title: str
-    origin: Literal['manual', 'local_ai', 'cloud_ai']
+    origin: Literal['manual', 'local_ai', 'cloud_ai', 'plugin']
     revision_id: str
     status: Literal['draft', 'approved']
     source_count: int

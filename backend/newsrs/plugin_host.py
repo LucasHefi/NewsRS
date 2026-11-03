@@ -36,7 +36,7 @@ class Manifest(BaseModel):
     manifest_version: int
     protocol_version: str
     plugin_id: str = Field(pattern=r'^[a-z][a-z0-9-]{1,62}$')
-    version: str = Field(pattern=r'^[0-9]+\.[0-9]+\.[0-9]+$')
+    version: str = Field(max_length=64, pattern=r'^[0-9]+\.[0-9]+\.[0-9]+$')
     kind: str
     entrypoint: str = Field(pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}\.py$')
     entrypoint_sha256: str
@@ -144,7 +144,6 @@ class PluginTextProvider:
             return manifest, code
         finally:
             os.close(directory_fd)
-
     async def generate(self, request: ProviderRequest) -> ProviderResult:
         try:
             if (not isinstance(request.input.system_instruction, str) or not isinstance(request.input.source_message, str)
@@ -209,6 +208,25 @@ class PluginTextProvider:
                 try: os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError: pass
                 await process.wait()
+
+
+def configured_plugin():
+    """Inspect an operator-configured manifest without executing its code."""
+    raw = os.environ.get('NEWSRS_TEXT_PLUGIN_MANIFEST', '')
+    if not raw:
+        return None
+    if len(raw) > 4096 or not os.path.isabs(raw):
+        raise ValueError('invalid configured manifest')
+    path = Path(raw)
+    directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        manifest_bytes = _read_regular(directory_fd, path.name, MAX_MANIFEST)
+    finally:
+        os.close(directory_fd)
+    digest = sha256(manifest_bytes).hexdigest()
+    provider = PluginTextProvider(path, digest, frozenset({'selected_text'}))
+    manifest, _ = provider._load()
+    return manifest, digest, provider
 
 
 def main():

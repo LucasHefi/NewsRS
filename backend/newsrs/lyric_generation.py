@@ -16,11 +16,12 @@ from newsrs.credential_store import CredentialError, CredentialStore
 from newsrs.llm_contract import (ProviderError, ProviderRequest, SourceContext, execute_provider, prepare_input)
 from newsrs.llm_providers import AnthropicProvider, LocalOpenAICompatibleProvider, OpenAIProvider, _local_endpoint
 from newsrs.lyrics import _source_is_confirmed, _selected_additional_sources
-from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument, LyricGeneration,
+from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument, LyricGeneration, PluginGeneration,
                            LyricDocumentSource, LyricGenerationSource,
                            LyricRevision, PromptRevision, PromptTemplate, utc_now)
 from newsrs.prompts import clean_text, current_revision
 from newsrs.source_selection import AdditionalSource, ensure_distinct_sources
+from newsrs.plugin_host import configured_plugin
 
 router = APIRouter(prefix="/api/v1/lyric-generations", tags=["lyric-generations"])
 
@@ -80,6 +81,20 @@ class CloudGenerationInput(GenerationInput):
         return value
 
 
+class PluginGenerationInput(GenerationInput):
+    plugin_id: str = Field(min_length=2, max_length=63, pattern=r'^[a-z][a-z0-9-]*$')
+    plugin_version: str = Field(min_length=5, max_length=64, pattern=r'^[0-9]+\.[0-9]+\.[0-9]+$')
+    manifest_sha256: str = Field(min_length=64, max_length=64, pattern=r'^[a-f0-9]{64}$')
+    confirm_plugin: bool
+
+    @field_validator('confirm_plugin')
+    @classmethod
+    def confirm_plugin_access(cls, value):
+        if value is not True:
+            raise ValueError('Předání podkladů pluginu musí být potvrzeno.')
+        return value
+
+
 def make_provider(endpoint: str):
     return LocalOpenAICompatibleProvider(endpoint)
 
@@ -126,6 +141,20 @@ def _fail(session: Session, generation_id: str, code: str) -> GenerationStatus:
     result = _status(generation); session.commit(); return result
 
 
+@router.get('/plugin-status')
+def plugin_status():
+    try:
+        configured = configured_plugin()
+        if configured is None:
+            return {'configured': False, 'reason': 'not_configured'}
+        manifest, digest, _ = configured
+        return {'configured': True, 'plugin_id': manifest.plugin_id, 'version': manifest.version,
+                'manifest_sha256': digest, 'entrypoint_sha256': manifest.entrypoint_sha256,
+                'permissions': manifest.permissions, 'runtime_verified': False}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {'configured': False, 'reason': 'invalid_configuration'}
+
+
 @router.get("/by-request/{request_key}", response_model=GenerationStatus)
 def get_generation_by_request(request_key: str, session: Session = Depends(session_for_request)):
     generation = session.scalar(select(LyricGeneration).where(LyricGeneration.request_key == request_key))
@@ -158,6 +187,11 @@ async def generate_cloud(data: CloudGenerationInput, session: Session = Depends(
     return await _generate(data, session, data.provider, endpoint)
 
 
+@router.post('/plugin', response_model=GenerationStatus)
+async def generate_plugin(data: PluginGenerationInput, session: Session = Depends(session_for_request)):
+    return await _generate(data, session, 'plugin', '')
+
+
 async def _generate(data: GenerationInput, session: Session, provider_name: str, endpoint: str):
     fingerprint = _hash(data)
     session.execute(text("BEGIN IMMEDIATE"))
@@ -166,6 +200,18 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
         if existing.request_hash != fingerprint:
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
         return _status(existing)
+    plugin_config = None
+    if provider_name == 'plugin':
+        try:
+            plugin_config = configured_plugin()
+        except (OSError, ValueError, AttributeError, TypeError):
+            plugin_config = None
+        if plugin_config is None:
+            raise HTTPException(status_code=409, detail='Plugin není nastavený nebo jeho soubory neprošly kontrolou.')
+        manifest, digest, _ = plugin_config
+        if not isinstance(data, PluginGenerationInput) or (manifest.plugin_id, manifest.version, digest) != (data.plugin_id, data.plugin_version, data.manifest_sha256):
+            raise HTTPException(status_code=409, detail='Plugin se změnil. Zkontrolujte jej a potvrďte znovu.')
+        endpoint = 'plugin://' + manifest.plugin_id
     article = session.get(Article, data.article_id)
     source = session.get(ArticleRevision, data.article_revision_id)
     template = session.get(PromptTemplate, data.prompt_id)
@@ -185,10 +231,14 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
             extra.title, extra.summary, extra.url) for extra, _, title, url in extras))
     generation = LyricGeneration(request_key=data.request_key, request_hash=fingerprint,
         article_revision_id=source.id, selection_decision_id=decision.id, prompt_revision_id=prompt.id,
-        prompt_name=template.name, status="running", provider=provider_name, model_requested=data.model, endpoint=endpoint,
+        prompt_name=template.name, status="running", provider='local' if provider_name == 'plugin' else provider_name, model_requested=data.model, endpoint=endpoint,
         system_instruction=prepared.system_instruction, source_message=prepared.source_message,
         output_limit=data.output_limit, timeout_seconds=data.timeout_seconds)
     session.add(generation); session.flush()
+    if plugin_config is not None:
+        manifest, digest, _ = plugin_config
+        session.add(PluginGeneration(generation_id=generation.id, plugin_id=manifest.plugin_id,
+            plugin_version=manifest.version, manifest_sha256=digest, entrypoint_sha256=manifest.entrypoint_sha256))
     for position, (extra, extra_decision, title, url) in enumerate(extras, 1):
         session.add(LyricGenerationSource(generation_id=generation.id, position=position,
             article_revision_id=extra.id, selection_decision_id=extra_decision.id, source_title=title, source_url=url))
@@ -201,6 +251,8 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
     try:
         if provider_name == "local":
             provider = make_provider(endpoint)
+        elif provider_name == 'plugin':
+            provider = plugin_config[2]
         else:
             try:
                 key = await asyncio.to_thread(lambda: CredentialStore.system().get(provider_name))

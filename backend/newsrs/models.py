@@ -241,6 +241,21 @@ class GenerationJobEvent(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class PluginGeneration(Base):
+    __tablename__ = 'plugin_generations'
+    __table_args__ = (
+        CheckConstraint("length(plugin_id) BETWEEN 2 AND 63 AND substr(plugin_id, 1, 1) GLOB '[a-z]' AND plugin_id NOT GLOB '*[^a-z0-9-]*'"),
+        CheckConstraint('length(plugin_version) BETWEEN 5 AND 64'),
+        CheckConstraint("length(manifest_sha256) = 64 AND manifest_sha256 NOT GLOB '*[^a-f0-9]*'"),
+        CheckConstraint("length(entrypoint_sha256) = 64 AND entrypoint_sha256 NOT GLOB '*[^a-f0-9]*'"),
+    )
+    generation_id: Mapped[str] = mapped_column(ForeignKey('lyric_generations.id', ondelete='RESTRICT'), primary_key=True)
+    plugin_id: Mapped[str] = mapped_column(String(63), nullable=False)
+    plugin_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    manifest_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    entrypoint_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class LyricGenerationSource(Base):
     __tablename__ = "lyric_generation_sources"
     __table_args__ = (CheckConstraint("position BETWEEN 1 AND 9"),

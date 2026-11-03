@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from newsrs.article_revisions import latest_revision
 from newsrs.feeds import session_for_request
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument,
-                           LyricDocumentSource, LyricGeneration, LyricRevision, PromptRevision)
+                           LyricDocumentSource, LyricGeneration, LyricRevision, PluginGeneration, PromptRevision)
 from newsrs.prompts import clean_text
 from newsrs.source_selection import AdditionalSource, ensure_distinct_sources
 
@@ -71,7 +71,7 @@ class SourceView(BaseModel):
 
 
 class GenerationProvenance(BaseModel):
-    provider: Literal["local", "openai", "anthropic"]
+    provider: Literal["local", "openai", "anthropic", "plugin"]
     prompt_revision_id: str
     prompt_name: str
     prompt_sequence: int
@@ -80,11 +80,15 @@ class GenerationProvenance(BaseModel):
     created_at: datetime
     input_tokens: int | None
     output_tokens: int | None
+    plugin_id: str | None = None
+    plugin_version: str | None = None
+    plugin_manifest_sha256: str | None = None
+    plugin_entrypoint_sha256: str | None = None
 
 
 class LyricView(BaseModel):
     id: str
-    origin: Literal["manual", "local_ai", "cloud_ai"]
+    origin: Literal["manual", "local_ai", "cloud_ai", "plugin"]
     created_at: datetime
     source: SourceView
     sources: list[SourceView]
@@ -144,13 +148,17 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
     source = session.get(ArticleRevision, document.article_revision_id)
     generation = session.scalar(select(LyricGeneration).where(LyricGeneration.document_id == document.id))
     provenance = None
+    plugin = session.get(PluginGeneration, generation.id) if generation else None
     if generation:
         prompt = session.get(PromptRevision, generation.prompt_revision_id)
-        provenance = GenerationProvenance(provider=generation.provider, prompt_revision_id=prompt.id, prompt_name=generation.prompt_name,
+        provenance = GenerationProvenance(provider='plugin' if plugin else generation.provider, prompt_revision_id=prompt.id, prompt_name=generation.prompt_name,
             prompt_sequence=prompt.sequence, model_requested=generation.model_requested,
             model_returned=generation.model_returned, created_at=generation.created_at,
-            input_tokens=generation.input_tokens, output_tokens=generation.output_tokens)
-    origin = "cloud_ai" if generation and generation.provider != "local" else document.origin
+            input_tokens=generation.input_tokens, output_tokens=generation.output_tokens,
+            plugin_id=plugin.plugin_id if plugin else None, plugin_version=plugin.plugin_version if plugin else None,
+            plugin_manifest_sha256=plugin.manifest_sha256 if plugin else None,
+            plugin_entrypoint_sha256=plugin.entrypoint_sha256 if plugin else None)
+    origin = 'plugin' if plugin else "cloud_ai" if generation and generation.provider != "local" else document.origin
     primary = SourceView(article_id=source.article_id, article_revision_id=source.id,
             selection_decision_id=document.selection_decision_id,
             revision_sequence=source.sequence, title=source.title, summary=source.summary, url=source.url,
