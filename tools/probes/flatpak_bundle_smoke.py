@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Run a local Flatpak bundle in a disposable per-user installation, without OBS."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
+
+
+APP_ID = 'io.github.LucasHefi.NewsRS'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bundle', type=Path, required=True)
+    parser.add_argument('--expected-sha256', required=True)
+    parser.add_argument('--run-synthetic-local', action='store_true')
+    args = parser.parse_args()
+    if not args.run_synthetic_local:
+        parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
+    bundle = args.bundle.resolve(strict=True)
+    digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    if not re.fullmatch('[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
+        parser.error('Bundle hash does not match.')
+
+    with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-bundle-') as temporary:
+        root = Path(temporary)
+        home, data, config, cache, runtime, installation, commands = (
+            root / name for name in ('home', 'xdg-data', 'config', 'cache', 'runtime', 'installation', 'bin'))
+        for path in (home, data, config, cache, runtime, installation, commands):
+            path.mkdir(mode=0o700)
+        env = {'HOME': str(home), 'XDG_DATA_HOME': str(data), 'XDG_CONFIG_HOME': str(config),
+               'XDG_CACHE_HOME': str(cache), 'XDG_RUNTIME_DIR': str(runtime),
+               'FLATPAK_USER_DIR': str(installation), 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent',
+               'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+        subprocess.run(['flatpak', 'install', '--user', '--bundle', '--noninteractive', '--no-related',
+                        '--no-deps', '--assumeyes', str(bundle)], env=env, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=90)
+        location = subprocess.run(['flatpak', 'info', '--user', '--show-location', APP_ID, 'prototype'],
+                                  env=env, capture_output=True, text=True, check=True).stdout.strip()
+        if not Path(location).resolve().is_relative_to(installation.resolve()):
+            raise RuntimeError('App was not installed into the disposable installation')
+        permissions = subprocess.run(['flatpak', 'info', '--user', '--show-permissions', APP_ID, 'prototype'],
+                                     env=env, capture_output=True, text=True, check=True).stdout
+        if 'network' not in permissions or 'wayland' not in permissions or 'filesystems=' in permissions or 'devices=' in permissions:
+            raise RuntimeError('Unexpected bundle permissions')
+        identity = subprocess.run(['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
+                                   '--unshare=network', '--nodevice=all', '--env=PYTHONPATH=/app/lib/newsrs/python',
+                                   '--command=python3', APP_ID, '-c',
+                                   'import json,os; from newsrs.db import default_database_path; '
+                                   'print(json.dumps({"home":os.environ["HOME"],"data":str(default_database_path())}))'],
+                                  env=env, capture_output=True, text=True, check=True, timeout=20)
+        default_paths = json.loads(identity.stdout)
+        if not Path(default_paths['data']).is_relative_to(root):
+            raise RuntimeError(f'Default application data are not inside the disposable test directory: {default_paths}')
+        normal = ['flatpak', 'run', '--user', '--branch=prototype', '--no-session-bus', '--unshare=network',
+                  '--nodevice=all', '--nosocket=wayland', '--nosocket=x11', '--nosocket=fallback-x11',
+                  '--env=PYTHONPATH=/app/lib/newsrs/python', '--command=python3', APP_ID, '-c']
+        write_marker = ('from newsrs.db import default_database_path; from pathlib import Path; import sys; '
+                        'p=default_database_path().parent; '
+                        'assert p.is_relative_to(Path(sys.argv[1])), str(p); '
+                        'p.mkdir(mode=0o700,parents=True,exist_ok=True); (p/"flatpak-smoke-marker").write_text("test")')
+        read_marker = ('from newsrs.db import default_database_path; '
+                       'assert (default_database_path().parent/"flatpak-smoke-marker").read_text()=="test"')
+        subprocess.run([*normal, write_marker, str(root)], env=env, capture_output=True, text=True, check=True, timeout=20)
+        subprocess.run([*normal, read_marker], env=env, capture_output=True, text=True, check=True, timeout=20)
+        (commands / 'zenity').write_text('''#!/bin/sh
+case "$1" in
+ --question) exit 0;;
+ --info) : > "$TEST_DIR/ready"; while [ ! -e "$TEST_DIR/stop" ]; do /bin/sleep 0.05; done; exit 0;;
+ --error) printf "%s" "$*" > "$TEST_DIR/error"; exit 0;;
+ *) exit 1;;
+esac
+''')
+        (commands / 'xdg-open').write_text('#!/bin/sh\nprintf "%s" "$1" > "$TEST_DIR/url"\n')
+        for path in commands.iterdir():
+            path.chmod(0o755)
+        app_data = root / 'newsrs-data'
+        command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
+                   '--share=network', '--nodevice=all', f'--filesystem={root}:rw',
+                   f'--env=NEWSRS_DATA_DIR={app_data}', f'--env=TEST_DIR={root}',
+                   f'--env=PATH={commands}:/app/bin:/usr/bin:/bin', '--env=PYTHONDONTWRITEBYTECODE=1', APP_ID]
+        process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 30
+            while not (root / 'ready').exists() or not (root / 'url').exists():
+                if process.poll() is not None:
+                    error = (root / 'error').read_text() if (root / 'error').exists() else ''
+                    raise RuntimeError(f'Flatpak startup failed: {error}; {process.communicate()[1]}')
+                if time.monotonic() > deadline:
+                    raise RuntimeError('Flatpak startup timed out')
+                time.sleep(0.05)
+            url = (root / 'url').read_text()
+            if not re.fullmatch(r'http://127\.0\.0\.1:\d+', url):
+                raise RuntimeError('Unexpected local address')
+            client = build_opener(ProxyHandler({}))
+
+            def request(path, origin=None):
+                payload = b'{}' if origin else None
+                headers = {'Content-Type': 'application/json', 'Origin': origin} if origin else {}
+                try:
+                    with client.open(Request(url + path, data=payload, headers=headers), timeout=5) as response:
+                        return response.status, response.read()
+                except HTTPError as error:
+                    return error.code, error.read()
+
+            status, page = request('/')
+            assert status == 200 and b'<html' in page.lower()
+            assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            music = json.loads(request('/api/v1/music/runtime')[1])
+            assert music['worker_mode'] == 'external' and music['external_worker']['state'] != 'recent'
+            assert request('/api/v1/feeds', url)[0] == 422
+            assert request('/api/v1/feeds', 'https://example.org')[0] == 403
+            (root / 'stop').touch()
+            _, stderr = process.communicate(timeout=45)
+            assert process.returncode == 0, stderr
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                assert probe.connect_ex(('127.0.0.1', int(url.rsplit(':', 1)[1]))) != 0
+            assert (app_data / 'newsrs.sqlite3').is_file()
+        finally:
+            if process.poll() is None:
+                (root / 'stop').touch()
+                try:
+                    process.wait(timeout=45)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=10)
+        print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
+                          'system_installation': False, 'local_ui_and_api': True,
+                          'default_data_in_disposable_directory': True,
+                          'default_data_persists_between_runs': True,
+                          'external_worker_mode': True, 'external_worker_running': False,
+                          'foreign_origin_refused': True, 'port_closed_on_exit': True,
+                          'fake_dialogs_and_browser': True, 'actual_obs_started': False}, indent=2))
+
+
+if __name__ == '__main__':
+    main()
