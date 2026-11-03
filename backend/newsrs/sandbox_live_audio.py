@@ -100,6 +100,9 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             nonlocal current, identity, phase
             if current is not None:
                 current.close()
+                # Invalidate any command for this occurrence before the next
+                # entry (including a repeat of the same entry) can begin.
+                server.update_live(status_token, 'starting')
             current = None; identity = None; phase = 'starting'
 
         try:
@@ -190,6 +193,10 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                         phase = waiting
                     chunk = bytes(FRAMES * 4)
                 else:
+                    if server.consume_skip(status_token):
+                        end_current()
+                        next_check = 0.0
+                        continue
                     if phase != 'sending':
                         server.update_live(status_token, 'sending', identity[0])
                         phase = 'sending'

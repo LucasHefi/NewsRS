@@ -16,7 +16,9 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -173,6 +175,8 @@ class HlsServer(BridgeServer):
         self.live_slot = threading.BoundedSemaphore(1)
         self.live_lock = threading.Lock()
         self.live_session = None
+        self.live_playback_id = None
+        self.live_skip_pending = False
         self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
         self.stopping = threading.Event()
         self.live_done = threading.Event()
@@ -212,6 +216,13 @@ class HlsServer(BridgeServer):
     def update_live(self, token, phase, entry_id=None, skipped=None, last_skipped_entry_id=None):
         with self.live_lock:
             if self.live_session is token:
+                if phase == 'sending':
+                    # Each occurrence receives a new identity, including a
+                    # repeated play of the same playlist entry.
+                    self.live_playback_id = secrets.token_hex(16)
+                else:
+                    self.live_playback_id = None
+                self.live_skip_pending = False
                 count = self.live_status['skipped'] if skipped is None else skipped
                 last = self.live_status['last_skipped_entry_id'] if last_skipped_entry_id is None else last_skipped_entry_id
                 self.live_status = {'phase': phase, 'entry_id': entry_id, 'skipped': count, 'last_skipped_entry_id': last}
@@ -222,7 +233,33 @@ class HlsServer(BridgeServer):
                 if self.live_status['phase'] not in ('failed', 'busy'):
                     self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
                 self.live_session = None
+                self.live_playback_id = None
+                self.live_skip_pending = False
                 self.live_done.set()
+
+    def control_snapshot(self):
+        with self.live_lock:
+            if self.live_status['phase'] != 'sending' or self.live_playback_id is None:
+                return {'state': 'idle'}
+            return {'state': 'playing', 'entry_id': self.live_status['entry_id'],
+                    'playback_id': self.live_playback_id, 'skip_pending': self.live_skip_pending}
+
+    def request_skip(self, playback_id):
+        with self.live_lock:
+            if (self.live_status['phase'] != 'sending' or self.live_playback_id != playback_id
+                    or self.live_skip_pending):
+                return {'state': 'changed'}
+            self.live_skip_pending = True
+            return {'state': 'accepted'}
+
+    def consume_skip(self, token):
+        with self.live_lock:
+            if self.live_session is not token or not self.live_skip_pending:
+                return False
+            self.live_skip_pending = False
+            self.live_playback_id = None
+            self.live_status = {**self.live_status, 'phase': 'starting', 'entry_id': None}
+            return True
 
     def request_stop(self):
         with self.live_lock:
@@ -231,6 +268,37 @@ class HlsServer(BridgeServer):
     def read_live(self):
         with self.live_lock:
             return dict(self.live_status)
+
+
+def serve_control(server, fd):
+    """Serve the supervising backend over its inherited, private socket pair."""
+    channel = socket.socket(fileno=fd)
+    try:
+        channel.settimeout(.5)
+        while not server.stopping.is_set():
+            try:
+                raw = channel.recv(1025)
+            except socket.timeout:
+                continue
+            if not raw:
+                break
+            try:
+                request = json.loads(raw)
+                if request == {'op': 'snapshot'}:
+                    result = server.control_snapshot()
+                elif (isinstance(request, dict) and set(request) == {'op', 'playback_id'}
+                      and request['op'] == 'skip' and isinstance(request['playback_id'], str)
+                      and re.fullmatch(r'[0-9a-f]{32}', request['playback_id'])):
+                    result = server.request_skip(request['playback_id'])
+                else:
+                    result = {'state': 'invalid'}
+            except (ValueError, UnicodeError, RecursionError):
+                result = {'state': 'invalid'}
+            channel.sendall(json.dumps(result, separators=(',', ':')).encode())
+    except OSError:
+        pass
+    finally:
+        channel.close()
 
 
 def append_compatible(revision, entries, current):
@@ -387,6 +455,7 @@ def main():
     parser.add_argument('--trace', action='store_true', help='Zapsat anonymní diagnostiku načítání segmentů.')
     parser.add_argument('--coordinate-playback', action='store_true', help='Použít oddělený token pro koordinaci přehrávačů.')
     parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
+    parser.add_argument('--control-fd', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not sys.platform.startswith('linux') or not 0 <= args.port <= 65535 or not args.ffmpeg.is_absolute():
         parser.error('Vyžaduje Linux, absolutní cestu k FFmpeg a platný port.')
@@ -401,6 +470,10 @@ def main():
             raise ValueError('invalid settings')
         checked_socket(args.socket)
         server = HlsServer(args.port, args.socket, audio_token, playlist_token, args.ffmpeg, args.trace, playback_token)
+        if args.control_fd is not None:
+            if args.control_fd < 3:
+                raise ValueError('invalid control descriptor')
+            threading.Thread(target=serve_control, args=(server, args.control_fd), daemon=True).start()
     except (OSError, ValueError, RuntimeError, UnicodeError, EOFError, getpass.GetPassWarning):
         print('HLS most nelze bezpečně spustit.', file=sys.stderr)
         return 2

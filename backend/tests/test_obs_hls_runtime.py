@@ -155,6 +155,105 @@ def test_managed_live_bridge_reports_current_track_and_releases_lease(configured
         assert client.post('/api/v1/obs/hls-bridge/stop').status_code==200
 
 
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
+def test_live_skip_targets_one_occurrence_without_changing_playlist(configured):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.job_queue import JobQueue
+    from newsrs.models import GenerationJob
+    from test_sandbox_live_audio import constant_track
+
+    client, encoder, tmp_path = configured
+    existing = client.get('/api/v1/playlist').json()['entries'][0]
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, existing['artifact_id']).lyric_revision_id
+        tracks = [constant_track(tmp_path, JobQueue(engine), lyric_id, f'manual-skip-{i}', i, seconds=10)
+                  for i in (2, 3)]
+    finally:
+        engine.dispose()
+    assert client.post(f"/api/v1/playlist/entries/{existing['id']}/remove", json={'expected_revision': 1}).status_code == 200
+    for index, track in enumerate(tracks):
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved', 'expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':track, 'expected_revision':index + 2}).status_code == 201
+    assert client.put('/api/v1/playlist/rules', json={'repeat':True, 'skip_invalid':False, 'expected_revision':0}).status_code == 200
+    before = client.get('/api/v1/playlist').json()
+    first, second = [entry['id'] for entry in before['entries']]
+    encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+    started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_path':str(encoder)}).json()
+    connection = http.client.HTTPConnection('127.0.0.1', started['port'], timeout=5)
+
+    def playing(entry_id, different_from=None):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            value = client.get('/api/v1/obs/hls-bridge/live-control').json()
+            if value.get('state') == 'playing' and value['entry_id'] == entry_id and value['playback_id'] != different_from:
+                return value
+            time.sleep(.05)
+        pytest.fail(f'playback did not reach {entry_id}')
+
+    def audible(sample):
+        pattern = bytes((sample, 0, sample, 0)) * 100
+        for _ in range(30):
+            if pattern in response.read(19200):
+                return
+        pytest.fail(f'audio for sample {sample} did not reach the listener')
+
+    try:
+        connection.request('GET', '/live/audio.ts')
+        response = connection.getresponse()
+        assert response.status == 200 and response.read(400) == b'\2\0\2\0' * 100
+        original = playing(first)
+        body = {'playback_id': original['playback_id']}
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json=body, headers={'Origin':'https://evil.example'}).status_code == 403
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json=body, headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
+        assert TestClient(app, client=('203.0.113.8', 12345)).post('/api/v1/obs/hls-bridge/live-skip', json=body).status_code == 403
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json={'playback_id':'bad'}).status_code == 422
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json=body).json() == {'state':'accepted'}
+        following = playing(second)
+        audible(3)
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json=body).json() == {'state':'changed'}
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json={'playback_id':following['playback_id']}).json() == {'state':'accepted'}
+        again = playing(first, original['playback_id'])
+        audible(2)
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json=body).json() == {'state':'changed'}
+        assert client.get('/api/v1/obs/hls-bridge/live-control').json()['playback_id'] == again['playback_id']
+        assert client.get('/api/v1/playlist').json() == before
+    finally:
+        connection.close()
+        assert client.post('/api/v1/obs/hls-bridge/stop').status_code == 200
+
+
+def test_uncertain_skip_is_not_retried_and_control_is_closed():
+    class Process:
+        def poll(self):
+            return None
+
+    class LostReply:
+        def __init__(self):
+            self.sent = []
+            self.closed = False
+
+        def sendall(self, data):
+            self.sent.append(json.loads(data))
+
+        def recv(self, _size):
+            raise TimeoutError('reply lost after request')
+
+        def close(self):
+            self.closed = True
+
+    local = HlsManager()
+    channel = LostReply()
+    local._process = Process()
+    local._control = channel
+    assert local.control('skip', 'a' * 32) == {'state':'unavailable'}
+    assert local.control('skip', 'a' * 32) == {'state':'unavailable'}
+    assert channel.sent == [{'op':'skip', 'playback_id':'a' * 32}]
+    assert channel.closed
+
+
 def test_manifest_summary_rejects_mixed_or_untrusted_content():
     first = '00000000-0000-4000-8000-000000000001'
     second = '00000000-0000-4000-8000-000000000002'

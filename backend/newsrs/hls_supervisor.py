@@ -40,8 +40,9 @@ def main():
     parser = argparse.ArgumentParser(description='Vnitřní dohled nad místním HLS mostem.')
     parser.add_argument('--parent-pid', type=int, required=True)
     parser.add_argument('--ffmpeg', type=Path, required=True)
+    parser.add_argument('--control-fd', type=int, required=True)
     args = parser.parse_args()
-    if not sys.platform.startswith('linux') or not args.ffmpeg.is_absolute():
+    if not sys.platform.startswith('linux') or not args.ffmpeg.is_absolute() or args.control_fd < 3:
         return 2
     stop = threading.Event()
     try:
@@ -95,8 +96,10 @@ def main():
                 script = Path(__file__).resolve().with_name('sandbox_hls_bridge.py')
                 bridge_env = {key: value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
                 bridge = subprocess.Popen([sys.executable, '-I', '-S', str(script), '--socket', str(socket_path),
-                    '--ffmpeg', str(args.ffmpeg), '--allow-local-clients', '--coordinate-playback', '--parent-pid', str(os.getpid())],
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=bridge_env, close_fds=True)
+                    '--ffmpeg', str(args.ffmpeg), '--allow-local-clients', '--coordinate-playback', '--parent-pid', str(os.getpid()),
+                    '--control-fd', str(args.control_fd)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, env=bridge_env, close_fds=True, pass_fds=(args.control_fd,))
+                os.close(args.control_fd)
                 bridge.stdin.write((audio_token+'\n'+playlist_token+'\n'+playback_token+'\n').encode()); bridge.stdin.close()
                 ready, _, _ = select.select([bridge.stdout], [], [], 10)
                 if not ready or stop.is_set():

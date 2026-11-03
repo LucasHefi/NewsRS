@@ -12,6 +12,7 @@ import queue
 import re
 import select
 import shutil
+import socket
 import stat
 import subprocess
 import struct
@@ -286,8 +287,9 @@ class HlsManager:
         self._ffmpeg_temp = None
         self._launcher = None
         self._launch_queue = None
+        self._control = None
 
-    def _launch(self, command, env):
+    def _launch(self, command, env, pass_fds=()):
         # PR_SET_PDEATHSIG tracks the creating Linux thread. Keep this one
         # alive across requests, rather than spawning from a request worker.
         if self._launcher is None or not self._launcher.is_alive():
@@ -296,17 +298,17 @@ class HlsManager:
                 while True:
                     item = self._launch_queue.get()
                     if item is None: return
-                    args, variables, response = item
+                    args, variables, fds, response = item
                     try:
                         result = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                                  stderr=subprocess.DEVNULL, env=variables, close_fds=True)
+                                                  stderr=subprocess.DEVNULL, env=variables, close_fds=True, pass_fds=fds)
                         response.put((result, None))
                     except Exception as error:
                         response.put((None, error))
             self._launcher = threading.Thread(target=run, daemon=True, name='newsrs-hls-launcher')
             self._launcher.start()
         result = queue.Queue(maxsize=1)
-        self._launch_queue.put((command, env, result))
+        self._launch_queue.put((command, env, pass_fds, result))
         process, error = result.get()
         if error is not None:
             raise error
@@ -317,6 +319,8 @@ class HlsManager:
             self._process.wait()
             if self._process.stdout: self._process.stdout.close()
             self._process = None; self._port = None
+            if self._control is not None:
+                self._control.close(); self._control = None
             if self._ffmpeg_temp is not None:
                 self._ffmpeg_temp.cleanup(); self._ffmpeg_temp = None
         return {'status': 'running' if self._process is not None else 'stopped', 'port': self._port}
@@ -351,6 +355,40 @@ class HlsManager:
                 return {'state': 'changed'}
         return result
 
+    def control(self, operation, playback_id=None):
+        # Serialize request/reply pairs and never retry a command after a lost
+        # reply: it may already have been accepted by the bridge.
+        with self._lock:
+            if self._status()['status'] != 'running':
+                return {'state': 'stopped'}
+            if self._control is None:
+                return {'state': 'unavailable'}
+            payload = {'op': operation}
+            if playback_id is not None:
+                payload['playback_id'] = playback_id
+            try:
+                self._control.sendall(json.dumps(payload, separators=(',', ':')).encode())
+                raw = self._control.recv(1025)
+                if not raw or len(raw) > 1024:
+                    raise ValueError('invalid reply')
+                value = json.loads(raw)
+                if operation == 'snapshot':
+                    valid = (value == {'state': 'idle'} or
+                             isinstance(value, dict) and set(value) == {'state', 'entry_id', 'playback_id', 'skip_pending'}
+                             and value['state'] == 'playing' and isinstance(value['entry_id'], str)
+                             and str(UUID(value['entry_id'])) == value['entry_id']
+                             and isinstance(value['playback_id'], str)
+                             and re.fullmatch(r'[0-9a-f]{32}', value['playback_id']) is not None
+                             and type(value['skip_pending']) is bool)
+                else:
+                    valid = value in ({'state': 'accepted'}, {'state': 'changed'})
+                if not valid:
+                    raise ValueError('invalid reply')
+                return value
+            except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
+                self._control.close(); self._control = None
+                return {'state': 'unavailable'}
+
     def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system'):
         if not sys.platform.startswith('linux'):
             raise HTTPException(409, 'Automatické spuštění mostu je zatím dostupné pouze na Linuxu.')
@@ -378,8 +416,14 @@ class HlsManager:
                 env['NEWSRS_DATA_DIR'] = str(root)
                 backend = str(Path(__file__).resolve().parents[1])
                 env['PYTHONPATH'] = backend + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
-                process = self._launch([sys.executable, '-m', 'newsrs.hls_supervisor', '--parent-pid', str(os.getpid()),
-                                        '--ffmpeg', str(executable)], env)
+                control, child_control = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+                try:
+                    control.settimeout(2)
+                    process = self._launch([sys.executable, '-m', 'newsrs.hls_supervisor', '--parent-pid', str(os.getpid()),
+                                            '--ffmpeg', str(executable), '--control-fd', str(child_control.fileno())], env,
+                                           (child_control.fileno(),))
+                finally:
+                    child_control.close()
                 ready, _, _ = select.select([process.stdout], [], [], 15)
                 raw = process.stdout.readline(1025) if ready else b''
                 value = json.loads(raw) if raw and len(raw) <= 1024 else {}
@@ -392,6 +436,7 @@ class HlsManager:
                     self._stop_process(process)
                     raise HTTPException(503, 'HLS most se nepodařilo spustit. Ověřte databázi a FFmpeg.')
                 self._process, self._port = process, port
+                self._control, control = control, None
                 self._ffmpeg_temp, temporary = temporary, None
                 return self._status()
             except HTTPException:
@@ -401,6 +446,8 @@ class HlsManager:
                     self._stop_process(process)
                 raise HTTPException(503, 'HLS most se nepodařilo spustit. Ověřte databázi a FFmpeg.') from None
             finally:
+                if 'control' in locals() and control is not None:
+                    control.close()
                 if temporary is not None:
                     temporary.cleanup()
 
@@ -420,6 +467,8 @@ class HlsManager:
         with self._lock:
             process = self._process
             self._process = None; self._port = None
+            if self._control is not None:
+                self._control.close(); self._control = None
             if process is not None:
                 self._stop_process(process)
             if self._ffmpeg_temp is not None:
@@ -454,6 +503,23 @@ def check_bridge_playlist(request: Request, response: Response):
 def bridge_live_status(request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
     return manager.check_live()
+
+
+class LiveSkipInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    playback_id: str = Field(pattern=r'^[0-9a-f]{32}$', min_length=32, max_length=32)
+
+
+@router.get('/live-control')
+def bridge_live_control(request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'no-store'
+    return manager.control('snapshot')
+
+
+@router.post('/live-skip')
+def bridge_live_skip(data: LiveSkipInput, request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'no-store'
+    return manager.control('skip', data.playback_id)
 
 
 @router.post('/start')

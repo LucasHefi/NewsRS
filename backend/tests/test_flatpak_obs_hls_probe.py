@@ -38,3 +38,21 @@ def test_inner_refuses_missing_or_same_network_before_process(probe, monkeypatch
         probe.inner(SimpleNamespace(guard_port=0, parent_net=0))
     with pytest.raises(RuntimeError, match='namespace'):
         probe.inner(SimpleNamespace(guard_port=1234, parent_net=probe.os.stat('/proc/self/ns/net').st_ino))
+
+
+@pytest.mark.parametrize('flags', [
+    ['--manual-skip'],
+    ['--manual-skip', '--live-audio', '--repeat'],
+    ['--manual-skip', '--live-audio', '--skip'],
+    ['--manual-skip', '--live-audio', '--edit'],
+    ['--manual-skip', '--live-audio', '--visual'],
+])
+def test_manual_skip_requires_an_isolated_live_audio_scenario(probe, tmp_path, monkeypatch, flags):
+    bundle = tmp_path / 'bundle.flatpak'
+    bundle.write_bytes(b'test')
+    monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256', '0' * 64,
+                                    '--run-synthetic-recording', *flags])
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    with pytest.raises(SystemExit) as error:
+        probe.arguments()
+    assert error.value.code == 2

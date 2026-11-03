@@ -7,6 +7,7 @@ type PlaylistCheck = { state: 'ready'; revision: number; entries: number } |
 type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'waiting_invalid' | 'busy' | 'failed'
 type LiveCheck = { state: 'ready'; phase: LivePhase; entry_id: string | null; skipped: number; last_skipped_entry_id: string | null; title?: string; lastSkippedTitle?: string } |
   { state: 'stopped' | 'changed' | 'unavailable' }
+type LiveControl = { entry_id: string; playback_id: string; skip_pending: boolean }
 
 /** Explicitly start a local service; it is not started on page load. */
 export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number | null) => void; live?: boolean }) {
@@ -17,6 +18,8 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   const [error, setError] = useState('')
   const [playlistCheck, setPlaylistCheck] = useState<PlaylistCheck | null>(null)
   const [liveCheck, setLiveCheck] = useState<LiveCheck | null>(null)
+  const [liveControl, setLiveControl] = useState<LiveControl | null>(null)
+  const [skipNotice, setSkipNotice] = useState('')
   const active = useRef(false)
   const mounted = useRef(false)
   const sequence = useRef(0)
@@ -59,7 +62,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   }, [])
 
   useEffect(() => {
-    if (!live || status?.status !== 'running') { setLiveCheck(null); return }
+    if (!live || status?.status !== 'running') { setLiveCheck(null); setLiveControl(null); return }
     let cancelled = false
     let pending = false
     let activeRequest: AbortController | null = null
@@ -93,12 +96,28 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
               }
             } catch { /* Status remains useful even if the title cannot be loaded. */ }
           }
-          if (!cancelled) setLiveCheck({ state:'ready', phase:result.phase as LivePhase, entry_id:result.entry_id as string | null, skipped:Number(result.skipped), last_skipped_entry_id:result.last_skipped_entry_id as string | null, title, lastSkippedTitle })
+          let control: LiveControl | null = null
+          if (result.phase === 'sending') {
+            try {
+              const response = await apiRequest('/api/v1/obs/hls-bridge/live-control', { cache: 'no-store', signal: controller.signal })
+              const data: unknown = await response.json()
+              if (data && typeof data === 'object' && 'state' in data && data.state === 'playing' &&
+                  'entry_id' in data && data.entry_id === result.entry_id &&
+                  'playback_id' in data && typeof data.playback_id === 'string' && /^[0-9a-f]{32}$/.test(data.playback_id) &&
+                  'skip_pending' in data && typeof data.skip_pending === 'boolean') {
+                control = { entry_id: data.entry_id as string, playback_id: data.playback_id, skip_pending: data.skip_pending }
+              }
+            } catch { /* Playback status remains useful without control. */ }
+          }
+          if (!cancelled) {
+            setLiveCheck({ state:'ready', phase:result.phase as LivePhase, entry_id:result.entry_id as string | null, skipped:Number(result.skipped), last_skipped_entry_id:result.last_skipped_entry_id as string | null, title, lastSkippedTitle })
+            setLiveControl(control)
+          }
         } else if (['stopped','changed','unavailable'].includes(String(result.state))) {
-          if (!cancelled) setLiveCheck({ state:result.state as 'stopped' | 'changed' | 'unavailable' })
+          if (!cancelled) { setLiveCheck({ state:result.state as 'stopped' | 'changed' | 'unavailable' }); setLiveControl(null) }
         } else throw new Error('invalid status')
       } catch {
-        if (!cancelled) setLiveCheck({ state:'unavailable' })
+        if (!cancelled) { setLiveCheck({ state:'unavailable' }); setLiveControl(null) }
       } finally {
         window.clearTimeout(timeout)
         if (activeRequest === controller) activeRequest = null
@@ -147,6 +166,26 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
     } finally { active.current = false; if (mounted.current) setBusy(false) }
   }
 
+  async function skipCurrent() {
+    if (active.current || !liveControl || liveControl.skip_pending || status?.status !== 'running') return
+    const playbackId = liveControl.playback_id
+    active.current = true; setBusy(true); setSkipNotice(''); setError('')
+    try {
+      const response = await apiRequest('/api/v1/obs/hls-bridge/live-skip', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playback_id: playbackId }),
+      })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid response')
+      if (!mounted.current) return
+      setLiveControl(null)
+      setSkipNotice(value.state === 'accepted' ? 'Požadavek na přeskočení byl přijat. Zvuk načtený do OBS může ještě chvíli dohrávat.' :
+        value.state === 'changed' ? 'Skladba se mezitím změnila nebo již byla požádána o přeskočení. Další skladba tímto požadavkem přeskočena nebyla.' :
+        'Výsledek požadavku nelze potvrdit. Před dalším pokusem ověřte aktuální stav.')
+    } catch {
+      if (mounted.current) { setLiveControl(null); setSkipNotice('Výsledek požadavku nelze potvrdit. Před dalším pokusem ověřte aktuální stav.') }
+    } finally { active.current = false; if (mounted.current) setBusy(false) }
+  }
+
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
     {live && <p>V průběžném toku se po změně pořadí další neodehrané skladby vybírají podle aktuálního playlistu. Odebrání právě zpracovávané skladby se projeví při další kontrole; zvuk načtený do OBS už nelze odvolat.</p>}
@@ -159,7 +198,10 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
       liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
       liveCheck.phase === 'busy' ? 'Playlist už používá jiný přehrávač NewsRS. Nejprve ho zastavte a pak zdroj v OBS znovu zapněte.' :
       'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
-      {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Přeskočené různé skladby v tomto připojení: {liveCheck.skipped >= 1000 ? 'alespoň ' : ''}{liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
+      {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Automaticky přeskočené nedostupné skladby v tomto připojení: {liveCheck.skipped >= 1000 ? 'alespoň ' : ''}{liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
+      <button type="button" className="subtle-button enabled-button" disabled={busy || !liveControl || liveControl.skip_pending} onClick={() => void skipCurrent()}>Přeskočit aktuální skladbu v průběžném toku</button>
+      {skipNotice && <p role="status">{skipNotice}</p>}
+      <p>Přeskočení skladbu neodebere z playlistu. Při opakování playlistu se může přehrát znovu.</p>
       <p>Stav pochází z mostu a může mít zpoždění. Nepotvrzuje, že posluchačem je OBS ani že je zvuk slyšet nebo vysílán.</p></div>}
     {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">FFmpeg dostupný aplikaci</option><option value="flatpak_runtime">Flatpak runtime 26.08 (Linux x86_64)</option></select>
       {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pole ponechte prázdné, pokud je FFmpeg dostupný aplikaci. Ve Flatpaku se hledá uvnitř jeho prostředí.</p></> : <p>Na hostiteli použije nainstalovaný freedesktop runtime 26.08. V NewsRS Flatpaku použije FFmpeg z jeho ověřeného runtime 26.08. Tento způsob je experimentální.</p>}
@@ -173,6 +215,6 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
         : playlistCheck.state === 'stopped' ? 'Most už není spuštěný.'
         : 'Playlist přes most není dostupný.'}</p>}
       <p>Kontrola ověřuje konečný seznam HLS v okamžiku načtení, nikoli převod zvuku ani přehrávání v OBS. Průběžný tok může při prázdném playlistu čekat tichem. Po změně playlistu je nutné stav znovu ověřit.</p></div>}
-    {busy && <p role="status">Měním stav mostu…</p>}{error && <p role="alert" className="error-message">{error}</p>}
+    {busy && <p role="status">Zpracovávám požadavek…</p>}{error && <p role="alert" className="error-message">{error}</p>}
   </div>
 }
