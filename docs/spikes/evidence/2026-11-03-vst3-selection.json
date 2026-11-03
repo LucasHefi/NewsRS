@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-03",
+  "kernel": "7.0.0-42-generic",
+  "scope": "Offline test in isolated Linux user, network, PID and mount namespaces with minimal /dev and private Xvfb; no OBS, audio hardware or stream.",
+  "host": "Stand-alone test program using Ubuntu JUCE 8.0.12+ds-1 juce_audio_processors_headless",
+  "licensing": "Ubuntu JUCE package metadata: AGPL-3; bundled VST SDK identifies version 3.8.0 and contains MIT license. No application license decision or redistribution approval.",
+  "plugin": "LSP Compressor Stereo VST3, lsp-plugins 1.2.27-1",
+  "sha256": {
+    "probe.cpp": "12e36f962c2d09a0bfa3c8a5b7288407ce83e62a68ea8dc818aab51e2605d0d4",
+    "juce.deb": "1b225a3c45c086cb9b3737bfa9ae9624cb6f2217dfdf9b1a8863be4e4313264b",
+    "juce-data.deb": "e2b2e796406bc2b3fbf595238f578c83aac09bd5aaa5f85b211a299021c20f8c",
+    "lsp-vst3.deb": "90b437d9a3419d2d152ad3af1b64eaeab4121353694be267511c47d2ced56639"
+  },
+  "test_result": {
+    "discovered": 194,
+    "matches": 1,
+    "first_is_requested": false,
+    "invalid_identity_rejected": true,
+    "name": "Compressor Stereo",
+    "selected_id": 1402510915,
+    "actual_id": 1402510915,
+    "inputs": 2,
+    "outputs": 2,
+    "frames": 153600,
+    "finite": true,
+    "input_energy": 75263.999461,
+    "output_energy": 27353.767529,
+    "difference_energy": 11976.616905
+  },
+  "limitations": "One offline configuration, one plugin and machine. Host reports hashed identifiers, not independent cryptographic attestation; no latency, editor, presets, crash recovery, OBS, live stream, packaging or Windows tested."
+}
