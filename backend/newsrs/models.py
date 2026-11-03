@@ -57,10 +57,36 @@ class Feed(Base):
     refresh_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     last_refresh_error: Mapped[str | None] = mapped_column(String(500))
     last_refresh_conflicts: Mapped[int | None] = mapped_column(Integer)
+    last_refresh_batch: Mapped[datetime | None] = mapped_column(UTCDateTime())
     refresh_lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
     refresh_lease_token: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class FeedConflictRecord(Base):
+    __tablename__ = 'feed_conflict_records'
+    __table_args__ = (
+        UniqueConstraint('feed_id', 'fingerprint'),
+        CheckConstraint('length(snapshot) <= 65536'),
+        Index('ix_feed_conflict_records_pending', 'feed_id', 'ignored_at', 'last_seen'),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    feed_id: Mapped[str] = mapped_column(ForeignKey('feeds.id', ondelete='RESTRICT'), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    snapshot: Mapped[str] = mapped_column(Text, nullable=False)
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    ignored_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class FeedConflictDecision(Base):
+    __tablename__ = 'feed_conflict_decisions'
+    __table_args__ = (CheckConstraint("action IN ('skip','reopen')"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    conflict_id: Mapped[str] = mapped_column(ForeignKey('feed_conflict_records.id', ondelete='RESTRICT'), nullable=False)
+    action: Mapped[str] = mapped_column(String(8), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
 
 
 class Article(Base):

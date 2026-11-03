@@ -8,6 +8,7 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import get_feed, session_for_request
+from newsrs.feed_conflicts import record_conflict, time_text
 from newsrs.article_revisions import ensure_current_revision
 from newsrs.models import Article, Feed, utc_now
 from newsrs.rss_fetch import FetchError, fetch_feed
@@ -51,6 +52,8 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     if not feed.enabled or feed.url != url or feed.updated_at != version:
         raise HTTPException(status_code=409, detail="Zdroj se během načítání změnil. Zkuste to znovu.")
     added = updated = conflicts = 0
+    refreshed_at = utc_now()
+    observed_at = time_text(refreshed_at)
     for entry in parsed:
         comparisons = [Article.identity_key == entry.identity_key]
         if entry.external_id:
@@ -59,8 +62,9 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             comparisons.append(Article.url == entry.url)
         matches = list(session.scalars(select(Article).where(Article.feed_id == feed_id, or_(*comparisons))))
         if len(matches) > 1:
-            # Two existing records must never be merged implicitly.
-            conflicts += 1
+            # Preserve the ambiguous input and matched revisions; a user can
+            # explicitly skip only this exact observation, without merging.
+            conflicts += int(record_conflict(session, feed_id, entry, matches, observed_at))
             continue
         if matches:
             article = matches[0]
@@ -93,9 +97,10 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             feed.last_modified = response.last_modified or feed.last_modified
     else:
         feed.etag = feed.last_modified = None
-    feed.last_fetched_at = utc_now()
+    feed.last_fetched_at = refreshed_at
     if response.status == 200:
         feed.last_refresh_conflicts = conflicts
+        feed.last_refresh_batch = refreshed_at
     feed.last_refresh_error = None
     feed.refresh_failures = 0
     if feed.enabled and feed.refresh_interval_minutes:

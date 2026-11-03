@@ -147,6 +147,7 @@ def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(sessi
         feed.etag = feed.last_modified = None
         feed.last_fetched_at = None
         feed.last_refresh_conflicts = None
+        feed.last_refresh_batch = None
     if data.title is not None:
         feed.title = data.title
     if data.enabled is not None:

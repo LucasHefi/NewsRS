@@ -197,6 +197,9 @@ def test_0015_backup_is_upgraded_without_visual_files(visual_client, tmp_path, m
         db.execute('DROP TABLE lyric_generation_sources')
         for table in ('playlist_playback_lease', 'visual_scene_items', 'visual_scene_revisions', 'visual_scenes', 'visual_assets'):
             db.execute(f'DROP TABLE {table}')
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
+        db.execute('DROP TABLE feed_conflict_decisions')
+        db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute("UPDATE alembic_version SET version_num='0015_stream_profiles'")
     latest = backup_bundle.SCHEMA
@@ -243,6 +246,9 @@ def test_previous_scene_database_and_backup_upgrade_to_cut(visual_client, tmp_pa
         db.execute('DROP TABLE lyric_document_sources')
         db.execute('DROP TABLE lyric_generation_sources')
         db.execute('ALTER TABLE visual_scene_revisions DROP COLUMN transition')
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
+        db.execute('DROP TABLE feed_conflict_decisions')
+        db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute("UPDATE alembic_version SET version_num='0018_playback_report'")
     latest = backup_bundle.SCHEMA

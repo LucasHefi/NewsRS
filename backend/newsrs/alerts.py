@@ -65,7 +65,9 @@ def alerts(response: Response, session: Session = Depends(session_for_request)):
     # Both counts describe the same database snapshot, without exposing names,
     # URLs, server messages, generation prompts or other user content.
     session.execute(text('BEGIN'))
-    feeds = session.execute(text("SELECT count(*) FROM feeds WHERE enabled=1 AND (last_refresh_error IS NOT NULL OR last_refresh_conflicts > 0)")).scalar_one()
+    feeds = session.execute(text("""SELECT count(*) FROM feeds AS f WHERE f.enabled=1 AND
+        (f.last_refresh_error IS NOT NULL OR f.last_refresh_conflicts > 0 OR EXISTS
+         (SELECT 1 FROM feed_conflict_records c WHERE c.feed_id=f.id AND c.ignored_at IS NULL))""")).scalar_one()
     jobs = session.execute(text("SELECT count(*) FROM generation_jobs WHERE status IN ('failed','interrupted') AND updated_at >= :cutoff AND updated_at <= :upper"), {'cutoff': cutoff, 'upper': upper}).scalar_one()
     session.rollback()
     free = disk_available()

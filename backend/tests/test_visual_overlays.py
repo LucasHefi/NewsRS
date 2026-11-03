@@ -40,6 +40,9 @@ def test_previous_schema_upgrade_and_backup_restore_keep_scene(visual_client, tm
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
         db.execute('DROP TABLE visual_scene_overlays')
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
+        db.execute('DROP TABLE feed_conflict_decisions')
+        db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute("UPDATE alembic_version SET version_num='0021_plugin_generation'")
     latest = backup_bundle.SCHEMA

@@ -119,6 +119,9 @@ def test_restore_older_0014_archive_migrates_to_current_schema(stream_client, tm
             db.execute(f'DROP TABLE {table}')
         db.execute('DROP TABLE stream_profile_revisions')
         db.execute('DROP TABLE stream_profiles')
+        db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_batch')
+        db.execute('DROP TABLE feed_conflict_decisions')
+        db.execute('DROP TABLE feed_conflict_records')
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute("UPDATE alembic_version SET version_num='0014_lyric_providers'")
     archive = tmp_path / 'old.zip'
