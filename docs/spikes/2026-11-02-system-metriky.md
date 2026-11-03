@@ -37,3 +37,5 @@ Hudební výpočet a API běžely v dočasném Flatpaku bez síťového a hardwa
 Úplná backendová sada před závěrečným ošetřením nemožnosti spustit měřicí vlákno skončila 921 úspěšnými a 8 přeskočenými testy. Po této změně prošlo 50 cílených testů, včetně ověření, že chybějící měření nezastaví hudební frontu; sestavení rozhraní prošlo.
 
 Opakování s konečným Flatpakem `data/build/newsrs-prototype_20261103.63_x86_64.flatpak` (SHA-256 `c5494745b67db64497d01e82cccfb77d5dd708d10a02e012ef3f212ec8e12536`) a hostitelským společníkem z DEB `.63` (SHA-256 `618572d2048ec14620285b3f2bc6c760f45d1f9e07c9cae1fe5d7c745a22e749`) znovu prošlo generováním, odečtem za běhu i zobrazením zdroje a času v prohlížeči. Po vypnutí dohledu zůstal GPU údaj nedostupný. V jednom vzorku se zobrazilo 94 % využití, přibližně 4,33 GiB celkem obsazené VRAM a 55 °C; platí stejná omezení jako výše. Výsledek je připojen k [evidenci](evidence/2026-11-03-flatpak-host-gpu-metrics.json).
+
+[Regresní kontrola rozhraní Windows Serveru 2025](https://github.com/LucasHefi/NewsRS/actions/runs/41726009446) na commitu `0e2017b` po úpravě společného kódu prošla. Test neověřuje fyzické NVIDIA GPU ani Windows 11.
