@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--expected-ui-sha256')
+    parser.add_argument('--expected-tracks-sha256')
     parser.add_argument('--vst3-host', type=Path)
     parser.add_argument('--vst3-host-sha256')
     parser.add_argument('--vst3-plugin', type=Path)
@@ -52,6 +53,11 @@ def main():
         for path in (extracted, home, commands):
             path.mkdir()
         subprocess.run(['dpkg-deb', '--extract', str(package), str(extracted)], check=True)
+        if args.expected_tracks_sha256:
+            source = extracted / 'usr/lib/newsrs-prototype/python/newsrs/tracks.py'
+            if (not re.fullmatch('[a-f0-9]{64}', args.expected_tracks_sha256) or
+                    hashlib.sha256(source.read_bytes()).hexdigest() != args.expected_tracks_sha256):
+                raise RuntimeError('Packaged track verification does not match.')
         desktop_file = extracted / 'usr/share/applications/newsrs-prototype.desktop'
         subprocess.run(['desktop-file-validate', str(desktop_file)], check=True)
         assert 'Exec=/usr/bin/newsrs-prototype desktop' in desktop_file.read_text()
@@ -153,6 +159,7 @@ esac
 
         print(json.dumps({'package_sha256': digest, 'desktop_file_valid': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
+                          'track_source_hash_checked': bool(args.expected_tracks_sha256),
                           'vst3_scan_checked': bool(all(vst)),
                           'decline_creates_no_data': True, 'first_run_creates_database': True,
                           'packaged_web_and_api': True, 'foreign_origins_refused': True,

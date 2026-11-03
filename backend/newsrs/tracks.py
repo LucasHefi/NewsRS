@@ -81,8 +81,15 @@ def _open_artifact(artifact: MusicArtifact) -> int:
             if cached: _verified_files.move_to_end(signature)
         if not cached:
             digest = sha256()
-            while chunk := os.read(fd, 1024 * 1024):
+            remaining = before.st_size
+            while remaining:
+                chunk = os.read(fd, min(1024 * 1024, remaining))
+                if not chunk:
+                    raise HTTPException(status_code=409, detail="Zvukový soubor se změnil nebo je poškozený.")
                 digest.update(chunk)
+                remaining -= len(chunk)
+            if os.read(fd, 1):
+                raise HTTPException(status_code=409, detail="Zvukový soubor se změnil nebo je poškozený.")
             after = os.fstat(fd)
             if (digest.hexdigest() != artifact.sha256 or signature[:5] !=
                 (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):

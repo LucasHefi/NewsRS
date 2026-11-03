@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--expected-ui-sha256')
+    parser.add_argument('--expected-tracks-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
@@ -51,6 +52,11 @@ def main():
                                   env=env, capture_output=True, text=True, check=True).stdout.strip()
         if not Path(location).resolve().is_relative_to(installation.resolve()):
             raise RuntimeError('App was not installed into the disposable installation')
+        if args.expected_tracks_sha256:
+            source = Path(location) / 'files/lib/newsrs/python/newsrs/tracks.py'
+            if (not re.fullmatch('[a-f0-9]{64}', args.expected_tracks_sha256) or
+                    hashlib.sha256(source.read_bytes()).hexdigest() != args.expected_tracks_sha256):
+                raise RuntimeError('Packaged track verification does not match.')
         permissions = subprocess.run(['flatpak', 'info', '--user', '--show-permissions', APP_ID, 'prototype'],
                                      env=env, capture_output=True, text=True, check=True).stdout
         manifest = ConfigParser()
@@ -187,6 +193,7 @@ esac
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
                           'system_installation': False, 'local_ui_and_api': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
+                          'track_source_hash_checked': bool(args.expected_tracks_sha256),
                           'vst3_unavailable_checked': args.expect_vst3_unavailable,
                           'default_data_in_disposable_directory': True,
                           'default_data_persists_between_runs': True,

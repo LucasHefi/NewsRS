@@ -1,0 +1,28 @@
+{
+  "date": "2026-11-03",
+  "change": "Bound verification of a track to its recorded file size plus one byte, rejecting growth during verification.",
+  "source_sha256": "a504b1cb05e3b4e19fea328aa1c4fab41376c1d23863bbefa1106d9905e335f2",
+  "tests": {
+    "targeted": "23 passed, 1 skipped, covering bounded reading, playlist, VST3 preview and agent audio API",
+    "full_backend": "676 passed, 8 skipped",
+    "growing_file": "A synthetic file was extended on each read; verification returned 409 after the second read."
+  },
+  "packages": {
+    "deb": {
+      "file": "data/build/newsrs-prototype_20261103.25_amd64.deb",
+      "sha256": "77bb630c395f45679502323900ee56d0ee176f2812083788ff9285f9bb01da7f",
+      "check": "Extracted package contained the tested source and current UI, and its disposable desktop service scanned the actual VST3 test fixture."
+    },
+    "flatpak": {
+      "file": "data/build/newsrs-prototype_20261103.23_x86_64.flatpak",
+      "sha256": "c3a90972300b858e6eb10b8133bfa63b25501e088f0f3122eb0f8f3bd10b46fc",
+      "check": "Disposable installation contained the tested source and current UI, started successfully and reported VST3 unavailable."
+    },
+    "system_installation": false
+  },
+  "limitations": [
+    "The package checks verify source identity and startup, not the growing-file scenario or complete VST3 preview within either package.",
+    "Checks on mutable files cannot prevent changes after verification; already delivered audio cannot be recalled.",
+    "This does not establish real-time audio, external stream or Windows support."
+  ]
+}
