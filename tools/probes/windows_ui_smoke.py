@@ -53,7 +53,7 @@ def verify_windows_metrics():
     if status != 200: raise RuntimeError('Windows metrics endpoint failed')
     metrics = json.loads(raw)
     cpu = metrics['cpu']; memory = metrics['memory']['values']; network = metrics['network']
-    if cpu['source'] != 'Windows GetSystemTimes' or not isinstance(cpu['utilization_percent'], (float, int)) or not 0 <= cpu['utilization_percent'] <= 100:
+    if cpu['source'] != 'Windows GetSystemTimes (nad 64 procesorů jen skupina vlákna)' or not isinstance(cpu['utilization_percent'], (float, int)) or not 0 <= cpu['utilization_percent'] <= 100:
         raise RuntimeError('Windows CPU measurement was unavailable or invalid')
     if metrics['memory']['source'] != 'Windows GlobalMemoryStatusEx' or not memory or not 0 <= memory['available_bytes'] <= memory['total_bytes']:
         raise RuntimeError('Windows memory measurement was unavailable or invalid')

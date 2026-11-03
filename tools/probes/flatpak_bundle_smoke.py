@@ -46,6 +46,7 @@ def main():
     parser.add_argument('--expected-visual-bridge-sha256')
     parser.add_argument('--expected-visual-js-sha256')
     parser.add_argument('--expected-vst3-api-sha256')
+    parser.add_argument('--expected-system-metrics-sha256')
     parser.add_argument('--expected-vst3-schema-sha256')
     parser.add_argument('--expected-vst3-publication-sha256')
     parser.add_argument('--expected-vst3-publication-schema-sha256')
@@ -92,6 +93,7 @@ def main():
                                ('visual_supervisor.py', args.expected_visual_supervisor_sha256),
                                ('sandbox_visual_bridge.py', args.expected_visual_bridge_sha256),
                                ('vst3_api.py', args.expected_vst3_api_sha256),
+                               ('system_metrics.py', args.expected_system_metrics_sha256),
                                ('vst3_derivation_schema.py', args.expected_vst3_schema_sha256),
                                ('vst3_publication.py', args.expected_vst3_publication_sha256),
                                ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
@@ -236,6 +238,11 @@ esac
                 css_status, css = request(match.group(1).decode('ascii'))
                 assert css_status == 200 and hashlib.sha256(css).hexdigest() == args.expected_ui_css_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.expected_system_metrics_sha256:
+                status, body = request('/api/v1/system/metrics'); metrics = json.loads(body)
+                assert status == 200 and metrics['cpu']['source'] == '/proc/stat'
+                assert metrics['cpu']['utilization_percent'] is not None and metrics['memory']['values']['total_bytes'] > 0
+                assert json.loads(request('/api/v1/alerts')[1])['checks']['disk'] == 'available'
             if args.check_visual_asset_delete:
                 png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaPgAAAIkAYFvkeRkAAAAAElFTkSuQmCC')
                 def upload():
@@ -292,6 +299,7 @@ esac
                     os.killpg(process.pid, signal.SIGTERM)
                     process.wait(timeout=10)
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
+                          'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
                           'visual_asset_delete_checked': args.check_visual_asset_delete,
                           'visual_media_source_hash_checked': bool(args.expected_visual_media_sha256),
                           'visual_bridge_and_shutdown_checked': args.check_visual_bridge,

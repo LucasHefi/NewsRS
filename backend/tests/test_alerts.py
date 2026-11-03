@@ -65,7 +65,7 @@ def test_disk_thresholds_and_unknown_are_distinct(tmp_path, monkeypatch):
 def test_disk_unavailable_does_not_fabricate_zero(monkeypatch):
     def fail(_):
         raise OSError('device unavailable')
-    monkeypatch.setattr(alerts.os, 'statvfs', fail)
+    monkeypatch.setattr(alerts.shutil, 'disk_usage', fail)
     assert alerts.disk_available() is None
 
 

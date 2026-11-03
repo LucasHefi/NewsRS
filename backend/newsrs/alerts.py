@@ -1,7 +1,6 @@
 """Read-only, bounded snapshot of explicitly monitored local conditions."""
 from datetime import datetime, timedelta, timezone
 import math
-import os
 import shutil
 
 from fastapi import APIRouter, Depends, Response

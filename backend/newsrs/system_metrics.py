@@ -218,7 +218,7 @@ def collect_windows() -> dict[str, Any]:
     elapsed = time.monotonic() - start
     memory = windows_metrics.memory()
     return {'observed_at': datetime.now(timezone.utc).isoformat(), 'sample_seconds': round(elapsed, 3),
-        'cpu': {'utilization_percent': cpu_percent(first_cpu, second_cpu), 'source': 'Windows GetSystemTimes'},
+        'cpu': {'utilization_percent': cpu_percent(first_cpu, second_cpu), 'source': 'Windows GetSystemTimes (nad 64 procesorů jen skupina vlákna)'},
         'memory': {'values': memory, 'source': 'Windows GlobalMemoryStatusEx'},
         'gpu': {'devices': gpus, 'source': 'Windows nvidia-smi (systémová složka nebo Program Files)'},
         'network': {'interfaces': network_rates(first_network, second_network, elapsed),

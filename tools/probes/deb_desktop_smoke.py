@@ -40,6 +40,7 @@ def main():
     parser.add_argument('--expected-visual-bridge-sha256')
     parser.add_argument('--expected-visual-js-sha256')
     parser.add_argument('--expected-vst3-api-sha256')
+    parser.add_argument('--expected-system-metrics-sha256')
     parser.add_argument('--expected-vst3-schema-sha256')
     parser.add_argument('--expected-vst3-publication-sha256')
     parser.add_argument('--expected-vst3-publication-schema-sha256')
@@ -94,6 +95,7 @@ def main():
                                ('visual_supervisor.py', args.expected_visual_supervisor_sha256),
                                ('sandbox_visual_bridge.py', args.expected_visual_bridge_sha256),
                                ('vst3_api.py', args.expected_vst3_api_sha256),
+                               ('system_metrics.py', args.expected_system_metrics_sha256),
                                ('vst3_derivation_schema.py', args.expected_vst3_schema_sha256),
                                ('vst3_publication.py', args.expected_vst3_publication_sha256),
                                ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
@@ -177,6 +179,11 @@ esac
                 css_status, css = request(match.group(1).decode('ascii'))
                 assert css_status == 200 and hashlib.sha256(css).hexdigest() == args.expected_ui_css_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.expected_system_metrics_sha256:
+                status, body = request('/api/v1/system/metrics'); metrics = json.loads(body)
+                assert status == 200 and metrics['cpu']['source'] == '/proc/stat'
+                assert metrics['cpu']['utilization_percent'] is not None and metrics['memory']['values']['total_bytes'] > 0
+                assert json.loads(request('/api/v1/alerts')[1])['checks']['disk'] == 'available'
             if args.expected_model_sources_sha256:
                 catalog = json.loads(request('/api/v1/models')[1])
                 assert {v['model'] for v in catalog['variants']} == {'yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k'}
@@ -250,7 +257,7 @@ esac
                           'obs_scene_hash_checked': bool(args.expected_obs_scene_sha256),
                           'obs_scene_control_hash_checked': bool(args.expected_obs_scene_control_sha256),
                           'mcp_source_hash_checked': bool(args.expected_mcp_sha256),
-                          'vst3_scan_checked': bool(all(vst)),
+                          'vst3_scan_checked': bool(all(vst)), 'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
                           'decline_creates_no_data': True, 'first_run_creates_database': True,
                           'packaged_web_and_api': True, 'foreign_origins_refused': True,
                           'second_instance_refused': True, 'desktop_stop_closes_port': True,
