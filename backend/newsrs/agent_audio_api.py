@@ -16,8 +16,9 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -31,6 +32,7 @@ from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get
                              playlist_audio, remove_entry, reorder)
 from newsrs.playback_lease import current_report
 from newsrs.visual_media import _scene, asset_content
+from newsrs import stream_profiles
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
 app.state.unix_listener = False
@@ -38,7 +40,15 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost
 TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
           'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
-          'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN'}
+          'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
+          'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
+          'stream_settings_write': 'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN'}
+
+
+@app.exception_handler(RequestValidationError)
+async def hide_invalid_input(_request, _exc):
+    # Never echo invalid profile fields, URLs, or accidental credentials.
+    return JSONResponse(status_code=422, content={'detail': 'Zkontrolujte prosím zadané údaje.'})
 
 
 @app.middleware('http')
@@ -116,6 +126,14 @@ def visual_permission(request: Request):
     _authorized(request, 'visual')
 
 
+def stream_settings_permission(request: Request):
+    _authorized(request, 'stream_settings')
+
+
+def stream_settings_write_permission(request: Request):
+    _authorized(request, 'stream_settings_write')
+
+
 def visual_scene_id() -> str:
     configured = os.environ.get('NEWSRS_AGENT_VISUAL_SCENE_ID', '')
     try:
@@ -133,6 +151,17 @@ class LyricListItem(BaseModel):
     status: Literal['draft', 'approved']
     source_count: int
     sources_current: bool
+
+
+class AgentUpdateDraft(stream_profiles.UpdateDraft):
+    model_config = ConfigDict(json_schema_extra={'required': [*stream_profiles.Draft.model_fields, 'expected_revision']})
+
+    @model_validator(mode='before')
+    @classmethod
+    def require_complete_draft(cls, value):
+        if not isinstance(value, dict) or not set(stream_profiles.Draft.model_fields).issubset(value):
+            raise ValueError('Pro změnu je nutný celý aktuální návrh.')
+        return value
 
 
 def _canonical_id(value: str):
@@ -193,6 +222,44 @@ def read_job(job_id: str, session: Session = Depends(session_for_request)):
     if job is None:
         raise HTTPException(404, 'Úloha nebyla nalezena.')
     return job_view(session, job)
+
+
+@app.get('/api/v1/stream-profiles/capabilities', dependencies=[Depends(stream_settings_permission)])
+def agent_stream_capabilities():
+    return stream_profiles.capabilities()
+
+
+@app.get('/api/v1/stream-profiles', dependencies=[Depends(stream_settings_permission)])
+def agent_stream_profiles(limit: int = Query(default=25, ge=1, le=50), offset: int = Query(default=0, ge=0, le=1000000),
+                          session: Session = Depends(session_for_request)):
+    return stream_profiles.list_profiles(limit=limit, offset=offset, session=session)
+
+
+@app.get('/api/v1/stream-profiles/{profile_id}', dependencies=[Depends(stream_settings_permission)])
+def agent_stream_profile(profile_id: str, session: Session = Depends(session_for_request)):
+    _canonical_id(profile_id)
+    return stream_profiles._current(session, profile_id)
+
+
+@app.get('/api/v1/stream-profiles/{profile_id}/validation', dependencies=[Depends(stream_settings_permission)])
+def agent_validate_stream_profile(profile_id: str, session: Session = Depends(session_for_request)):
+    _canonical_id(profile_id)
+    session.execute(text('BEGIN'))
+    current = stream_profiles._current(session, profile_id)
+    return {'profile_id': current['id'], 'revision': current['revision'],
+            'validation': stream_profiles.inspect_draft(stream_profiles.Draft.model_validate(current['draft']))}
+
+
+@app.post('/api/v1/stream-profiles', status_code=201, dependencies=[Depends(stream_settings_write_permission)])
+def agent_create_stream_profile(draft: stream_profiles.Draft, session: Session = Depends(session_for_request)):
+    return stream_profiles.create_profile(draft, session)
+
+
+@app.put('/api/v1/stream-profiles/{profile_id}', dependencies=[Depends(stream_settings_write_permission)])
+def agent_update_stream_profile(profile_id: str, draft: AgentUpdateDraft,
+                                session: Session = Depends(session_for_request)):
+    _canonical_id(profile_id)
+    return stream_profiles.update_profile(profile_id, draft, session)
 
 
 @app.get('/api/v1/playlist', dependencies=[Depends(playlist_permission)])

@@ -28,6 +28,8 @@ NEWS_TOKEN = 'n' * 43
 LYRICS_TOKEN = 'l' * 43
 JOBS_TOKEN = 'j' * 43
 WRITE_TOKEN = 'w' * 43
+STREAM_TOKEN = 's' * 43
+STREAM_WRITE_TOKEN = 't' * 43
 ID = '00000000-0000-0000-0000-000000000001'
 
 
@@ -143,7 +145,7 @@ def test_verified_audio_cache_reuses_hash_and_invalidates_after_same_size_edit(t
     engine.dispose()
 
 
-def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch):
+def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch, capfd):
     from test_playlist import make_track
     _, engine, queue, spec, ordinary, feed, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
     job, _ = queue.enqueue('mcp-audio', JobSpec(spec.lyric_revision_id, 'yue2', 'test-model', 10, 42))
@@ -162,7 +164,8 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
         reservation.bind(('127.0.0.1', 0)); port = reservation.getsockname()[1]
     env = os.environ.copy(); env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN,
         NEWSRS_AGENT_NEWS_TOKEN=NEWS_TOKEN, NEWSRS_AGENT_LYRICS_TOKEN=LYRICS_TOKEN, NEWSRS_AGENT_JOBS_TOKEN=JOBS_TOKEN,
-        NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN=WRITE_TOKEN)
+        NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN=WRITE_TOKEN, NEWSRS_AGENT_STREAM_SETTINGS_TOKEN=STREAM_TOKEN,
+        NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN=STREAM_WRITE_TOKEN)
     backend_dir = Path(__file__).resolve().parents[1]
     process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--port', str(port)], cwd=backend_dir,
                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -178,13 +181,17 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
         async def exercise():
             options = {'NEWSRS_AGENT_PLAYLIST_TOKEN': PLAYLIST_TOKEN, 'NEWSRS_AGENT_AUDIO_TOKEN': AUDIO_TOKEN,
                        'NEWSRS_AGENT_NEWS_TOKEN': NEWS_TOKEN, 'NEWSRS_AGENT_LYRICS_TOKEN': LYRICS_TOKEN, 'NEWSRS_AGENT_JOBS_TOKEN': JOBS_TOKEN,
-                       'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN': WRITE_TOKEN,
+                       'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN': WRITE_TOKEN, 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN': STREAM_TOKEN,
+                       'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN': STREAM_WRITE_TOKEN,
                        'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'list_lyrics', 'get_lyric', 'list_jobs', 'get_job'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'list_lyrics', 'get_lyric', 'list_jobs', 'get_job', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
+                edit_tool = next(tool for tool in listed.tools if tool.name == 'update_stream_profile')
+                required = edit_tool.input_schema['$defs']['AgentUpdateDraft']['required']
+                assert {'name', 'platform', 'video_kbps', 'measured_at', 'expected_revision'} <= set(required)
                 assert annotations['playlist_list'].read_only_hint is True
                 assert annotations['playlist_remove'].destructive_hint is True
                 assert annotations['playlist_add'].read_only_hint is False
@@ -205,6 +212,24 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
                 assert (await mcp.call_tool('get_job', {'job_id': job.id})).structured_content['id'] == job.id
                 assert (await mcp.call_tool('get_lyric', {'document_id': '../other'})).is_error
                 assert (await mcp.call_tool('list_articles', {'limit': 26})).is_error
+                assert (await mcp.call_tool('list_stream_capabilities', {})).structured_content['obs'] == 'not_connected'
+                created = await mcp.call_tool('create_stream_profile', {'draft': {'name': 'MCP Test', 'platform': 'youtube'}})
+                assert not created.is_error
+                rejected_secret = await mcp.call_tool('create_stream_profile', {'draft': {'name': 'Test', 'platform': 'youtube', 'stream_key': 'test-private-key'}})
+                assert rejected_secret.is_error and 'test-private-key' not in str(rejected_secret.content)
+                profile = created.structured_content; assert profile['revision'] == 1
+                listed_profiles = await mcp.call_tool('list_stream_profiles', {'limit': 1})
+                assert listed_profiles.structured_content['items'][0]['id'] == profile['id']
+                validation = await mcp.call_tool('validate_stream_profile', {'profile_id': profile['id']})
+                assert not validation.is_error and validation.structured_content['revision'] == 1
+                assert validation.structured_content['validation']['applied'] is False
+                update = {**profile['draft'], 'video_kbps': 7000, 'expected_revision': 1}
+                incomplete = {'name': 'MCP Test', 'platform': 'youtube', 'expected_revision': 1}
+                assert (await mcp.call_tool('update_stream_profile', {'profile_id': profile['id'], 'draft': incomplete})).is_error
+                assert (await mcp.call_tool('update_stream_profile', {'profile_id': profile['id'], 'draft': update})).structured_content['revision'] == 2
+                assert (await mcp.call_tool('update_stream_profile', {'profile_id': profile['id'], 'draft': update})).is_error
+                assert (await mcp.call_tool('get_stream_profile', {'profile_id': profile['id']})).structured_content['draft']['video_kbps'] == 7000
+                assert (await mcp.call_tool('get_stream_profile', {'profile_id': '../bad'})).is_error
                 playlist = await mcp.call_tool('playlist_list', {})
                 assert not playlist.is_error and playlist.structured_content['entries'][0]['id'] == entry
                 offset = 0; assembled = bytearray(); observed_digest = None; chunks = 0
@@ -254,6 +279,8 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
                 assert (await mcp.call_tool('get_lyric', {'document_id': lyric['id']})).is_error
                 assert (await mcp.call_tool('get_job', {'job_id': job.id})).is_error
                 assert (await mcp.call_tool('playlist_remove', {'entry_id': entry, 'expected_revision': 3})).is_error
+                assert (await mcp.call_tool('list_stream_profiles', {})).is_error
+                assert (await mcp.call_tool('create_stream_profile', {'draft': {'name': 'No access', 'platform': 'custom'}})).is_error
             wrong_scope = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'],
                 env={'NEWSRS_AGENT_AUDIO_TOKEN': PLAYLIST_TOKEN, 'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}, cwd=backend_dir)
             async with Client(wrong_scope) as mcp:
@@ -267,4 +294,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch)
         asyncio.run(exercise())
     finally:
         process.terminate(); stdout, stderr = process.communicate(timeout=10); engine.dispose()
-    assert all(token not in stdout + stderr for token in (PLAYLIST_TOKEN, AUDIO_TOKEN, NEWS_TOKEN, LYRICS_TOKEN, JOBS_TOKEN, WRITE_TOKEN))
+    assert all(token not in stdout + stderr for token in (PLAYLIST_TOKEN, AUDIO_TOKEN, NEWS_TOKEN, LYRICS_TOKEN, JOBS_TOKEN, WRITE_TOKEN, STREAM_TOKEN, STREAM_WRITE_TOKEN))
+    assert 'test-private-key' not in stdout + stderr
+    captured = capfd.readouterr()
+    assert 'test-private-key' not in captured.out + captured.err

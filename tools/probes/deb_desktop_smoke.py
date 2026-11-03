@@ -22,6 +22,8 @@ def main():
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--expected-ui-sha256')
     parser.add_argument('--expected-tracks-sha256')
+    parser.add_argument('--expected-agent-sha256')
+    parser.add_argument('--expected-mcp-sha256')
     parser.add_argument('--vst3-host', type=Path)
     parser.add_argument('--vst3-host-sha256')
     parser.add_argument('--vst3-plugin', type=Path)
@@ -53,6 +55,11 @@ def main():
         for path in (extracted, home, commands):
             path.mkdir()
         subprocess.run(['dpkg-deb', '--extract', str(package), str(extracted)], check=True)
+        for name, expected in (('agent_audio_api.py', args.expected_agent_sha256), ('mcp_audio_server.py', args.expected_mcp_sha256)):
+            if expected:
+                source = extracted / 'usr/lib/newsrs-prototype/python/newsrs' / name
+                if not re.fullmatch('[a-f0-9]{64}', expected) or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
+                    raise RuntimeError('Packaged agent source does not match.')
         if args.expected_tracks_sha256:
             source = extracted / 'usr/lib/newsrs-prototype/python/newsrs/tracks.py'
             if (not re.fullmatch('[a-f0-9]{64}', args.expected_tracks_sha256) or
@@ -160,6 +167,8 @@ esac
         print(json.dumps({'package_sha256': digest, 'desktop_file_valid': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),
+                          'agent_source_hash_checked': bool(args.expected_agent_sha256),
+                          'mcp_source_hash_checked': bool(args.expected_mcp_sha256),
                           'vst3_scan_checked': bool(all(vst)),
                           'decline_creates_no_data': True, 'first_run_creates_database': True,
                           'packaged_web_and_api': True, 'foreign_origins_refused': True,

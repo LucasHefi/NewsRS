@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-03",
+  "feature": "Local scoped agent API and stdio MCP for stream-profile drafts",
+  "coverage": {
+    "full_backend_suite": {"passed": 718, "skipped": 8},
+    "real_sdk_client": "local stdio MCP and local HTTP agent service, synthetic profiles",
+    "checks": ["separate read and write tokens", "create and validate", "complete versioned update", "partial and stale update rejection", "simultaneous updates", "token revocation and duplicate-token rejection", "malformed or mismatched service response", "no automatic mutation retry", "validation error omits submitted test secret"],
+    "packaged_deb_mcp": "agent service and MCP processes from extracted DEB, synthetic profile create, validate, update and conflict in temporary data",
+    "deb_smoke": "disposable data, simulated desktop dialogs and browser, packaged UI and source hash checks, VST3 scan",
+    "flatpak_smoke": "disposable user installation, simulated dialogs and browser, packaged UI and source hash checks; MCP not executed inside Flatpak"
+  },
+  "local_only_prototypes": {
+    "deb": {"path": "data/build/newsrs-prototype_0.0.0~prototype20261103.35_amd64.deb", "sha256": "e30a56c575862159b8d412b74bb204d5050a045c3c4c3dd0fc6cb3fc2f341cb7"},
+    "flatpak": {"path": "data/build/newsrs-prototype_20261103.33_x86_64.flatpak", "sha256": "0f9fd1ae7552e95558696f6ea6bdae1f64375bd1b5800f7f8d94e68098dd7936"}
+  },
+  "limitations": ["Draft changes do not apply settings to OBS or start streaming", "Recommendations come from a dated local catalog and do not verify accounts or encoders", "No secured remote MCP or security audit", "Main development API remains separately accessible and unprotected by these scopes", "No Windows or platform-account testing", "Application licensing and redistribution review remain undecided"]
+}
