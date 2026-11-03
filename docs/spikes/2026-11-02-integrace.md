@@ -197,3 +197,9 @@ Před změnou se znovu čte identifikátor zdroje, druh a pořadí filtru, stav 
 V přísně odděleném OBS 33.0.1 z nainstalovaného Flatpaku ovládala tato funkce LSP Compressor Stereo VST2 nad syntetickým stereo WAV při nahrávání do dočasného profilu. Úrovně obou kanálů RMS byly přibližně `[0,53016; 0,53014]` před efektem, `[0,37907; 0,37908]` se zapnutým efektem a `[0,53014; 0,53015]` po vypnutí; knihovny přesně ověřeného pluginu byly v procesu OBS mapované a vysílání zůstalo vypnuté. [Strojová evidence](evidence/2026-11-03-obs-vst-managed.json). Prohlížečový postup byl ověřen se simulovaným OBS; testy také pokryly změněné nastavení, zdroj nebo stav přenosu, chybné oprávnění a výpadek bez opakování zápisu.
 
 Výsledek se vztahuje na jednu kombinaci ve zvláštní izolaci, nikoli na běžný uživatelský profil, další efekty nebo Windows. Nepředstavuje obecné měření bezvýpadkového bypassu, latence, chování při pádu či podpory presetů; VST2 běží v procesu OBS. VST3 host a jeho směrování do OBS zůstávají samostatným otevřeným úkolem. NEWSRS-029 zůstává OPEN.
+
+## NEWSRS-024: stav zvukového mostu při výpadku — 3. 11. 2026
+
+Při nedostupném stavu místního HLS mostu nebo nejistém výsledku jeho spuštění či ukončení rozhraní nyní označí stav za neznámý a vymaže dříve automaticky předaný port z formuláře vytváření scény. Další ovládání mostu čeká na jeho opětovné načtení. To zabraňuje tichému použití starého automaticky vyplněného portu; uživatel může stále zadat port ručně a musí ověřit skutečný stav OBS i mostu. Nejistý příkaz se automaticky neopakuje.
+
+V dočasné stránce prohlížeče se simulovanými odpověďmi prošlo načtení portu, jeho vymazání při výpadku, opětovné vyplnění po obnovení a vymazání při přerušené odpovědi na příkaz. Sestavení frontendu prošlo. Skutečné OBS ani síťový výpadek běžícího mostu se v tomto testu nepoužily; dříve sestavený DEB prototyp tuto novou úpravu zatím neobsahuje. NEWSRS-024 zůstává OPEN.

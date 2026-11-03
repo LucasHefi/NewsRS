@@ -16,6 +16,11 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
   const onPortRef = useRef(onPort)
   onPortRef.current = onPort
 
+  function invalidate() {
+    setStatus(null)
+    if (lastPort.current !== null) { lastPort.current = null; onPortRef.current(null) }
+  }
+
   function accept(value: unknown) {
     if (!value || typeof value !== 'object' || !('status' in value) || !('port' in value) ||
       (value.status !== 'running' && value.status !== 'stopped') ||
@@ -36,7 +41,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
         const value: unknown = await response.json()
         if (mounted.current && request === sequence.current) { accept(value); setError('') }
       } catch {
-        if (mounted.current && request === sequence.current) { setStatus(null); setError('Stav místního mostu není dostupný.') }
+        if (mounted.current && request === sequence.current) { invalidate(); setError('Stav místního mostu není dostupný.') }
       }
     }
     void refresh()
@@ -54,7 +59,10 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
       const value: unknown = await response.json()
       if (mounted.current) accept(value)
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : 'Most se nepodařilo ovládat.')
+      if (mounted.current) {
+        invalidate()
+        setError(err instanceof Error ? `${err.message} Stav mostu se znovu ověří.` : 'Most se nepodařilo ovládat. Stav mostu se znovu ověří.')
+      }
     } finally { active.current = false; if (mounted.current) setBusy(false) }
   }
 
