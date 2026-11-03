@@ -49,6 +49,8 @@ async function main() {
     await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check()
     await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
     await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout: 60000 })
+    await panel.getByLabel('Délka dozvuku za koncem skladby').selectOption('1')
+    assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 0)
     await gain.fill('0.7')
     assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 0)
     await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check()
@@ -60,6 +62,8 @@ async function main() {
     const tracks = await (await fetch(data.origin + '/api/v1/tracks')).json()
     const copy = tracks.find(track => track.id !== data.track)
     assert.equal(copy.status, 'draft')
+    assert.equal(copy.vst3_derivation.tail_seconds, 1)
+    assert.ok(Math.abs(copy.duration_seconds - tracks.find(track => track.id === data.track).duration_seconds - 1) < 1 / 48000)
     assert.deepEqual(copy.vst3_derivation.parameters, [{ id: 536350147, value: 0.7 }])
     await classes.selectOption('647370206B763136732020206B626272')
     await panel.getByRole('button', { name: 'Načíst parametry efektu' }).click()
@@ -93,7 +97,7 @@ async function main() {
     const sourceAfter = await sourceHash()
     assert.equal(sourceBefore, sourceAfter)
     console.log(JSON.stringify({ ok: true, synthetic_track: true, actual_vst3_effect: true, parameter_list_loaded: true, changed_value: .7,
-      preview_invalidated_on_change: true, saved_copy_is_draft: true, parameter_provenance_saved: true,
+      preview_invalidated_on_change: true, saved_copy_is_draft: true, parameter_provenance_saved: true, tail_seconds_saved: 1,
       artistic_delay_parameters: 598, bounded_page_size: 25, search_and_pagination: true, hidden_changes_preserved: true,
       source_unchanged: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
   } finally {

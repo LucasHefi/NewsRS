@@ -113,7 +113,7 @@ def pending_row(session: Session, request_id: str):
 
 def row_fields(row):
     return tuple(getattr(row, name) for name in ('request_id','artifact_id','source_artifact_id','source_decision_sequence',
-        'source_sha256','snapshot_signature','class_id','parameters_json','clipped_samples','latency_samples','output_sha256','size_bytes','frames'))
+        'source_sha256','snapshot_signature','class_id','parameters_json','tail_seconds','clipped_samples','latency_samples','output_sha256','size_bytes','frames'))
 
 
 def valid_row(row):
@@ -123,6 +123,7 @@ def valid_row(row):
         and row.artifact_id != row.source_artifact_id and type(row.source_decision_sequence) is int and row.source_decision_sequence > 0
         and all(isinstance(value,str) and re.fullmatch(r'[0-9a-f]{64}',value) for value in (row.source_sha256,row.snapshot_signature,row.output_sha256))
         and isinstance(row.class_id,str) and re.fullmatch(r'[0-9A-F]{32}',row.class_id) is not None
+        and type(row.tail_seconds) is int and 0 <= row.tail_seconds <= 10
         and type(row.frames) is int and 1 <= row.frames <= 48_000 * 600
         and type(row.size_bytes) is int and 1 <= row.size_bytes <= MAX_BYTES
         and type(row.clipped_samples) is int and 0 <= row.clipped_samples <= row.frames * 2
@@ -156,6 +157,9 @@ def _matching_links(stage, final):
 
 def candidate_state(session: Session, row: Vst3Publication, *, busy=False):
     if not valid_row(row): return 'needs_review'
+    source = session.get(MusicArtifact, row.source_artifact_id)
+    if source is None or row.frames != source.frames + row.tail_seconds * 48000:
+        return 'needs_review'
     if busy: return 'busy'
     try:
         folder = folder_fd()
@@ -220,9 +224,12 @@ def _open_checked(folder, row):
 
 def _same_committed(session, pending, existing):
     artifact = session.get(MusicArtifact, existing.artifact_id)
-    return bool(artifact and existing.artifact_id == pending.artifact_id and existing.source_artifact_id == pending.source_artifact_id
+    source = session.get(MusicArtifact, existing.source_artifact_id)
+    return bool(artifact and source and pending.frames == source.frames + pending.tail_seconds * 48000
+        and existing.artifact_id == pending.artifact_id and existing.source_artifact_id == pending.source_artifact_id
         and existing.source_decision_sequence == pending.source_decision_sequence and existing.source_sha256 == pending.source_sha256
         and existing.snapshot_signature == pending.snapshot_signature and existing.class_id == pending.class_id and existing.parameters_json == pending.parameters_json
+        and existing.tail_seconds == pending.tail_seconds
         and existing.clipped_samples == pending.clipped_samples and existing.latency_samples == pending.latency_samples
         and artifact.sha256 == pending.output_sha256 and artifact.size_bytes == pending.size_bytes and artifact.frames == pending.frames)
 
@@ -265,7 +272,8 @@ def publish(session: Session, request_id: str, *, recovered: bool):
             raise HTTPException(409, 'Identifikátor výsledku již používá jiná skladba.')
         original, expected_source = approved_source(session,row.source_artifact_id,row.source_decision_sequence)
         parent = session.get(GenerationJob,original.job_id)
-        if parent is None or parent.engine == 'vst3' or original.sha256 != row.source_sha256:
+        if (parent is None or parent.engine == 'vst3' or original.sha256 != row.source_sha256
+                or row.frames != original.frames + row.tail_seconds * 48000):
             raise HTTPException(409, 'Původní skladba neodpovídá záznamu uložení.')
         source_fd = _open_artifact(original); before = stat_identity(os.fstat(source_fd))
         session.rollback(); session.execute(text('BEGIN IMMEDIATE'))
@@ -274,7 +282,8 @@ def publish(session: Session, request_id: str, *, recovered: bool):
             raise HTTPException(409, 'Záznam uložení se změnil.')
         original, actual_source = approved_source(session,row.source_artifact_id,row.source_decision_sequence)
         parent = session.get(GenerationJob,original.job_id)
-        if actual_source != expected_source or parent is None or parent.engine == 'vst3' or original.sha256 != row.source_sha256:
+        if (actual_source != expected_source or parent is None or parent.engine == 'vst3' or original.sha256 != row.source_sha256
+                or row.frames != original.frames + row.tail_seconds * 48000):
             raise HTTPException(409, 'Původní skladba se změnila.')
         source_path = os.stat(f'{original.id}.wav',dir_fd=folder,follow_symlinks=False)
         if stat_identity(os.fstat(source_fd)) != before or (source_path.st_dev,source_path.st_ino) != before[:2]:
@@ -292,7 +301,8 @@ def publish(session: Session, request_id: str, *, recovered: bool):
             created_final = True
         now=utc_now()
         fingerprint=hashlib.sha256(json.dumps({'source':original.id,'decision':row.source_decision_sequence,
-            'class':row.class_id,'snapshot':row.snapshot_signature,'parameters':decode_parameters(row.parameters_json)},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+            'class':row.class_id,'snapshot':row.snapshot_signature,'parameters':decode_parameters(row.parameters_json),
+            'tail_seconds':row.tail_seconds},sort_keys=True,separators=(',',':')).encode()).hexdigest()
         job=GenerationJob(id=row.artifact_id,idempotency_key='vst3_'+row.request_id,request_hash=fingerprint,
             lyric_revision_id=parent.lyric_revision_id,engine='vst3',model='VST3/'+row.class_id,style='',steps=1,
             duration_seconds=parent.duration_seconds,seed=0,status='succeeded',attempt=1,max_attempts=1,
@@ -302,7 +312,7 @@ def publish(session: Session, request_id: str, *, recovered: bool):
             frames=row.frames,sample_rate=48000,channels=2,sample_width=2,created_at=now));session.flush()
         session.add(Vst3Derivation(artifact_id=row.artifact_id,request_id=row.request_id,source_artifact_id=original.id,
             source_decision_sequence=row.source_decision_sequence,source_sha256=row.source_sha256,snapshot_signature=row.snapshot_signature,
-            class_id=row.class_id,parameters_json=row.parameters_json,clipped_samples=row.clipped_samples,latency_samples=row.latency_samples,created_at=now))
+            class_id=row.class_id,parameters_json=row.parameters_json,tail_seconds=row.tail_seconds,clipped_samples=row.clipped_samples,latency_samples=row.latency_samples,created_at=now))
         session.add(GenerationJobEvent(job_id=row.artifact_id,sequence=1,event='vst3_recovered' if recovered else 'vst3_rendered',attempt=1,created_at=now))
         session.flush()
         source_path = os.stat(f'{original.id}.wav',dir_fd=folder,follow_symlinks=False)

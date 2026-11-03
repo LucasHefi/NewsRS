@@ -65,6 +65,54 @@ def test_render_compensates_reported_delay_without_losing_end(tmp_path, monkeypa
     assert result['tail_included'] is False
 
 
+def test_selected_tail_preserves_echo_after_last_input_with_latency(tmp_path, monkeypatch):
+    from collections import deque
+
+    class Echo(Passthrough):
+        latency_frames = 513
+
+        def __init__(self, *_args):
+            self.echo = deque([(0.0, 0.0)] * 1000)
+            self.delay = deque([(0.0, 0.0)] * self.latency_frames)
+
+        def process_block(self, samples):
+            result = []
+            for left, right in struct.iter_unpack('<ff', samples):
+                echo_left, echo_right = self.echo.popleft()
+                self.echo.append((left, right))
+                self.delay.append((left + echo_left * .5, right + echo_right * .5))
+                result.extend(self.delay.popleft())
+            return struct.pack('<' + 'f' * len(result), *result)
+
+    monkeypatch.setattr(vst3_render, 'IsolatedVst3Process', Echo)
+    source, target = tmp_path / 'source.wav', tmp_path / 'result.wav'
+    wav(source, [0, 0] * 199 + [16000, -16000])
+    result = vst3_render.render_wav(source, target, tail_seconds=1, **args())
+    with wave.open(str(target), 'rb') as file:
+        assert file.getnframes() == 48200
+        output = list(struct.iter_unpack('<hh', file.readframes(file.getnframes())))
+    assert output[199] == (16000, -16000)
+    assert output[1199] == (8000, -8000)
+    assert result['frames'] == 48200 and result['latency_samples'] == 513
+    assert result['tail_included'] and result['tail_seconds'] == 1
+
+
+@pytest.mark.parametrize('tail', [-1, 11, 0.5, True])
+def test_invalid_tail_is_rejected_before_render(tmp_path, tail):
+    with pytest.raises(vst3_render.RenderError, match='Dozvuk'):
+        vst3_render.render_wav(tmp_path / 'in.wav', tmp_path / 'out.wav', tail_seconds=tail, **args())
+
+
+def test_tail_must_fit_total_duration_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(vst3_render, 'IsolatedVst3Process', Passthrough)
+    monkeypatch.setattr(vst3_render, '_MAX_FRAMES', 48000)
+    source, target = tmp_path / 'source.wav', tmp_path / 'result.wav'
+    wav(source, [100, -100])
+    with pytest.raises(vst3_render.RenderError, match='Délka'):
+        vst3_render.render_wav(source, target, tail_seconds=1, **args())
+    assert not target.exists() and not list(tmp_path.glob('.newsrs-vst3-*'))
+
+
 def test_failed_effect_does_not_publish_or_leave_partial(tmp_path, monkeypatch):
     class Broken(Passthrough):
         def process_block(self, _samples): raise Vst3Error('synthetic failure')

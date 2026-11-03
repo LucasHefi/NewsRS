@@ -25,7 +25,7 @@ _MAX_FRAMES = 48_000 * 600
 _MAX_SECONDS = 300
 
 
-def render_wav(input_path, output_path, *, host, plugin, class_id, parameters=None, max_seconds=_MAX_SECONDS):
+def render_wav(input_path, output_path, *, host, plugin, class_id, parameters=None, tail_seconds=0, max_seconds=_MAX_SECONDS):
     """Render into an exclusively created file; never replace an existing file."""
     input_path, output_path = Path(input_path), Path(output_path)
     if output_path.name in ('', '.', '..') or output_path.suffix.lower() != '.wav':
@@ -34,6 +34,8 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, parameters=No
         raise RenderError('Neplatný identifikátor třídy VST3.')
     if not isinstance(max_seconds, (int, float)) or not math.isfinite(max_seconds) or max_seconds <= 0:
         raise RenderError('Neplatný časový limit.')
+    if type(tail_seconds) is not int or not 0 <= tail_seconds <= 10:
+        raise RenderError('Dozvuk musí mít délku 0 až 10 sekund.')
     source_fd = parent_fd = None
     temporary = None
     output_created = False
@@ -61,7 +63,7 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, parameters=No
                 if (reader.getnchannels(), reader.getsampwidth(), reader.getframerate(), reader.getcomptype()) != (2, 2, 48000, 'NONE'):
                     raise RenderError('Podporováno je pouze stereo PCM16 WAV o frekvenci 48 kHz.')
                 expected = reader.getnframes()
-                if not 0 < expected <= _MAX_FRAMES:
+                if not 0 < expected <= _MAX_FRAMES or expected + tail_seconds * 48000 > _MAX_FRAMES:
                     raise RenderError('Délka vstupního zvuku přesahuje povolený rozsah.')
                 with IsolatedVst3Process(host, plugin, class_id, **({'parameters': parameters} if parameters else {})) as effect:
                     latency = effect.latency_frames
@@ -95,13 +97,13 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, parameters=No
                         floats = struct.pack('<' + 'f' * len(samples), *(s / 32768 for s in samples))
                         write_processed(floats)
                         frames += len(raw) // 4
-                    # Flush exactly the reported delay; do not append the effect's tail.
-                    remaining = latency
+                    # Drain both the reported latency and the selected trailing silence.
+                    remaining = latency + tail_seconds * 48000
                     while remaining:
                         count = min(512, remaining)
                         write_processed(bytes(count * 8))
                         remaining -= count
-                    if skip or written != expected:
+                    if skip or written != expected + tail_seconds * 48000:
                         raise RenderError('Délku zpracovaného zvuku nelze ověřit.')
                 if time.monotonic() - started > max_seconds:
                     raise RenderError('Zpracování překročilo celkový časový limit.')
@@ -115,8 +117,8 @@ def render_wav(input_path, output_path, *, host, plugin, class_id, parameters=No
         output_created = True
         os.unlink(temporary, dir_fd=parent_fd); temporary = None
         os.fsync(parent_fd)
-        return {'frames':frames, 'sample_rate':48000, 'channels':2, 'clipped_samples':clipped,
-                'effect_class_id':class_id.upper(), 'latency_compensated':True, 'latency_samples':latency, 'tail_included':False,
+        return {'frames':written, 'sample_rate':48000, 'channels':2, 'clipped_samples':clipped,
+                'effect_class_id':class_id.upper(), 'latency_compensated':True, 'latency_samples':latency, 'tail_included':bool(tail_seconds), 'tail_seconds':tail_seconds,
                 'input_pcm_sha256':input_hash.hexdigest(), 'output_pcm_sha256':output_hash.hexdigest()}
     except (Vst3Error, wave.Error, EOFError, OSError, ValueError, struct.error) as error:
         if output_created:

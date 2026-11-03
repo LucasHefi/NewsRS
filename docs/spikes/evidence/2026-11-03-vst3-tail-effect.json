@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "host_sha256": "7a12da5c71e0ca2f844d54c2ed63d68ddf80bbb45e89248a143e6466e8bf13a3",
+  "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "class_id": "6473702073643136732020203078786A",
+  "parameters": [
+    {
+      "id": 9738477,
+      "value": 0.3333333333333333
+    },
+    {
+      "id": 42138733,
+      "value": 0.1
+    }
+  ],
+  "sample_rate": 48000,
+  "channels": 2,
+  "input_frames": 48000,
+  "baseline_frames": 48000,
+  "extended_frames": 144000,
+  "tail_seconds": 2,
+  "tail_rms": [
+    0.024976365493492487,
+    0.02509039974749464
+  ],
+  "prefix_matches": true,
+  "baseline_latency_samples": 0,
+  "extended_latency_samples": 0,
+  "actual_audio_device_used": false,
+  "system_configuration_changed": false,
+  "scope": "LSP Slapback Delay Stereo with explicit test parameters, isolated Linux host, synthetic audio",
+  "limitations": [
+    "One effect and configuration",
+    "No human listening or live audio device",
+    "No OBS or stream",
+    "No Flatpak VST3 or Windows integration"
+  ]
+}

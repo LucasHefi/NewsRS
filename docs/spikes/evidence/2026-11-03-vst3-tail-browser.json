@@ -1,0 +1,9 @@
+{
+  "scope": "Disposable Chromium with synthetic track, verified LSP VST3 effect and real local API",
+  "source_run": {"ok": true, "tail_seconds_saved": 1, "preview_invalidated_on_change": true, "saved_copy_is_draft": true, "source_unchanged": true, "packaged_backend_and_ui": false},
+  "deb_run": {"ok": true, "tail_seconds_saved": 1, "preview_invalidated_on_change": true, "saved_copy_is_draft": true, "source_unchanged": true, "packaged_backend_and_ui": true},
+  "deb_sha256": "65de9326d4583156bf507e10b4a13b1ac7c70841bd973b90d28a2af733548f32",
+  "host_sha256": "7a12da5c71e0ca2f844d54c2ed63d68ddf80bbb45e89248a143e6466e8bf13a3",
+  "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "limits": ["Synthetic audio", "No human listening or audio device", "DEB extracted rather than installed", "Flatpak VST3 remains unavailable", "No Windows, OBS or real-time processing"]
+}

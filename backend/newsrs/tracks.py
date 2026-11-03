@@ -178,6 +178,7 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
                           "source_decision_sequence": derivation.source_decision_sequence,
                           "class_id": derivation.class_id, "snapshot_signature": derivation.snapshot_signature,
                           "parameters": decode_parameters(derivation.parameters_json),
+                          "tail_seconds": derivation.tail_seconds,
                           "latency_samples": derivation.latency_samples, "clipped_samples": derivation.clipped_samples,
                           "recovered": bool(session.scalar(select(GenerationJobEvent.id).where(
                               GenerationJobEvent.job_id == job.id, GenerationJobEvent.event == 'vst3_recovered').limit(1)))}

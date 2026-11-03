@@ -45,6 +45,8 @@ def test_previous_schema_upgrade_and_backup_keep_scene(visual_client, tmp_path, 
     scene = visual_client.post('/api/v1/visual/scenes', json={'name': 'Původní'}).json()
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE vst3_derivations DROP COLUMN tail_seconds')
+        db.execute('ALTER TABLE vst3_publications DROP COLUMN tail_seconds')
         db.execute('ALTER TABLE vst3_derivations DROP COLUMN parameters_json')
         db.execute('ALTER TABLE vst3_publications DROP COLUMN parameters_json')
         db.execute('DROP TABLE visual_scene_text_layers')

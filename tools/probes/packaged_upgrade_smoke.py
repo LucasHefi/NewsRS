@@ -42,6 +42,7 @@ def main():
     parser.add_argument('--check-vst3-publications', action='store_true')
     parser.add_argument('--check-visual-text-layers', action='store_true')
     parser.add_argument('--check-vst3-parameters', action='store_true')
+    parser.add_argument('--check-vst3-tail', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -58,6 +59,8 @@ def main():
         parser.error('Text layer check requires the 0032 to 0033 upgrade.')
     if args.check_vst3_parameters and (args.old_schema != '0033_visual_text_layers' or args.new_schema != '0034_vst3_parameters'):
         parser.error('VST3 parameter check requires the 0033 to 0034 upgrade.')
+    if args.check_vst3_tail and (args.old_schema != '0034_vst3_parameters' or args.new_schema != '0035_vst3_tail'):
+        parser.error('VST3 tail check requires the 0034 to 0035 upgrade.')
     old = package(args.old_deb, args.old_sha256)
     new = package(args.new_deb, args.new_sha256)
     bundle = package(args.flatpak, args.flatpak_sha256)
@@ -128,6 +131,9 @@ esac
                 if args.check_vst3_parameters:
                     for table in ('vst3_derivations', 'vst3_publications'):
                         assert 'parameters_json' not in {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
+                if args.check_vst3_tail:
+                    for table in ('vst3_derivations', 'vst3_publications'):
+                        assert 'tail_seconds' not in {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
             if kind == 'deb':
                 launch = [str(new_dir / 'usr/bin/newsrs-prototype'), 'desktop']
             else:
@@ -170,6 +176,10 @@ esac
                         for table in ('vst3_derivations', 'vst3_publications'):
                             columns = {row[1]: row for row in db.execute(f'PRAGMA table_info({table})')}
                             assert columns['parameters_json'][3:5] == (1, "'[]'")
+                    if args.check_vst3_tail:
+                        for table in ('vst3_derivations', 'vst3_publications'):
+                            columns = {row[1]: row for row in db.execute(f'PRAGMA table_info({table})')}
+                            assert columns['tail_seconds'][3:5] == (1, '0')
                 if args.check_playlist_rules:
                     http = build_opener(ProxyHandler({}))
                     with http.open(address + '/api/v1/playlist/rules', timeout=5) as response:
@@ -232,6 +242,7 @@ esac
                              'vst3_publications_checked': args.check_vst3_publications,
                              'visual_text_layers_checked': args.check_visual_text_layers,
                              'vst3_parameters_checked': args.check_vst3_parameters,
+                             'vst3_tail_checked': args.check_vst3_tail,
                              'playlist_autofill_checked': args.check_playlist_autofill}
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,

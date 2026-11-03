@@ -89,6 +89,8 @@ def test_old_database_and_backup_gain_empty_parameter_provenance(prepared, tmp_p
     copy = local.post('/api/v1/vst3/render', json={**data, 'request_id': str(uuid4())}).json()['artifact_id']
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE vst3_derivations DROP COLUMN tail_seconds')
+        db.execute('ALTER TABLE vst3_publications DROP COLUMN tail_seconds')
         db.execute('ALTER TABLE vst3_derivations DROP COLUMN parameters_json')
         db.execute('ALTER TABLE vst3_publications DROP COLUMN parameters_json')
         db.execute("UPDATE alembic_version SET version_num='0033_visual_text_layers'")
@@ -112,9 +114,10 @@ def test_downgrade_and_backup_do_not_discard_or_accept_invalid_provenance(prepar
     engine = create_sqlite_engine(database)
     config = Config(); config.set_main_option('script_location', str(Path(migrate.__file__).parent / 'migrations'))
     try:
-        with engine.begin() as connection:
-            config.attributes['connection'] = connection
-            with pytest.raises(RuntimeError, match='discard VST3 parameter provenance'):
+        with pytest.raises(RuntimeError, match='discard VST3 parameter provenance'):
+            with engine.begin() as connection:
+                connection.exec_driver_sql('BEGIN IMMEDIATE')
+                config.attributes['connection'] = connection
                 command.downgrade(config, '0033_visual_text_layers')
     finally:
         engine.dispose()

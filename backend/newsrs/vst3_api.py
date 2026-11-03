@@ -73,6 +73,7 @@ class PreviewInput(ParameterScanInput):
     artifact_id: str = Field(min_length=36, max_length=36)
     expected_decision_sequence: int = Field(ge=1, le=1000000)
     parameters: list[ParameterInput] = Field(default_factory=list, max_length=128)
+    tail_seconds: int = Field(default=0, ge=0, le=10)
 
     @field_validator('parameters')
     @classmethod
@@ -160,7 +161,7 @@ def preview(data: PreviewInput, request: Request, session: Session = Depends(ses
     handed_off = False
     try:
         artifact, expected = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
-        if artifact.frames > 48_000 * 600 or artifact.size_bytes > 48_000 * 600 * 4 + 1024 * 1024:
+        if artifact.frames + data.tail_seconds * 48_000 > 48_000 * 600 or artifact.size_bytes > 48_000 * 600 * 4 + 1024 * 1024:
             raise HTTPException(409, 'Skladba je pro tento náhled příliš dlouhá.')
         fd = _open_artifact(artifact)
         before = _stat_identity(os.fstat(fd))
@@ -189,7 +190,8 @@ def preview(data: PreviewInput, request: Request, session: Session = Depends(ses
             parameters = normalize_parameters([item.model_dump() for item in data.parameters])
             result = render_wav(source, root / 'preview.wav', host=snapshot['host'],
                                 plugin=snapshot['plugin'], class_id=data.class_id,
-                                **({'parameters': parameters} if parameters else {}))
+                                **({'parameters': parameters} if parameters else {}),
+                                **({'tail_seconds': data.tail_seconds} if data.tail_seconds else {}))
         session.rollback()
         _, actual = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
         try:
@@ -204,6 +206,7 @@ def preview(data: PreviewInput, request: Request, session: Session = Depends(ses
             'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
             'X-NewsRS-Clipped-Samples': str(result['clipped_samples']),
             'X-NewsRS-Latency-Samples': str(result['latency_samples']),
+            'X-NewsRS-Tail-Seconds': str(data.tail_seconds),
             'X-NewsRS-Effect-Class': data.class_id.upper(),
             'X-NewsRS-Source-Artifact': data.artifact_id,
         })
@@ -227,14 +230,15 @@ def _saved_view(session: Session, row: Vst3Derivation):
     return {'artifact_id': row.artifact_id, 'request_id': row.request_id,
             'source_artifact_id': row.source_artifact_id, 'source_decision_sequence': row.source_decision_sequence,
             'class_id': row.class_id, 'snapshot_signature': row.snapshot_signature, 'parameters': decode_parameters(row.parameters_json),
-            'latency_samples': row.latency_samples, 'clipped_samples': row.clipped_samples,
+            'latency_samples': row.latency_samples, 'clipped_samples': row.clipped_samples, 'tail_seconds': row.tail_seconds,
             'status': decision.decision if decision else 'draft'}
 
 
 def _match_saved(session: Session, row: Vst3Derivation, data: SaveInput):
     if (row.source_artifact_id != data.artifact_id or row.source_decision_sequence != data.expected_decision_sequence
             or row.class_id != data.class_id.upper() or row.snapshot_signature != data.snapshot_signature
-            or row.parameters_json != encode_parameters([item.model_dump() for item in data.parameters])):
+            or row.parameters_json != encode_parameters([item.model_dump() for item in data.parameters])
+            or row.tail_seconds != data.tail_seconds):
         raise HTTPException(409, 'Tento identifikátor už patří jinému zpracování.')
     return _saved_view(session, row)
 
@@ -325,7 +329,7 @@ def render_to_library(data: SaveInput, request: Request, response: Response, ses
             with os.fdopen(os.dup(fd), 'rb') as source_file, wave.open(source_file, 'rb') as reader:
                 frames = reader.getnframes()
                 if ((reader.getnchannels(), reader.getsampwidth(), reader.getframerate(), reader.getcomptype()) != (2, 2, 48000, 'NONE')
-                        or frames != artifact.frames or not 0 < frames <= 48000 * 600):
+                        or frames != artifact.frames + data.tail_seconds * 48000 or not 0 < frames <= 48000 * 600):
                     raise HTTPException(409, 'Formát zpracované kopie není platný.')
                 remaining_frames = frames
                 while remaining_frames:
@@ -360,7 +364,7 @@ def render_to_library(data: SaveInput, request: Request, response: Response, ses
             row = Vst3Publication(request_id=data.request_id, artifact_id=str(uuid4()), source_artifact_id=artifact.id,
                 source_decision_sequence=data.expected_decision_sequence, source_sha256=artifact.sha256,
                 snapshot_signature=data.snapshot_signature, class_id=data.class_id.upper(),
-                parameters_json=encode_parameters([item.model_dump() for item in data.parameters]), clipped_samples=clipped,
+                parameters_json=encode_parameters([item.model_dump() for item in data.parameters]), tail_seconds=data.tail_seconds, clipped_samples=clipped,
                 latency_samples=latency, output_sha256=digest.hexdigest(), size_bytes=rendered_info.st_size,
                 frames=frames, created_at=utc_now())
             session.add(row); session.commit()

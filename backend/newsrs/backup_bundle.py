@@ -42,10 +42,11 @@ from newsrs.vst3_derivation_schema import STATEMENT as VST3_DERIVATION_SCHEMA
 from newsrs.vst3_publication_schema import STATEMENT as VST3_PUBLICATION_SCHEMA
 from newsrs.visual_text_layer_schema import STATEMENTS as VISUAL_TEXT_LAYER_SCHEMA
 from newsrs.vst3_parameter_schema import STATEMENTS as VST3_PARAMETER_SCHEMA
+from newsrs.vst3_tail_schema import STATEMENTS as VST3_TAIL_SCHEMA
 from newsrs.vst3_parameters import decode_parameters
 
-SCHEMA = '0034_vst3_parameters'
-VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters'}
+SCHEMA = '0035_vst3_tail'
+VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -82,6 +83,21 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 35:
+                for table in ('vst3_derivations', 'vst3_publications'):
+                    if db.execute(f'''SELECT 1 FROM {table} d
+                        LEFT JOIN music_artifacts src ON src.id=d.source_artifact_id
+                        {'LEFT JOIN music_artifacts out ON out.id=d.artifact_id' if table == 'vst3_derivations' else ''}
+                        WHERE typeof(d.tail_seconds)!='integer' OR d.tail_seconds NOT BETWEEN 0 AND 10
+                          OR typeof(src.frames)!='integer' OR src.frames NOT BETWEEN 1 AND 28800000
+                          OR typeof({'out.frames' if table == 'vst3_derivations' else 'd.frames'})!='integer'
+                          OR {'out.frames' if table == 'vst3_derivations' else 'd.frames'} NOT BETWEEN 1 AND 28800000
+                          OR src.id IS NULL OR {'out.id IS NULL OR out.frames' if table == 'vst3_derivations' else 'd.frames'} != src.frames + d.tail_seconds*48000
+                        LIMIT 1''').fetchone():
+                        raise BackupError('Délka dozvuku VST3 kopie není platná.')
+                if db.execute('''SELECT 1 FROM vst3_publications p JOIN vst3_derivations d ON d.request_id=p.request_id
+                                 WHERE p.tail_seconds != d.tail_seconds LIMIT 1''').fetchone():
+                    raise BackupError('Dozvuk rozpracované a uložené VST3 kopie nesouhlasí.')
             if int(expected_schema[:4]) >= 34:
                 for table in ('vst3_derivations', 'vst3_publications'):
                     for (parameters,) in db.execute(f'SELECT parameters_json FROM {table}'):
@@ -482,6 +498,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         for statement in VISUAL_TEXT_LAYER_SCHEMA if version < 33 else ():
             db.execute(statement)
         for statement in VST3_PARAMETER_SCHEMA if version < 34 else ():
+            db.execute(statement)
+        for statement in VST3_TAIL_SCHEMA if version < 35 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

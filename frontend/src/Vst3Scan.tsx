@@ -26,6 +26,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   const [parameterQuery, setParameterQuery] = useState('')
   const [parameterPage, setParameterPage] = useState(0)
   const [trackId, setTrackId] = useState('')
+  const [tailSeconds, setTailSeconds] = useState(0)
   const [previewConfirmed, setPreviewConfirmed] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [phase, setPhase] = useState<'scanning' | 'parameters' | 'rendering' | 'saving' | 'checking' | null>(null)
@@ -117,13 +118,13 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
       const response = await apiRequest('/api/v1/vst3/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
         body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true, class_id: selected,
-          snapshot_signature: signature, artifact_id: track.id, expected_decision_sequence: track.decision_sequence, parameters: changedParameters }),
+          snapshot_signature: signature, artifact_id: track.id, expected_decision_sequence: track.decision_sequence, parameters: changedParameters, tail_seconds: tailSeconds }),
       })
       const count = response.headers.get('X-NewsRS-Clipped-Samples')
       const clipped = count === null ? NaN : Number(count)
       const delay = response.headers.get('X-NewsRS-Latency-Samples')
       const latency = delay === null ? NaN : Number(delay)
-      if (response.headers.get('X-NewsRS-Source-Artifact') !== track.id || response.headers.get('X-NewsRS-Effect-Class') !== selected ||
+      if (response.headers.get('X-NewsRS-Source-Artifact') !== track.id || response.headers.get('X-NewsRS-Effect-Class') !== selected || response.headers.get('X-NewsRS-Tail-Seconds') !== String(tailSeconds) ||
           !Number.isSafeInteger(clipped) || clipped < 0 || !Number.isSafeInteger(latency) || latency < 0 || latency > 480000 || !response.headers.get('content-type')?.startsWith('audio/wav'))
         throw new Error('Odpověď náhledu nelze ověřit.')
       const audio = await response.blob()
@@ -149,10 +150,11 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
     try {
       const response = await apiRequest('/api/v1/vst3/render', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true, class_id: selected,
-          snapshot_signature: signature, artifact_id: track.id, expected_decision_sequence: track.decision_sequence, parameters: changedParameters, request_id: id }) })
+          snapshot_signature: signature, artifact_id: track.id, expected_decision_sequence: track.decision_sequence, parameters: changedParameters, tail_seconds: tailSeconds, request_id: id }) })
       const value: unknown = await response.json()
       if (!value || typeof value !== 'object' || !('artifact_id' in value) || typeof value.artifact_id !== 'string' ||
-          !('request_id' in value) || value.request_id !== id || !('status' in value) || !['draft','approved','rejected'].includes(String(value.status))) throw new Error('Výsledek uložení nelze ověřit.')
+          !('request_id' in value) || value.request_id !== id || !('tail_seconds' in value) || value.tail_seconds !== tailSeconds ||
+          !('status' in value) || !['draft','approved','rejected'].includes(String(value.status))) throw new Error('Výsledek uložení nelze ověřit.')
       setSavedMessage(value.status === 'draft' ? 'Kopie je uložená v knihovně. Před zařazením ji samostatně zkontrolujte a schvalte.' : 'Tento pokus už má uloženou kopii. Její aktuální stav ověřte v knihovně.')
       setSaveConfirmed(false); onSaved()
     } catch (reason) {
@@ -221,8 +223,13 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
           {availableTracks.map(track => <option key={track.id} value={track.id}>{track.title}</option>)}
         </select>
         {!availableTracks.length && <p>Na této stránce knihovny není schválená skladba s aktuálním textem a zdrojem.</p>}
+        <label htmlFor="vst3-tail">Délka dozvuku za koncem skladby</label>
+        <select id="vst3-tail" value={tailSeconds} disabled={!!phase} onChange={event => { setTailSeconds(Number(event.target.value)); clearPreview(); setError('') }}>
+          <option value={0}>Bez dozvuku navíc</option>
+          {Array.from({ length: 10 }, (_, index) => index + 1).map(value => <option key={value} value={value}>{value} s</option>)}
+        </select>
         <label className="form-checkbox"><input type="checkbox" checked={previewConfirmed} disabled={!!phase || !currentTrack || !current} onChange={event => setPreviewConfirmed(event.target.checked)} /> Souhlasím se zpracováním kopie vybrané skladby tímto efektem.</label>
-        <p>Náhled vyrovná zpoždění nahlášené efektem; dozvuk za koncem skladby se nepřidává. Údaj závisí na správném hlášení efektu a jeho změna během zpracování se odmítne. Starší hostitel je nutné znovu sestavit. Náhled se sám neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
+        <p>Náhled vyrovná zpoždění nahlášené efektem. Volitelný dozvuk přidá na vstup efektu ticho; jeho délku zvolte podle efektu a zkontrolujte poslechem. Výsledek včetně dozvuku může mít nejvýše 10 minut. Údaj o zpoždění závisí na správném hlášení efektu a jeho změna během zpracování se odmítne. Starší hostitel je nutné znovu sestavit. Náhled se sám neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
         <button className="subtle-button enabled-button" type="button" disabled={!!phase || !previewConfirmed || !currentTrack || !current || changedParameters.length > 128} onClick={() => void renderPreview()}>Vytvořit náhled</button>
         {phase === 'rendering' && <p role="status">Připravuji náhled v odděleném procesu…</p>}
         {preview && <div><p role="status">Náhled: {preview.title} · vyrovnané zpoždění: {preview.latency.toLocaleString('cs-CZ')} vzorků · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
