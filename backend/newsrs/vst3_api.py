@@ -26,6 +26,7 @@ from newsrs.vst3_process import Vst3Error, scan_vst3_classes, scan_vst3_paramete
 from newsrs.vst3_parameters import normalize_parameters, encode_parameters, decode_parameters
 from newsrs.vst3_render import RenderError, render_wav
 from newsrs.vst3_snapshot import stage_vst3
+from newsrs import vst3_flatpak
 from newsrs.vst3_publication import (approved_source as _approved_source, stat_identity as _stat_identity,
     publication_lock, lock_is_busy, folder_fd, pending_row, candidate_state, publish, discard)
 
@@ -35,7 +36,7 @@ _render_lock = threading.Lock()
 
 
 def _available():
-    return sys.platform == 'linux' and not Path('/.flatpak-info').exists() and Path('/usr/bin/bwrap').is_file()
+    return sys.platform == 'linux' and (vst3_flatpak.available() if vst3_flatpak.in_flatpak() else Path('/usr/bin/bwrap').is_file())
 
 
 @router.get('/status')

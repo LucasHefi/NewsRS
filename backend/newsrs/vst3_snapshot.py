@@ -8,6 +8,7 @@ import struct
 import tempfile
 
 from newsrs.vst3_process import Vst3Error, _validate_path
+from newsrs import vst3_flatpak
 
 _MAX_FILES = 4096
 _MAX_BYTES = 512 * 1024 * 1024
@@ -96,8 +97,11 @@ def stage_vst3(host, plugin):
     digest = hashlib.sha256(); digest.update(b'newsrs-vst3-snapshot-v1\0')
     stats = {'files': 0, 'entries': 0, 'bytes': 0}
     try:
-        with tempfile.TemporaryDirectory(prefix='newsrs-vst3-snapshot-') as directory:
+        parent = vst3_flatpak.snapshot_parent() if vst3_flatpak.in_flatpak() else None
+        with tempfile.TemporaryDirectory(prefix='newsrs-vst3-snapshot-', dir=parent) as directory:
             root = Path(directory); staged_host = root / 'vst3-host'; staged_plugin = root / plugin.name
+            if parent is not None:
+                (root / vst3_flatpak.MARKER).touch(mode=0o600, exist_ok=False)
             host_info = host.stat()
             host_fd = os.open(host, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             try:

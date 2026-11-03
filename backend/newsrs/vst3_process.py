@@ -1,7 +1,7 @@
 """Experimental bounded offline VST3 child process, isolated on Linux.
 
 This is a low-level building block, not a user-facing effect chain. Native
-plugins are untrusted code; the wrapper only runs them in a fresh bubblewrap
+plugins are untrusted code; the wrapper runs them in a fresh restricted
 namespace. No persistence or modification of a track occurs here.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from newsrs import vst3_flatpak
 from newsrs.vst3_parameters import normalize_parameters
 
 
@@ -99,6 +100,11 @@ def _command(host: Path, plugin: Path, class_id: str, *, test_port: int,
         operation = None
     if operation is None:
         raise Vst3Error('Neplatný identifikátor třídy VST3.')
+    if vst3_flatpak.in_flatpak():
+        try:
+            return vst3_flatpak.command(host, plugin, operation, test_port=test_port, leak=leak, share_network=share_network)
+        except (OSError, ValueError):
+            raise Vst3Error('Oddělený VST3 proces Flatpaku není dostupný.') from None
     bubblewrap = '/usr/bin/bwrap'
     if not Path(bubblewrap).is_file():
         raise Vst3Error('Izolace bubblewrap není dostupná.')
@@ -190,6 +196,21 @@ def isolation_negative_control(host, plugin, class_id) -> bool:
     if sys.platform != 'linux':
         raise Vst3Error('Tento experiment podporuje pouze Linux.')
     host, plugin = _validate_path(host), _validate_path(plugin, plugin=True)
+    if vst3_flatpak.in_flatpak():
+        marker = host.parent / vst3_flatpak.MARKER
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:
+            sentinel.bind(('127.0.0.1', 0)); sentinel.listen(4)
+            for kwargs, expected in (({'leak': marker}, b'NRSV3_GUARD_REJECTED'),
+                                     ({'share_network': True}, b'NRSV3_GUARD_NETWORK')):
+                try:
+                    result = subprocess.run(_command(host, plugin, class_id, test_port=sentinel.getsockname()[1], **kwargs),
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, timeout=15, check=False)
+                except (OSError, subprocess.TimeoutExpired, Vst3Error):
+                    return False
+                if result.returncode != 97 or result.stdout != expected:
+                    return False
+        return True
     with tempfile.TemporaryDirectory(prefix='newsrs-vst3-guard-') as directory:
         leak = Path(directory) / 'marker'; leak.write_text('synthetic')
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sentinel:

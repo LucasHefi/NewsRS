@@ -183,10 +183,11 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
     <div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>VST3 efekty · experiment</h2></div></div>
     {availability === 'checking' && <p className="article-content" role="status">Ověřuji dostupnost…</p>}
     {availability === 'unknown' && <p className="article-content" role="status">Dostupnost se nepodařilo ověřit.</p>}
-    {availability === 'unavailable' && <p className="article-content" role="status">Na tomto systému není načítání VST3 zatím dostupné. Flatpak a Windows se ještě připravují.</p>}
+    {availability === 'unavailable' && <p className="article-content" role="status">Na tomto systému není načítání VST3 dostupné. Ve Flatpaku vyžaduje funkční portál a dostupné soubory efektu; Windows se ještě připravují.</p>}
     {availability === 'available' && <form className="feed-form" onSubmit={scan}>
       <p>Na Linuxu můžete načíst seznam tříd ze zvoleného VST3 balíku. Načtení spustí nativní kód efektu v odděleném procesu; použijte důvěryhodný balík a předem sestavený hostitel.</p>
       <label htmlFor="vst3-host">Úplná cesta k hostiteli</label>
+        <p>Ve Flatpaku musí být hostitel i balík efektu aplikaci dostupné pro čtení, například ve výchozí datové složce <code>~/.var/app/io.github.LucasHefi.NewsRS/data/newsrs/</code>. Souborové cesty zadávejte úplné.</p>
       <input id="vst3-host" value={host} disabled={!!phase} required onChange={event => { setHost(event.target.value); clear() }} />
       <label htmlFor="vst3-plugin">Úplná cesta k VST3 balíku</label>
       <input id="vst3-plugin" value={plugin} disabled={!!phase} required onChange={event => { setPlugin(event.target.value); clear() }} />
