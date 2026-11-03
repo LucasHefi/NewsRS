@@ -188,6 +188,12 @@ def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
     return [_view(session, document) for document in documents]
 
 
+@router.get("/{document_id}", response_model=LyricView)
+def get_lyric(document_id: str, session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN"))
+    return _view(session, _document(session, document_id))
+
+
 @router.post("", response_model=LyricView, status_code=201)
 def create_lyric(data: LyricCreate, session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN IMMEDIATE"))

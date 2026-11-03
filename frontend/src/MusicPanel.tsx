@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AudioLines, ListMusic, Music2 } from 'lucide-react'
 import { apiRequest } from './api'
 import { OrphanResults } from './OrphanResults'
+import type { MusicHandoff } from './musicHandoff'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
 type WorkerStatus = { state: 'recent' | 'stale' | 'offline' | 'unknown'; phase: 'waiting' | 'working' | 'error' | null; age_seconds: number | null }
@@ -26,7 +27,7 @@ function workerStatus(status: WorkerStatus | null | undefined): string {
   return 'Stav externího dohledu se nepodařilo zjistit.'
 }
 
-export function MusicPanel() {
+export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }) {
   const [lyrics, setLyrics] = useState<Lyric[]>([])
   const [runtime, setRuntime] = useState<Runtime | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
@@ -52,6 +53,10 @@ export function MusicPanel() {
   const [hasMoreLyrics, setHasMoreLyrics] = useState(false)
   const inFlight = useRef(false)
   const loadSequence = useRef(0)
+  const handoffApplied = useRef(false)
+  const handoffDismissed = useRef(false)
+  const pinnedLyric = useRef<MusicHandoff | null>(null)
+  const [handoffStatus, setHandoffStatus] = useState<'none' | 'loading' | 'ready' | 'changed' | 'unavailable'>(handoff ? 'loading' : 'none')
   const pageSize = 20
 
   const load = useCallback(async (signal?: AbortSignal, quiet = false) => {
@@ -59,21 +64,48 @@ export function MusicPanel() {
     const requestedAt = performance.now()
     if (!quiet) setLoading(true)
     try {
-      const responses = await Promise.all([
+      const requestedHandoff = handoff && !handoffDismissed.current ? handoff : null
+      const handoffRequest: Promise<Lyric | null> = requestedHandoff
+        ? fetch('/api/v1/lyrics/' + encodeURIComponent(requestedHandoff.documentId), { signal, cache: 'no-store' }).then(async response => {
+          if (response.status === 404) return null
+          if (!response.ok) throw new Error('Vybraný text nelze ověřit.')
+          return await response.json() as Lyric
+        })
+        : Promise.resolve(null)
+      const [responses, preferred] = await Promise.all([Promise.all([
         apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal }), apiRequest('/api/v1/music/runtime', { signal }),
         apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}`, { signal }),
         apiRequest(`/api/v1/tracks?limit=${pageSize + 1}&offset=${tracksPage * pageSize}`, { signal }),
-      ])
+      ]), handoffRequest])
       const [texts, engine, pending, library] = await Promise.all(responses.map(response => response.json())) as [Lyric[], Runtime, Job[], Track[]]
       if (!Array.isArray(texts) || !Array.isArray(pending) || !Array.isArray(library)) throw new Error('Odpověď serveru není platná.')
       if (signal?.aborted || sequence !== loadSequence.current) return
       if (engine.worker_mode === 'external' && performance.now() - requestedAt > 15000) engine.external_worker = { state: 'unknown', phase: null, age_seconds: null }
-      setLyrics(texts.slice(0, 100)); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library); setMonitorError('')
-      setSelected(value => texts.slice(0, 100).some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
+      const checked = requestedHandoff && !handoffDismissed.current && preferred
+        && preferred.id === requestedHandoff.documentId && preferred.current?.id === requestedHandoff.revisionId
+        && preferred.current.status === 'approved' && preferred.sources_current === true ? preferred : null
+      let preselect = false
+      let invalidated = false
+      if (requestedHandoff && !handoffDismissed.current) {
+        if (!handoffApplied.current) {
+          handoffApplied.current = true
+          if (checked) { pinnedLyric.current = requestedHandoff; preselect = true; setHandoffStatus('ready') }
+          else setHandoffStatus('changed')
+        } else if (pinnedLyric.current) {
+          if (checked) setHandoffStatus('ready')
+          else { pinnedLyric.current = null; invalidated = true; setHandoffStatus('changed') }
+        }
+      }
+      const page = texts.slice(0, 100)
+      const visible = checked && pinnedLyric.current ? [checked, ...page.filter(item => item.id !== checked.id)] : page
+      setLyrics(visible); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library); setMonitorError('')
+      setSelected(value => preselect && requestedHandoff ? requestedHandoff.documentId
+        : invalidated && value === requestedHandoff?.documentId ? ''
+        : visible.some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
       if (!quiet) setError('')
-    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setMonitorError('Aktuální stav generování se nepodařilo načíst.') } }
+    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && !handoffDismissed.current) setHandoffStatus('unavailable') } }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
-  }, [jobsPage, tracksPage, lyricsPage])
+  }, [jobsPage, tracksPage, lyricsPage, handoff])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -86,11 +118,21 @@ export function MusicPanel() {
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', visible) }
   }, [load])
 
+  function chooseLyric(value: string) {
+    handoffDismissed.current = true
+    pinnedLyric.current = null
+    setHandoffStatus('none')
+    setSelected(value)
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (inFlight.current) return
     const lyric = lyrics.find(item => item.id === selected && item.current.status === 'approved' && item.sources_current)
     if (!lyric) return
+    if (pinnedLyric.current && (lyric.id !== pinnedLyric.current.documentId || lyric.current.id !== pinnedLyric.current.revisionId)) {
+      setSelected(''); pinnedLyric.current = null; setHandoffStatus('changed'); return
+    }
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID(); setLastKey(key)
     try { sessionStorage.setItem(keyName, key) } catch { /* Identifikátor zůstává v tomto okně. */ }
@@ -196,8 +238,12 @@ export function MusicPanel() {
         {runtime && !runtime.license_acknowledged && <p>Před generováním potvrďte seznámení s podmínkami modelu v části Modely.</p>}
         {runtime?.worker_mode === 'external' && <><p role="status">{workerStatus(runtime.external_worker)}</p>{runtime.external_worker?.state === 'recent' && typeof runtime.external_worker.age_seconds === 'number' && Number.isFinite(runtime.external_worker.age_seconds) && runtime.external_worker.age_seconds >= 0 && runtime.external_worker.age_seconds <= 15 && <p>Při poslední kontrole byla zpráva stará {runtime.external_worker.age_seconds} s.</p>}</>}
         {monitorError && <p role="alert" className="error-message">{monitorError}</p>}
-        <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => setSelected(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
-        <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { setSelected(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { setSelected(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
+        {handoffStatus === 'loading' && <p role="status">Ověřuji vybraný text…</p>}
+        {handoffStatus === 'ready' && <p role="status">Schválený text byl předvyplněn. Před zařazením úlohy zkontrolujte nastavení a podmínky modelu.</p>}
+        {handoffStatus === 'changed' && <p role="alert" className="error-message">Text nebo jeho zdroj se změnil či není schválený. Zkontrolujte text a vyberte aktuální verzi znovu.</p>}
+        {handoffStatus === 'unavailable' && <p role="alert" className="error-message">Vybraný text se nepodařilo ověřit. Zkuste znovu načíst stav.</p>}
+        <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => chooseLyric(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
+        <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { chooseLyric(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { chooseLyric(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
         {!approved.length && <p>Na této stránce není schválený text s aktuálním zdrojem. Vyberte jinou stránku nebo schvalte návrh v části Texty.</p>}
         <label htmlFor="music-style">Hudební styl</label><input id="music-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
         <label htmlFor="music-duration">Požadovaná délka v sekundách</label><input id="music-duration" type="number" min={5} max={120} step={1} required value={duration} onChange={event => setDuration(event.target.value)} /><p>Skutečná délka se může lišit; najdete ji u dokončené úlohy a v knihovně.</p>

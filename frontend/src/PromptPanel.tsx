@@ -4,6 +4,7 @@ import { apiRequest } from './api'
 import { LyricsPanel } from './LyricsPanel'
 import { LocalTextGeneration } from './LocalTextGeneration'
 import { loadSelectedArticles, type ArticleHandoff } from './selectedArticles'
+import type { MusicHandoff } from './musicHandoff'
 
 type Revision = { id: string; sequence: number; instruction: string; origin: 'local' | 'imported'; created_at: string }
 type Template = { id: string; name: string; enabled: boolean; current: Revision }
@@ -39,7 +40,7 @@ function TemplateHistory({ template }: { template: Template }) {
   </div>
 }
 
-export function PromptPanel({ handoff = null }: { handoff?: ArticleHandoff | null }) {
+export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: ArticleHandoff | null; onCreateMusic: (value: MusicHandoff) => void }) {
   const [templates, setTemplates] = useState<Template[]>([])
   const [articles, setArticles] = useState<SelectedArticle[]>([])
   const [loading, setLoading] = useState(true)
@@ -170,7 +171,7 @@ export function PromptPanel({ handoff = null }: { handoff?: ArticleHandoff | nul
     {handoffState === 'ready' && <p role="status">Vybraná zpráva byla ověřena. Zkontrolujte její výběr v požadovaném formuláři; před uložením se znění ověří znovu.</p>}
     {handoffState === 'changed' && <p role="alert" className="error-message">Zpráva se změnila nebo už není vybraná. Zkontrolujte ji ve Zprávách a poté vyberte aktuální znění.</p>}
     {handoffState === 'unavailable' && <p role="alert" className="error-message">Vybranou zprávu se nepodařilo ověřit. Obnovte data nebo zkuste akci znovu.</p>}
-    <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} />
+    <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} />
       <LocalTextGeneration articles={articles} templates={templates} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} />
     </div>
     <div className="sources-grid">

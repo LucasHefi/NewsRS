@@ -16,6 +16,7 @@ import { OverviewGeneration, OverviewPlaylist } from './OverviewStatus'
 import { AlertCenter } from './AlertCenter'
 import { FeedConflicts } from './FeedConflicts'
 import type { ArticleHandoff } from './selectedArticles'
+import type { MusicHandoff } from './musicHandoff'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
@@ -298,18 +299,24 @@ function App() {
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
   const [streamDirty, setStreamDirty] = useState(false)
   const [articleHandoff, setArticleHandoff] = useState<ArticleHandoff | null>(null)
+  const [musicHandoff, setMusicHandoff] = useState<MusicHandoff | null>(null)
   const obs = useObsMonitor()
   const obsSnapshot = obs.state.snapshot
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return
     if (next !== 'prompts') setArticleHandoff(null)
+    if (next !== 'music') setMusicHandoff(null)
     setPage(next)
   }
   function openText(article: Article) {
     if (!article.current_revision_id || article.decision !== 'selected' || article.decision_stale) return
     setArticleHandoff({ id: article.id, revisionId: article.current_revision_id })
     navigate('prompts')
+  }
+  function openMusic(value: MusicHandoff) {
+    setMusicHandoff(value)
+    navigate('music')
   }
 
   useEffect(() => {
@@ -391,7 +398,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} /> : page === 'music' ? <MusicPanel /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
     </main>
   </div>
 }

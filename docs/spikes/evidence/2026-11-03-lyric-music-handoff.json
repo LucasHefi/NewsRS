@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-03",
+  "sha256": {
+    "lyrics_backend": "d294fcdcac5413d96954ac7debdd25c2061a34787aa647740b888f7697c4f96a",
+    "music_handoff": "13c57ccbcbefd90d489a5e167bec2df1b63a3cc2dc5566a6d96e09fcb2352e18",
+    "main": "543ba1e74181dd48cdd44dfeae24780db1ce990757f6b2eb9988bf6b9a4dafc3",
+    "lyrics_panel": "8028a396f0921b53e752f0ab962586c276eac7976cf15e11d738d45f62ff4b77",
+    "music_panel": "dabbe0724dca4eeb822e31dd40f339be48ada3333652463a33ca0c87cc29fb69",
+    "prompt_panel": "89a55f5adaf2c0eafe8708ed690f7ad252d5efee16c2e73ae4dd195c0ec4cae1",
+    "frontend_asset": "c8815dde69e8c982b59c5dbccf9be0379e0b0be21946594ad292d5f3eb2fc081",
+    "deb": "6e47946f469bf4c2c7b28aa6134fed04d3dd7919c1d28bb007415c9cd335b0be",
+    "flatpak": "ca8903ba0278b73235ca46e4511a291c69ab38c18bbd1481d9b0e02added69d3"
+  },
+  "packages": {
+    "deb": {
+      "path": "data/build/newsrs-prototype_0.0.0~prototype20261103.11_amd64.deb",
+      "bytes": 11547734
+    },
+    "flatpak": {
+      "path": "data/build/newsrs-prototype_20261103.10_x86_64.flatpak",
+      "bytes": 11252936
+    }
+  },
+  "browser_test": {
+    "synthetic_database": true,
+    "selected_lyric_outside_first_100": true,
+    "prefilled_approved_lyric": true,
+    "backend_outage_disabled_enqueue": true,
+    "recovery_reverified_selection": true,
+    "queued_one_job_with_expected_lyric": true,
+    "external_worker_offline": true,
+    "source_change_cleared_selection": true,
+    "real_model_run": false,
+    "model_acknowledgment_synthetic": true
+  },
+  "backend_tests": "585 passed, 8 skipped",
+  "targeted_lyric_and_generation": "29 passed",
+  "frontend_build": "passed",
+  "package_startup": {
+    "deb": "passed with fake dialog/browser, no system installation",
+    "flatpak": "passed in disposable installation with fake dialog/browser",
+    "ui_asset_hash_checked": true
+  },
+  "limitations": [
+    "browser test used synthetic data and development server",
+    "no model inference, OBS, live stream or external provider used",
+    "packaged frontend checked by hash and startup, packaged GUI not clicked",
+    "system installation and Windows not tested"
+  ]
+}

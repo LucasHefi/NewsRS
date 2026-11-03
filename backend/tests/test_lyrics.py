@@ -101,6 +101,8 @@ def test_manual_lyric_history_approval_and_source_change(tmp_path, monkeypatch):
     assert doc["source"]["selection_decision_id"]
     assert doc["source"]["confirmed_current"] and doc["current"]["status"] == "draft"
     path = f"/api/v1/lyrics/{doc['id']}"
+    assert client.get(path).json()["current"]["id"] == doc["current"]["id"]
+    assert client.get("/api/v1/lyrics/not-found").status_code == 404
     first_id = doc["current"]["id"]
     data = {"expected_revision_id": first_id, "title": "Píseň", "body": "Upravená sloka"}
     edited = client.post(f"{path}/revisions", json=data).json()
@@ -109,6 +111,7 @@ def test_manual_lyric_history_approval_and_source_change(tmp_path, monkeypatch):
     assert client.post(f"{path}/approval", json={"expected_revision_id": first_id}).status_code == 409
     approved = client.post(f"{path}/approval", json={"expected_revision_id": edited["current"]["id"]}).json()
     assert approved["current"]["status"] == "approved" and approved["current"]["sequence"] == 3
+    assert client.get(path).json()["current"]["id"] == approved["current"]["id"]
     again = client.post(f"{path}/approval", json={"expected_revision_id": approved["current"]["id"]}).json()
     assert again["current"]["id"] == approved["current"]["id"]
     edited_again = client.post(f"{path}/revisions", json={"expected_revision_id": approved["current"]["id"],
@@ -121,6 +124,7 @@ def test_manual_lyric_history_approval_and_source_change(tmp_path, monkeypatch):
     assert client.post("/api/v1/lyrics", json=payload).status_code == 409
     stored = client.get("/api/v1/lyrics").json()[0]
     assert not stored["source"]["confirmed_current"] and stored["source"]["title"] == "Prvni zneni"
+    assert client.get(path).json()["sources_current"] is False
     assert stored["source"]["feed_title"] == "Původní zdroj" and stored["source"]["summary"] == "Souhrn"
     assert client.post(f"{path}/approval", json={"expected_revision_id": edited_again['current']['id']}).status_code == 409
 

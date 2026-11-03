@@ -1,5 +1,7 @@
 # Místní Flatpak prototyp — 3. 11. 2026
 
+Novější místní prototypy data/build/newsrs-prototype_20261103.10_x86_64.flatpak a data/build/newsrs-prototype_0.0.0~prototype20261103.11_amd64.deb obsahují předání schváleného textu do hudebního formuláře. Kontrolní součty a rozsah zkoušek jsou v [evidenci](evidence/2026-11-03-lyric-music-handoff.json); nejde o systémově instalované vydání.
+
 Novější místní prototypy data/build/newsrs-prototype_20261103.9_x86_64.flatpak a data/build/newsrs-prototype_0.0.0~prototype20261103.10_amd64.deb obsahují předání vybrané zprávy do tvorby textu. Test obsahu a spuštění proběhl s dočasnými daty; [evidence a kontrolní součty](evidence/2026-11-03-article-text-handoff.json). Nejde o systémově instalované vydání.
 
 Novější místní prototypy data/build/newsrs-prototype_20261103.8_x86_64.flatpak a data/build/newsrs-prototype_0.0.0~prototype20261103.9_amd64.deb obsahují přidání schválené skladby do playlistu přímo z knihovny. Kontrola obsahu a spuštění proběhla v odděleném prostředí s fiktivními daty; skutečná systémová instalace zůstává neověřená. Kontrolní součty a hranice zkoušek jsou v [evidenci](evidence/2026-11-03-library-playlist.json).
