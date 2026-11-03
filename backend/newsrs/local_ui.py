@@ -9,10 +9,7 @@ from alembic.script import ScriptDirectory
 from fastapi.staticfiles import StaticFiles
 
 from newsrs.db import default_database_path
-
-
-class LocalUIError(Exception):
-    pass
+from newsrs.local_ui_error import LocalUIError
 
 
 def check_database(path: Path) -> None:
@@ -52,11 +49,23 @@ def main() -> int:
         # Import only after the read-only preflight; no scheduler starts here.
         from newsrs.main import app
         mount_web(app, args.web_dir)
-    except LocalUIError as error:
+    except (LocalUIError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 2
     import uvicorn
-    uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info')
+    try:
+        if sys.platform.startswith('linux'):
+            from newsrs.app_lock import desktop_lock
+            with desktop_lock(default_database_path()):
+                check_database(default_database_path())
+                uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info')
+        else:
+            # The desktop upgrade/lock path is Linux-only; do not claim that
+            # this development server coordinates with it on other systems.
+            uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info')
+    except (LocalUIError, OSError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
     return 0
 
 

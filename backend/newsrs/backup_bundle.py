@@ -166,9 +166,12 @@ def _write_assets(output, source: Path, directory: str, extension: str, items: l
         os.close(dir_fd)
 
 
-def create_backup(data_dir: Path, destination: Path):
+def create_backup(data_dir: Path, destination: Path, *, source_schema: str | None = None):
     source = data_dir.expanduser().resolve(strict=True)
     database = source / 'newsrs.sqlite3'
+    schema = SCHEMA if source_schema is None else source_schema
+    if schema not in RESTORE_SCHEMAS:
+        raise BackupError('Verze databáze není pro zálohování podporována.')
     destination = destination.expanduser().absolute()
     if destination.exists() or destination.is_symlink():
         raise BackupError('Cílový soubor již existuje; nebyl přepsán.')
@@ -179,7 +182,7 @@ def create_backup(data_dir: Path, destination: Path):
         db_snapshot = work / 'newsrs.sqlite3'
         try:
             backup_database(database, db_snapshot)
-            if int(SCHEMA[:4]) >= 17:
+            if int(schema[:4]) >= 17:
                 # Playback is a live, process-owned state and must never be
                 # resurrected when an archive is restored elsewhere.
                 with closing(sqlite3.connect(db_snapshot)) as db:
@@ -189,7 +192,7 @@ def create_backup(data_dir: Path, destination: Path):
             db_size = db_snapshot.stat().st_size
             if not 0 < db_size <= MAX_DB:
                 raise BackupError('Velikost databáze je mimo podporovaný rozsah.')
-            artifacts, visuals = _db_info(db_snapshot)
+            artifacts, visuals = _db_info(db_snapshot, schema)
             total = db_size + sum(row['size'] for row in artifacts + visuals)
             if total > MAX_TOTAL:
                 raise BackupError('Záloha překračuje podporovanou velikost.')
@@ -202,7 +205,7 @@ def create_backup(data_dir: Path, destination: Path):
                     db_hash = _copy_and_hash(src, dst, db_size)
                 _write_assets(output, source, 'music-artifacts', '.wav', artifacts)
                 _write_assets(output, source, 'visual-assets', '.bin', visuals)
-                manifest = {'format': 'newsrs-backup-v1', 'schema': SCHEMA,
+                manifest = {'format': 'newsrs-backup-v1', 'schema': schema,
                     'created_at': datetime.now(timezone.utc).isoformat(), 'database': {'size': db_size, 'sha256': db_hash},
                     'artifacts': artifacts, 'visual_assets': visuals, 'excluded': ['system-keyring', 'models', 'runtimes', 'working-files']}
                 raw = json.dumps(manifest, ensure_ascii=False, separators=(',', ':')).encode('utf-8')

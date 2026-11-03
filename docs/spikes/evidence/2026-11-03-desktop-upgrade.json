@@ -1,0 +1,45 @@
+{
+  "date": "2026-11-03",
+  "source_schema": "0024_feed_conflict_records",
+  "target_schema": "0025_job_retries",
+  "old_deb_sha256": "0f5f374d22d6a399c222cb483cdb2e3d6218257501d1375d0a98d34c7ba3d16d",
+  "new_deb": "newsrs-prototype_0.0.0~prototype20261103.8_amd64.deb",
+  "new_deb_bytes": 11546264,
+  "new_deb_sha256": "a41059bf0caecc22e7d3c84046b40302cf8bb4679050be7d6e435d38325ac13f",
+  "new_flatpak": "newsrs-prototype_20261103.7_x86_64.flatpak",
+  "new_flatpak_bytes": 11250528,
+  "new_flatpak_sha256": "bcbba698e470a43f7a8c0b1e1c03cf5fffb1658c89794bf2fa7c5fdee4f358e4",
+  "packaged_probe": {
+    "script": "tools/probes/packaged_upgrade_smoke.py",
+    "disposable_flatpak_and_extracted_deb": true,
+    "decline_keeps_old_schema": true,
+    "confirmed_upgrade_succeeds": true,
+    "synthetic_feed_preserved": true,
+    "old_backup_retained": true,
+    "backup_listed_and_downloaded": true,
+    "fake_dialogs_and_browser": true,
+    "system_installation": false
+  },
+  "targeted_unit_tests": {
+    "backup_with_synthetic_audio_and_restore": true,
+    "writer_lock_blocks_concurrent_write": true,
+    "backup_failure_and_migration_failure_leave_old_schema": true,
+    "backup_retained_after_failure": true,
+    "active_music_and_playback_refused": true,
+    "active_lyric_generation_refused": true,
+    "expired_music_job_can_recover_after_upgrade": true,
+    "symlinked_backup_directory_refused": true,
+    "insufficient_space_refused": true,
+    "unknown_schema_refused": true,
+    "development_server_shares_desktop_lock_on_linux": true,
+    "updated_tests": "13 passed"
+  },
+  "backend_suite": "570 passed, 8 skipped",
+  "limitations": [
+    "No real installation, user database, normal desktop dialog interaction, physical audio, OBS, stream or Windows tested.",
+    "The prompt asks the user to stop older NewsRS instances; direct or older non-cooperating entry points are not fully detectable.",
+    "Actual database migration and backup need free disk space and can take time; catastrophic storage and power failures were not tested.",
+    "Backup is unencrypted and excludes models, runtimes, credentials and working files.",
+    "Only supported older schema revisions are offered; no general future-schema downgrade."
+  ]
+}

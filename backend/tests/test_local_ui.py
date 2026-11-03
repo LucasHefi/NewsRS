@@ -67,3 +67,16 @@ def test_missing_web_build_cannot_be_mounted(tmp_path):
     with pytest.raises(LocalUIError, match='Sestavené rozhraní'):
         mount_web(application, tmp_path)
     assert len(application.router.routes) == before
+
+
+def test_development_server_respects_same_desktop_lock(tmp_path, monkeypatch):
+    from newsrs.app_lock import desktop_lock
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    path = tmp_path / 'newsrs.sqlite3'
+    upgrade_database(path)
+    (tmp_path / 'index.html').write_text('test')
+    with desktop_lock(path):
+        result = subprocess.run([sys.executable, '-m', 'newsrs.local_ui', '--web-dir', str(tmp_path)],
+                                capture_output=True, text=True, timeout=10)
+    assert result.returncode == 2
+    assert 'už s touto databází běží' in result.stderr

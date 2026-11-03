@@ -1,12 +1,10 @@
 """Launch the packaged local web UI with an explicit first-run database setup."""
 import argparse
-from contextlib import closing, contextmanager
-import fcntl
+from contextlib import closing
 import os
 from pathlib import Path
 import socket
 import sqlite3
-import stat
 import subprocess
 import sys
 import tempfile
@@ -16,21 +14,41 @@ import time
 import uvicorn
 
 from newsrs.db import default_database_path
+from newsrs.app_lock import desktop_lock
 from newsrs.local_ui import LocalUIError, check_database, mount_web
 from newsrs.migrate import upgrade_database
 
 
 def dialog(kind: str, message: str, *, ok_label: str | None = None) -> bool:
     args = ['zenity', f'--{kind}', '--title=NewsRS – prototyp', f'--text={message}', '--no-markup']
+    if kind == 'question':
+        args.append('--default-cancel')
     if ok_label:
         args.append(f'--ok-label={ok_label}')
     return subprocess.run(args, check=False).returncode == 0
 
 
-def prepare_database(path: Path) -> bool:
-    """Create a new database only after confirmation; never upgrade an existing one."""
+def prepare_database(path: Path, *, allow_upgrade: bool = False) -> bool:
+    """Prepare data only after confirmation; upgrade requires the UI lock."""
     if os.path.lexists(path):
-        check_database(path)
+        try:
+            check_database(path)
+        except LocalUIError:
+            if not allow_upgrade:
+                raise
+            from newsrs.desktop_upgrade import previous_revision, progress_dialog, upgrade_with_backup
+            revision = previous_revision(path)
+            if not dialog('question',
+                'Tato verze potřebuje aktualizovat místní data. Nejdříve ukončete předchozí NewsRS, '
+                'hudební proces a přehrávání.\n\n'
+                'Vytvoří a zkušebně obnoví se nešifrovaná místní záloha databáze, skladeb a médií. '
+                'Modely a přístupové údaje nezahrnuje. Ověření potřebuje další místo na disku.\n\n'
+                'Pokračovat v aktualizaci?', ok_label='Zálohovat a aktualizovat'):
+                return False
+            with progress_dialog():
+                archive = upgrade_with_backup(path, revision)
+            check_database(path)
+            dialog('info', f'Data byla aktualizována. Místní záloha je uložena:\n{archive}')
         return True
     if not dialog('question', 'Pro první spuštění je potřeba vytvořit místní databázi. Vytvořit ji?', ok_label='Vytvořit'):
         return False
@@ -55,31 +73,20 @@ def prepare_database(path: Path) -> bool:
     return True
 
 
-@contextmanager
-def desktop_lock(path: Path):
-    """Avoid starting two desktop processes on the same data directory."""
-    lock_path = path.parent / '.newsrs-desktop.lock'
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise LocalUIError('Zámek aplikace není běžný soubor.')
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise LocalUIError('NewsRS už s touto databází běží.') from exc
-        yield
-    finally:
-        os.close(fd)
-
-
 def run(web_dir: Path) -> int:
     # Validate the build before asking to create or opening any user data.
     if not (web_dir / 'index.html').is_file():
         raise LocalUIError('Sestavené rozhraní není dostupné.')
     database = default_database_path()
+    if os.path.lexists(database):
+        with desktop_lock(database):
+            if not prepare_database(database, allow_upgrade=True):
+                return 0
+            return serve_web(web_dir)
     if not prepare_database(database):
         return 0
     with desktop_lock(database):
+        check_database(database)
         return serve_web(web_dir)
 
 

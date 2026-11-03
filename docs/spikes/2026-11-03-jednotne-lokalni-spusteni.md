@@ -4,6 +4,8 @@ Pro přípravu budoucí instalace lze na Linuxu obsloužit sestavený frontend a
 
 Před spuštěním se přečte značka migrace existující databáze a porovná s jedinou aktuální revizí projektu. Chybějící, nečitelná nebo jiná revize spuštění zastaví; samotný příkaz databázi nevytváří ani nemigruje. Kontrola značky není kontrolou integrity databáze ani zálohou. Migrace a ochrana existujících dat zůstávají výslovným krokem obsluhy. Při obsazeném portu se server nespustí; prohlížeč se automaticky neotevírá, takže se uživateli nepředkládá cizí služba jako NewsRS.
 
+Aktuální linuxový vývojový spouštěč sdílí zámek s novým desktopovým spouštěčem. Starší sestavy a přímé spuštění backendu jej používat nemusí. Nový desktopový spouštěč nabízí [potvrzenou aktualizaci starší databáze se zálohou](2026-11-03-desktop-upgrade.md); před ní je nutné starší instance ukončit.
+
 API se registruje před statickými soubory. Platí stávající omezení Host a Origin; statická cesta nepovoluje odkazy vedoucí mimo adresář sestavení. Služba je určena výhradně pro lokálního uživatele, bez přihlášení a TLS; jiné místní procesy ji mohou oslovit. Neposkytuje bezpečný vzdálený přístup ani oddělení uživatelů.
 
 Automatické testy ověřily chybějící a staré schéma bez migrace, načtení stránek i API, odmítnutí cizího Host/Origin a symbolického odkazu mimo build. Ve skutečném místním prohlížeči se otevřel sestavený frontend, uložil fiktivní RSS zdroj do oddělené databáze a po úplném zastavení a opětovném spuštění služby se znovu zobrazil. Síťový zdroj se v této zkoušce nenačítal. Test běžel na Ubuntu 26.04.1 s Pythonem 3.14 a vývojovými závislostmi.

@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Exercise declined and confirmed upgrades in disposable DEB and Flatpak data."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import sqlite3
+import subprocess
+import tempfile
+import time
+from urllib.request import ProxyHandler, build_opener
+from uuid import uuid4
+import zipfile
+
+
+APP_ID = 'io.github.LucasHefi.NewsRS'
+
+
+def package(path: Path, expected: str) -> Path:
+    path = path.resolve(strict=True)
+    if not re.fullmatch('[a-f0-9]{64}', expected) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise ValueError('Nesouhlasí kontrolní součet balíku.')
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--old-deb', type=Path, required=True)
+    parser.add_argument('--old-sha256', required=True)
+    parser.add_argument('--new-deb', type=Path, required=True)
+    parser.add_argument('--new-sha256', required=True)
+    parser.add_argument('--flatpak', type=Path, required=True)
+    parser.add_argument('--flatpak-sha256', required=True)
+    parser.add_argument('--run-synthetic-local', action='store_true')
+    args = parser.parse_args()
+    if not args.run_synthetic_local:
+        parser.error('Pass --run-synthetic-local to run in disposable directories.')
+    old = package(args.old_deb, args.old_sha256)
+    new = package(args.new_deb, args.new_sha256)
+    bundle = package(args.flatpak, args.flatpak_sha256)
+
+    with tempfile.TemporaryDirectory(prefix='newsrs-packaged-upgrade-') as temporary:
+        root = Path(temporary)
+        old_dir, new_dir, home, xdg_data, config, cache, runtime, installation, commands = (
+            root / name for name in ('old', 'new', 'home', 'xdg-data', 'config', 'cache', 'runtime', 'installation', 'bin'))
+        for path in (old_dir, new_dir, home, xdg_data, config, cache, runtime, installation, commands):
+            path.mkdir(mode=0o700)
+        for source, destination in ((old, old_dir), (new, new_dir)):
+            subprocess.run(['dpkg-deb', '--extract', str(source), str(destination)], check=True)
+        env = {'HOME': str(home), 'XDG_DATA_HOME': str(xdg_data), 'XDG_CONFIG_HOME': str(config),
+               'XDG_CACHE_HOME': str(cache), 'XDG_RUNTIME_DIR': str(runtime), 'FLATPAK_USER_DIR': str(installation),
+               'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent', 'PATH': f'{commands}:/usr/bin:/bin',
+               'LANG': 'C.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1'}
+        subprocess.run(['flatpak', 'install', '--user', '--bundle', '--noninteractive', '--no-related',
+                        '--no-deps', '--assumeyes', str(bundle)], env=env, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=90)
+        location = subprocess.run(['flatpak', 'info', '--user', '--show-location', APP_ID, 'prototype'],
+                                  env=env, capture_output=True, text=True, check=True).stdout.strip()
+        if not Path(location).resolve().is_relative_to(installation.resolve()):
+            raise RuntimeError('Flatpak není v dočasné instalaci.')
+        zenity = commands / 'zenity'
+        zenity.write_text('''#!/bin/sh
+case "$1" in
+ --question) [ "$TEST_ANSWER" = yes ]; exit $?;;
+ --progress) while IFS= read -r line; do :; done; exit 0;;
+ --info) case "$*" in
+   *"Data byla aktualizována"*) : > "$TEST_DIR/upgrade-notice"; exit 0;;
+   *) : > "$TEST_DIR/ready"; while [ ! -e "$TEST_DIR/stop" ]; do /bin/sleep 0.05; done; exit 0;;
+  esac;;
+ --error) printf "%s" "$*" > "$TEST_DIR/error"; exit 0;;
+ *) exit 1;;
+esac
+''')
+        opener = commands / 'xdg-open'
+        opener.write_text('#!/bin/sh\nprintf "%s" "$1" > "$TEST_DIR/url"\n')
+        zenity.chmod(0o755)
+        opener.chmod(0o755)
+        results = {}
+        for kind in ('deb', 'flatpak'):
+            test_root = root / kind
+            test_root.mkdir(mode=0o700)
+            data = test_root / 'data'
+            trial_env = dict(env, NEWSRS_DATA_DIR=str(data), TEST_DIR=str(test_root), TEST_ANSWER='no')
+            subprocess.run([str(old_dir / 'usr/bin/newsrs-prototype'), 'init'], env=trial_env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30)
+            database = data / 'newsrs.sqlite3'
+            feed_id = str(uuid4())
+            with sqlite3.connect(database) as db:
+                db.create_function('newsrs_casefold', 1, lambda value: value.casefold() if value else '', deterministic=True)
+                assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0024_feed_conflict_records',)
+                stamp = '2026-11-03T00:00:00.000000Z'
+                db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+                           (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
+            if kind == 'deb':
+                launch = [str(new_dir / 'usr/bin/newsrs-prototype'), 'desktop']
+            else:
+                launch = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
+                          '--share=network', '--nodevice=all', f'--filesystem={root}:rw',
+                          f'--env=NEWSRS_DATA_DIR={data}', f'--env=TEST_DIR={test_root}',
+                          '--env=TEST_ANSWER=no', f'--env=PATH={commands}:/app/bin:/usr/bin:/bin',
+                          '--env=PYTHONDONTWRITEBYTECODE=1', APP_ID]
+            declined = subprocess.run(launch, env=trial_env, capture_output=True, text=True, timeout=30)
+            with sqlite3.connect(database) as db:
+                assert declined.returncode == 0 and db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0024_feed_conflict_records',)
+            assert not (data / 'backups').exists()
+            trial_env['TEST_ANSWER'] = 'yes'
+            if kind == 'flatpak':
+                launch[launch.index('--env=TEST_ANSWER=no')] = '--env=TEST_ANSWER=yes'
+            process = subprocess.Popen(launch, env=trial_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.PIPE, text=True, start_new_session=True)
+            try:
+                deadline = time.monotonic() + 50
+                while not (test_root / 'ready').exists() or not (test_root / 'url').exists():
+                    if process.poll() is not None:
+                        detail = (test_root / 'error').read_text() if (test_root / 'error').exists() else ''
+                        raise RuntimeError(f'{kind} upgrade failed: {detail}; {process.communicate()[1]}')
+                    if time.monotonic() > deadline:
+                        raise RuntimeError(f'{kind} upgrade timed out')
+                    time.sleep(.05)
+                assert (test_root / 'upgrade-notice').exists()
+                address = (test_root / 'url').read_text()
+                assert re.fullmatch(r'http://127\.0\.0\.1:\d+', address)
+                with build_opener(ProxyHandler({})).open(address + '/api/v1/feeds', timeout=5) as response:
+                    feeds = json.load(response)
+                assert any(feed['id'] == feed_id and feed['title'] == 'Zkušební zdroj' for feed in feeds)
+                with sqlite3.connect(database) as db:
+                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0025_job_retries',)
+                archives = list((data / 'backups').glob('*.zip'))
+                assert len(archives) == 1
+                with zipfile.ZipFile(archives[0]) as archive:
+                    assert json.loads(archive.read('manifest.json'))['schema'] == '0024_feed_conflict_records'
+                    assert archive.testzip() is None
+                with build_opener(ProxyHandler({})).open(address + '/api/v1/backups', timeout=5) as response:
+                    backups = json.load(response)['backups']
+                assert [item['id'] for item in backups] == [archives[0].stem]
+                with build_opener(ProxyHandler({})).open(address + '/api/v1/backups/' + archives[0].stem + '/download', timeout=5) as response:
+                    downloaded = response.read()
+                assert hashlib.sha256(downloaded).hexdigest() == hashlib.sha256(archives[0].read_bytes()).hexdigest()
+                (test_root / 'stop').touch()
+                _, stderr = process.communicate(timeout=45)
+                assert process.returncode == 0, stderr
+            finally:
+                if process.poll() is None:
+                    (test_root / 'stop').touch()
+                    try:
+                        process.wait(timeout=45)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGTERM)
+                        process.wait(timeout=10)
+            results[kind] = {'decline_preserved_old_version': True, 'confirmed_upgrade': True,
+                             'old_backup_available': True, 'backup_listed_and_downloaded': True,
+                             'synthetic_feed_preserved': True}
+        print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
+                          'flatpak_sha256': args.flatpak_sha256, 'results': results,
+                          'fake_dialogs_and_browser': True, 'system_installation': False}, indent=2))
+
+
+if __name__ == '__main__':
+    main()
