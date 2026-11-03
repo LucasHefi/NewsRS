@@ -18,7 +18,7 @@ from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _source_is_confirmed
 from newsrs.model_catalog import license_acknowledged
 from newsrs.models import ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicModelPreference
-from newsrs.music_runtime import selected_runtime
+from newsrs.music_runtime import managed_engine_state, selected_runtime
 from newsrs.yue_worker import WorkerError, verified_files
 
 router = APIRouter(prefix="/api/v1/music", tags=["music"])
@@ -88,7 +88,10 @@ def launch_worker() -> None:
 @router.get("/runtime")
 def runtime_status(session: Session = Depends(session_for_request)):
     preference = session.get(MusicModelPreference, 'main')
-    return {"detected": selected_runtime() is not None,
+    runtime = selected_runtime()
+    engine_state, _ = managed_engine_state()
+    location = ("newsrs" if engine_state == "present" else "local_studio") if runtime is not None else None
+    return {"detected": runtime is not None, "engine_location": location,
             "model": "yue2-3b-q8_0", "engine": "yue2",
             "source": preference.source if preference else None,
             "license_acknowledged": license_acknowledged(session),

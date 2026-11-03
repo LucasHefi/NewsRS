@@ -10,9 +10,9 @@ import sys
 
 from sqlalchemy.orm import Session
 from newsrs.db import create_sqlite_engine, default_database_path
-from newsrs.model_catalog import REVISION
+from newsrs.model_catalog import ENGINE_REVISION, REVISION
 from newsrs.models import MusicModelPreference
-from newsrs.yue_worker import YueRuntime
+from newsrs.yue_worker import LIBRARIES, YueRuntime
 
 LOCAL_HASHES = {
     "yue-synth": "595c96ce2806f11dfd91ac4dd86e0078bf8806b4e5d0f5553acca9eea5f3c5f6",
@@ -25,11 +25,44 @@ LOCAL_HASHES = {
 }
 
 
+
+def studio_engine_dir() -> Path:
+    return Path.home() / '.local/share/localhost-recording-studio/engines/yue2.cpp/build'
+
+
+def managed_engine_state() -> tuple[str, Path]:
+    """Cheap structural check only; full hashes are checked before execution."""
+    base = default_database_path().parent
+    target = base / 'engines' / 'yue2.cpp' / ENGINE_REVISION
+    if not sys.platform.startswith('linux'):
+        return 'unsupported', target
+    try:
+        for path in (base, base / 'engines', base / 'engines' / 'yue2.cpp', target):
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return 'unsafe', target
+        for name in ('yue-synth', *LIBRARIES):
+            info = (target / name).lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+                or info.st_nlink != 1 or not 0 < info.st_size <= 512 * 1024**2 or (name == 'yue-synth' and not info.st_mode & 0o100)):
+                return 'unsafe', target
+        return 'present', target
+    except FileNotFoundError:
+        # A partially published directory is unsafe, not a signal to fall back.
+        if target.exists() or target.is_symlink(): return 'unsafe', target
+        return 'absent', target
+    except OSError:
+        return 'unsafe', target
+
+
 def runtime_for_source(source: str) -> YueRuntime | None:
     if not sys.platform.startswith("linux"):
         return None
     root = Path.home() / ".local/share/localhost-recording-studio"
-    engine_dir = root / "engines/yue2.cpp/build"
+    engine_state, managed_engine = managed_engine_state()
+    if engine_state == 'unsafe':
+        return None
+    engine_dir = managed_engine if engine_state == 'present' else studio_engine_dir()
     if source == 'local_studio':
         model_dir = root / "models/yue2-3b/gguf"
     elif source == 'managed':
