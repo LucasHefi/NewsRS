@@ -157,8 +157,8 @@ def red_pixels(data):
  if not header:return None
  width,height,depth,kind,_,_,interlace=header
  if width!=64 or height!=36 or depth!=8 or kind not in (2,6) or interlace:return None
- channels=3 if kind==2 else 4;stride=width*channels;raw=zlib.decompress(bytes(compressed));prev=[0]*stride;total=0;offset=0;sums=[0,0,0,0]
- for _ in range(height):
+ channels=3 if kind==2 else 4;stride=width*channels;raw=zlib.decompress(bytes(compressed));prev=[0]*stride;total=0;offset=0;sums=[0,0,0,0];white=[0,0]
+ for y in range(height):
   filt=raw[offset];offset+=1;row=list(raw[offset:offset+stride]);offset+=stride
   if len(row)!=stride:return None
   for i in range(stride):
@@ -173,10 +173,46 @@ def red_pixels(data):
    row[i]=(row[i]+value)&255
   total+=sum(1 for i in range(0,stride,channels) if row[i]>180 and row[i+1]<100 and row[i+2]<100)
   for i in range(0,stride,channels):
+   if row[i]>210 and row[i+1]>210 and row[i+2]>210:
+    x=i//channels
+    if x<32 and y<18:white[0]+=1
+    if x>=32 and y>=18:white[1]+=1
    for c in range(3):sums[c]+=row[i+c]
    sums[3]+=row[i+3] if channels==4 else 255
   prev=row
- return {'red_pixels':total,'mean_rgba':[round(x/(width*height),2) for x in sums]}
+ return {'red_pixels':total,'mean_rgba':[round(x/(width*height),2) for x in sums], 'white_upper_left':white[0], 'white_lower_right':white[1]}
+
+async def observe_text_layers(port,password,input_name,client,scene,image):
+ async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
+  hello=await _receive(ws);auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
+  await _send(ws,{'op':1,'d':{'rpcVersion':1,'authentication':_token(password,auth['salt'],auth['challenge']),'eventSubscriptions':0}})
+  if (await _receive(ws)).get('op')!=2:raise RuntimeError('text observation identify')
+  async def sample():
+   await _send(ws,{'op':6,'d':{'requestType':'GetSourceScreenshot','requestId':'text','requestData':{'sourceName':input_name,'imageFormat':'png','imageWidth':64,'imageHeight':36}}})
+   reply=await _receive(ws);body=_dictionary(reply.get('d'))
+   if reply.get('op')!=7 or body.get('requestId')!='text' or not _dictionary(body.get('requestStatus')).get('result'):raise RuntimeError('text screenshot rejected')
+   encoded=_dictionary(body.get('responseData')).get('imageData','').partition(',')[2]
+   return red_pixels(base64.b64decode(encoded,validate=True))
+  def update(revision,layers):
+   response=client.put(f'/api/v1/visual/scenes/{scene}',json={'name':'Syntetická scéna','expected_revision':revision,
+    'items':[{'asset_id':image['id'],'fit':'cover','duration_seconds':60}], 'text_layers':layers})
+   if response.status_code!=200:raise RuntimeError('synthetic text scene update failed')
+  async def wait_for(predicate):
+   for _ in range(30):
+    await asyncio.sleep(.5)
+    result=await sample()
+    if result and predicate(result):return result
+   raise RuntimeError('OBS browser did not render the expected text change')
+  baseline=await sample()
+  if not baseline or baseline['red_pixels']<2200 or baseline['white_upper_left'] or baseline['white_lower_right']:raise RuntimeError('text baseline is not red')
+  layer={'content':'MMMM','x_percent':5,'y_percent':8,'width_percent':40,'size_percent':12,'background':'none','color':'#FFFFFF'}
+  update(2,[layer])
+  first=await wait_for(lambda p:p['white_upper_left']>=5 and p['white_lower_right']==0)
+  update(3,[dict(layer,x_percent=55,y_percent=60)])
+  moved=await wait_for(lambda p:p['white_upper_left']==0 and p['white_lower_right']>=5)
+  update(4,[])
+  cleared=await wait_for(lambda p:p['red_pixels']>=2200 and p['white_upper_left']==0 and p['white_lower_right']==0)
+  return {'baseline':baseline,'first':first,'moved':moved,'cleared':cleared,'text_recognition_performed':False}
 
 async def observe(port,password,scene_name,input_name,audio_url=None,product_audio_name=None):
  async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
@@ -754,6 +790,10 @@ try:
  if visual.status_code==200 and visual_value.get('outcome')=='created':
   try:observed=asyncio.run(asyncio.wait_for(observe(config['port'],config['password'],visual_value['scene_name'],visual_value['input_name'],audio_url,visual_value.get('audio_name') if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1' else None),timeout=45 if os.environ.get('RUN_NEWSRS_AUDIO_LIVE')=='1' else 35))
   except Exception as error:observed={'observation_error':type(error).__name__,'observation_message':str(error)[:150]}
+ text_observation=None
+ if os.environ.get('RUN_NEWSRS_TEXT_LAYERS')=='1':
+  if not observed.get('browser_showing'):raise RuntimeError('synthetic browser source is not showing')
+  text_observation=asyncio.run(asyncio.wait_for(observe_text_layers(config['port'],config['password'],visual_value['input_name'],client,scene,image),timeout=55))
  video=observed.get('video_before') or {}
  status_check_ok=(snapshot.status_code==200 and status_data.get('active') is False
                   and all(status_data.get(a)==video.get(b) and status_data.get(a) is not None
@@ -884,7 +924,7 @@ try:
   except OSError:pass
   managed_visual_started=False
  print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False) and (managed_visual_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'product_video':product_video,'product_stream':product_stream,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
-                   'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],
+                   'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],'text_layers':text_observation,
                    'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_append_result':product_append_result,'live_source_control':live_source_control,'product_trace':product_trace,'managed_stopped':managed_stopped,'managed_visual_stopped':managed_visual_stopped,
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
 except Exception as error:
@@ -990,7 +1030,7 @@ with log.open('wb') as logfile:
     if env.get('RUN_NEWSRS_INTEGRATION')=='1':
      trial=subprocess.run(['/usr/bin/python3','-I','-S','-c',NEWSRS_EXPERIMENT],
            input=json.dumps({'port':port,'password':password,'obs_pid':process.pid})+'\n',stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-           text=True,env=env,timeout=90 if env.get('RUN_NEWSRS_AV_STREAM')=='1' else 50,close_fds=True)
+           text=True,env=env,timeout=90 if env.get('RUN_NEWSRS_AV_STREAM')=='1' or env.get('RUN_NEWSRS_TEXT_LAYERS')=='1' else 50,close_fds=True)
      out['integration_exit_code']=trial.returncode
      if trial.returncode==0 and password not in trial.stdout and password not in trial.stderr:
       out['integration']=json.loads(trial.stdout.splitlines()[-1])
@@ -1145,8 +1185,8 @@ def main():
             info = (pipeline_snapshot/name).lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 32*1024*1024:
                 raise ValueError('Unsafe snapshot file.')
-    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-managed-visual-live-title'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-audio-hls-append|--obs-audio-live|--obs-audio-live-revoke|--obs-audio-live-repeat|--obs-audio-live-skip|--obs-audio-live-title|--obs-audio-live-title-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
+    if not pipeline and sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-text-layers'], ['--obs-video-apply'], ['--obs-agent-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-audio-hls-append'], ['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title'], ['--obs-audio-live-title-managed'], ['--obs-managed-visual-live-title'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-text-layers|--obs-video-apply|--obs-agent-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-audio-hls-append|--obs-audio-live|--obs-audio-live-revoke|--obs-audio-live-repeat|--obs-audio-live-skip|--obs-audio-live-title|--obs-audio-live-title-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     broker_test = sys.argv[1:] == ['--obs-broker']
@@ -1162,6 +1202,7 @@ def main():
     agent_video_apply = sys.argv[1:] == ['--obs-agent-video-apply']
     video_apply = sys.argv[1:] == ['--obs-video-apply'] or agent_video_apply
     stream_control = sys.argv[1:] == ['--obs-stream-control'] or av_stream
+    text_layers = sys.argv[1:] == ['--obs-text-layers']
     append_audio = sys.argv[1:] == ['--obs-audio-hls-append']
     live_audio = sys.argv[1:] in (['--obs-audio-live'], ['--obs-audio-live-revoke'], ['--obs-audio-live-repeat'], ['--obs-audio-live-skip'], ['--obs-audio-live-title']) or title_managed
     live_title = sys.argv[1:] == ['--obs-audio-live-title'] or title_managed
@@ -1172,7 +1213,7 @@ def main():
     audio_playlist_ts = sys.argv[1:] == ['--obs-audio-playlist-ts'] or audio_revoke or product_audio
     audio_playlist = sys.argv[1:] == ['--obs-audio-playlist'] or audio_playlist_ts
     audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or vst
-    software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply or stream_control
+    software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply or stream_control or text_layers
     integration = sys.argv[1:] == ['--obs-integration'] or software
     smoke = sys.argv[1:] == ['--obs-smoke'] or integration or broker_test or direct_test
     app_check = sys.argv[1:] == ['--app-check']
@@ -1255,6 +1296,7 @@ def main():
                 if product_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PRODUCT','1']
                 if managed_audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO_MANAGED','1']
                 if visual_managed: cmd += ['--setenv','RUN_NEWSRS_VISUAL_MANAGED','1']
+                if text_layers: cmd += ['--setenv','RUN_NEWSRS_TEXT_LAYERS','1']
                 if vst: cmd += ['--setenv','RUN_NEWSRS_VST','1']
                 if vst_managed: cmd += ['--setenv','RUN_NEWSRS_VST_MANAGED','1']
                 if video_apply and not agent_video_apply: cmd += ['--setenv','RUN_NEWSRS_VIDEO_APPLY','1']
@@ -1264,7 +1306,7 @@ def main():
                 if pipeline: cmd += ['--setenv','RUN_NEWSRS_PIPELINE','1']
                 cmd += ['/usr/bin/python3','-I','-S','-c',CHECK + ('\nEXPECTED=' + repr(EXPECTED) + '\n' + (VERSION if version else APP_CHECK if app_check else ('NEWSRS_EXPERIMENT=' + repr(NEWSRS_EXPERIMENT) + '\n' + SMOKE)) if version or smoke or app_check else '')]
                 run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                                   text=True,timeout=150 if av_stream else 100 if smoke else 15,close_fds=True,check=not vst_negative)
+                                   text=True,timeout=150 if av_stream or text_layers else 100 if smoke else 15,close_fds=True,check=not vst_negative)
                 lines=run.stdout.splitlines()
                 result=json.loads(lines[0])
                 if vst_negative:

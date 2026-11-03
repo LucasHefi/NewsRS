@@ -2,7 +2,7 @@
 
 NEWSRS-005 a 025: výstup jedné uložené scény lze předat přes samostatné místní API a unixový socket do malého HTTP mostu. Most poskytuje samostatně sestavenou prezentační stránku, vybranou scénu a pouze obrazová nebo video média, která aktuální verze scény používá, včetně obrázků v překryvných vrstvách. Nový požadavek na médium se znovu ověřuje; již zahájený přenos ani kopii, kterou klient stáhl, nelze odvolat. Prezentace používá stejné komponenty jako dosavadní obrazový výstup, včetně náhradní obrazovky při chybě. Přenos neslouží k úpravám, správě scén ani přístupu k ostatním datům aplikace.
 
-Od 3. 11. most předává také ověřené samostatné textové vrstvy vybrané scény. Test DEB a Flatpaku ověřil předání syntetického textu přes běžící most; ověření zobrazení těchto textových vrstev ve skutečném OBS zatím chybí. Podrobnosti jsou v [evidenci vizuálních médií](2026-11-02-vizualni-media.md).
+Od 3. 11. most předává také ověřené samostatné textové vrstvy vybrané scény. Test DEB a Flatpaku ověřil předání syntetického textu přes běžící most. Ve dvou oddělených bězích OBS z Flatpaku s pracovním stromem se podle obrazových bodů ověřilo také jeho zobrazení, přesunutí a odebrání; rozpoznání písmen, běžný profil a vysílání ověřeny nejsou. Podrobnosti jsou v [evidenci vizuálních médií](2026-11-02-vizualni-media.md).
 
 ## Nastavení a rozsah
 
