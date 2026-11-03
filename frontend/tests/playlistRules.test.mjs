@@ -12,6 +12,18 @@ test('order follows playlist, with at most one bounded repeat cycle', () => {
   assert.throws(() => candidateIndices(0, 0, true))
 })
 
+test('starting from a selected item follows current order and bounds wrapping', async () => {
+  assert.deepEqual(candidateIndices(4, null, false, 2), [2, 3])
+  assert.deepEqual(candidateIndices(4, null, true, 2), [2, 3, 0, 1])
+  assert.throws(() => candidateIndices(4, 0, true, 2))
+  assert.throws(() => candidateIndices(2, null, false, 2))
+  const seen = []
+  const result = await chooseEntry(['a', 'b', 'c'], null, true, true,
+    async item => { seen.push(item); if (item !== 'a') throw new Unplayable(); return 'playing' }, () => false, 1)
+  assert.deepEqual(seen, ['b', 'c', 'a'])
+  assert.deepEqual(result, { played: true, skipped: 2, phase: 'playing' })
+})
+
 test('invalid entries stop by default; opt-in skips to first playable entry', async () => {
   const seen = []
   const play = async item => { seen.push(item); if (item < 2) throw new Unplayable(); return 'playing' }

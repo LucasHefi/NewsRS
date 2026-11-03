@@ -11,7 +11,7 @@ export type PlaylistPlayer = {
   audioRef: RefObject<HTMLAudioElement | null>; phase: Phase; current: Entry | null; time: number; duration: number | null
   volume: number; setVolume: (value: number) => void
   repeat: boolean; setRepeat: (value: boolean) => void; skipInvalid: boolean; setSkipInvalid: (value: boolean) => void
-  message: string; error: string; start: () => void; toggle: () => void; stop: () => void; next: () => void
+  message: string; error: string; start: () => void; startFrom: (id: string) => void; seek: (seconds: number) => void; toggle: () => void; stop: () => void; next: () => void
   ended: () => void; updated: () => void; paused: () => void; failed: () => void
 }
 const LOCK_NAME = 'newsrs-playlist-playback-v1'
@@ -90,14 +90,14 @@ export function usePlaylistPlayback(): PlaylistPlayer {
       }
     }
   }
-  async function choose(entries: Entry[], currentIndex: number | null, token: number) {
+  async function choose(entries: Entry[], currentIndex: number | null, token: number, startAt: number | null = null) {
     const options = { ...rule.current }
     const result = await chooseEntry(entries, currentIndex, options.repeat, options.skipInvalid,
-                                     entry => playEntry(entry, token), () => generation.current !== token)
+                                     entry => playEntry(entry, token), () => generation.current !== token, startAt)
     if (result.played && result.skipped) setMessage(`Přeskočeno skladeb vyžadujících kontrolu: ${result.skipped}.${result.phase === 'paused' ? ' Pro spuštění použijte tlačítko Přehrát.' : ''}`)
     return result.played
   }
-  function start() {
+  function launch(entryId: string | null = null) {
     if (release.current || requesting.current || phase !== 'idle') return
     if (!navigator.locks) { setError('Tento prohlížeč nepodporuje bezpečné řízení přehrávání mezi kartami.'); return }
     const token = ++generation.current
@@ -120,7 +120,9 @@ export function usePlaylistPlayback(): PlaylistPlayer {
         const entries = await playlist()
         if (generation.current !== token) return
         if (!entries.length) { finish('Playlist je prázdný.'); return }
-        await choose(entries, null, token)
+        const startAt = entryId === null ? null : entries.findIndex(entry => entry.id === entryId)
+        if (startAt === -1) { finish('Vybraná skladba už není v playlistu. Obnovte seznam.'); return }
+        await choose(entries, null, token, startAt)
         if (generation.current === token) await held
       } catch (err) {
         if (generation.current === token) finish(err instanceof TypeError ? 'Spojení s aplikací selhalo; přehrávání se zastavilo.' : err instanceof Error ? err.message : 'Přehrávání nelze spustit.', true)
@@ -161,6 +163,12 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     const audio = audioRef.current
     if (audio && active.current) { setTime(audio.currentTime); setDuration(Number.isFinite(audio.duration) ? audio.duration : null) }
   }
+  function seek(seconds: number) {
+    const audio = audioRef.current
+    if (!audio || !active.current || !Number.isFinite(seconds) || !Number.isFinite(audio.duration) || audio.duration <= 0) return
+    try { audio.currentTime = Math.min(audio.duration, Math.max(0, seconds)); updated() }
+    catch { setError('V této skladbě se nepodařilo změnit pozici.') }
+  }
   function paused() {
     const audio = audioRef.current
     if (audio?.paused && active.current && !advancing.current) {
@@ -175,7 +183,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   }
   function setRepeat(value: boolean) { rule.current.repeat = value; setRepeatState(value) }
   function setSkipInvalid(value: boolean) { rule.current.skipInvalid = value; setSkipInvalidState(value) }
-  return { audioRef, phase, current, time, duration, volume, setVolume, repeat, setRepeat, skipInvalid, setSkipInvalid, message, error, start, toggle, stop: () => finish('Přehrávání zastaveno.'), next: () => void advance(), ended: () => void advance(), updated, paused, failed }
+  return { audioRef, phase, current, time, duration, volume, setVolume, repeat, setRepeat, skipInvalid, setSkipInvalid, message, error, start: () => launch(), startFrom: id => launch(id), seek, toggle, stop: () => finish('Přehrávání zastaveno.'), next: () => void advance(), ended: () => void advance(), updated, paused, failed }
 }
 
 function formatTime(value: number) {
@@ -188,6 +196,7 @@ export function PlaybackControls({ player }: { player: PlaylistPlayer }) {
     <p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">{player.current?.title || 'Přehrávání playlistu'}</h2>
     <p>{player.phase === 'starting' ? 'Připravuji skladbu…' : player.current ? `${player.phase === 'playing' ? 'Přehrává se' : 'Pozastaveno'} · ${formatTime(player.time)} / ${player.duration === null ? '—' : formatTime(player.duration)}` : 'Playlist spustíte od první skladby.'}</p>
     <div className="feed-actions">{player.phase === 'idle' ? <button type="button" className="subtle-button enabled-button" onClick={player.start}>Přehrát playlist</button> : <><button type="button" className="subtle-button enabled-button" disabled={player.phase === 'starting'} onClick={player.toggle}>{player.phase === 'playing' ? 'Pozastavit' : 'Přehrát'}</button><button type="button" className="subtle-button enabled-button" disabled={player.phase === 'starting'} onClick={player.next}>Další skladba</button><button type="button" className="subtle-button enabled-button" onClick={player.stop}>Zastavit</button></>}</div>
+    <label>Pozice ve skladbě <input type="range" min="0" max={player.duration ?? 0} step="0.1" value={Math.min(player.time, player.duration ?? 0)} disabled={!player.current || player.duration === null || player.duration <= 0 || player.phase === 'starting'} onChange={event => player.seek(Number(event.target.value))} aria-valuetext={`${formatTime(player.time)} z ${player.duration === null ? 'neznámé délky' : formatTime(player.duration)}`} /></label>
     <label>Hlasitost <input type="range" min="0" max="100" value={player.volume} onChange={event => player.setVolume(Number(event.target.value))} /> {player.volume} %</label>
     <div className="playback-rules"><label><input type="checkbox" checked={player.repeat} onChange={event => player.setRepeat(event.target.checked)} /> Opakovat playlist</label><label><input type="checkbox" checked={player.skipInvalid} onChange={event => player.setSkipInvalid(event.target.checked)} /> Při kontrole přeskočit neaktuální nebo chybějící skladby</label><p>Volby platí pro další výběr v tomto přehrávači. Aplikace koordinuje své přehrávače; externí přehrávání je nezávislé. Chyba spojení nebo přehrávání přehrávač zastaví.</p></div>
     {player.message && <p role="status">{player.message}</p>}{player.error && <p role="alert" className="error-message">{player.error}</p>}
