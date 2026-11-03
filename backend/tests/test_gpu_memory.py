@@ -58,6 +58,12 @@ def test_nvml_initialization_failure_does_not_report_memory(monkeypatch):
     assert events == []
 
 
+def test_missing_nvml_library_does_not_report_memory(monkeypatch):
+    def missing(_path): raise OSError('library unavailable')
+    monkeypatch.setattr(gpu_memory.ctypes, 'CDLL', missing)
+    with pytest.raises(OSError): gpu_memory.free_mib()
+
+
 def test_worker_uses_bounded_nvml_child_only_when_nvidia_smi_missing(monkeypatch):
     calls = []
     def run(command, **kwargs):
