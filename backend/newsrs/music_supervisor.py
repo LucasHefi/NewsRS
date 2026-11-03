@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -39,10 +40,16 @@ def _private_dir(parent: Path, name: str) -> Path:
 
 
 def _gpu_free_mib() -> int:
-    result = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                            capture_output=True, text=True, timeout=5, check=True)
+    try:
+        result = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                                capture_output=True, text=True, timeout=5, check=True)
+    except FileNotFoundError:
+        # Flatpak runtimes can expose NVML without shipping nvidia-smi. Keep
+        # driver calls in a bounded child, just as for the nvidia-smi path.
+        result = subprocess.run([sys.executable, '-I', '-S', str(Path(__file__).with_name('gpu_memory.py'))],
+                                capture_output=True, text=True, timeout=5, check=True)
     values = result.stdout.splitlines()
-    if not values:
+    if not values or not values[0].strip().isascii() or not values[0].strip().isdecimal() or len(values[0].strip()) > 12:
         raise WorkerError("Nelze zjistit volnou paměť GPU.")
     return int(values[0].strip())
 

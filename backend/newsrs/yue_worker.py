@@ -1,4 +1,4 @@
-"""Experimental Linux-only YuE2 subprocess runner, not wired to the app yet.
+"""Experimental Linux-only YuE2 subprocess runner for the music supervisor.
 
 Runs only operator-provided, checksum-pinned files in a fresh bubblewrap
 namespace. The output is private staging data, not a published library item.
