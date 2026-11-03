@@ -173,3 +173,5 @@ Dočasná instalace Flatpaku `data/build/newsrs-prototype_20261103.59_x86_64.fla
 Neinstalovaný DEB `data/build/newsrs-prototype_20261103.59_amd64.deb` (SHA-256 `2042a023fe9813b6c1f8ffbf98b8aa43fc44240bb297dc0d238b1e08164072fe`) samostatně prošel spuštěním a načtením LSP tříd přes API; při této regresi se nepoužil skutečný prohlížeč. Jde o syntetické zkoušky, bez systémové instalace, fyzického zvukového zařízení, OBS, živého vysílání nebo Windows 11. Úkoly NEWSRS-006, 030 a 039 zůstávají otevřené.
 
 Úplná backendová sada před posledním zpřísněním typu hostitelského souboru skončila s 886 úspěšnými a 8 přeskočenými testy; následných 13 cílených testů úklidu prošlo. Sestavení obou částí rozhraní prošlo.
+
+[Základní kontrola místního rozhraní na Windows Serveru 2025](https://github.com/LucasHefi/NewsRS/actions/runs/41720869656) na commitu `3420394` prošla po změně společného kódu. Neověřovala VST3 v aplikaci, fyzické zvukové zařízení ani Windows 11.
