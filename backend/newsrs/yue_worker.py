@@ -148,6 +148,29 @@ class RunningYue:
         self.process = process
         self._log = log
 
+    def nar_step(self, expected_steps: int) -> int | None:
+        """Read bounded complete NAR step lines without moving the writer's offset."""
+        if type(expected_steps) is not int or not 1 <= expected_steps <= 64 or self._log.closed:
+            return None
+        try:
+            fd = self._log.fileno()
+            size = os.fstat(fd).st_size
+            start = max(0, size - 16384)
+            chunk = os.pread(fd, size - start, start)
+        except (OSError, ValueError):
+            return None
+        lines = chunk.split(b'\n')
+        if start: lines = lines[1:]  # First line may be truncated.
+        lines = lines[:-1]  # Ignore a line the engine is still writing.
+        found = []
+        for line in lines:
+            match = re.match(rb'^\[NAR\] Step ([1-9][0-9]?)/([1-9][0-9]?),', line)
+            if match:
+                step, total = map(int, match.groups())
+                if total == expected_steps and step <= total:
+                    found.append(step)
+        return max(found, default=None)
+
     def wait(self, timeout_seconds: float = 600) -> int:
         if not isinstance(timeout_seconds, (int, float)) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("Neplatný časový limit.")
@@ -192,8 +215,8 @@ def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path, *,
     verify_unchanged(files)
     work.chmod(0o700)
     _write_request(work, request)
-    log_fd = os.open(work / "worker.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    log = os.fdopen(log_fd, "wb")
+    log_fd = os.open(work / "worker.log", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    log = os.fdopen(log_fd, "w+b")
     try:
         command = build_command(files, work, request)
         passed_fds = tuple(files.descriptors.values())

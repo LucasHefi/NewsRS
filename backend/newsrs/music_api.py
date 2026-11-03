@@ -67,6 +67,7 @@ class MusicJobView(BaseModel):
     actual_duration_seconds: float | None
     steps: int
     progress: float | None
+    progress_stage: Literal['nar_steps'] | None = None
     failure_code: str | None
     result_id: str | None
 
@@ -88,7 +89,9 @@ def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None)
     return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title, engine=job.engine,
         retry_of_job_id=job.retry_of_job_id, retry_job_id=retry_job_id,
         status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps,
-        actual_duration_seconds=actual_duration, progress=job.progress, failure_code=job.failure_code, result_id=job.result_id)
+        actual_duration_seconds=actual_duration, progress=job.progress,
+        progress_stage='nar_steps' if job.engine == 'yue2' and job.status in ('running', 'cancel_requested') and job.progress is not None else None,
+        failure_code=job.failure_code, result_id=job.result_id)
 
 
 def launch_worker() -> None:

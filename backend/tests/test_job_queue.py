@@ -206,6 +206,55 @@ def test_supervisor_publishes_one_verified_artifact(tmp_path, monkeypatch):
     assert len(list((tmp_path / "music-artifacts").glob("*.wav"))) == 1
 
 
+def test_supervisor_reports_highest_nar_step_during_live_job(tmp_path, monkeypatch):
+    import wave
+    from pathlib import Path
+    from types import SimpleNamespace
+    from newsrs.music_supervisor import run_one
+    from newsrs.yue_worker import YueRuntime
+
+    _, _, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue('music-progress', JobSpec(spec.lyric_revision_id, 'yue2', 'yue2-3b-q8_0', 10, 42, steps=8))
+    runtime = YueRuntime(Path('/unused'), Path('/unused'), Path('/unused'), {})
+    monkeypatch.setattr('newsrs.music_supervisor.verified_files', lambda _: nullcontext({}))
+    monkeypatch.setattr('newsrs.music_supervisor.verify_unchanged', lambda _: None)
+    monkeypatch.setattr('newsrs.music_supervisor._gpu_free_mib', lambda: 5000)
+    clock = iter(range(0, 1000, 4))
+    monkeypatch.setattr('newsrs.music_supervisor.time', SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _: None))
+    class Running:
+        class Process:
+            polls = 0
+            def poll(self):
+                self.polls += 1
+                return None if self.polls <= 3 else 0
+        process = Process()
+        steps = iter([3, 2, 5])
+        def nar_step(self, expected):
+            assert expected == 8
+            return next(self.steps)
+        def wait(self, _timeout): return 0
+        def stop(self): pass
+    def fake_start(_files, _request, directory):
+        with wave.open(str(directory / 'song.wav'), 'wb') as out:
+            out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b'\0' * 400)
+        return Running()
+    monkeypatch.setattr('newsrs.music_supervisor.start_verified', fake_start)
+    observed = []
+    heartbeat = queue.heartbeat
+    def observe(*args, **kwargs):
+        cancelled = heartbeat(*args, **kwargs)
+        if kwargs.get('progress') is not None:
+            row = next(item for item in client.get('/api/v1/music/jobs').json() if item['id'] == job.id)
+            observed.append((row['progress'], row['progress_stage'], row['steps']))
+        return cancelled
+    monkeypatch.setattr(queue, 'heartbeat', observe)
+    outcome = run_one(queue, runtime, tmp_path)
+    assert outcome.status == 'succeeded'
+    assert observed == [(3/8, 'nar_steps', 8), (3/8, 'nar_steps', 8), (5/8, 'nar_steps', 8)]
+    done = next(item for item in client.get('/api/v1/music/jobs').json() if item['id'] == job.id)
+    assert done['progress'] == 1 and done['progress_stage'] is None
+
+
 def test_supervisor_does_not_publish_after_source_changes(tmp_path, monkeypatch):
     import wave
     from pathlib import Path
@@ -255,6 +304,7 @@ def test_supervisor_stops_running_process_after_input_changes(tmp_path, monkeypa
         class Process:
             def poll(self): return None
         process = Process()
+        def nar_step(self, _steps): return None
         def stop(self):
             # A terminal database status must not precede confirmation that
             # the process stop was requested by the supervisor.
@@ -306,6 +356,7 @@ def test_supervisor_cancellation_does_not_publish(tmp_path, monkeypatch):
         class Process:
             def poll(self): return None
         process = Process()
+        def nar_step(self, _steps): return None
         def stop(self): stopped.append(True)
     def fake_start(_files, _request, _directory):
         queue.cancel(job.id)

@@ -15,6 +15,22 @@ from newsrs.yue_worker import (LIBRARIES, WorkerError, YueRequest, YueRuntime,
                                build_command, inspect_wav, start, verified_files, verify_unchanged)
 
 
+def test_nar_progress_reads_only_complete_bounded_matching_lines_without_moving_offset(tmp_path):
+    from newsrs.yue_worker import RunningYue
+    path = tmp_path / 'worker.log'
+    with path.open('w+b', buffering=0) as log:
+        running = RunningYue(None, log)
+        log.write(b'[AR] Step 20/32, nope\n[NAR] Step 2/31, 100 ms\n[NAR] Step 3/32, 100 ms\n[NAR] Step 4/32,')
+        end = log.tell()
+        assert running.nar_step(32) == 3 and log.tell() == end
+        log.write(b' 100 ms\n[NAR] Step 99/32, 100 ms\n')
+        assert running.nar_step(32) == 4
+        log.write(b'x' * 20000 + b'\n[NAR] Step 11/32, 100 ms\n')
+        assert running.nar_step(32) == 11
+        assert running.nar_step(31) is None and running.nar_step(0) is None
+    assert running.nar_step(32) is None
+
+
 def runtime_fixture(tmp_path):
     engine = tmp_path / "engine"; engine.mkdir()
     hashes = {}

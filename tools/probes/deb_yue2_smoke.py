@@ -83,9 +83,12 @@ try:
             raise RuntimeError('Separate worker was not started by the API')
         deadline = time.monotonic() + 180
         saw_running = False
+        observed_steps = []
         while time.monotonic() < deadline:
             status = next(x for x in expect(client.get('/api/v1/music/jobs')) if x['id'] == job['job_id'])
             saw_running |= status['status'] == 'running'
+            if status['status'] == 'running' and status.get('progress_stage') == 'nar_steps':
+                observed_steps.append(round(status['progress'] * status['steps']))
             if status['status'] == 'succeeded':
                 break
             if status['status'] in ('failed', 'cancelled', 'interrupted'):
@@ -114,7 +117,12 @@ try:
         with wave.open(str(artifact), 'rb') as wav:
             details = {'frames':wav.getnframes(), 'sample_rate':wav.getframerate(),
                        'channels':wav.getnchannels(), 'sample_width':wav.getsampwidth()}
+        if os.environ.get('NEWSRS_PROBE_EXPECT_NAR_PROGRESS') == '1' and not observed_steps:
+            raise RuntimeError('No NAR progress observed during the job')
+        if observed_steps and (observed_steps != sorted(observed_steps) or any(not 1 <= step <= request['steps'] for step in observed_steps)):
+            raise RuntimeError('Invalid or non-monotonic reported steps')
         print(json.dumps({'ok':True, 'api_started_separate_worker':True, 'saw_running':saw_running,
+              'observed_nar_steps':observed_steps,
               'worker_exit':exit_code, 'job_status':status['status'], 'track_status':track['status'],
               'requested_duration_seconds':request['duration_seconds'], 'requested_steps':request['steps'],
               'lyric_provenance_matches':True, 'api_audio_matches_file':True, 'sha256':digest,
@@ -142,6 +150,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-gpu', action='store_true')
     parser.add_argument('--long-run', action='store_true', help='Use a 45-second, 64-step synthetic job.')
+    parser.add_argument('--expect-nar-progress', action='store_true', help='Require observed NAR steps while running.')
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--engine-dir', type=Path, required=True)
@@ -174,6 +183,8 @@ def main() -> int:
                'PYTHONNOUSERSITE':'1', 'PYTHONDONTWRITEBYTECODE':'1', 'PYTHONPATH':str(vendor)}
         if args.long_run:
             env['NEWSRS_PROBE_LONG_RUN'] = '1'
+        if args.expect_nar_progress:
+            env['NEWSRS_PROBE_EXPECT_NAR_PROGRESS'] = '1'
         subprocess.run([str(launcher), 'init'], env=env, stdin=subprocess.DEVNULL, check=True, stdout=subprocess.DEVNULL)
         # The runner owns and cleans up any worker it starts; no network server
         # is needed because the packaged API is driven through TestClient.

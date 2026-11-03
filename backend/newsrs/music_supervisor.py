@@ -138,7 +138,7 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
     job = lease.job
     staging = Path(tempfile.mkdtemp(prefix=f"{job.id}-", dir=staging_root))
     running = None
-    started = time.monotonic(); low_count = 0
+    started = time.monotonic(); low_count = 0; highest_nar_step = 0
     try:
         lyric = queue.lyric_for_worker(job.id, lease.token)
         if queue.heartbeat(job.id, lease.token):
@@ -154,7 +154,11 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
         while running.process.poll() is None:
             if time.monotonic() >= next_beat:
                 verify_unchanged(files)
-                if queue.heartbeat(job.id, lease.token):
+                step = running.nar_step(job.steps)
+                if step is not None:
+                    highest_nar_step = max(highest_nar_step, step)
+                progress = highest_nar_step / job.steps if highest_nar_step else None
+                if queue.heartbeat(job.id, lease.token, progress=progress):
                     running.stop()
                     return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
                 low_count = low_count + 1 if _gpu_free_mib() < 350 else 0
