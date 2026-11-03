@@ -40,7 +40,7 @@ class Intent(CheckInput):
     action: Literal['scene','audio_on','audio_off']
     audio_name: str | None = None
     audio_port: int | None = Field(default=None,ge=1,le=65535)
-    audio_kind: Literal['hls','vlc'] | None = None
+    audio_kind: Literal['hls','vlc','live'] | None = None
 
     @model_validator(mode='after')
     def validate_names(self):
@@ -109,9 +109,11 @@ async def _snapshot(ws,data,playlist):
         item_id=_integer(item.get('sceneItemId'),2**31-1); enabled=_boolean(item.get('sceneItemEnabled'))
         source=await _call(ws,'GetInputSettings',{'inputUuid':source_uuid}); kind=_string(source.get('inputKind'),500)
         settings=_dictionary(source.get('inputSettings'))
-        if data.audio_kind=='hls':
-            if (kind!='ffmpeg_source' or settings.get('is_local_file') is not False or settings.get('input_format')!='hls'
-                    or settings.get('input')!=f'http://127.0.0.1:{data.audio_port}/hls/index.m3u8'):
+        if data.audio_kind in ('hls','live'):
+            live=data.audio_kind=='live'
+            if (kind!='ffmpeg_source' or settings.get('is_local_file') is not False or settings.get('input_format')!=('mpegts' if live else 'hls')
+                    or settings.get('input')!=f"http://127.0.0.1:{data.audio_port}/"+('live/audio.ts' if live else 'hls/index.m3u8')
+                    or (live and settings.get('ffmpeg_options')!='probesize=32768 analyzeduration=0')):
                 return {'outcome':'unrecognized_audio'}
         else:
             if kind!='vlc_source' or _vlc_settings_hash(settings,data.audio_port) is None:
@@ -125,9 +127,9 @@ async def _snapshot(ws,data,playlist):
     return result
 
 
-def _playlist(session):
+def _playlist(session, *, allow_empty=False):
     session.execute(text('BEGIN'))
-    try: return playlist_snapshot(session)
+    try: return playlist_snapshot(session, allow_empty=allow_empty)
     finally: session.rollback()
 
 
@@ -150,14 +152,14 @@ async def exchange(data,session,playlist,prior=None,expires=None):
                 if 'outcome' in before: return before
                 if prior is None:
                     if data.action=='scene' and before['audio'] is not None and before['audio']['enabled']:
-                        playlist=_playlist(session)
+                        playlist=_playlist(session, allow_empty=data.audio_kind=='live')
                         before=await _snapshot(ws,data,playlist)
                         if 'outcome' in before:return before
                     return {'outcome':'preview',**before,'_playlist':playlist}
                 if before!=prior: return {'outcome':'conflict'}
                 if expires is None or time.monotonic()>=expires: return {'outcome':'expired'}
                 if playlist is not None:
-                    try: latest=_playlist(session)
+                    try: latest=_playlist(session, allow_empty=data.audio_kind=='live')
                     except HTTPException: return {'outcome':'playlist_changed'}
                     if latest!=playlist: return {'outcome':'playlist_changed'}
                 if data.action=='scene':
@@ -180,7 +182,7 @@ async def exchange(data,session,playlist,prior=None,expires=None):
                            after['audio']['scene_item_id']==before['audio']['scene_item_id'] and after['audio']['enabled']==desired and
                            compare_digest(after['audio']['settings_hash'],before['audio']['settings_hash']))
                 if playlist is not None:
-                    try: latest=_playlist(session)
+                    try: latest=_playlist(session, allow_empty=data.audio_kind=='live')
                     except HTTPException: return {'outcome':'playlist_changed_after'}
                     if latest!=playlist: return {'outcome':'playlist_changed_after'}
                 return {'outcome':'changed' if valid else 'uncertain'}
@@ -212,7 +214,7 @@ async def preview(data: Intent,request: Request,response: Response,session: Sess
     _local(request); response.headers['Cache-Control']='no-store'
     if not _lock.acquire(blocking=False):raise HTTPException(409,'Jiné ovládání scény právě probíhá.')
     try:
-        playlist=_playlist(session) if data.action=='audio_on' else None
+        playlist=_playlist(session, allow_empty=data.audio_kind=='live') if data.action=='audio_on' else None
         try: result=await exchange(data,session,playlist)
         except ObsProblem as error:raise HTTPException(409 if error.code=='authentication_required' else 502,MESSAGES[error.code],headers={'Cache-Control':'no-store'}) from None
         if result.get('outcome')=='preview':

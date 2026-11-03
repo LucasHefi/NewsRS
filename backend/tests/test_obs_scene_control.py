@@ -75,6 +75,25 @@ def test_scene_audio_on_and_audio_off_are_explicit_and_read_back(tmp_path,monkey
         assert obs.requests.count('SetCurrentProgramScene')==1 and obs.requests.count('SetSceneItemEnabled')==2
 
 
+def test_live_audio_control_checks_source_and_accepts_empty_playlist(tmp_path,monkeypatch):
+    client,_,playlist=fixture_playlist_scene(tmp_path,monkeypatch)
+    revision=playlist['revision']
+    for entry in playlist['entries']:
+        removed=client.post(f"/api/v1/playlist/entries/{entry['id']}/remove",json={'expected_revision':revision})
+        assert removed.status_code==200
+        revision=removed.json()['revision']
+    with SceneControlObs() as obs:
+        obs.settings={'is_local_file':False,'input':'http://127.0.0.1:19321/live/audio.ts',
+                      'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'}
+        body={**data(obs,'audio_on'),'audio_kind':'live'}
+        response=client.post('/api/v1/obs/scene-control/preview',json=body)
+        assert response.status_code==200 and response.json()['outcome']=='preview'
+        ticket=response.json()['ticket']
+        obs.settings['input']='http://127.0.0.1:19321/other'
+        response=client.post('/api/v1/obs/scene-control/execute',json={**body,'ticket':ticket,'confirmed':True})
+        assert response.json()['outcome'] in ('unrecognized_audio','conflict') and not obs.enabled
+
+
 def test_modified_obs_state_or_audio_settings_blocks_write(tmp_path,monkeypatch):
     client,_,_=fixture_playlist_scene(tmp_path,monkeypatch)
     for change in ('scene_uuid','source_uuid','item','enabled','settings','collection','stream'):

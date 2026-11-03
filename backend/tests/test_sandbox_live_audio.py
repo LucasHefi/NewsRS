@@ -1,0 +1,134 @@
+"""Contracts for the experimental live stream using disposable agent data."""
+import http.client
+import hashlib
+import sys
+import time
+import wave
+
+import pytest
+
+from test_sandbox_audio_bridge import bridge_request, prepared, stop_process
+from test_sandbox_hls_bridge import append_approved, enable_auto, start_hls
+from newsrs.db import create_sqlite_engine
+from newsrs.job_queue import JobQueue, JobSpec
+from newsrs.models import GenerationJob
+from sqlalchemy.orm import Session
+
+
+@pytest.fixture
+def pcm_encoder(tmp_path):
+    encoder = tmp_path / 'passthrough'
+    encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+    encoder.chmod(0o700)
+    return encoder
+
+
+def open_live(port):
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+    connection.request('GET', '/live/audio.ts')
+    return connection, connection.getresponse()
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_live_stream_waits_in_silence_and_plays_newly_approved_track(prepared, tmp_path, pcm_encoder):
+    path, _, _, track, client, env = prepared
+    enable_auto(client)
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        assert bridge_request(port, 'GET', '/live/audio.ts', {'Origin':'http://evil.invalid'})[0] == 403
+        assert bridge_request(port, 'HEAD', '/live/audio.ts')[0] == 405
+        connection, response = open_live(port)
+        assert response.status == 200 and response.getheader('content-type') == 'video/mp2t'
+        assert response.read(400) == b'\1\0\1\0' * 100
+        assert response.read(19200) == bytes(19200)
+        second, second_response = open_live(port)
+        try:
+            assert second_response.status == 503
+        finally:
+            second.close()
+        append_approved(tmp_path, client, track, 'live-append')
+        deadline = time.monotonic() + 5
+        found = False
+        while time.monotonic() < deadline:
+            if b'\1\0\1\0' * 100 in response.read(400):
+                found = True
+                break
+        assert found, 'new approved track was not emitted after the silent gap'
+        response.close(); connection.close(); connection = None
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            candidate, restarted = open_live(port)
+            if restarted.status == 200:
+                connection = candidate
+                break
+            assert restarted.status == 503
+            candidate.close(); time.sleep(.1)
+        else:
+            pytest.fail('live stream slot remained occupied after disconnect')
+        assert restarted.read(400) == b'\1\0\1\0' * 100
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+@pytest.mark.parametrize('failure', ['rejected', 'changed_file'])
+def test_live_stream_ends_when_played_track_becomes_invalid(prepared, tmp_path, pcm_encoder, failure):
+    path, entry, _, first, client, env = prepared
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, first).lyric_revision_id
+        queue = JobQueue(engine)
+        job, _ = queue.enqueue('long-live-revocation', JobSpec(lyric_id, 'yue2', 'model', 10, 42))
+        lease = queue.claim()
+        wav_path = tmp_path / 'music-artifacts' / f'{job.id}.wav'
+        with wave.open(str(wav_path), 'wb') as wav:
+            wav.setnchannels(2); wav.setsampwidth(2); wav.setframerate(48000)
+            wav.writeframes(b'\1\0\1\0' * (48000 * 5))
+        raw = wav_path.read_bytes()
+        queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
+                              {'bytes':len(raw), 'frames':48000 * 5, 'sample_rate':48000, 'channels':2, 'sample_width':2})
+        assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post(f'/api/v1/playlist/entries/{entry}/remove', json={'expected_revision':1}).status_code == 200
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':job.id,'expected_revision':2}).status_code == 201
+    finally:
+        engine.dispose()
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(400) == b'\1\0\1\0' * 100
+        if failure == 'rejected':
+            assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
+        else:
+            with wav_path.open('r+b') as output:
+                output.seek(-1, 2); output.write(b'\xff')
+        # The writer closes after the next check; audio already sent cannot be revoked.
+        assert len(response.read()) < 400000
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_live_stream_can_start_empty_and_wait_for_a_track(prepared, tmp_path, pcm_encoder):
+    path, entry, _, track, client, env = prepared
+    enable_auto(client)
+    assert client.post(f'/api/v1/playlist/entries/{entry}/remove', json={'expected_revision':1}).status_code == 200
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200 and response.read(19200) == bytes(19200)
+        append_approved(tmp_path, client, track, 'live-empty-append')
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if b'\1\0\1\0' * 100 in response.read(400):
+                break
+        else:
+            pytest.fail('new track did not follow initial silence')
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)

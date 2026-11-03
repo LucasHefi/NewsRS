@@ -1,0 +1,21 @@
+{
+  "date": "2026-11-03",
+  "scope": "Local prototype builds and disposable smoke checks; no system installation or release.",
+  "backend_tests": {"passed": 746, "skipped": 8},
+  "frontend_build": "passed; Vite reported a chunk larger than 500 kB",
+  "live_source_sha256": "0e22295ea0f72291414db8679063713276ad95810cc550a3a807b2e58af29cc4",
+  "hls_bridge_sha256": "f06fb4176cc8b1c3bab773b9f864bf1fa5987435542e81340f2daf75d346e36f",
+  "frontend_javascript_sha256": "80c19867436de91bedb73746790750515f015799cdd07e94f3c876d58abb44f6",
+  "deb": {
+    "path": "data/build/newsrs-prototype_0.0.0~prototype20261103.39_amd64.deb",
+    "sha256": "e98ff8cc070df45021b8434d89386c6abe0d0a9c05fcf5ec5eb848fa8d67d56e",
+    "desktop_smoke": "passed with temporary data and simulated dialogs; current UI and both bridge sources verified by hash",
+    "actual_live_audio": "2026-11-03-live-deb-audio.json"
+  },
+  "flatpak": {
+    "path": "data/build/newsrs-prototype_20261103.37_x86_64.flatpak",
+    "sha256": "2a5c781edb629477630ba5d5cf280967d22abdf58e75f88001951d61b5ea1a8f",
+    "bundle_smoke": "passed in disposable user installation; current UI and both bridge sources verified by hash",
+    "isolated_obs_stereo_recording": "2026-11-03-flatpak-obs-live.json"
+  }
+}

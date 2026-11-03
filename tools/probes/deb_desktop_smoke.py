@@ -25,6 +25,7 @@ def main():
     parser.add_argument('--expected-agent-sha256')
     parser.add_argument('--expected-agent-obs-sha256')
     parser.add_argument('--expected-hls-sha256')
+    parser.add_argument('--expected-live-sha256')
     parser.add_argument('--expected-mcp-sha256')
     parser.add_argument('--vst3-host', type=Path)
     parser.add_argument('--vst3-host-sha256')
@@ -60,6 +61,7 @@ def main():
         for name, expected in (('agent_audio_api.py', args.expected_agent_sha256),
                                ('agent_obs_video.py', args.expected_agent_obs_sha256),
                                ('sandbox_hls_bridge.py', args.expected_hls_sha256),
+                               ('sandbox_live_audio.py', args.expected_live_sha256),
                                ('mcp_audio_server.py', args.expected_mcp_sha256)):
             if expected:
                 source = extracted / 'usr/lib/newsrs-prototype/python/newsrs' / name
@@ -175,6 +177,7 @@ esac
                           'agent_source_hash_checked': bool(args.expected_agent_sha256),
                           'agent_obs_source_hash_checked': bool(args.expected_agent_obs_sha256),
                           'hls_source_hash_checked': bool(args.expected_hls_sha256),
+                          'live_source_hash_checked': bool(args.expected_live_sha256),
                           'mcp_source_hash_checked': bool(args.expected_mcp_sha256),
                           'vst3_scan_checked': bool(all(vst)),
                           'decline_creates_no_data': True, 'first_run_creates_database': True,

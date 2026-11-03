@@ -30,6 +30,7 @@ from sandbox_audio_bridge import (BridgeServer, Handler, UnixConnection, TOKEN, 
                                   MAX_AUDIO, checked_socket)
 from parent_death import stop_when_parent_exits
 from ffmpeg_audio import hls_encode_command
+from sandbox_live_audio import stream_live
 
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_OUTPUT_BYTES = 32 * 1024 * 1024
@@ -78,14 +79,14 @@ def request_agent(server, path, token, method='GET', limit=MAX_PLAYLIST_BYTES):
         connection.close()
 
 
-def snapshot(server):
+def snapshot(server, *, allow_empty=False):
     body, headers, _ = request_agent(server, '/api/v1/playlist', server.playlist_token)
     if headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json':
         raise BridgeError()
     try:
         value = json.loads(body)
         revision = value['revision']; entries = value['entries']
-        if type(revision) is not int or not 0 <= revision <= 2**63 - 1 or not isinstance(entries, list) or not 1 <= len(entries) <= 1000:
+        if type(revision) is not int or not 0 <= revision <= 2**63 - 1 or not isinstance(entries, list) or not (0 if allow_empty else 1) <= len(entries) <= 1000:
             raise BridgeError(409)
         result = []; total = 0; seen = set()
         for entry in entries:
@@ -147,6 +148,7 @@ class HlsServer(BridgeServer):
         self.ffmpeg = ffmpeg
         self.trace = trace
         self.encoder_slot = threading.BoundedSemaphore(1)
+        self.live_slot = threading.BoundedSemaphore(1)
         self.snapshot_lock = threading.Lock()
         self.manifests = OrderedDict()
         super().__init__(port, socket_path, audio_token)
@@ -180,12 +182,12 @@ def append_compatible(revision, entries, current):
 
 class HlsHandler(Handler):
     def do_GET(self):
-        if self.path == '/hls/index.m3u8' or SEGMENT.fullmatch(self.path):
+        if self.path in ('/hls/index.m3u8', '/live/audio.ts') or SEGMENT.fullmatch(self.path):
             return self.hls()
         return self.forward()
 
     def do_HEAD(self):
-        if self.path.startswith('/hls/'):
+        if self.path.startswith(('/hls/', '/live/')):
             return self.error_response(405)
         return self.forward()
 
@@ -201,6 +203,14 @@ class HlsHandler(Handler):
                 or any(key.lower().startswith('x-forwarded-') for key in self.headers)
                 or 'Transfer-Encoding' in self.headers or self.headers.get_all('Content-Length', []) not in ([], ['0'])):
                 return self.error_response(403)
+            if self.path == '/live/audio.ts':
+                if not self.server.live_slot.acquire(blocking=False):
+                    return self.error_response(503)
+                try:
+                    initial = snapshot(self.server, allow_empty=True)
+                    return stream_live(self, initial, snapshot, audio, append_compatible)
+                finally:
+                    self.server.live_slot.release()
             if self.server.trace:
                 match = SEGMENT.fullmatch(self.path)
                 print('NEWSRS_TRACE ' + json.dumps({'event': 'segment' if match else 'manifest',

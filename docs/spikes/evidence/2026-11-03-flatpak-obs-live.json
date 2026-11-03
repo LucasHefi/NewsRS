@@ -1,0 +1,204 @@
+{
+  "ok": true,
+  "bundle_sha256": "2a5c781edb629477630ba5d5cf280967d22abdf58e75f88001951d61b5ea1a8f",
+  "private_loopback_only": true,
+  "host_guard_unreachable": true,
+  "actual_obs_started": true,
+  "obs_separate_sandbox": true,
+  "newsrs_packaged_flatpak": true,
+  "synthetic_data": true,
+  "audio_mode": "live",
+  "user_installation_changed": false,
+  "runtime_choice_status": 200,
+  "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+  "segment_sha256": "e1de38c089adfea6f9eaf36c745542479b8ddf9c09b98f78703fa24161715804",
+  "source_revocation_refused": true,
+  "listener_closed": true,
+  "obs_exited_cleanly": true,
+  "obs": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "backend_exists": true,
+    "backend_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": true,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: false"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "integration": {
+        "audio_test_ok": true,
+        "decoded_frames": 424960,
+        "frequency_windows": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            2288.85,
+            9.46,
+            3.03,
+            2242.89
+          ],
+          [
+            4098.88,
+            0.2,
+            0.27,
+            4051.56
+          ],
+          [
+            2868.85,
+            11.41,
+            15.06,
+            3842.01
+          ],
+          [
+            4085.41,
+            0.08,
+            0.02,
+            4068.75
+          ],
+          [
+            4104.87,
+            0.25,
+            0.17,
+            4093.41
+          ],
+          [
+            4087.41,
+            0.24,
+            0.31,
+            4085.21
+          ],
+          [
+            4092.4,
+            0.16,
+            0.18,
+            4071.42
+          ],
+          [
+            4104.3,
+            0.13,
+            0.19,
+            4075.94
+          ],
+          [
+            4095.52,
+            0.27,
+            0.04,
+            4098.8
+          ],
+          [
+            4093.27,
+            0.08,
+            0.23,
+            4084.98
+          ],
+          [
+            4105.92,
+            0.13,
+            0.33,
+            4098.91
+          ],
+          [
+            4086.97,
+            0.1,
+            0.03,
+            4088.6
+          ],
+          [
+            1989.24,
+            9.82,
+            13.38,
+            1983.84
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "matching_stereo_windows": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "ok": true,
+        "recording_inactive_confirmed": true,
+        "recording_stopped": true,
+        "stream_inactive": true
+      },
+      "integration_exit_code": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "packages_exist": true,
+    "packages_writable": false,
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "private_network_verified": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "visual_exists": true,
+    "visual_writable": false,
+    "x_entries": [
+      "X87"
+    ]
+  }
+}

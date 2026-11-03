@@ -37,7 +37,7 @@ class SceneInput(CheckInput):
     show_current: bool = False
     include_playlist_audio: bool = False
     audio_port: int | None = Field(default=None, ge=1, le=65535)
-    audio_kind: Literal['vlc', 'hls'] = 'vlc'
+    audio_kind: Literal['vlc', 'hls', 'live'] = 'vlc'
 
     @field_validator('visual_scene_id', 'operation_id')
     @classmethod
@@ -50,8 +50,8 @@ class SceneInput(CheckInput):
     def audio_port_requires_audio(self):
         if self.audio_port is not None and not self.include_playlist_audio:
             raise ValueError('Zvukový port vyžaduje zvukový zdroj.')
-        if self.audio_kind == 'hls' and (not self.include_playlist_audio or self.audio_port is None):
-            raise ValueError('HLS vyžaduje zvukový zdroj a port HLS mostu.')
+        if self.audio_kind in ('hls', 'live') and (not self.include_playlist_audio or self.audio_port is None):
+            raise ValueError('Zvukový most vyžaduje zvukový zdroj a port mostu.')
         return self
 
 
@@ -119,7 +119,7 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
                     raise ObsProblem('invalid_response')
                 if 'browser_source' not in kinds:
                     return {'outcome': 'unsupported', **details}
-                audio_source_kind = 'ffmpeg_source' if data.audio_kind == 'hls' else 'vlc_source'
+                audio_source_kind = 'vlc_source' if data.audio_kind == 'vlc' else 'ffmpeg_source'
                 if playlist is not None and audio_source_kind not in kinds:
                     return {'outcome': 'audio_unsupported', **details}
                 video = await _call(socket, 'GetVideoSettings')
@@ -146,9 +146,11 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
                 if playlist is not None:
                     phase = 'audio_sent'
                     audio_port = data.audio_port or data.page_port
-                    if data.audio_kind == 'hls':
-                        settings = {'is_local_file': False, 'input': f'http://127.0.0.1:{audio_port}/hls/index.m3u8',
-                                    'input_format': 'hls', 'restart_on_activate': True, 'close_when_inactive': True}
+                    if data.audio_kind in ('hls', 'live'):
+                        live = data.audio_kind == 'live'
+                        settings = {'is_local_file': False, 'input': f'http://127.0.0.1:{audio_port}/'+('live/audio.ts' if live else 'hls/index.m3u8'),
+                                    'input_format': 'mpegts' if live else 'hls', 'restart_on_activate': True, 'close_when_inactive': True}
+                        if live: settings['ffmpeg_options'] = 'probesize=32768 analyzeduration=0'
                     else:
                         urls = [{'value': f'http://127.0.0.1:{audio_port}/api/v1/playlist/entries/{entry_id}/audio'}
                                 for entry_id in playlist['ids']]
@@ -174,11 +176,11 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
         raise ObsProblem('invalid_response') from None
 
 
-def playlist_snapshot(session: Session):
+def playlist_snapshot(session: Session, *, allow_empty: bool = False):
     """Read a complete, currently playable playlist under the caller's transaction."""
     view = _playlist_view(session, _playlist_state(session))
     entries = view['entries']
-    if not entries or len(entries) > 1000 or any(not _canonical(entry['id']) or not math.isfinite(entry['duration_seconds']) or entry['duration_seconds'] <= 0
+    if (not entries and not allow_empty) or len(entries) > 1000 or any(not _canonical(entry['id']) or not math.isfinite(entry['duration_seconds']) or entry['duration_seconds'] <= 0
                           or not all(entry[key] for key in ('approved', 'source_current', 'lyric_current', 'file_present')) for entry in entries):
         raise HTTPException(409, 'Playlist je prázdný nebo některá skladba vyžaduje kontrolu.')
     return {'revision': view['revision'], 'ids': [entry['id'] for entry in entries]}
@@ -196,7 +198,7 @@ async def create_visual_scene(data: SceneInput, request: Request, response: Resp
     _scene(session, data.visual_scene_id)
     playlist = None
     if data.include_playlist_audio:
-        playlist = playlist_snapshot(session)
+        playlist = playlist_snapshot(session, allow_empty=data.audio_kind == 'live')
     session.rollback()  # Do not hold a read transaction across the OBS exchange.
     try:
         return await create_scene(data, playlist)

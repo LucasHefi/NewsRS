@@ -132,12 +132,15 @@ def arguments():
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--run-synthetic-recording', action='store_true')
     parser.add_argument('--control-audio', action='store_true', help='Record the independent synthetic control source in the same private network.')
+    parser.add_argument('--live-audio', action='store_true', help='Record the packaged continuous audio stream instead of the HLS snapshot.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
     args=parser.parse_args()
     if not args.run_synthetic_recording:
         parser.error('Explicit synthetic recording opt-in required.')
+    if args.control_audio and args.live_audio:
+        parser.error('Control audio and live audio are separate experiments.')
     args.bundle=args.bundle.resolve(strict=True)
     if not re.fullmatch('[a-f0-9]{64}',args.expected_sha256) or hashlib.sha256(args.bundle.read_bytes()).hexdigest()!=args.expected_sha256:
         parser.error('Bundle hash does not match.')
@@ -195,7 +198,11 @@ def inner(args):
                     ready.get('runtime_ref')!='runtime/org.freedesktop.Platform/x86_64/26.08' or
                     ready.get('runtime_choice_status')!=200 or ready.get('selected_source')!='flatpak_runtime'):
                     raise RuntimeError('Invalid packaged HLS result.')
-                child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,OBS_EXPERIMENT],
+                experiment=OBS_EXPERIMENT
+                if args.live_audio:
+                    experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
+                    if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
+                child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
                                      stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
                 if child.returncode:
                     print(child.stderr[-4000:],file=sys.stderr)
@@ -212,7 +219,7 @@ def inner(args):
                 process.stdin.write('stop\n');process.stdin.flush()
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
-                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,
+                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls',
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
@@ -235,6 +242,7 @@ def main():
                  '--inner','--guard-port',str(guard.getsockname()[1]),'--parent-net',str(os.stat('/proc/self/ns/net').st_ino),'--bundle',str(args.bundle),
                  '--expected-sha256',args.expected_sha256,'--run-synthetic-recording']
         if args.control_audio:command.append('--control-audio')
+        if args.live_audio:command.append('--live-audio')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
 
 if __name__=='__main__':

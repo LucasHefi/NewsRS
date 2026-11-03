@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from './api'
 
-export type ObsSceneTarget = { sceneName: string; audioName: string | null; audioPort: number | null; audioKind: 'vlc' | 'hls' | null; obsPort: number }
+export type ObsSceneTarget = { sceneName: string; audioName: string | null; audioPort: number | null; audioKind: 'vlc' | 'hls' | 'live' | null; obsPort: number }
 type Action = 'scene' | 'audio_on' | 'audio_off'
 type Preview = { ticket: string; profile: string; collection: string; current_scene: string | null; scene_name: string; stream_active: boolean; recording_active: boolean; audio: { enabled: boolean; name: string } | null; playlist_revision: number | null }
 const messages: Record<string,string> = {
@@ -26,7 +26,7 @@ function validPreview(value: unknown): value is Preview {
 
 export function ObsSceneControl({ target }: { target: ObsSceneTarget | null }) {
   const [scene,setScene]=useState(''); const [audio,setAudio]=useState(''); const [audioPort,setAudioPort]=useState('')
-  const [audioKind,setAudioKind]=useState<'vlc'|'hls'>('hls'); const [port,setPort]=useState('4455'); const [password,setPassword]=useState('')
+  const [audioKind,setAudioKind]=useState<'vlc'|'hls'|'live'>('hls'); const [port,setPort]=useState('4455'); const [password,setPassword]=useState('')
   const [action,setAction]=useState<Action>('scene'); const [preview,setPreview]=useState<Preview|null>(null)
   const [confirmed,setConfirmed]=useState(false); const [busy,setBusy]=useState(false); const [message,setMessage]=useState('')
   const sequence=useRef(0); const locked=useRef(false)
@@ -64,11 +64,11 @@ export function ObsSceneControl({ target }: { target: ObsSceneTarget | null }) {
     finally{setPreview(null);setConfirmed(false);setPassword('');locked.current=false;setBusy(false)}
   }
   return <div className="feed-form"><h3>Ovládání vytvořené OBS scény</h3>
-    <p>Scénu lze přepnout do programu nebo zvlášť zapnout či vypnout její zvukovou položku. Přepnutí může okamžitě změnit probíhající vysílání či nahrávání; obsah scény a další zdroje ověřte v OBS. U HLS může už načtený zvuk po odvolání schválení ještě pokračovat.</p>
+    <p>Scénu lze přepnout do programu nebo zvlášť zapnout či vypnout její zvukovou položku. Přepnutí může okamžitě změnit probíhající vysílání či nahrávání; obsah scény a další zdroje ověřte v OBS. Zvuk už načtený v OBS může po odvolání schválení ještě pokračovat.</p>
     <p>Heslo se do dokončení nebo zrušení drží v paměti obrazovky a předává místnímu backendu; neukládá se trvale. Ověřte správný port OBS.</p>
     <label htmlFor="scene-control-name">Název vytvořené scény v OBS</label><input id="scene-control-name" value={scene} maxLength={45} disabled={busy} onChange={e=>{reset();setScene(e.target.value)}} />
     <label htmlFor="scene-control-audio">Název jejího zvukového zdroje (volitelné pro přepnutí scény)</label><input id="scene-control-audio" value={audio} maxLength={44} disabled={busy} onChange={e=>{reset();setAudio(e.target.value)}} />
-    {audio && <><label htmlFor="scene-control-audio-kind">Druh zvukového zdroje</label><select id="scene-control-audio-kind" value={audioKind} disabled={busy} onChange={e=>{reset();setAudioKind(e.target.value as 'vlc'|'hls')}}><option value="hls">HLS most</option><option value="vlc">VLC</option></select>
+    {audio && <><label htmlFor="scene-control-audio-kind">Druh zvukového zdroje</label><select id="scene-control-audio-kind" value={audioKind} disabled={busy} onChange={e=>{reset();setAudioKind(e.target.value as 'vlc'|'hls'|'live')}}><option value="hls">HLS most</option><option value="live">Průběžný zvukový tok</option><option value="vlc">VLC</option></select>
       <label htmlFor="scene-control-audio-port">Port zvukového mostu</label><input id="scene-control-audio-port" type="number" min={1} max={65535} value={audioPort} disabled={busy} onChange={e=>{reset();setAudioPort(e.target.value)}} /></>}
     <label htmlFor="scene-control-port">Port OBS pro ovládání scény</label><input id="scene-control-port" type="number" min={1} max={65535} value={port} disabled={busy} onChange={e=>{reset();setPort(e.target.value)}} />
     <label htmlFor="scene-control-password">Heslo OBS pro ovládání scény</label><input id="scene-control-password" type="password" autoComplete="off" maxLength={1024} value={password} disabled={busy} onChange={e=>{reset();setPassword(e.target.value)}} />

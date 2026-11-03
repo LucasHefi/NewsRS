@@ -197,3 +197,22 @@ def test_hls_scene_explicitly_creates_disabled_local_ffmpeg_source(tmp_path, mon
         assert not obs.scenes
         assert client.post('/api/v1/obs/create-visual-scene', json={**body, 'audio_port':None}).status_code == 422
         assert client.post('/api/v1/obs/create-visual-scene', json={**body, 'include_playlist_audio':False}).status_code == 422
+
+
+def test_live_scene_allows_empty_playlist_and_creates_disabled_local_source(tmp_path, monkeypatch):
+    client, scene, playlist = fixture_playlist_scene(tmp_path, monkeypatch)
+    revision = playlist['revision']
+    for entry in playlist['entries']:
+        result = client.post(f"/api/v1/playlist/entries/{entry['id']}/remove", json={'expected_revision':revision})
+        assert result.status_code == 200
+        revision = result.json()['revision']
+    with SceneObs(ffmpeg=True) as obs:
+        body = {**payload(scene, obs.port), 'include_playlist_audio':True, 'audio_kind':'live', 'audio_port':19321}
+        result = client.post('/api/v1/obs/create-visual-scene', json=body).json()
+        assert result['outcome'] == 'created' and result['playlist_entries'] == 0
+        source = obs.payloads[-1][1]
+        assert source['inputKind'] == 'ffmpeg_source' and source['sceneItemEnabled'] is False
+        assert source['inputSettings'] == {'is_local_file':False, 'input':'http://127.0.0.1:19321/live/audio.ts',
+            'input_format':'mpegts', 'ffmpeg_options':'probesize=32768 analyzeduration=0',
+            'restart_on_activate':True, 'close_when_inactive':True}
+        assert 'SetCurrentProgramScene' not in obs.requests

@@ -105,7 +105,7 @@ export function ObsHlsBridge({ onPort }: { onPort: (port: number | null) => void
         : playlistCheck.state === 'changed' ? 'Most se během kontroly změnil. Zkuste kontrolu znovu.'
         : playlistCheck.state === 'stopped' ? 'Most už není spuštěný.'
         : 'Playlist přes most není dostupný.'}</p>}
-      <p>Kontrola ověřuje seznam v okamžiku načtení, nikoli převod zvuku ani přehrávání v OBS. Po změně playlistu je nutné stav znovu ověřit.</p></div>}
+      <p>Kontrola ověřuje konečný seznam HLS v okamžiku načtení, nikoli převod zvuku ani přehrávání v OBS. Průběžný tok může při prázdném playlistu čekat tichem. Po změně playlistu je nutné stav znovu ověřit.</p></div>}
     {busy && <p role="status">Měním stav mostu…</p>}{error && <p role="alert" className="error-message">{error}</p>}
   </div>
 }

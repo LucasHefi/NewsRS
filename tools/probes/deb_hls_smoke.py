@@ -83,6 +83,22 @@ try:
        '-i','pipe:0','-map','0:a:0','-ac','2','-ar','48000','-f','s16le','pipe:1'],input=segment.content,
        stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=30).stdout
     if len(decoded)<48000*4 or len(decoded)%4 or not any(decoded):raise RuntimeError('Decoded audio invalid')
+    with http.stream('GET',base+'/live/audio.ts') as live:
+     if live.status_code!=200 or live.headers.get('content-type')!='video/mp2t':raise RuntimeError('Live stream unavailable')
+     live_data=bytearray()
+     for chunk in live.iter_bytes(chunk_size=8192):
+      live_data.extend(chunk)
+      if len(live_data)>=49152:break
+    live_decoded=subprocess.run([str(wrapper),'-nostdin','-v','error','-protocol_whitelist','pipe','-f','mpegts',
+       '-i','pipe:0','-map','0:a:0','-ac','2','-ar','48000','-f','s16le','pipe:1'],input=bytes(live_data),
+       stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=30).stdout
+    if len(live_decoded)<48000*4 or len(live_decoded)%4 or not any(live_decoded):raise RuntimeError('Live audio decode invalid')
+    samples=struct.unpack('<'+str(len(live_decoded)//2)+'h',live_decoded)
+    def power(channel,frequency):
+     values=samples[channel::2]; n=min(len(values),48000)
+     return abs(sum(values[i]*complex(math.cos(2*math.pi*frequency*i/48000),-math.sin(2*math.pi*frequency*i/48000)) for i in range(n)))
+    if power(0,440)<3*max(1,power(0,660)) or power(1,660)<3*max(1,power(1,440)):
+     raise RuntimeError('Live stereo channels did not contain expected tones')
     check(client.post(f"/api/v1/articles/{article['id']}/decision",json={'decision':'rejected'}))
     if http.get(base+paths[0]).status_code!=409 or http.get(base+'/hls/index.m3u8').status_code!=409:
      raise RuntimeError('Revoked source still available')
@@ -100,6 +116,7 @@ try:
   print(json.dumps({'ok':True,'packaged_web_ui_served':True,'new_ffmpeg_choice_in_bundle':True,
     'synthetic_audio':True,'flatpak_runtime_ffmpeg':True,'manifest_ok':True,
     'segment_sha256':segment_digest,'segment_bytes':len(segment.content),'decoded_stereo_frames':len(decoded)//4,
+    'live_mpegts_decoded_stereo_frames':len(live_decoded)//4,'live_stereo_tones_verified':True,
     'source_revocation_blocks_new_requests':True,'playlist_check_ready_and_revoked':True,
     'playlist_check_stopped':True,'temporary_launcher_removed':True,'listener_closed':True}))
 finally:
