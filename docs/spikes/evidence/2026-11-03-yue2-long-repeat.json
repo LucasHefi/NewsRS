@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-03",
+  "scope": "Two independent repeats of the previously rated 45-second YuE2 example with identical input and seeds on the same computer",
+  "local_artifacts": "data/spikes/2026-11-02-yue2/long-repeat-2026-11-03/",
+  "binary_sha256": "595c96ce2806f11dfd91ac4dd86e0078bf8806b4e5d0f5553acca9eea5f3c5f6",
+  "model_sha256": "41121ce97786d7795a325bcf123ca196956c03bb252c9e75384cfc1f2fc19e6b",
+  "vae_sha256": "93e49dfb1970e89ad64cacb17cf13b5d05f6bb30ef7ed3adae3050bcb728638a",
+  "request_sha256": "254a535ad564da21d95044c6f78f68ad6a486bbdf716f2bbcd9d8923c697ede3",
+  "measurement_script_sha256": "37bef6e23c9af3b0c9f066f1dc4ac660454088519969c7361a4d719120342a46",
+  "settings": {
+    "duration_seconds": 45,
+    "steps": 32,
+    "lm_seed": 42,
+    "seed": 42,
+    "context": 4096,
+    "device": "Vulkan0",
+    "cot": "off",
+    "output": "wav16"
+  },
+  "original_wav_sha256": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+  "runs": [
+    {
+      "directory": "run-1",
+      "exit_code": 0,
+      "termination_reason": null,
+      "elapsed_seconds_including_monitor": 20.55,
+      "wav_sha256": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+      "sampled_gpu_used_peak_mib": 4531,
+      "sampled_gpu_free_min_mib": 3309,
+      "sampled_process_rss_peak_kib": 1044824,
+      "metric_samples": 20
+    },
+    {
+      "directory": "run-2",
+      "exit_code": 0,
+      "termination_reason": null,
+      "elapsed_seconds_including_monitor": 20.55,
+      "wav_sha256": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+      "sampled_gpu_used_peak_mib": 4531,
+      "sampled_gpu_free_min_mib": 3309,
+      "sampled_process_rss_peak_kib": 1044836,
+      "metric_samples": 20
+    }
+  ],
+  "both_outputs": {
+    "frames": 2159936,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width_bytes": 2,
+    "full_scale_samples": 23
+  },
+  "limitations": [
+    "GPU memory is total device use including other processes, sampled roughly once per second, not a peak guarantee or model-only allocation.",
+    "The audio content is identical to the previously reviewed example, not an independent subjective quality evaluation.",
+    "Identical results on this machine do not guarantee reproduction with other versions, drivers or hardware.",
+    "This repeat did not run OBS or establish continuous streaming or Windows support.",
+    "Application and model rights remain subject to their separate unresolved decisions."
+  ]
+}
