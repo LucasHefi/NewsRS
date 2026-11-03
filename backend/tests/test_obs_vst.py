@@ -36,6 +36,10 @@ class FakeVstObs(FakeObs):
                     ok=not self.reject
                     if ok and not self.mismatch: self.enabled=data['requestData']['filterEnabled']
                     if self.disconnect: await ws.close(); return
+                if name=='OpenInputFiltersDialog':
+                    assert data['requestData']=={'inputUuid':self.source_id}
+                    ok=not self.reject
+                    if self.disconnect: await ws.close(); return
                 await ws.send(json.dumps({'op':7,'d':{'requestType':name,'requestId':data['requestId'],
                     'requestStatus':{'result':ok,'code':100 if ok else 500,'comment':'sensitive'},'responseData':values.get(name,{})}}))
         except ConnectionClosed:
@@ -108,3 +112,27 @@ def test_filter_without_plugin_is_visible_but_cannot_be_toggled():
         assert state['filters'][0]['plugin'] is None
         assert c.post('/api/v1/obs/vst/toggle',json=payload(obs,state)).json()['outcome']=='unsupported'
         assert 'SetSourceFilterEnabled' not in obs.requests
+
+
+def test_open_filters_uses_verified_source_and_is_not_retried():
+    for flags, expected in [({}, 'requested'), ({'reject':True}, 'uncertain'), ({'disconnect':True}, 'uncertain')]:
+        with FakeVstObs(**flags) as obs:
+            c=client(); state=inspect(c,obs)
+            data={'port':obs.port,'password':'test-password','source_name':'Test audio','source_uuid':state['source_uuid'],'confirmed':True}
+            response=c.post('/api/v1/obs/vst/open-filters',json=data)
+            assert response.status_code==200 and response.json()=={'outcome':expected}
+            assert response.headers['cache-control']=='no-store' and 'test-password' not in response.text
+            assert obs.requests.count('OpenInputFiltersDialog')==1
+            assert 'SetSourceFilterEnabled' not in obs.requests
+
+
+def test_open_filters_rejects_stale_source_or_missing_confirmation():
+    with FakeVstObs() as obs:
+        c=client(); state=inspect(c,obs)
+        data={'port':obs.port,'password':'test-password','source_name':'Test audio','source_uuid':state['source_uuid'],'confirmed':True}
+        assert c.post('/api/v1/obs/vst/open-filters',json={**data,'confirmed':False}).status_code==422
+        assert c.post('/api/v1/obs/vst/open-filters',json=data,headers={'Origin':'https://evil.invalid'}).status_code==403
+        assert c.post('/api/v1/obs/vst/open-filters',json=data,headers={'X-Forwarded-For':'127.0.0.1'}).status_code==403
+        obs.source_id='7d9fdd79-2544-48cc-a5b9-3414fc730c44'
+        assert c.post('/api/v1/obs/vst/open-filters',json=data).json()=={'outcome':'conflict'}
+        assert 'OpenInputFiltersDialog' not in obs.requests

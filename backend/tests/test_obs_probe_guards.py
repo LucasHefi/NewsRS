@@ -262,6 +262,14 @@ def test_flatpak_direct_browser_probe_requires_explicit_existing_chromium(tmp_pa
     assert list(tmp_path.iterdir()) == []
 
 
+def test_vst_dialog_fixture_requires_browser_mode_before_start(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'obs_flatpak_direct_smoke.py'),
+        '--run-isolated-obs', '--browser-vst-dialog', '--bundle', str(tmp_path / 'unused.flatpak'), '--bundle-sha256', '0' * 64],
+        cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and 'requires --browser-ui' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize('browser_ui', [False, True])
 def test_flatpak_direct_probe_aborts_when_negative_control_fails(tmp_path, monkeypatch, browser_ui):
     import hashlib

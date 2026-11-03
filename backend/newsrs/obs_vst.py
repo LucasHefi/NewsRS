@@ -1,4 +1,4 @@
-"""Inspect and explicitly enable/disable an existing OBS VST2 input filter."""
+"""Inspect OBS VST2 filters, toggle one, or request its source's filter dialog."""
 import asyncio
 import hashlib
 import json
@@ -18,7 +18,7 @@ from newsrs.obs_video_apply import _local
 router = APIRouter(prefix='/api/v1/obs/vst', tags=['obs'])
 _lock = threading.Lock()
 _allowed = frozenset({'GetInputList', 'GetStreamStatus', 'GetRecordStatus', 'GetSourceFilterList',
-                      'GetSourceFilter', 'SetSourceFilterEnabled'})
+                      'GetSourceFilter', 'SetSourceFilterEnabled', 'OpenInputFiltersDialog'})
 
 
 class InspectInput(CheckInput):
@@ -33,16 +33,8 @@ class InspectInput(CheckInput):
         return value
 
 
-class ToggleInput(InspectInput):
-    filter_name: str = Field(min_length=1, max_length=500)
+class SourceBoundInput(InspectInput):
     source_uuid: str = Field(min_length=36, max_length=36)
-    expected_settings_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
-    expected_index: int = Field(ge=0, le=10000)
-    expected_enabled: bool
-    expected_stream_active: bool
-    expected_recording_active: bool
-    enabled: bool
-    confirmed: bool
 
     @field_validator('source_uuid')
     @classmethod
@@ -53,6 +45,21 @@ class ToggleInput(InspectInput):
         except ValueError:
             raise ValueError('Neplatný identifikátor zdroje.') from None
         return value
+
+
+class OpenFiltersInput(SourceBoundInput):
+    confirmed: bool
+
+
+class ToggleInput(SourceBoundInput):
+    filter_name: str = Field(min_length=1, max_length=500)
+    expected_settings_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    expected_index: int = Field(ge=0, le=10000)
+    expected_enabled: bool
+    expected_stream_active: bool
+    expected_recording_active: bool
+    enabled: bool
+    confirmed: bool
 
     @field_validator('filter_name')
     @classmethod
@@ -117,7 +124,7 @@ async def _filter(ws, source_uuid, name):
     return _view_filter(name, data)
 
 
-async def exchange(data: InspectInput, toggle: bool):
+async def exchange(data: InspectInput, toggle: bool, open_filters: bool = False):
     sent = False
     try:
         async with asyncio.timeout(15):
@@ -132,7 +139,13 @@ async def exchange(data: InspectInput, toggle: bool):
                 try: identified=await _receive(ws)
                 except ConnectionClosed: raise ObsProblem('authentication') from None
                 if identified.get('op')!=2 or _dictionary(identified.get('d')).get('negotiatedRpcVersion')!=1: raise ObsProblem('authentication')
-                source=await _source(ws,data.source_name); outputs=await _outputs(ws)
+                source=await _source(ws,data.source_name)
+                if open_filters:
+                    if source['source_uuid'] != data.source_uuid: return {'outcome':'conflict'}
+                    sent=True
+                    await _call(ws, 'OpenInputFiltersDialog', {'inputUuid':source['source_uuid']})
+                    return {'outcome':'requested'}
+                outputs=await _outputs(ws)
                 if not toggle:
                     rows=(await _call(ws,'GetSourceFilterList',{'sourceUuid':source['source_uuid']})).get('filters')
                     if not isinstance(rows,list) or len(rows)>1000: raise ObsProblem('invalid_response')
@@ -171,11 +184,11 @@ async def exchange(data: InspectInput, toggle: bool):
         raise ObsProblem('invalid_response') from None
 
 
-async def _run(data, request, response, toggle):
+async def _run(data, request, response, toggle, open_filters=False):
     _local(request); response.headers['Cache-Control']='no-store'
     if not _lock.acquire(blocking=False): raise HTTPException(409,'Jiné ovládání efektů právě probíhá.')
     try:
-        try: return await exchange(data,toggle)
+        try: return await exchange(data,toggle,open_filters)
         except ObsProblem as error:
             raise HTTPException(status_code=409 if error.code=='authentication_required' else 502,
                                 detail=MESSAGES[error.code],headers={'Cache-Control':'no-store'}) from None
@@ -191,3 +204,9 @@ async def inspect(data: InspectInput, request: Request, response: Response):
 async def toggle(data: ToggleInput, request: Request, response: Response):
     if data.confirmed is not True: raise HTTPException(422,'Potvrďte změnu efektu.')
     return await _run(data,request,response,True)
+
+
+@router.post('/open-filters')
+async def open_filters(data: OpenFiltersInput, request: Request, response: Response):
+    if data.confirmed is not True: raise HTTPException(422,'Potvrďte otevření filtrů v OBS.')
+    return await _run(data,request,response,False,True)

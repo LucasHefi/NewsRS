@@ -22,10 +22,34 @@ ROOT = Path(__file__).resolve().parents[2]
 OBS = ROOT / 'tools/probes/obs_runtime_isolation.py'
 APP_ID = 'io.github.LucasHefi.NewsRS'
 CLIENT = r'''
-import json, sys
+import asyncio, json, sys
 from fastapi.testclient import TestClient
 from newsrs.main import app
 settings=json.loads(sys.stdin.readline())
+async def fixture(operation):
+    from websockets.asyncio.client import connect
+    from newsrs.obs_status import _dictionary, _receive, _send, _token
+    async with connect(f"ws://127.0.0.1:{settings['port']}",proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
+        hello=await _receive(ws); auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
+        await _send(ws,{'op':1,'d':{'rpcVersion':1,'authentication':_token(settings['password'],auth['salt'],auth['challenge']),'eventSubscriptions':0}})
+        if (await _receive(ws)).get('op') != 2: raise RuntimeError('Test authentication failed')
+        async def call(kind,data=None):
+            if kind not in ('GetStreamStatus','GetRecordStatus','CreateInput','CreateSourceFilter','RemoveInput'): raise RuntimeError('Unexpected test operation')
+            req={'requestType':kind,'requestId':kind}
+            if data is not None: req['requestData']=data
+            await _send(ws,{'op':6,'d':req}); reply=await _receive(ws); body=_dictionary(reply.get('d'))
+            if reply.get('op')!=7 or body.get('requestId')!=kind or _dictionary(body.get('requestStatus')).get('result') is not True: raise RuntimeError('Fixture operation failed: '+kind)
+            return _dictionary(body.get('responseData',{}))
+        if (await call('GetStreamStatus'))['outputActive'] or (await call('GetRecordStatus'))['outputActive']: raise RuntimeError('Unexpected active output')
+        if operation=='create':
+            await call('CreateInput',{'sceneName':'Scene','inputName':'NewsRS synthetic VST dialog','inputKind':'ffmpeg_source','inputSettings':{},'sceneItemEnabled':False})
+            await call('CreateSourceFilter',{'sourceName':'NewsRS synthetic VST dialog','filterName':'Synthetic empty VST','filterKind':'vst_filter','filterSettings':{}})
+        elif operation=='remove': await call('RemoveInput',{'inputName':'NewsRS synthetic VST dialog'})
+        else: raise RuntimeError('Unknown fixture operation')
+if settings.get('fixture_operation'):
+    asyncio.run(fixture(settings['fixture_operation']))
+    print(json.dumps({'ok':True}))
+    raise SystemExit(0)
 client=TestClient(app,client=('127.0.0.1',1234))
 response=client.post('/api/v1/obs/check',json=settings)
 wrong=client.post('/api/v1/obs/check',json={'port':settings['port'],'password':'intentionally-wrong-test-password'})
@@ -61,7 +85,7 @@ class Handler(socketserver.BaseRequestHandler):
                     peers[source].sendall(data)
 
 
-def browser_check(root, env, port, password, chromium):
+def browser_check(root, env, port, password, chromium, vst_dialog=False):
     """Exercise the packaged desktop launcher and real local API in a disposable home."""
     commands = root / 'bin'; commands.mkdir(mode=0o700)
     (commands / 'zenity').write_text('''#!/bin/sh
@@ -97,7 +121,7 @@ esac
             env=os.environ.copy(), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, start_new_session=True)
         try:
-            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium)}) + '\n', timeout=40)
+            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium), 'vst_dialog':vst_dialog}) + '\n', timeout=40)
         except BaseException:
             if browser.poll() is None:
                 os.killpg(browser.pid, signal.SIGTERM)
@@ -137,10 +161,13 @@ def main():
     parser.add_argument('--bundle',type=Path,required=True)
     parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--browser-ui',action='store_true')
+    parser.add_argument('--browser-vst-dialog',action='store_true')
     parser.add_argument('--chromium',type=Path)
     args=parser.parse_args()
     if not args.run_isolated_obs:
         parser.error('Explicit isolated OBS opt-in is required.')
+    if args.browser_vst_dialog and not args.browser_ui:
+        parser.error('The VST dialog fixture requires --browser-ui.')
     if args.browser_ui and (not args.chromium or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('The browser check requires an absolute Chromium executable.')
     bundle=args.bundle.resolve(strict=True)
@@ -210,8 +237,19 @@ def main():
                     ok=(result['status']==200 and snapshot['active'] is False and snapshot['port']==port
                         and snapshot['obs_version']=='33.0.1' and result['wrong_status']==502
                         and result['wrong_code']=='authentication')
-                    browser_result = browser_check(root, env, port, password, args.chromium) if ok and args.browser_ui else None
+                    if ok and args.browser_vst_dialog:
+                        fixture=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password,'fixture_operation':'create'})+'\n',
+                            stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=20,check=True)
+                        if password in fixture.stdout or password in fixture.stderr or json.loads(fixture.stdout).get('ok') is not True:
+                            raise RuntimeError('VST fixture creation failed.')
+                    browser_result = browser_check(root, env, port, password, args.chromium, args.browser_vst_dialog) if ok and args.browser_ui else None
                     if args.browser_ui and browser_result is None: raise RuntimeError('Browser check did not run.')
+                    if args.browser_vst_dialog:
+                        cleanup=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password,'fixture_operation':'remove'})+'\n',
+                            stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=20,check=True)
+                        if password in cleanup.stdout or password in cleanup.stderr or json.loads(cleanup.stdout).get('ok') is not True:
+                            raise RuntimeError('VST fixture cleanup failed.')
+                        browser_result['temporary_input_removed'] = True
                 finally:
                     relay.shutdown()
                     thread.join(timeout=5)

@@ -32,7 +32,21 @@ async function main() {
     await page.waitForResponse(response => response.url() === settings.url + '/api/v1/obs/check' && response.status() === 200, { timeout: 15000 })
     await panel.getByRole('button', { name: 'Zastavit sledování' }).click()
     assert.equal(await panel.getByRole('heading', { name: 'Údaje z poslední kontroly' }).count(), 0)
-    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true }))
+    let vstDialogRequested = false
+    if (settings.vst_dialog) {
+      const vst = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'VST2 efekty v OBS', exact: true }) })
+      await vst.getByLabel('Port OBS pro efekty').fill(String(settings.port))
+      await vst.getByLabel('Heslo OBS pro efekty').fill(settings.password)
+      await vst.getByLabel('Přesný název zdroje v OBS').fill('NewsRS synthetic VST dialog')
+      await vst.getByRole('button', { name: 'Načíst efekty zdroje' }).click()
+      await vst.getByText('Synthetic empty VST', { exact: false }).waitFor({ timeout: 15000 })
+      await vst.getByRole('button', { name: 'Otevřít filtry zdroje v OBS' }).click()
+      await vst.getByText('OBS potvrdilo požadavek na otevření filtrů.', { exact: false }).waitFor({ timeout: 15000 })
+      assert.equal(await vst.getByLabel('Heslo OBS pro efekty').inputValue(), '')
+      assert.equal(await vst.getByRole('button', { name: 'Otevřít filtry zdroje v OBS' }).count(), 0)
+      vstDialogRequested = true
+    }
+    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true, vst_dialog_requested: vstDialogRequested }))
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

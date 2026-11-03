@@ -11,6 +11,7 @@ const messages: Record<string, string> = {
   mismatch: 'OBS po změně hlásí jiný stav filtru. Zkontrolujte jej přímo v OBS.',
   unsupported: 'Filtr nemá vybraný plugin. Nastavte jej nejprve v OBS.',
   uncertain: 'Výsledek není známý. Zkontrolujte stav přímo v OBS před dalším pokusem.',
+  requested: 'OBS potvrdilo požadavek na otevření filtrů. Zkontrolujte okno OBS; editor konkrétního pluginu je nutné otevřít tam.',
 }
 
 function validInspection(value: unknown): value is Inspection {
@@ -72,8 +73,23 @@ export function ObsVstPanel() {
     finally { setInspection(null); setSelected(null); setConfirmed(false); setPassword(''); lock.current = false; setBusy(false) }
   }
 
+  async function openFilters() {
+    if (lock.current || !inspection || !password) return
+    lock.current = true; setBusy(true); setMessage('')
+    try {
+      const response = await apiRequest('/api/v1/obs/vst/open-filters', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        port:Number(port),password,source_name:inspection.source_name,source_uuid:inspection.source_uuid,confirmed:true,
+      })})
+      const result: unknown = await response.json()
+      if (!result || typeof result !== 'object' || !('outcome' in result) || typeof result.outcome !== 'string') throw new Error('unknown')
+      setMessage(messages[result.outcome] ?? messages.uncertain)
+    } catch { setMessage(messages.uncertain) }
+    finally { setInspection(null); setSelected(null); setConfirmed(false); setPassword(''); lock.current = false; setBusy(false) }
+  }
+
   return <section className="panel articles-panel"><div className="panel-heading"><h2>VST2 efekty v OBS</h2></div><div className="feed-form">
     <p>Experimentální ovládání existujících VST2 filtrů. Zdroj i plugin nejprve nastavte v OBS; zadejte přesný název zdroje. Přepnutí ovlivní stejný zdroj ve všech scénách, včetně probíhajícího vysílání či nahrávání.</p>
+    <p>Pokud plugin nabízí editor nebo presety, otevřete je v OBS. Kontrola nastavení filtru nemusí zachytit všechny změny provedené v editoru pluginu; před přepnutím ověřte hodnoty přímo v OBS.</p>
     <p>Heslo se při kontrole a změně přechodně předá místnímu backendu a do dokončení nebo zrušení zůstává v paměti této obrazovky. Aplikace jej trvale neukládá. Ověřte, že port patří vašemu OBS.</p>
     <label htmlFor="vst-port">Port OBS pro efekty</label><input id="vst-port" type="number" min={1} max={65535} value={port} disabled={busy} onChange={e=>{reset();setPort(e.target.value)}} />
     <label htmlFor="vst-password">Heslo OBS pro efekty</label><input id="vst-password" type="password" autoComplete="off" maxLength={1024} value={password} disabled={busy} onChange={e=>{reset();setPassword(e.target.value)}} />
@@ -82,6 +98,7 @@ export function ObsVstPanel() {
     <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || !password || !source || !validPort} onClick={()=>void inspect()}>Načíst efekty zdroje</button>
       {inspection && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={()=>{reset();setPassword('')}}>Zrušit</button>}</div>
     {inspection && <div><p>Zdroj: {inspection.source_name} · typ {inspection.input_kind}. Vysílání: {inspection.stream_active ? 'aktivní' : 'neaktivní'}; nahrávání: {inspection.recording_active ? 'aktivní' : 'neaktivní'}.</p>
+      <p>Okno obsahuje všechny filtry tohoto zdroje; změny v OBS mohou ovlivnit i živé vysílání a nahrávání.</p><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={()=>void openFilters()}>Otevřít filtry zdroje v OBS</button>
       {inspection.filters.length ? <ul>{inspection.filters.map(f=><li key={f.name}>{f.name} · {f.plugin ?? 'plugin není vybrán'} · {f.enabled ? 'zapnutý' : 'vypnutý'} <button type="button" className="subtle-button enabled-button" disabled={busy || !f.plugin} onClick={()=>{setSelected(f);setConfirmed(false);setMessage('')}}>{f.enabled ? 'Připravit vypnutí' : 'Připravit zapnutí'}</button></li>)}</ul> : <p>OBS pro tento zdroj nevrátilo žádný VST2 filtr.</p>}
       {selected && <div><p>Požadavek: {selected.enabled ? 'vypnout' : 'zapnout'} filtr {selected.name} ({selected.plugin}) na zdroji {inspection.source_name}.</p>
         <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)} /> Potvrzuji přepnutí filtru na tomto zdroji.</label>
