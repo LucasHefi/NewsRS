@@ -765,7 +765,7 @@ config=Path(env['XDG_CONFIG_HOME'])/'obs-studio/plugin_config/obs-websocket/conf
 config.parent.mkdir(parents=True,mode=0o700)
 if env.get('RUN_BROWSER_SOFTWARE')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/global.ini').write_text('[General]\nBrowserHWAccel=false\n')
-if env.get('RUN_NEWSRS_BROKER')=='1':
+if env.get('RUN_NEWSRS_BROKER')=='1' or env.get('RUN_NEWSRS_DIRECT_BRIDGE')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')
 if env.get('RUN_NEWSRS_AUDIO')=='1' or env.get('RUN_NEWSRS_STREAM_CONTROL')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')
@@ -840,6 +840,61 @@ with log.open('wb') as logfile:
        except subprocess.TimeoutExpired:broker.kill();broker.wait(timeout=5)
       out['broker_exit_code']=broker.returncode
       out['broker_socket_removed']=not path.exists() if 'path' in locals() else False
+    if env.get('RUN_NEWSRS_DIRECT_BRIDGE')=='1':
+     import select
+     relay_code=r'''
+import asyncio, os, signal, sys
+from pathlib import Path
+path=Path('/work/shared/obs-relay.sock')
+port=int(sys.argv[1])
+async def main():
+ stop=asyncio.Event()
+ asyncio.get_running_loop().add_signal_handler(signal.SIGTERM,stop.set)
+ async def handler(reader,writer):
+  remote=None
+  try:
+   rr,remote=await asyncio.open_connection('127.0.0.1',port)
+   async def pump(source,target):
+    while data:=await source.read(65536):
+     target.write(data);await target.drain()
+    try:target.write_eof()
+    except (OSError,NotImplementedError):pass
+   await asyncio.gather(pump(reader,remote),pump(rr,writer))
+  except (OSError,ConnectionError):pass
+  finally:
+   writer.close()
+   if remote:remote.close()
+ server=await asyncio.start_unix_server(handler,path=str(path))
+ os.chmod(path,0o600)
+ print('ready',flush=True)
+ try:await stop.wait()
+ finally:
+  server.close();await server.wait_closed();path.unlink(missing_ok=True)
+asyncio.run(main())
+'''
+     relay=subprocess.Popen(['/usr/bin/python3','-I','-S','-c',relay_code,str(port)],
+             stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=env,close_fds=True)
+     try:
+      if not select.select([relay.stdout],[],[],15)[0] or relay.stdout.readline().strip()!='ready':
+       raise RuntimeError('Isolated relay did not become ready')
+      ready=Path('/work/shared')/'ready.json'
+      fd=os.open('/work/shared/ready.tmp',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+      with os.fdopen(fd,'w') as output:json.dump({'port':port,'password':password},output)
+      os.replace('/work/shared/ready.tmp',ready)
+      deadline=time.monotonic()+50
+      while time.monotonic()<deadline and not (Path('/work/shared')/'done.json').is_file():
+       if relay.poll() is not None:raise RuntimeError('Relay exited early')
+       time.sleep(.05)
+      done=Path('/work/shared')/'done.json'
+      if not done.is_file():raise RuntimeError('Client did not finish')
+      out['direct_test']={'client_finished':json.loads(done.read_text()).get('ok') is True}
+     finally:
+      if relay.poll() is None:
+       relay.terminate()
+       try:relay.wait(timeout=5)
+       except subprocess.TimeoutExpired:relay.kill();relay.wait(timeout=5)
+      out['relay_exit_code']=relay.returncode
+      out['relay_socket_removed']=not (Path('/work/shared')/'obs-relay.sock').exists()
    else:
     out['client_error']=[line.replace(password,'[redacted]')[:400] for line in client.stderr.splitlines()[-5:]]
  finally:
@@ -892,11 +947,12 @@ def prepare_vst_fixture(root):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
-        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
+    if sys.argv[1:] not in ([], ['--negative-control'], ['--obs-version'], ['--obs-smoke'], ['--app-check'], ['--obs-broker'], ['--obs-direct-bridge'], ['--obs-integration'], ['--obs-integration-software'], ['--obs-video-apply'], ['--obs-stream-control'], ['--obs-av-stream'], ['--obs-audio'], ['--obs-audio-playlist'], ['--obs-audio-playlist-ts'], ['--obs-audio-playlist-revoke'], ['--obs-audio-hls-bridge'], ['--obs-audio-hls-revoke'], ['--obs-audio-hls-managed'], ['--obs-vst'], ['--obs-vst-managed'], ['--vst-negative-control']):
+        print('Usage: obs_runtime_isolation.py [--negative-control|--obs-version|--obs-smoke|--app-check|--obs-broker|--obs-direct-bridge|--obs-integration|--obs-integration-software|--obs-video-apply|--obs-stream-control|--obs-av-stream|--obs-audio|--obs-audio-playlist|--obs-audio-playlist-ts|--obs-audio-playlist-revoke|--obs-audio-hls-bridge|--obs-audio-hls-revoke|--obs-audio-hls-managed|--obs-vst|--obs-vst-managed|--vst-negative-control]', file=sys.stderr)
         return 2
     negative = sys.argv[1:] == ['--negative-control']
     broker_test = sys.argv[1:] == ['--obs-broker']
+    direct_test = sys.argv[1:] == ['--obs-direct-bridge']
     version = sys.argv[1:] == ['--obs-version']
     av_stream = sys.argv[1:] == ['--obs-av-stream']
     managed_audio = sys.argv[1:] == ['--obs-audio-hls-managed'] or av_stream
@@ -912,14 +968,14 @@ def main():
     audio = sys.argv[1:] == ['--obs-audio'] or audio_playlist or vst
     software = sys.argv[1:] == ['--obs-integration-software'] or audio or video_apply or stream_control
     integration = sys.argv[1:] == ['--obs-integration'] or software
-    smoke = sys.argv[1:] == ['--obs-smoke'] or integration or broker_test
+    smoke = sys.argv[1:] == ['--obs-smoke'] or integration or broker_test or direct_test
     app_check = sys.argv[1:] == ['--app-check']
     app = location('com.obsproject.Studio')
     runtime = location('org.freedesktop.Platform/x86_64/26.08')
     mesa = location('org.freedesktop.Platform.GL.default/x86_64/26.08')
     with tempfile.TemporaryDirectory(prefix='newsrs-obs-runtime-check-') as temporary:
         root = Path(temporary); x11 = root / 'x11'; x11.mkdir(mode=0o700)
-        if broker_test:
+        if broker_test or direct_test:
             shared = root / 'shared'; shared.mkdir(mode=0o700)
             print(json.dumps({'shared':str(shared)}),flush=True)
         vst_fixture = prepare_vst_fixture(root) if vst else None
@@ -963,7 +1019,7 @@ def main():
                     cmd += ['--ro-bind',str(project/'backend'),'/work/backend',
                             '--ro-bind',str(project/'.venv/lib/python3.14/site-packages'),'/work/packages']
                 if integration: cmd += ['--ro-bind',str(project/'frontend/visual-dist'),'/work/visual']
-                if broker_test: cmd += ['--bind',str(shared),'/work/shared']
+                if broker_test or direct_test: cmd += ['--bind',str(shared),'/work/shared']
                 if vst:
                     cmd += ['--dir','/work/vst']
                     for name in ('compressor-stereo.so','liblsp-plugins-vst2.so'):
@@ -976,6 +1032,7 @@ def main():
                         '--setenv','TEST_PORT',str(port),'--setenv','LANG','C.UTF-8']
                 if integration: cmd += ['--setenv','RUN_NEWSRS_INTEGRATION','1']
                 if broker_test: cmd += ['--setenv','RUN_NEWSRS_BROKER','1']
+                if direct_test: cmd += ['--setenv','RUN_NEWSRS_DIRECT_BRIDGE','1']
                 if software: cmd += ['--setenv','RUN_BROWSER_SOFTWARE','1']
                 if audio: cmd += ['--setenv','RUN_NEWSRS_AUDIO','1']
                 if audio_playlist: cmd += ['--setenv','RUN_NEWSRS_AUDIO_PLAYLIST','1']
@@ -1012,6 +1069,7 @@ def main():
             if app_check: ok = ok and result['app_check']['app_import_ok']
             if integration: ok = ok and result['obs_smoke'].get('integration',{}).get('ok') is True
             if broker_test: ok = ok and result['obs_smoke'].get('broker_test',{}).get('client_finished') is True and result['obs_smoke'].get('broker_exit_code') == 0
+            if direct_test: ok = ok and result['obs_smoke'].get('direct_test',{}).get('client_finished') is True and result['obs_smoke'].get('relay_exit_code') == 0 and result['obs_smoke'].get('relay_socket_removed') is True
             return 0 if ok else 1
         finally:
             server.terminate()

@@ -246,6 +246,32 @@ def test_flatpak_broker_probe_needs_explicit_opt_in(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_flatpak_direct_probe_needs_explicit_opt_in(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'obs_flatpak_direct_smoke.py'),
+        '--bundle', str(tmp_path / 'unused.flatpak'), '--bundle-sha256', '0' * 64],
+        cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and 'Explicit isolated OBS opt-in' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_flatpak_direct_probe_aborts_when_negative_control_fails(tmp_path, monkeypatch):
+    import hashlib
+    script = PROBES / 'obs_flatpak_direct_smoke.py'
+    spec = importlib.util.spec_from_file_location('flatpak_direct_probe', script)
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    bundle = tmp_path / 'sample.flatpak'
+    bundle.write_bytes(b'synthetic only')
+    monkeypatch.setattr(sys, 'argv', [str(script), '--run-isolated-obs', '--bundle', str(bundle),
+                                     '--bundle-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest()])
+    monkeypatch.setattr(probe.subprocess, 'run',
+                        lambda *args, **kwargs: SimpleNamespace(stdout='{"negative_control_pass":false}'))
+    monkeypatch.setattr(probe.subprocess, 'Popen',
+                        lambda *args, **kwargs: pytest.fail('OBS started despite failed isolation'))
+    with pytest.raises(RuntimeError, match='Isolation negative control failed'):
+        probe.main()
+
+
 def test_flatpak_broker_probe_aborts_when_negative_control_fails(tmp_path, monkeypatch):
     import hashlib
     script = PROBES / 'obs_flatpak_broker_smoke.py'
