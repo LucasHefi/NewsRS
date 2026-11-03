@@ -90,5 +90,15 @@
     "No independent network throughput calibration",
     "Package probes check CPU, memory and disk but not network or GPU",
     "Prototype packages, no system installation"
-  ]
+  ],
+  "windows_server_2025_repeat": {
+    "run_url": "https://github.com/LucasHefi/NewsRS/actions/runs/41723147597",
+    "head_sha": "d0a4b00",
+    "browser_cpu_and_ram": true,
+    "cpu_measured": true,
+    "memory_matches_independent_windows_api": true,
+    "network_interfaces": 17,
+    "disk_available": true,
+    "nvidia_gpu_detected": false
+  }
 }
