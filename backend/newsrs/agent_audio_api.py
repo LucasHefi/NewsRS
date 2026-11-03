@@ -246,7 +246,9 @@ def read_visual_asset(asset_id: str, request: Request, session: Session = Depend
     _canonical_id(asset_id)
     session.execute(text('BEGIN'))
     belongs = session.execute(text('''SELECT 1 FROM visual_scenes s JOIN visual_scene_items i
-        ON i.scene_id=s.id AND i.sequence=s.current_revision WHERE s.id=:scene AND i.asset_id=:asset LIMIT 1'''),
+        ON i.scene_id=s.id AND i.sequence=s.current_revision WHERE s.id=:scene AND i.asset_id=:asset
+        UNION ALL SELECT 1 FROM visual_scenes s JOIN visual_scene_overlays o
+        ON o.scene_id=s.id AND o.sequence=s.current_revision WHERE s.id=:scene AND o.asset_id=:asset LIMIT 1'''),
         {'scene': configured, 'asset': asset_id}).first()
     if not belongs: raise HTTPException(404, 'Médium není součástí scény.')
     result = asset_content(asset_id, request, session)

@@ -52,10 +52,26 @@ class Item(BaseModel):
         return clean_text(value)
 
 
+class Overlay(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    asset_id: str = Field(min_length=36, max_length=36)
+    x_percent: int = Field(default=75, ge=0, le=100)
+    y_percent: int = Field(default=5, ge=0, le=100)
+    width_percent: int = Field(default=20, ge=1, le=100)
+    opacity_percent: int = Field(default=100, ge=1, le=100)
+
+    @field_validator('asset_id')
+    @classmethod
+    def valid_id(cls, value):
+        if not _canonical(value): raise ValueError('Neplatný soubor.')
+        return value
+
+
 class SceneInput(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     name: str = Field(min_length=1, max_length=200)
     items: list[Item] = Field(default_factory=list, max_length=MAX_SCENE_ITEMS)
+    overlays: list[Overlay] = Field(default_factory=list, max_length=10)
     transition: Literal['cut', 'fade'] = 'cut'
     _name = field_validator('name')(clean_text)
 
@@ -294,14 +310,22 @@ def _scene(session: Session, scene_id: str):
     if head is None: raise HTTPException(404, 'Scéna nebyla nalezena.')
     items = session.execute(text('''SELECT i.asset_id,i.duration_seconds,i.fit,i.caption,a.title,a.media_type FROM visual_scene_items i
         JOIN visual_assets a ON a.id=i.asset_id WHERE i.scene_id=:id AND i.sequence=:sequence ORDER BY i.position'''), {'id': scene_id, 'sequence': head['sequence']}).mappings()
+    overlays = session.execute(text('''SELECT o.asset_id,o.x_percent,o.y_percent,o.width_percent,o.opacity_percent,a.title,a.media_type
+        FROM visual_scene_overlays o JOIN visual_assets a ON a.id=o.asset_id
+        WHERE o.scene_id=:id AND o.sequence=:sequence ORDER BY o.position'''), {'id': scene_id, 'sequence': head['sequence']}).mappings()
     return {'id': head['id'], 'revision': head['sequence'], 'name': head['name'], 'created_at': head['created_at'],
-            'updated_at': head['updated_at'], 'transition': head['transition'], 'items': [dict(item) for item in items]}
+            'updated_at': head['updated_at'], 'transition': head['transition'], 'items': [dict(item) for item in items],
+            'overlays': [dict(overlay) for overlay in overlays]}
 
 
 def _record_scene(session: Session, scene_id: str, version: int, data: SceneInput, now: str):
     for item in data.items:
         if session.execute(text('SELECT 1 FROM visual_assets WHERE id=:id'), {'id': item.asset_id}).first() is None:
             raise HTTPException(409, 'Některý soubor v návrhu již není dostupný.')
+    for overlay in data.overlays:
+        media_type = session.execute(text('SELECT media_type FROM visual_assets WHERE id=:id'), {'id': overlay.asset_id}).scalar_one_or_none()
+        if media_type not in ('image/png', 'image/jpeg', 'image/webp'):
+            raise HTTPException(409, 'Obrazová vrstva vyžaduje dostupný obrázek PNG, JPEG nebo WebP.')
     session.execute(text('INSERT INTO visual_scene_revisions (scene_id,sequence,name,transition,created_at) VALUES (:id,:version,:name,:transition,:now)'),
                     {'id': scene_id, 'version': version, 'name': data.name, 'transition': data.transition, 'now': now})
     for position, item in enumerate(data.items):
@@ -309,6 +333,11 @@ def _record_scene(session: Session, scene_id: str, version: int, data: SceneInpu
             VALUES (:id,:version,:position,:asset,:duration,:fit,:caption)'''),
             {'id': scene_id, 'version': version, 'position': position, 'asset': item.asset_id,
              'duration': item.duration_seconds, 'fit': item.fit, 'caption': item.caption})
+    for position, overlay in enumerate(data.overlays):
+        session.execute(text('''INSERT INTO visual_scene_overlays (scene_id,sequence,position,asset_id,x_percent,y_percent,width_percent,opacity_percent)
+            VALUES (:id,:version,:position,:asset,:x,:y,:width,:opacity)'''),
+            {'id': scene_id, 'version': version, 'position': position, 'asset': overlay.asset_id,
+             'x': overlay.x_percent, 'y': overlay.y_percent, 'width': overlay.width_percent, 'opacity': overlay.opacity_percent})
 
 
 @router.get('/scenes')
@@ -341,6 +370,11 @@ def update_scene(scene_id: str, data: SceneUpdate, session: Session = Depends(se
     previous = _scene(session, scene_id)
     if previous['revision'] != data.expected_revision:
         raise HTTPException(409, 'Scéna byla změněna. Načtěte aktuální verzi.')
+    # Clients predating image overlays did not send this field. Preserve the
+    # current layers unless the caller explicitly supplies a replacement list.
+    if 'overlays' not in data.model_fields_set:
+        keys = ('asset_id', 'x_percent', 'y_percent', 'width_percent', 'opacity_percent')
+        data = data.model_copy(update={'overlays': [Overlay.model_validate({key: layer[key] for key in keys}) for layer in previous['overlays']]})
     version = data.expected_revision + 1; now = _now()
     _record_scene(session, scene_id, version, data, now)
     session.execute(text('UPDATE visual_scenes SET current_revision=:version,updated_at=:now WHERE id=:id'), {'id': scene_id, 'version': version, 'now': now})

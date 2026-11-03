@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { SceneSlideshow, type SceneItem, type SceneTransition } from './SceneSlideshow'
+import { SceneOverlays, type SceneOverlay } from './SceneOverlays'
 
-type Scene = { id: string; revision: number; transition: SceneTransition; items: SceneItem[] }
+type Scene = { id: string; revision: number; transition: SceneTransition; items: SceneItem[]; overlays: SceneOverlay[] }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const types = new Set(['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm'])
 
@@ -9,6 +10,14 @@ function validScene(value: unknown, id: string): value is Scene {
   if (!value || typeof value !== 'object') return false
   const scene = value as Record<string, unknown>
   if ((scene.transition !== 'cut' && scene.transition !== 'fade') || scene.id !== id || !Number.isSafeInteger(scene.revision) || Number(scene.revision) < 1 || !Array.isArray(scene.items) || scene.items.length > 100) return false
+  if (!Array.isArray(scene.overlays) || scene.overlays.length > 10 || !scene.overlays.every((value: unknown) => {
+    if (!value || typeof value !== 'object') return false
+    const layer = value as Record<string, unknown>
+    const valid = (key: string, min: number) => Number.isInteger(layer[key]) && Number(layer[key]) >= min && Number(layer[key]) <= 100
+    return typeof layer.asset_id === 'string' && uuid.test(layer.asset_id) && typeof layer.title === 'string' && layer.title.length <= 200 &&
+      typeof layer.media_type === 'string' && ['image/png', 'image/jpeg', 'image/webp'].includes(layer.media_type) &&
+      valid('x_percent', 0) && valid('y_percent', 0) && valid('width_percent', 1) && valid('opacity_percent', 1)
+  })) return false
   return scene.items.every((value: unknown) => {
     if (!value || typeof value !== 'object') return false
     const item = value as Record<string, unknown>
@@ -83,7 +92,7 @@ export function SceneOutput({ id, showCurrent = false }: { id: string; showCurre
     return () => { stopped = true; active?.abort(); if (timer !== undefined) window.clearTimeout(timer) }
   }, [showCurrent])
   return <main className="scene-output" aria-label="Obrazová scéna">
-    {scene ? <SceneSlideshow key={`${scene.id}-${scene.revision}`} items={scene.items} transition={scene.transition} output /> : <div className="scene-output-fallback" role="status">Obraz není k dispozici.</div>}
+    {scene ? <><SceneSlideshow key={`${scene.id}-${scene.revision}`} items={scene.items} transition={scene.transition} output /><SceneOverlays key={`${scene.id}-${scene.revision}-layers`} overlays={scene.overlays} /></> : <div className="scene-output-fallback" role="status">Obraz není k dispozici.</div>}
     {scene && currentTrack && <div className="scene-output-current">{currentTrack.title}{currentTrack.source && ` · ${currentTrack.source}`}</div>}
   </main>
 }

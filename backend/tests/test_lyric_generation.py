@@ -378,6 +378,7 @@ def test_old_backup_restore_upgrades_generation_provenance(setup_generation, mon
     result = client.post('/api/v1/lyric-generations', json=payload).json()
     assert result['status'] == 'completed'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE visual_scene_overlays')
         db.execute('DROP TABLE plugin_generations')
         db.execute('DROP TABLE lyric_document_sources')
         db.execute('DROP TABLE lyric_generation_sources')
@@ -413,6 +414,7 @@ def test_previous_schema_backup_preserves_single_source(setup_generation, monkey
     monkeypatch.setattr('newsrs.lyric_generation.make_provider', lambda _: FakeLocal())
     result = client.post('/api/v1/lyric-generations', json=payload).json()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE visual_scene_overlays')
         db.execute('DROP TABLE plugin_generations')
         db.execute('DROP TABLE lyric_document_sources')
         db.execute('DROP TABLE lyric_generation_sources')

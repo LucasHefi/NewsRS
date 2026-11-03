@@ -132,6 +132,7 @@ def test_backup_from_previous_schema_is_upgraded(setup_generation, tmp_path, mon
     monkeypatch.setattr('newsrs.lyric_generation.make_provider', lambda _: FakeProvider())
     result = client.post('/api/v1/lyric-generations', json=payload).json()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE visual_scene_overlays')
         db.execute('DROP TABLE plugin_generations')
         db.execute("UPDATE alembic_version SET version_num='0020_lyric_sources'")
     latest = backup_bundle.SCHEMA

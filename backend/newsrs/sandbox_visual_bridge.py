@@ -95,7 +95,18 @@ def safe_scene(value, scene_id):
             or not isinstance(item.get('caption'), str) or len(item['caption']) > 300):
             raise ValueError('invalid item')
         clean.append({key: item[key] for key in ('asset_id', 'media_type', 'duration_seconds', 'fit', 'title', 'caption')})
-    return {'id': scene_id, 'revision': value['revision'], 'transition': value['transition'], 'items': clean}
+    overlays = value.get('overlays')
+    if not isinstance(overlays, list) or len(overlays) > 10: raise ValueError('invalid overlays')
+    clean_overlays = []
+    for overlay in overlays:
+        if (not isinstance(overlay, dict) or not canonical(overlay.get('asset_id'))
+            or overlay.get('media_type') not in ('image/png', 'image/jpeg', 'image/webp')
+            or not isinstance(overlay.get('title'), str) or len(overlay['title']) > 200):
+            raise ValueError('invalid overlay')
+        for key, minimum in (('x_percent', 0), ('y_percent', 0), ('width_percent', 1), ('opacity_percent', 1)):
+            if type(overlay.get(key)) is not int or not minimum <= overlay[key] <= 100: raise ValueError('invalid overlay setting')
+        clean_overlays.append({key: overlay[key] for key in ('asset_id', 'media_type', 'title', 'x_percent', 'y_percent', 'width_percent', 'opacity_percent')})
+    return {'id': scene_id, 'revision': value['revision'], 'transition': value['transition'], 'items': clean, 'overlays': clean_overlays}
 
 
 def safe_current(value):

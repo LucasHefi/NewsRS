@@ -35,6 +35,11 @@ def test_scoped_visual_scene_and_current_assets(tmp_path, monkeypatch):
     assert VISUAL not in result.text and result.headers['cache-control'] == 'private, no-store'
     assert api.get(f"/api/v1/visual/scenes/{other['id']}", headers=auth(VISUAL)).status_code == 404
     assert api.get(f"/api/v1/visual/assets/{second['id']}/content", headers=auth(VISUAL)).status_code == 404
+    updated = ordinary.put(scene_url, json={'name': 'S logem', 'items': [{'asset_id': first['id']}],
+        'overlays': [{'asset_id': second['id'], 'width_percent': 30}], 'expected_revision': 1})
+    assert updated.status_code == 200
+    assert api.get(scene_url, headers=auth(VISUAL)).json()['overlays'][0]['asset_id'] == second['id']
+    assert api.get(f"/api/v1/visual/assets/{second['id']}/content", headers=auth(VISUAL)).content == PNG
     assert api.get(asset_url, headers=auth(VISUAL)).content == PNG
     assert api.get(asset_url, headers={**auth(VISUAL), 'Range': 'bytes=2-6'}).content == PNG[2:7]
     head = api.head(asset_url, headers=auth(VISUAL))
@@ -44,8 +49,9 @@ def test_scoped_visual_scene_and_current_assets(tmp_path, monkeypatch):
     assert api.get('/api/v1/playback/lease/current', headers=auth(VISUAL)).json() == {'reported': None}
     monkeypatch.setenv('NEWSRS_AGENT_VISUAL_NOW_PLAYING', 'wrong')
     assert api.get('/api/v1/playback/lease/current', headers=auth(VISUAL)).status_code == 503
-    assert ordinary.put(scene_url, json={'name': 'Prázdná', 'items': [], 'expected_revision': 1}).status_code == 200
+    assert ordinary.put(scene_url, json={'name': 'Prázdná', 'items': [], 'overlays': [], 'expected_revision': 2}).status_code == 200
     assert api.get(asset_url, headers=auth(VISUAL)).status_code == 404
+    assert api.get(f"/api/v1/visual/assets/{second['id']}/content", headers=auth(VISUAL)).status_code == 404
     monkeypatch.setenv('NEWSRS_AGENT_VISUAL_SCENE_ID', 'invalid')
     assert api.get(scene_url, headers=auth(VISUAL)).status_code == 503
     monkeypatch.setenv('NEWSRS_AGENT_VISUAL_TOKEN', NEWS)

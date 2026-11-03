@@ -111,6 +111,7 @@ def test_restore_older_0014_archive_migrates_to_current_schema(stream_client, tm
     del stream_client
     db_path = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(db_path) as db:
+        db.execute('DROP TABLE visual_scene_overlays')
         db.execute('DROP TABLE plugin_generations')
         db.execute('DROP TABLE lyric_document_sources')
         db.execute('DROP TABLE lyric_generation_sources')

@@ -1,6 +1,6 @@
 # Experimentální obrazový most pro izolované prostředí — 3. 11. 2026
 
-NEWSRS-005 a 025: výstup jedné uložené scény lze předat přes samostatné místní API a unixový socket do malého HTTP mostu. Most poskytuje samostatně sestavenou prezentační stránku, vybranou scénu a pouze obrazová nebo video média, která aktuální verze scény používá. Nový požadavek na médium se znovu ověřuje; již zahájený přenos ani kopii, kterou klient stáhl, nelze odvolat. Prezentace používá stejné komponenty jako dosavadní obrazový výstup, včetně náhradní obrazovky při chybě. Přenos neslouží k úpravám, správě scén ani přístupu k ostatním datům aplikace.
+NEWSRS-005 a 025: výstup jedné uložené scény lze předat přes samostatné místní API a unixový socket do malého HTTP mostu. Most poskytuje samostatně sestavenou prezentační stránku, vybranou scénu a pouze obrazová nebo video média, která aktuální verze scény používá, včetně obrázků v překryvných vrstvách. Nový požadavek na médium se znovu ověřuje; již zahájený přenos ani kopii, kterou klient stáhl, nelze odvolat. Prezentace používá stejné komponenty jako dosavadní obrazový výstup, včetně náhradní obrazovky při chybě. Přenos neslouží k úpravám, správě scén ani přístupu k ostatním datům aplikace.
 
 ## Nastavení a rozsah
 

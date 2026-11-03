@@ -118,14 +118,39 @@ def test_visual_bridge_wrong_token_and_optional_current(visual_bridge_fixture):
         stop_process(process)
 
 
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_visual_bridge_exposes_only_current_overlay_images(visual_bridge_fixture):
+    ordinary, scene, asset, overlay, dist, env, path = visual_bridge_fixture
+    process, port = start_bridge(path, dist, scene['id'], env)
+    scene_path = f"/api/v1/visual/scenes/{scene['id']}"
+    image_path = f"/api/v1/visual/assets/{overlay['id']}/content"
+    try:
+        assert bridge_request(port, 'GET', image_path)[0] == 404
+        assert ordinary.put(scene_path, json={'name': 'Logo', 'items': [{'asset_id': asset['id']}],
+            'overlays': [{'asset_id': overlay['id']}], 'expected_revision': 1}).status_code == 200
+        status, body, _ = bridge_request(port, 'GET', scene_path)
+        assert status == 200 and json.loads(body)['overlays'][0]['asset_id'] == overlay['id']
+        assert bridge_request(port, 'GET', image_path)[:2] == (200, PNG)
+        assert ordinary.put(scene_path, json={'name': 'Bez loga', 'items': [{'asset_id': asset['id']}],
+            'overlays': [], 'expected_revision': 2}).status_code == 200
+        assert bridge_request(port, 'GET', image_path)[0] == 404
+    finally:
+        out, err = stop_process(process)
+    assert VISUAL not in out + err
+
+
 def test_scene_and_now_playing_validation_discard_other_fields():
     scene_id = '00000000-0000-0000-0000-000000000001'
     item = {'asset_id': scene_id, 'media_type': 'image/png', 'duration_seconds': 5, 'fit': 'cover', 'title': 'A', 'caption': 'B', 'secret': 'x'}
-    value = {'id': scene_id, 'revision': 1, 'transition': 'cut', 'items': [item], 'secret': 'x'}
+    value = {'id': scene_id, 'revision': 1, 'transition': 'cut', 'items': [item], 'overlays': [], 'secret': 'x'}
     assert 'secret' not in safe_scene(value, scene_id) and 'secret' not in safe_scene(value, scene_id)['items'][0]
     assert safe_current({'reported': {'title': 'A', 'source_title': 'B', 'secret': 'x'}}) == {'reported': {'title': 'A', 'source_title': 'B'}}
     for bad in ({**value, 'revision': True}, {**value, 'transition': 'invalid'}, {**value, 'items': [dict(item, media_type='text/html')]}):
         with pytest.raises(ValueError): safe_scene(bad, scene_id)
+    layer = {'asset_id': scene_id, 'media_type': 'image/png', 'title': 'Logo', 'x_percent': 70, 'y_percent': 5, 'width_percent': 20, 'opacity_percent': 80, 'secret': 'x'}
+    assert 'secret' not in safe_scene({**value, 'overlays': [layer]}, scene_id)['overlays'][0]
+    for bad in (dict(layer, media_type='video/mp4'), dict(layer, width_percent=0), dict(layer, x_percent=True)):
+        with pytest.raises(ValueError): safe_scene({**value, 'overlays': [bad]}, scene_id)
 
 
 def test_static_bundle_refuses_symlink_and_group_writable_file(tmp_path):
@@ -182,7 +207,11 @@ def test_visual_bridge_rejects_bad_upstream_and_never_forwards_cookies(tmp_path,
 @pytest.mark.skipif(not sys.platform.startswith('linux') or os.environ.get('NEWSRS_TEST_FLATPAK') != '1', reason='explicit Linux Flatpak test')
 def test_visual_bridge_serves_real_bundle_inside_network_isolated_flatpak(visual_bridge_fixture):
     import hashlib
-    _, scene, asset, other, _, env, path = visual_bridge_fixture
+    ordinary, scene, asset, other, _, env, path = visual_bridge_fixture
+    overlay = upload(ordinary, title='Logo').json()
+    scene_path = f"/api/v1/visual/scenes/{scene['id']}"
+    assert ordinary.put(scene_path, json={'name': 'Scéna s vrstvou', 'items': [{'asset_id': asset['id']}],
+        'overlays': [{'asset_id': overlay['id'], 'width_percent': 20}], 'expected_revision': 1}).status_code == 200
     dist = Path(__file__).resolve().parents[2] / 'frontend/visual-dist'
     if not (dist / 'visual.js').is_file(): pytest.fail('Run npm --prefix frontend run build:visual first')
     probe = r'''
@@ -202,6 +231,7 @@ try:
  with urllib.request.urlopen(base+'/visual.css',timeout=5) as response: css=response.read()
  with urllib.request.urlopen(base+'/api/v1/visual/scenes/'+config['scene'],timeout=5) as response: scene=json.load(response)
  with urllib.request.urlopen(base+'/api/v1/visual/assets/'+config['asset']+'/content?cycle=1',timeout=5) as response: media=response.read()
+ with urllib.request.urlopen(base+'/api/v1/visual/assets/'+config['overlay']+'/content?cycle=1',timeout=5) as response: overlay=response.read()
  try: urllib.request.urlopen(base+'/api/v1/visual/assets/'+config['other']+'/content',timeout=5);other=200
  except urllib.error.HTTPError as error:other=error.code
  try:
@@ -212,7 +242,8 @@ try:
   writable=True
  except OSError:writable=False
  result={'html_ok':b'visual.js' in html and b'visual.css' in html,'js_bytes':len(js),'css_bytes':len(css),
-         'scene_id':scene['id'],'media_sha256':hashlib.sha256(media).hexdigest(),'other_status':other,
+         'scene_id':scene['id'],'overlay_id':scene['overlays'][0]['asset_id'],'media_sha256':hashlib.sha256(media).hexdigest(),
+         'overlay_sha256':hashlib.sha256(overlay).hexdigest(),'other_status':other,
          'host_tcp':direct,'directory_writable':writable}
 finally:
  p.terminate();stdout,stderr=p.communicate(timeout=10)
@@ -223,7 +254,7 @@ print(json.dumps(result))
         sentinel.bind(('127.0.0.1', 0)); sentinel.listen(1)
         with socket.create_connection(sentinel.getsockname(), timeout=2):
             incoming, _ = sentinel.accept(); incoming.close()
-        config = {'socket': str(path), 'scene': scene['id'], 'asset': asset['id'], 'other': other['id'],
+        config = {'socket': str(path), 'scene': scene['id'], 'asset': asset['id'], 'other': other['id'], 'overlay': overlay['id'],
                   'token': VISUAL, 'bridge': str(BRIDGE), 'dist': str(dist), 'host_port': sentinel.getsockname()[1]}
         command = ['flatpak', 'run', '--sandbox', '--no-session-bus', '--unshare=network', '--nosocket=x11',
                    '--nosocket=wayland', '--nosocket=pulseaudio', '--nodevice=all', f'--filesystem={path.parent}:ro',
@@ -233,6 +264,7 @@ print(json.dumps(result))
     result = json.loads(run.stdout)
     assert result['html_ok'] and result['js_bytes'] > 10000 and result['css_bytes'] > 1000
     assert result['scene_id'] == scene['id'] and result['media_sha256'] == hashlib.sha256(PNG).hexdigest()
+    assert result['overlay_id'] == overlay['id'] and result['overlay_sha256'] == hashlib.sha256(PNG).hexdigest()
     assert result['other_status'] == 404 and not result['host_tcp'] and not result['directory_writable']
     assert VISUAL not in run.stdout + run.stderr
 
