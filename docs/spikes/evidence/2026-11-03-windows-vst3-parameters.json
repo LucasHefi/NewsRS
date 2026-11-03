@@ -1,0 +1,30 @@
+{
+  "purpose": "Experimental offline VST3 parameter test on disposable Windows runners",
+  "runs": [
+    {"url": "https://github.com/LucasHefi/NewsRS/actions/runs/41709656565", "commit": "bf35570", "result": "success"},
+    {"url": "https://github.com/LucasHefi/NewsRS/actions/runs/41709831697", "commit": "6571d52", "result": "success", "repeated_default_matches": true}
+  ],
+  "environment": "GitHub Actions Windows Server 2025 x64; MSVC; VST3 SDK 3.8.0 pinned by workflow",
+  "effect": {
+    "name": "3 Band EQ",
+    "vendor": "DISTRHO",
+    "reported_version": "1.0.0",
+    "archive_version": "DPF-Plugins v1.7",
+    "archive_sha256": "fdc609e0936e9c999395b9ddd98a9a72739cb672d8838ab71849469aee50ad98",
+    "binary_sha256": "6ee75ed5a854d4e939c3ca1abfcf15ae58889a1682cc1620851ea7c4754f7bbf",
+    "class_id": "445046206173636C5145334400000000",
+    "parameter_count": 9
+  },
+  "input": {"sample_rate_hz": 48000, "channels": 2, "frames": 4096, "left_hz": 440, "right_hz": 660, "synthetic": true},
+  "result": {
+    "parameter_id": 3,
+    "parameter_name": "Low",
+    "previous_normalized_value": 0.5,
+    "tested_normalized_value": 0.0,
+    "difference_rms_left": 0.05509585130120765,
+    "difference_rms_right": 0.03858345650973636,
+    "latency_samples": 0,
+    "unknown_parameter_rejected": true
+  },
+  "limits": ["One effect and one selected parameter", "Offline synthetic sound only", "No Windows 11 or audio device", "Not integrated into NewsRS on Windows", "Host process is not a sandbox", "No editor, presets, real-time operation, OBS or streaming"]
+}
