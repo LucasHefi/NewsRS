@@ -1,8 +1,18 @@
 # Obrazová média a místní návrh scény – dílčí ověření
 
-Stav NEWSRS-025: **částečně hotovo, úkol zůstává otevřený**. V části Stream lze importovat místní PNG, JPEG, WebP, MP4 a WebM do 1 GiB, média seřadit v návrhu, nastavit délku 2–600 sekund, přizpůsobení obrazu a popisek jednotlivého média. Scény mají ukládané verze; při souběžné úpravě se odmítá zastaralá verze. Ve scéně lze položky přesouvat a odebrat; smazání souboru z knihovny zatím chybí.
+Stav NEWSRS-025: **částečně hotovo, úkol zůstává otevřený**. V části Stream lze importovat místní PNG, JPEG, WebP, MP4 a WebM do 1 GiB, média seřadit v návrhu, nastavit délku 2–600 sekund, přizpůsobení obrazu a popisek jednotlivého média. Scény mají ukládané verze; při souběžné úpravě se odmítá zastaralá verze. Ve scéně lze položky přesouvat a odebrat; nepoužívaný soubor lze po potvrzení odstranit i z knihovny.
 
 Náhled probíhá pouze v prohlížeči a video je ztlumené. Scéna umožňuje střih nebo rozjasnění z tmavé. Při chybě načtení se zobrazí náhradní obrazovka. Předání scény do OBS je experimentální; jednotlivé izolované zkoušky jsou popsané níže. Od 3. 11. lze přidat také obrazové, video a samostatné textové vrstvy. Další přechody, synchronizace s hudbou a plné ověření výsledného vysílání chybí.
+
+## Odstranění nepoužívaného média — 3. 11. 2026
+
+Vybrané médium lze po výslovném potvrzení odstranit z knihovny a její místní složky. Aplikace odmítne odstranění při použití média jako položky či vrstvy v **kterékoli uložené verzi** scény, i když současná verze již médium neobsahuje; neměnná historie se nemaže. Nelze tak zatím uvolnit místo pro média, která někdy v uložené scéně byla. Soubor použitý v právě upravované scéně se v daném okně také odstranit nedá; rozpracované úpravy v jiném okně nejsou sdílené a po odstranění by je nebylo možné uložit. Souběžný zápis uložené scény je proti odstranění chráněn databázovým zámkem. Před odstraněním se ověřuje soukromá složka a bezpečný typ souboru; chybějící nebo nebezpečný soubor ponechá záznam beze změny.
+
+Záznam se odebere před fyzickým souborem. Pokud se odstranění souboru po potvrzeném zápisu nezdaří, aplikace zobrazí jeho identifikátor pro ruční kontrolu složky `visual-assets`. Při pádu mezi těmito kroky může zůstat neevidovaný soubor a automatický úklid zatím chybí. Již otevřený soubor nebo dříve pořízená záloha mohou obsah zachovat; souběžně vytvářená záloha může kvůli odstranění selhat a je nutné ji zopakovat.
+
+V izolované databázi prošlo odstranění, odmítnutí současné i historické vazby položek a vrstev, souběh s vytvořením scény, ochrana před odkazem mimo složku, chybějící soubor, chyba odstranění po zápisu a kontrola zálohy. Prohlížečová [zkouška](evidence/2026-11-03-visual-asset-delete-browser.json) ověřila zrušení potvrzení, ochranu rozepsané scény, odmítnutí uložené vazby a odstranění volného média; totéž prošlo s backendem a rozhraním z rozbaleného [testovacího DEB](evidence/2026-11-03-visual-asset-delete-deb-browser.json). Spuštění [DEB](evidence/2026-11-03-visual-asset-delete-deb.json) a [Flatpaku](evidence/2026-11-03-visual-asset-delete-flatpak.json) prošlo na dočasných datech. API běžící uvnitř Flatpaku navíc odmítlo odstranit médium v uložené scéně a smazalo jiné médium včetně místního souboru; grafické ovládání se uvnitř Flatpaku netestovalo. Sestavení rozhraní a 30 cílených testů prošly. Nešlo o systémovou instalaci, skutečné OBS ani Windows.
+
+Úplná sada backendu po změně: 827 úspěšných a 8 přeskočených testů. NEWSRS-025 zůstává otevřený.
 
 ## Obrazové vrstvy — 3. 11. 2026
 

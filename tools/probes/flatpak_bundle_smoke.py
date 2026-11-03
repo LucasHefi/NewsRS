@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run a local Flatpak bundle in a disposable per-user installation, without OBS."""
 import argparse
+import base64
 from configparser import ConfigParser
 import hashlib
 import json
@@ -38,6 +39,8 @@ def main():
     parser.add_argument('--expected-obs-scene-control-sha256')
     parser.add_argument('--expected-mcp-sha256')
     parser.add_argument('--check-visual-bridge', action='store_true')
+    parser.add_argument('--check-visual-asset-delete', action='store_true')
+    parser.add_argument('--expected-visual-media-sha256')
     parser.add_argument('--expected-visual-runtime-sha256')
     parser.add_argument('--expected-visual-supervisor-sha256')
     parser.add_argument('--expected-visual-bridge-sha256')
@@ -53,6 +56,8 @@ def main():
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
+    if args.check_visual_asset_delete and not args.expected_visual_media_sha256:
+        parser.error('Visual deletion requires --expected-visual-media-sha256.')
     bundle = args.bundle.resolve(strict=True)
     digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
     if not re.fullmatch('[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
@@ -75,7 +80,8 @@ def main():
                                   env=env, capture_output=True, text=True, check=True).stdout.strip()
         if not Path(location).resolve().is_relative_to(installation.resolve()):
             raise RuntimeError('App was not installed into the disposable installation')
-        for name, expected in (('agent_audio_api.py', args.expected_agent_sha256),
+        for name, expected in (('visual_media.py', args.expected_visual_media_sha256),
+                               ('agent_audio_api.py', args.expected_agent_sha256),
                                ('agent_obs_video.py', args.expected_agent_obs_sha256),
                                ('sandbox_hls_bridge.py', args.expected_hls_sha256),
                                ('sandbox_live_audio.py', args.expected_live_sha256),
@@ -230,6 +236,28 @@ esac
                 css_status, css = request(match.group(1).decode('ascii'))
                 assert css_status == 200 and hashlib.sha256(css).hexdigest() == args.expected_ui_css_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.check_visual_asset_delete:
+                png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaPgAAAIkAYFvkeRkAAAAAElFTkSuQmCC')
+                def upload():
+                    with client.open(Request(url + '/api/v1/visual/assets', data=png,
+                            headers={'Content-Type': 'application/octet-stream', 'X-NewsRS-Title': 'Synthetic'}, method='POST'), timeout=5) as response:
+                        assert response.status == 201
+                        return json.loads(response.read())['id']
+                used, unused = upload(), upload()
+                body = json.dumps({'name': 'Synthetic', 'items': [{'asset_id': used}]}).encode()
+                with client.open(Request(url + '/api/v1/visual/scenes', data=body,
+                        headers={'Content-Type': 'application/json'}, method='POST'), timeout=5) as response:
+                    assert response.status == 201
+                try:
+                    client.open(Request(url + '/api/v1/visual/assets/' + used, method='DELETE'), timeout=5)
+                    raise AssertionError('Referenced asset was removed')
+                except HTTPError as error:
+                    assert error.code == 409
+                with client.open(Request(url + '/api/v1/visual/assets/' + unused, method='DELETE'), timeout=5) as response:
+                    outcome = json.loads(response.read())
+                    assert response.status == 200 and outcome['file_removed'] and outcome['directory_synced']
+                assert (app_data / 'visual-assets' / (used + '.bin')).is_file()
+                assert not (app_data / 'visual-assets' / (unused + '.bin')).exists()
             if args.expected_model_sources_sha256:
                 catalog = json.loads(request('/api/v1/models')[1])
                 assert {v['model'] for v in catalog['variants']} == {'yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k'}
@@ -264,6 +292,8 @@ esac
                     os.killpg(process.pid, signal.SIGTERM)
                     process.wait(timeout=10)
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
+                          'visual_asset_delete_checked': args.check_visual_asset_delete,
+                          'visual_media_source_hash_checked': bool(args.expected_visual_media_sha256),
                           'visual_bridge_and_shutdown_checked': args.check_visual_bridge,
                           'visual_sources_hash_checked': all((args.expected_visual_runtime_sha256, args.expected_visual_supervisor_sha256, args.expected_visual_bridge_sha256, args.expected_visual_js_sha256)),
                           'vst3_library_sources_hash_checked': all((args.expected_vst3_api_sha256, args.expected_vst3_schema_sha256, args.expected_playlist_sha256, args.expected_tracks_sha256)),

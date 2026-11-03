@@ -186,6 +186,45 @@ def list_assets(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
     return [_view_asset(row) for row in rows]
 
 
+@router.delete('/assets/{asset_id}')
+def delete_asset(asset_id: str, session: Session = Depends(session_for_request)):
+    if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
+    directory_fd = _directory(False)
+    try:
+        # Scene writes take the same write lock, so a concurrent save cannot
+        # acquire a reference between this check and the deletion.
+        session.execute(text('BEGIN IMMEDIATE'))
+        if session.execute(text('SELECT 1 FROM visual_assets WHERE id=:id'), {'id': asset_id}).first() is None:
+            raise HTTPException(404, 'Soubor nebyl nalezen.')
+        used = session.execute(text('''SELECT 1 FROM visual_scene_items WHERE asset_id=:id
+            UNION ALL SELECT 1 FROM visual_scene_overlays WHERE asset_id=:id LIMIT 1'''), {'id': asset_id}).first()
+        if used:
+            raise HTTPException(409, 'Médium je použito v uložené scéně nebo její historii a nelze je odstranit.')
+        try:
+            info = os.stat(asset_id + '.bin', dir_fd=directory_fd, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+                raise HTTPException(409, 'Soubor nelze bezpečně odstranit.')
+        except FileNotFoundError:
+            raise HTTPException(409, 'Soubor na disku chybí; záznam zůstal zachován.') from None
+        except OSError:
+            raise HTTPException(409, 'Soubor nelze bezpečně odstranit.') from None
+        session.execute(text('DELETE FROM visual_assets WHERE id=:id'), {'id': asset_id})
+        session.commit()
+        # A failure after commit must not delete any still-referenced data. A
+        # leftover unreferenced file is safer and is explicitly reported.
+        try:
+            os.unlink(asset_id + '.bin', dir_fd=directory_fd)
+        except OSError:
+            return {'file_removed': False, 'directory_synced': False, 'id': asset_id}
+        try:
+            os.fsync(directory_fd)
+        except OSError:
+            return {'file_removed': True, 'directory_synced': False, 'id': asset_id}
+        return {'file_removed': True, 'directory_synced': True, 'id': asset_id}
+    finally:
+        os.close(directory_fd)
+
+
 @router.post('/assets', status_code=201)
 async def import_asset(request: Request, session: Session = Depends(session_for_request)):
     title = _title(request)

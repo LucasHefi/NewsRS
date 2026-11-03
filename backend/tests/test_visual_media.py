@@ -150,6 +150,65 @@ def test_concurrent_scene_updates_preserve_winner(visual_client):
         assert sorted(pool.map(change, ['První', 'Druhá'])) == [200, 409]
 
 
+def test_unused_asset_deletion_removes_file_and_respects_origin(visual_client, tmp_path):
+    asset = upload(visual_client).json(); url = f"/api/v1/visual/assets/{asset['id']}"
+    path = tmp_path / 'visual-assets' / (asset['id'] + '.bin')
+    assert visual_client.delete(url, headers={'Origin': 'https://untrusted.example'}).status_code == 403
+    assert path.exists()
+    result = visual_client.delete(url)
+    assert result.status_code == 200 and result.json() == {'id': asset['id'], 'file_removed': True, 'directory_synced': True}
+    assert not path.exists() and visual_client.get('/api/v1/visual/assets').json() == []
+    assert visual_client.get(url + '/content').status_code == 404
+    assert visual_client.delete(url).status_code == 404
+    assert backup_bundle.create_backup(tmp_path, tmp_path / 'after-delete.zip')['visual_assets'] == 0
+
+
+@pytest.mark.parametrize('field', ['items', 'overlays'])
+def test_deletion_refuses_asset_in_any_scene_revision(visual_client, tmp_path, field):
+    asset = upload(visual_client).json(); url = f"/api/v1/visual/assets/{asset['id']}"
+    scene = visual_client.post('/api/v1/visual/scenes', json={'name': 'Scéna', field: [{'asset_id': asset['id']}]}).json()
+    assert visual_client.delete(url).status_code == 409
+    update = visual_client.put(f"/api/v1/visual/scenes/{scene['id']}", json={'name': 'Scéna', 'items': [], 'overlays': [], 'expected_revision': 1})
+    assert update.status_code == 200
+    result = visual_client.delete(url)
+    assert result.status_code == 409 and 'historii' in result.json()['detail']
+    assert visual_client.get(url + '/content').content == PNG
+    assert backup_bundle.create_backup(tmp_path, tmp_path / 'history.zip')['visual_assets'] == 1
+
+
+def test_deletion_and_new_scene_cannot_leave_missing_reference(visual_client, tmp_path):
+    asset = upload(visual_client).json(); url = f"/api/v1/visual/assets/{asset['id']}"
+    def delete(): return visual_client.delete(url).status_code
+    def save(): return visual_client.post('/api/v1/visual/scenes', json={'name': 'Souběh', 'items': [{'asset_id': asset['id']}]}).status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(delete); b = pool.submit(save); statuses = (a.result(), b.result())
+    assert statuses in ((200, 409), (409, 201))
+    path = tmp_path / 'visual-assets' / (asset['id'] + '.bin')
+    assert path.exists() == (statuses == (409, 201))
+
+
+def test_deletion_preserves_record_when_file_is_missing_or_unsafe(visual_client, tmp_path):
+    asset = upload(visual_client).json(); url = f"/api/v1/visual/assets/{asset['id']}"
+    path = tmp_path / 'visual-assets' / (asset['id'] + '.bin')
+    path.unlink()
+    assert visual_client.delete(url).status_code == 409
+    outside = tmp_path / 'outside'; outside.write_bytes(PNG); path.symlink_to(outside)
+    assert visual_client.delete(url).status_code == 409
+    assert outside.read_bytes() == PNG and visual_client.get('/api/v1/visual/assets').json()[0]['id'] == asset['id']
+
+
+def test_deletion_reports_failure_to_remove_file_after_commit(visual_client, tmp_path, monkeypatch):
+    asset = upload(visual_client).json(); path = tmp_path / 'visual-assets' / (asset['id'] + '.bin')
+    original = os.unlink
+    def fail_asset(name, *args, **kwargs):
+        if name == asset['id'] + '.bin': raise OSError('test')
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr('newsrs.visual_media.os.unlink', fail_asset)
+    response = visual_client.delete(f"/api/v1/visual/assets/{asset['id']}")
+    assert response.status_code == 200 and response.json()['file_removed'] is False
+    assert path.exists() and visual_client.get('/api/v1/visual/assets').json() == []
+
+
 def test_backup_and_restore_include_visual_files_and_scene(visual_client, tmp_path, monkeypatch):
     client = visual_client; asset = upload(client).json()
     scene = client.post('/api/v1/visual/scenes', json={'name': 'Záloha scény', 'transition': 'fade', 'items': [{'asset_id': asset['id']}]}).json()

@@ -82,6 +82,23 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     } catch (err) { setError(err instanceof TypeError ? 'Spojení se přerušilo. Před opakováním obnovte seznam; import mohl skončit.' : err instanceof Error ? err.message : 'Soubor nelze importovat.') }
     finally { active.current = false; setBusy(false) }
   }
+  async function removeAsset() {
+    const asset = assets.find(item => item.id === assetId)
+    if (!asset || active.current || items.some(item => item.asset_id === asset.id) || overlays.some(layer => layer.asset_id === asset.id)) return
+    if (!window.confirm(`Opravdu odstranit médium „${asset.title}“ z knihovny a jeho místní soubor? Odstranění nelze vrátit.`)) return
+    active.current = true; setBusy(true); setError(''); setMessage('')
+    try {
+      const response = await apiRequest(`/api/v1/visual/assets/${encodeURIComponent(asset.id)}`, { method: 'DELETE' })
+      const result: unknown = await response.json()
+      if (!result || typeof result !== 'object' || !('id' in result) || result.id !== asset.id || !('file_removed' in result) || typeof result.file_removed !== 'boolean' || !('directory_synced' in result) || typeof result.directory_synced !== 'boolean') throw new Error('Výsledek odstranění nelze ověřit. Obnovte seznam.')
+      setAssetId('')
+      if (!result.file_removed) setMessage(`Záznam byl odstraněn, ale soubor ${asset.id}.bin mohl zůstat ve složce visual-assets. Zkontrolujte jej ručně.`)
+      else if (!result.directory_synced) setMessage('Médium bylo odstraněno, ale změnu složky se nepodařilo potvrdit na disku.')
+      else setMessage('Médium bylo odstraněno z knihovny i z místní složky.')
+      await load(assetPage, scenePage)
+    } catch (err) { setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnovte seznam; odstranění mohlo proběhnout.' : err instanceof Error ? err.message : 'Médium nelze odstranit.') }
+    finally { active.current = false; setBusy(false) }
+  }
   function switchScene(scene: Scene | null) {
     if (dirty && !window.confirm('Máte neuložené změny scény nebo vybraný soubor. Chcete je zahodit?')) return
     const nextName = scene?.name ?? ''; const nextItems = scene?.items.map(item => ({ ...item })) ?? []; const nextOverlays = scene?.overlays.map(layer => ({ ...layer })) ?? []; const nextTextLayers = scene?.text_layers?.map(layer => ({ ...layer })) ?? []
@@ -156,6 +173,8 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       <label htmlFor="visual-scene-name">Název scény</label><input id="visual-scene-name" required maxLength={200} value={name} disabled={busy} onChange={event => { setName(event.target.value); setMessage('') }} />
       <label htmlFor="visual-asset-select">Médium v knihovně</label><select id="visual-asset-select" value={assetId} disabled={busy} onChange={event => setAssetId(event.target.value)}><option value="">Vyberte médium</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.title} · {asset.media_type}</option>)}</select>
       <div className="feed-actions"><button type="button" disabled={busy || loading || assetPage === 0} onClick={() => { setAssetPage(page => page - 1); setAssetId('') }}>Předchozí média</button><span>Strana {assetPage + 1}</span><button type="button" disabled={busy || loading || assets.length < 100} onClick={() => { setAssetPage(page => page + 1); setAssetId('') }}>Další média</button><button type="button" className="subtle-button enabled-button" disabled={busy || !assetId || !assets.some(asset => asset.id === assetId) || items.length >= 100} onClick={addAsset}>Přidat do scény</button></div>
+      <p>Odstranit lze pouze médium, které není v žádné uložené scéně ani její historii a není součástí právě upravované scény. Odstraní se i jeho místní soubor.</p>
+      <button type="button" disabled={busy || loading || !assets.some(asset => asset.id === assetId) || items.some(item => item.asset_id === assetId) || overlays.some(layer => layer.asset_id === assetId)} onClick={() => void removeAsset()}>Odstranit vybrané médium z knihovny</button>
       {!items.length ? <p>Scéna zatím nemá střídající se média.</p> : <ol className="article-list">{items.map((item, index) => <li key={`${index}-${item.asset_id}`}><strong>{item.title}</strong> · {item.media_type}
         <label htmlFor={`visual-duration-${index}`}>Délka v sekundách</label><input id={`visual-duration-${index}`} type="number" required min={2} max={600} value={item.duration_seconds} disabled={busy} onChange={event => editItem(index, { duration_seconds: Number(event.target.value) })} />
         <label htmlFor={`visual-fit-${index}`}>Umístění média</label><select id={`visual-fit-${index}`} value={item.fit} disabled={busy} onChange={event => editItem(index, { fit: event.target.value as Item['fit'] })}><option value="contain">Celé médium s okraji</option><option value="cover">Vyplnit obraz s ořezem</option></select>
