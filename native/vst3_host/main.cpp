@@ -19,14 +19,19 @@
 #include <memory>
 #include <vector>
 #include <string>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace VST3;
 using namespace VST3::Hosting;
 
-#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#if !defined(_WIN32) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error This version of the protocol requires a little-endian host.
 #endif
 static_assert(sizeof(float) == 4, "The protocol requires 32-bit floats.");
@@ -35,7 +40,11 @@ constexpr int32 maxParameterMetadata = 1024;
 static bool read_exact(void* data, size_t size) {
  auto* p=static_cast<unsigned char*>(data);
  while(size) {
+#ifdef _WIN32
+  auto n=::_read(0,p,static_cast<unsigned int>(std::min(size,static_cast<size_t>(0x7fffffff))));
+#else
   auto n=::read(STDIN_FILENO,p,size);
+#endif
   if(n<0 && errno==EINTR) continue;
   if(n<=0) return false;
   p+=n;size-=static_cast<size_t>(n);
@@ -45,7 +54,11 @@ static bool read_exact(void* data, size_t size) {
 static bool write_exact(const void* data, size_t size) {
  auto* p=static_cast<const unsigned char*>(data);
  while(size) {
+#ifdef _WIN32
+  auto n=::_write(1,p,static_cast<unsigned int>(std::min(size,static_cast<size_t>(0x7fffffff))));
+#else
   auto n=::write(STDOUT_FILENO,p,size);
+#endif
   if(n<0 && errno==EINTR) continue;
   if(n<=0) return false;
   p+=n;size-=static_cast<size_t>(n);
@@ -136,6 +149,9 @@ struct BoundedState final : IBStream {
 };
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+ if(_setmode(0,_O_BINARY)==-1 || _setmode(1,_O_BINARY)==-1) return 2;
+#endif
  if(argc!=3) return 2;
  const bool listing=std::strcmp(argv[2],"--list")==0;
  const std::string mode=argv[2];

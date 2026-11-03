@@ -86,6 +86,12 @@ public:
  }
 };
 
+#ifdef _WIN32
+extern "C" __declspec(dllexport) bool InitDll() { return true; }
+extern "C" __declspec(dllexport) bool ExitDll() { return true; }
+extern "C" __declspec(dllexport) IPluginFactory* GetPluginFactory() { static Factory factory;return &factory; }
+#else
 extern "C" __attribute__((visibility("default"))) bool ModuleEntry(void*) { return true; }
 extern "C" __attribute__((visibility("default"))) bool ModuleExit() { return true; }
 extern "C" __attribute__((visibility("default"))) IPluginFactory* GetPluginFactory() { static Factory factory;return &factory; }
+#endif

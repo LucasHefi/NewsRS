@@ -1,0 +1,39 @@
+name: Windows VST3 synthetic check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-vst3:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Fetch pinned VST3 SDK sources
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/steinbergmedia/vst3sdk.git "$env:RUNNER_TEMP/vst3sdk"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C "$env:RUNNER_TEMP/vst3sdk" checkout --detach 9fad9770f2ae8542ab1a548a68c1ad1ac690abe0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C "$env:RUNNER_TEMP/vst3sdk" submodule update --init --depth 1 -- base pluginterfaces public.sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C "$env:RUNNER_TEMP/vst3sdk" submodule status -- base pluginterfaces public.sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build experimental host and synthetic effect
+        shell: pwsh
+        run: |
+          cmake -S tools/probes/windows_vst3 -B "$env:RUNNER_TEMP/newsrs-vst3-build" -A x64 "-DVST3_SDK_DIR=$env:RUNNER_TEMP/vst3sdk"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/newsrs-vst3-build" --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check class selection and synthetic stereo processing
+        shell: pwsh
+        run: |
+          py -3.14 tools/probes/windows_vst3/check.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_fixture.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
