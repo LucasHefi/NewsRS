@@ -1,0 +1,115 @@
+{
+  "date": "2026-11-03",
+  "scope": "Linux isolated VST3 SDK probe paced at 512 frames / 48 kHz without audio device, OBS or network; one LSP plugin.",
+  "plugin": "LSP Compressor Stereo VST3 1.2.27-1",
+  "sdk": "Steinberg VST3 SDK 3.8.0 hosting helpers; no JUCE host code",
+  "inputs_hz": [
+    440,
+    660
+  ],
+  "sample_rate": 48000,
+  "block_frames": 512,
+  "block_period_ms": 10.666666666666666,
+  "source_sha256": {
+    "tools/probes/vst3_sdk_realtime.cpp": "6258160e3f253915ab125a8d7359eb7c0670a6a49ecf5801a7df68fa04087afa",
+    "tools/probes/vst3_sdk_realtime.sh": "0fa12310e72ad8c954f16878c7a33a94b368da3a585e35f6865610cf51a582de"
+  },
+  "archive_sha256": {
+    "juce.deb": "1b225a3c45c086cb9b3737bfa9ae9624cb6f2217dfdf9b1a8863be4e4313264b",
+    "juce-data.deb": "e2b2e796406bc2b3fbf595238f578c83aac09bd5aaa5f85b211a299021c20f8c",
+    "lsp-vst3.deb": "90b437d9a3419d2d152ad3af1b64eaeab4121353694be267511c47d2ced56639"
+  },
+  "run_note": "First two runs used the same C++ source and archives with the preceding launcher revision, which checked the same hashes from an external checksum file. Final run used the launcher with hashes pinned in source.",
+  "runs": [
+    {
+      "audio_classes": 194,
+      "selected_index": 19,
+      "class_id": "647370206B31732020202020756E7363",
+      "invalid_class_rejected": true,
+      "set_processing_result": 3,
+      "inputs": 2,
+      "outputs": 2,
+      "frames": 153600,
+      "finite": true,
+      "input_energy": 75263.999549,
+      "output_energy": 42032.116399,
+      "channel_energy": [
+        21016.12985,
+        21015.986548
+      ],
+      "difference_energy": 4849.855121,
+      "channel_frequency_ratios": [
+        6710.239,
+        7581.002
+      ],
+      "plugin_reported_latency_frames": 0,
+      "max_process_ms": 0.0469,
+      "max_schedule_lateness_ms": 0.0726,
+      "process_over_block_budget": 0,
+      "deadline_misses": 0,
+      "max_deadline_overrun_ms": 0.0
+    },
+    {
+      "audio_classes": 194,
+      "selected_index": 19,
+      "class_id": "647370206B31732020202020756E7363",
+      "invalid_class_rejected": true,
+      "set_processing_result": 3,
+      "inputs": 2,
+      "outputs": 2,
+      "frames": 153600,
+      "finite": true,
+      "input_energy": 75263.999549,
+      "output_energy": 42032.116399,
+      "channel_energy": [
+        21016.12985,
+        21015.986548
+      ],
+      "difference_energy": 4849.855121,
+      "channel_frequency_ratios": [
+        6710.239,
+        7581.002
+      ],
+      "plugin_reported_latency_frames": 0,
+      "max_process_ms": 0.0533,
+      "max_schedule_lateness_ms": 0.1076,
+      "process_over_block_budget": 0,
+      "deadline_misses": 0,
+      "max_deadline_overrun_ms": 0.0
+    },
+    {
+      "audio_classes": 194,
+      "selected_index": 19,
+      "class_id": "647370206B31732020202020756E7363",
+      "invalid_class_rejected": true,
+      "set_processing_result": 3,
+      "inputs": 2,
+      "outputs": 2,
+      "frames": 153600,
+      "finite": true,
+      "input_energy": 75263.999549,
+      "output_energy": 42032.116399,
+      "channel_energy": [
+        21016.12985,
+        21015.986548
+      ],
+      "difference_energy": 4849.855121,
+      "channel_frequency_ratios": [
+        6710.239,
+        7581.002
+      ],
+      "plugin_reported_latency_frames": 0,
+      "max_process_ms": 0.049,
+      "max_schedule_lateness_ms": 0.0744,
+      "process_over_block_budget": 0,
+      "deadline_misses": 0,
+      "max_deadline_overrun_ms": 0.0
+    }
+  ],
+  "limitations": [
+    "Not an audio callback, real-time scheduling guarantee, end-to-end latency, JACK/PipeWire test, plugin crash recovery, OBS integration, Windows test, or long-duration test.",
+    "Reported plugin latency is plugin metadata, not a measurement of total audio delay.",
+    "The SDK treats the specific plugin setProcessing kNotImplemented result as tolerated in this probe only; compatibility with other plugins is not established.",
+    "SDK source code was read from a locally extracted package for building, not included in the project; licenses require separate review."
+  ]
+}
