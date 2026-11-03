@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--expected-ui-sha256')
+    parser.add_argument('--expected-ui-css-sha256')
     parser.add_argument('--expected-tracks-sha256')
     parser.add_argument('--expected-agent-sha256')
     parser.add_argument('--expected-agent-obs-sha256')
@@ -170,6 +171,11 @@ esac
                 assert match and re.fullmatch('[a-f0-9]{64}', args.expected_ui_sha256)
                 script_status, script = request(match.group(1).decode('ascii'))
                 assert script_status == 200 and hashlib.sha256(script).hexdigest() == args.expected_ui_sha256
+            if args.expected_ui_css_sha256:
+                match = re.search(rb'<link[^>]+href="(/assets/[^"]+\.css)"', page)
+                assert match and re.fullmatch('[a-f0-9]{64}', args.expected_ui_css_sha256)
+                css_status, css = request(match.group(1).decode('ascii'))
+                assert css_status == 200 and hashlib.sha256(css).hexdigest() == args.expected_ui_css_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
             if args.expected_model_sources_sha256:
                 catalog = json.loads(request('/api/v1/models')[1])
@@ -231,6 +237,7 @@ esac
                           'vst3_recovery_sources_hash_checked': all((args.expected_vst3_publication_sha256, args.expected_vst3_publication_schema_sha256)),
                           'model_sources_and_variant_api_checked': bool(args.expected_model_sources_sha256),
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
+                          'ui_css_hash_checked': bool(args.expected_ui_css_sha256),
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),
                           'agent_source_hash_checked': bool(args.expected_agent_sha256),
                           'agent_obs_source_hash_checked': bool(args.expected_agent_obs_sha256),

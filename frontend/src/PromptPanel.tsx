@@ -3,6 +3,7 @@ import { FileText, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { LyricsPanel } from './LyricsPanel'
 import { LocalTextGeneration } from './LocalTextGeneration'
+import { ArticleSearch } from './ArticleSearch'
 import { loadSelectedArticles, type ArticleHandoff } from './selectedArticles'
 import type { MusicHandoff } from './musicHandoff'
 
@@ -55,6 +56,8 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
   const [editInstruction, setEditInstruction] = useState('')
   const [expectedRevision, setExpectedRevision] = useState('')
   const [articleId, setArticleId] = useState('')
+  const [articleRevision, setArticleRevision] = useState('')
+  const [generationSelection, setGenerationSelection] = useState<Pick<SelectedArticle, 'id' | 'current_revision_id'>[]>([])
   const [style, setStyle] = useState('')
   const [preview, setPreview] = useState<{ templateId: string; data: Preview } | null>(null)
   const [transferFile, setTransferFile] = useState<File | null>(null)
@@ -71,7 +74,7 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
     try {
       const [promptResponse, selectedResult] = await Promise.all([
         apiRequest('/api/v1/prompts', { signal }),
-        loadSelectedArticles(handoff, signal),
+        loadSelectedArticles(handoff, signal, [...(articleId && articleRevision ? [{ id: articleId, current_revision_id: articleRevision }] : []), ...generationSelection]),
       ])
       const prompts: Template[] = await promptResponse.json()
       const selected: SelectedArticle[] = selectedResult.articles
@@ -123,7 +126,9 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
       const response = await apiRequest(`/api/v1/prompts/${encodeURIComponent(template.id)}/preview`, {
         method: 'POST', headers: jsonHeaders, body: JSON.stringify({ article_id: articleId, style }),
       })
-      setPreview({ templateId: template.id, data: await response.json() as Preview })
+      const data = await response.json() as Preview
+      if (data.article_revision_id !== articleRevision) throw new Error('Zpráva se mezitím změnila. Vyberte její aktuální znění znovu.')
+      setPreview({ templateId: template.id, data })
     } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Náhled nelze vytvořit.') }
     finally { setBusy(false) }
   }
@@ -172,7 +177,7 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
     {handoffState === 'changed' && <p role="alert" className="error-message">Zpráva se změnila nebo už není vybraná. Zkontrolujte ji ve Zprávách a poté vyberte aktuální znění.</p>}
     {handoffState === 'unavailable' && <p role="alert" className="error-message">Vybranou zprávu se nepodařilo ověřit. Obnovte data nebo zkuste akci znovu.</p>}
     <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} />
-      <LocalTextGeneration articles={articles} templates={templates} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} />
+      <LocalTextGeneration articles={articles} templates={templates} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
     </div>
     <div className="sources-grid">
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>
@@ -187,7 +192,8 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
         </form>
       </section>
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Náhled vstupu</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
-        <div className="feed-form"><label htmlFor="prompt-article">Potvrzená zpráva</label><select id="prompt-article" value={articleId} onChange={event => { setArticleId(event.target.value); setPreview(null) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
+        <div className="feed-form"><label htmlFor="prompt-article">Potvrzená zpráva</label><select id="prompt-article" disabled={busy || loading} value={articleId} onChange={event => { const id = event.target.value; setArticleId(id); setArticleRevision(articles.find(item => item.id === id)?.current_revision_id || ''); setPreview(null) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
+          <ArticleSearch busy={busy || loading} onPrimary={article => { setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)]); setArticleId(article.id); setArticleRevision(article.current_revision_id); setPreview(null); setError('') }} />
           <label htmlFor="prompt-style">Požadovaný styl (volitelné)</label><input id="prompt-style" value={style} maxLength={500} onChange={event => { setStyle(event.target.value); setPreview(null) }} placeholder="Například jemný pop" />
           <p>{articles.length ? 'U vybraného promptu zvolte Náhled.' : 'Nejprve ve Zprávách potvrďte aktuální znění alespoň jedné zprávy.'}</p>
           <p>Náhled je místní a nic neodesílá. Generování vyžaduje výslovné spuštění výše.</p>

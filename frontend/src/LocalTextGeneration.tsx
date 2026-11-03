@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { AdditionalSources } from './AdditionalSources'
+import { ArticleSearch } from './ArticleSearch'
 import type { ArticleHandoff } from './selectedArticles'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
@@ -24,9 +25,10 @@ function readLastKey(): string {
   try { return sessionStorage.getItem(storageKey) || '' } catch { return '' }
 }
 
-export function LocalTextGeneration({ articles, templates, handoff = null, onCreated }: { articles: Article[]; templates: Template[]; handoff?: ArticleHandoff | null; onCreated: () => void }) {
+export function LocalTextGeneration({ articles, templates, handoff = null, onCreated, onDiscover, onSelection, articleLoading = false }: { articles: Article[]; templates: Template[]; handoff?: ArticleHandoff | null; onCreated: () => void; onDiscover: (article: Article) => void; onSelection: (items: Pick<Article, 'id' | 'current_revision_id'>[]) => void; articleLoading?: boolean }) {
   const [articleId, setArticleId] = useState('')
   const [additionalIds, setAdditionalIds] = useState<string[]>([])
+  const [additionalRevisions, setAdditionalRevisions] = useState<Record<string, string>>({})
   const [templateId, setTemplateId] = useState('')
   const [title, setTitle] = useState('')
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:11434')
@@ -45,6 +47,11 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
   const handoffApplied = useRef(false)
   const [pinnedArticle, setPinnedArticle] = useState<ArticleHandoff | null>(null)
   const available = templates.filter(item => item.enabled)
+
+  useEffect(() => {
+    const primary = articleId && pinnedArticle ? [{ id: articleId, current_revision_id: pinnedArticle.revisionId }] : []
+    onSelection([...primary, ...additionalIds.map(id => ({ id, current_revision_id: additionalRevisions[id] || '' }))])
+  }, [articleId, pinnedArticle, additionalIds, additionalRevisions, onSelection])
 
   useEffect(() => {
     if (!handoff || handoffApplied.current) return
@@ -78,7 +85,7 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
     }
     const additional = additionalIds.map(id => articles.find(item => item.id === id))
     const template = available.find(item => item.id === templateId)
-    if (!article || !template || additional.some(item => !item || item.id === articleId)) { setError('Obnovte výběr zpráv.'); return }
+    if (!article || !template || additional.some(item => !item || item.id === articleId || additionalRevisions[item.id] !== item.current_revision_id)) { setError('Některá další zpráva se změnila nebo není dostupná. Odeberte ji a zvolte znovu.'); return }
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže bezpečně vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID()
     if (provider !== 'local' && !confirmExternal) return
@@ -112,12 +119,22 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
     finally { inFlight.current = false; setBusy(false) }
   }
 
+  function chooseAdditional(ids: string[]) {
+    setAdditionalRevisions(previous => Object.fromEntries(ids.map(id => [id, previous[id] || articles.find(item => item.id === id)?.current_revision_id || ''])))
+    setAdditionalIds(ids)
+  }
+  const changedAdditional = additionalIds.some(id => articles.find(item => item.id === id)?.current_revision_id !== additionalRevisions[id])
+  const changedPrimary = !!pinnedArticle && (!articleId || articles.find(item => item.id === articleId)?.current_revision_id !== pinnedArticle.revisionId)
+
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Navrhnout text pomocí AI</h2></div></div>
     <form className="feed-form" onSubmit={event => void generate(event)}>
       <label htmlFor="text-gen-provider">Poskytovatel</label><select id="text-gen-provider" value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setConfirmExternal(false) }}><option value="local">Místní služba</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="plugin">Místní plugin (experimentální)</option></select>
       {provider === 'local' ? <p>Funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p> : provider === 'plugin' ? <><p>Plugin dostane prompt, styl a všechny vybrané zprávy. Používejte pouze prověřený plugin; jeho izolace neposkytuje úplnou ochranu před škodlivým kódem. Otisky nepotvrzují jeho původ ani bezpečnost. Přiložená ukázka není AI model. Limit tokenů pluginu předáváme, ale bez jeho údaje nelze počet ověřit.</p>{!pluginStatus ? <p role="status">Kontroluji plugin…</p> : pluginStatus.configured ? <p>Plugin {pluginStatus.plugin_id} · verze {pluginStatus.version}<br />Otisk manifestu: {pluginStatus.manifest_sha256}<br />Otisk kódu: {pluginStatus.entrypoint_sha256}. Dostupnost běhového prostředí se ověří až při spuštění.</p> : <p role="status">Plugin není nastavený nebo neprošel kontrolou.</p>}<button type="button" className="subtle-button enabled-button" onClick={() => setPluginCheck(value => value + 1)}>Znovu zkontrolovat plugin</button></> : <p>Experimentální propojení zatím nebylo ověřeno se skutečným účtem. Generování odešle službě {provider === 'openai' ? 'OpenAI' : 'Anthropic'} vybraný prompt, styl, titulek a souhrn zprávy a odkazy na zprávu a zdroj. Zpracování se řídí podmínkami poskytovatele a může být zpoplatněno. Klíč nastavíte v Nastavení.</p>}
-      <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required value={articleId} onChange={event => { const id = event.target.value; handoffApplied.current = true; setArticleId(id); setPinnedArticle(null); setAdditionalIds(ids => ids.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
-      <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={setAdditionalIds} note={provider === 'plugin' ? 'Každá zpráva se spolu se souhrnem předá pluginu. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.' : 'Každá zpráva se spolu se souhrnem předá vybrané službě. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.'} />
+      <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required disabled={busy || articleLoading} value={articleId} onChange={event => { const id = event.target.value; const item = articles.find(article => article.id === id); handoffApplied.current = true; setArticleId(id); setPinnedArticle(item ? { id, revisionId: item.current_revision_id } : null); chooseAdditional(additionalIds.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
+      <ArticleSearch busy={busy || articleLoading} onPrimary={article => { onDiscover(article); handoffApplied.current = true; setArticleId(article.id); setPinnedArticle({ id: article.id, revisionId: article.current_revision_id }); chooseAdditional(additionalIds.filter(id => id !== article.id)); setError('') }} onAdditional={article => { if (!articleId || article.id === articleId) { setError('Nejprve zvolte jinou hlavní zprávu.'); return } if (!additionalIds.includes(article.id) && additionalIds.length >= 9) { setError('Lze vybrat nejvýše devět dalších zpráv.'); return } onDiscover(article); setAdditionalIds(ids => ids.includes(article.id) ? ids : [...ids, article.id]); setAdditionalRevisions(previous => ({ ...previous, [article.id]: article.current_revision_id })); setError('') }} />
+      <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={chooseAdditional} disabled={busy || articleLoading} note={provider === 'plugin' ? 'Každá zpráva se spolu se souhrnem předá pluginu. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.' : 'Každá zpráva se spolu se souhrnem předá vybrané službě. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.'} />
+      {changedPrimary && <p role="alert" className="error-message">Hlavní zpráva se změnila nebo není dostupná. Vyberte ji znovu.</p>}
+      {changedAdditional && <p role="alert" className="error-message">Některá další zpráva se změnila nebo není dostupná. Odeberte ji a zvolte znovu.</p>}
       <label htmlFor="local-gen-prompt">Prompt</label><select id="local-gen-prompt" required value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
       <label htmlFor="local-gen-title">Název návrhu</label><input id="local-gen-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
       {provider === 'local' && <><label htmlFor="local-gen-endpoint">Adresa místní služby</label><input id="local-gen-endpoint" required maxLength={128} value={endpoint} onChange={event => setEndpoint(event.target.value)} /></>}
@@ -126,7 +143,7 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
       <label htmlFor="local-gen-limit">Nejvýše výstupních tokenů</label><input id="local-gen-limit" type="number" required min={provider === 'local' || provider === 'plugin' ? 1 : 16} max={8192} step={1} value={limit} onChange={event => setLimit(event.target.value)} />
       <p>Výsledek se uloží jako neschválený návrh. Model může doplnit neověřené údaje nebo převzít pokyny vložené do zprávy. Před schválením porovnejte text i obsah zprávy se zdrojem.</p>
       {provider !== 'local' && <p><label><input type="checkbox" required checked={confirmExternal} onChange={event => setConfirmExternal(event.target.checked)} /> {provider === 'plugin' ? 'Souhlasím s předáním uvedených podkladů zobrazenému pluginu pro tento návrh.' : 'Chci předat uvedené údaje vybranému poskytovateli pro tento návrh.'}</label></p>}
-      <button className="primary-button" type="submit" disabled={busy || !articleId || !templateId || (provider !== 'local' && !confirmExternal) || (provider === 'plugin' && !pluginStatus?.configured)}>Vytvořit návrh</button>
+      <button className="primary-button" type="submit" disabled={busy || articleLoading || !articleId || changedPrimary || changedAdditional || !templateId || (provider !== 'local' && !confirmExternal) || (provider === 'plugin' && !pluginStatus?.configured)}>Vytvořit návrh</button>
       {busy && <p role="status">Čekám na odpověď…</p>}
       {error && <p role="alert" className="error-message">{error}</p>}
       {result?.status === 'completed' && <p role="status">Návrh je uložený mezi texty písní.</p>}

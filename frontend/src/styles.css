@@ -130,6 +130,11 @@ h3 { font-size: 14px; margin: 0; }
 .feed-form .generation-sources { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
 .feed-form .generation-sources label { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
 .feed-form .generation-sources input { flex: none; width: auto; margin: 2px 0 0; padding: 0; }
+.feed-form .article-search { border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+.feed-form .article-search summary { cursor: pointer; }
+.feed-form .article-search > label { display: block; margin: 12px 0 6px; }
+.feed-form .article-search > input { margin-bottom: 8px; }
+.feed-form .article-search > .article-list { max-height: 360px; overflow-y: auto; margin: 12px 0; }
 .feed-form label, .edit-feed label { font-size: 12px; font-weight: 700; margin-top: 5px; }
 .feed-form input, .feed-form select, .feed-form textarea, .edit-feed input, .edit-feed textarea { width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; font: inherit; font-size: 13px; }
 .feed-form .form-checkbox { display: flex; align-items: flex-start; gap: 8px; }

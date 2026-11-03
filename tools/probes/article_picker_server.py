@@ -1,0 +1,65 @@
+"""Serve disposable synthetic data for article_picker_browser.cjs only."""
+from pathlib import Path
+import os,socket,sys
+root=Path(__file__).resolve().parents[2]
+backend=Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT',str(root/'backend'))).resolve(strict=True)
+web=Path(os.environ.get('NEWSRS_TEST_WEB_ROOT',str(root/'frontend/dist'))).resolve(strict=True)
+sys.path[:0]=[str(backend),str(root/'backend/tests')]
+from pytest import MonkeyPatch
+from test_job_queue import fixture_queue
+from newsrs.main import app
+from newsrs.local_ui import mount_web
+from newsrs.rss_fetch import FeedResponse
+from newsrs.llm_contract import ProviderResult
+import newsrs
+from newsrs.article_revisions import snapshot
+from newsrs.models import Article, ArticleDecision, utc_now
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+import uvicorn
+if len(sys.argv) != 3 or sys.argv[1] != '--disposable-test-data':
+ raise SystemExit('Expected --disposable-test-data and an empty test directory.')
+data=Path(sys.argv[2])
+if not data.is_absolute() or not data.is_dir() or any(data.iterdir()):
+ raise SystemExit('Expected an absolute, existing and empty test directory.')
+if not Path(newsrs.__file__).resolve().is_relative_to(backend) or not (web/'index.html').is_file():
+ raise SystemExit('Expected backend or web build is unavailable.')
+mp=MonkeyPatch();_,engine,queue,spec,client,*_=fixture_queue(data,mp)
+feed=client.post('/api/v1/feeds',json={'title':'Archiv','url':'https://example.net/rss'}).json()
+items=[]
+for i in range(260):
+ title='Archiv A starsi zdroj' if i==258 else 'Archiv B druhy zdroj' if i==259 else f'Beznyi podklad {i:03}'
+ year=2000 if i>=258 else 2026
+ items.append(f'<item><guid>{i}</guid><title>{title}</title><description>Souhrn {i}</description><pubDate>Sat, 01 Jan {year} 12:00:00 GMT</pubDate></item>')
+xml=('<rss><channel>'+''.join(items)+'</channel></rss>').encode()
+mp.setattr('newsrs.refresh.fetch_feed',lambda url,**kw: FeedResponse(200,xml,None,None,url))
+r=client.post(f"/api/v1/feeds/{feed['id']}/refresh");assert r.status_code==200,r.text
+ids=[]
+for offset in (0,200):ids.extend(x['id'] for x in client.get(f"/api/v1/articles?feed_id={feed['id']}&limit=200&offset={offset}").json())
+assert len(ids)==260
+for i in range(0,len(ids),100):
+ r=client.post('/api/v1/articles/decisions',json={'decision':'selected','article_ids':ids[i:i+100]});assert r.status_code==200,r.text
+r=client.post('/api/v1/prompts',json={'name':'Zkusebni prompt','instruction':'Napis fiktivni sloku.'});assert r.status_code==201,r.text
+class Provider:
+ async def generate(self,request):return ProviderResult('Zkusebni sloka','fake-model',30,10)
+mp.setattr('newsrs.lyric_generation.make_provider',lambda _:Provider())
+
+@app.post('/__synthetic_test__/revise/{article_id}')
+def revise_synthetic_article(article_id: str):
+ with Session(engine) as session:
+  session.execute(text('BEGIN IMMEDIATE'))
+  article=session.get(Article,article_id)
+  if article is None or article.feed_id != feed['id']:
+   raise ValueError('Only the disposable synthetic feed is permitted.')
+  article.summary='Aktualizovany fiktivni souhrn';article.published_at=utc_now()
+  revision=snapshot(session,article)
+  previous=session.scalar(select(ArticleDecision).where(ArticleDecision.article_id==article.id).order_by(ArticleDecision.sequence.desc()).limit(1))
+  session.add(ArticleDecision(article_id=article.id,revision_id=revision.id,sequence=previous.sequence+1,decision='selected'))
+  session.commit()
+ return {'ok':True}
+
+listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
+origin=f'http://127.0.0.1:{listener.getsockname()[1]}';app.state.desktop_origin=origin;mount_web(app,web)
+print(origin,flush=True)
+try:uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False)).run(sockets=[listener])
+finally:engine.dispose();mp.undo()

@@ -49,6 +49,8 @@ U zdroje v části **Prověřit sporné položky** lze porovnat příchozí podo
 
 U vybrané zprávy s potvrzeným aktuálním zněním lze ve Zprávách nebo na Přehledu zvolit **Vytvořit text**. Aplikace zprávu znovu ověří a předvyplní ji pro ruční text i AI návrh, včetně zprávy mimo prvních 200 položek. Změněné či nevybrané znění nepředvyplní; před uložením nebo generováním server aktuálnost znovu kontroluje.
 
+V ručním textu, AI návrhu i náhledu promptu lze podklady také vyhledat mezi všemi aktuálně potvrzenými zprávami a procházet je po stránkách. Každý text může mít jednu hlavní a až devět dalších zpráv. Při obnovení formulář kontroluje zvolená znění; změněný či odebraný podklad je třeba výslovně vybrat znovu. Při souběžných změnách se výsledky mohou mezi stránkami přesunout.
+
 Alternativně lze po `npm --prefix frontend run build` a výslovné přípravě databáze spustit sestavené rozhraní i API jedním příkazem `PYTHONPATH=backend .venv/bin/python -m newsrs.local_ui` a otevřít `http://127.0.0.1:18765/`. Pro obrazový most ve vývojovém stromu je navíc potřeba `npm --prefix frontend run build:visual`. Příkaz databázi sám nevytváří ani nemigruje; před aktualizací existujících dat zkontrolujte zálohu. Jde o [místní vývojové spuštění](docs/spikes/2026-11-03-jednotne-lokalni-spusteni.md), nikoli instalátor nebo bezpečné vzdálené zpřístupnění.
 
 Pro Ubuntu 26.04 amd64 existuje také [místní DEB prototyp](docs/spikes/2026-11-03-deb-prototype.md), s položkou pro spuštění v nabídce aplikací a výslovným vytvořením databáze při prvním použití. Byl zkoušen rozbalením a v dočasném odděleném kořeni; skutečná instalace, uživatelské ověření nabídky a prohlížeče ani ostatní cílové systémy zatím ověřeny nejsou. Nejde o vydání aplikace.
