@@ -182,7 +182,7 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         raise FeedParseError("Formát zdroje není RSS ani Atom.")
 
     articles = []
-    seen_ids, seen_urls, seen_keys = set(), set(), set()
+    seen_entries = set()
     for node in nodes:
         if len(articles) >= MAX_ITEMS:
             break
@@ -198,17 +198,15 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         # nor URL, so upgrading the parser does not manufacture a new item.
         legacy_summary = _text(_first(node, "summary", "description", "content"), 20000) or None
         published = _date(_text(_first(node, "published", "pubdate", "date", "updated"), 128))
-        if (external_id and external_id in seen_ids) or (url and url in seen_urls):
-            continue
         fallback = "\n".join((title, legacy_summary or "", published.isoformat() if published else ""))
         source = "id:" + external_id if external_id else "url:" + url if url else "content:" + fallback
         identity = hashlib.sha256(unicodedata.normalize("NFC", source).encode("utf-8")).hexdigest()
-        if identity in seen_keys:
+        entry = ParsedArticle(identity, external_id or None, url, title, summary, published)
+        # Exact duplicate observations carry no new information. Distinct
+        # observations sharing a key must reach the refresh transaction, which
+        # records them for review instead of silently preferring one.
+        if entry in seen_entries:
             continue
-        articles.append(ParsedArticle(identity, external_id or None, url, title, summary, published))
-        if external_id:
-            seen_ids.add(external_id)
-        if url:
-            seen_urls.add(url)
-        seen_keys.add(identity)
+        articles.append(entry)
+        seen_entries.add(entry)
     return articles

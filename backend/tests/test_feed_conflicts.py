@@ -127,3 +127,120 @@ def test_changed_matching_article_revision_requires_another_decision(setup):
     other = client.post('/api/v1/feeds', json={'title': 'Jiny', 'url': 'https://other.example/feed'}).json()['id']
     assert client.post(f'/api/v1/feeds/{other}/conflicts/{new["id"]}/decision',
                        json={'action': 'skip', 'expected_state': 'pending'}).status_code == 404
+
+
+def test_different_same_guid_items_are_preserved_for_review_without_changing_selected_article(setup):
+    client, feed, current, calls, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    articles = client.get('/api/v1/articles').json()
+    target = next(article for article in articles if article['title'] == 'Prvni')
+    assert client.post(f"/api/v1/articles/{target['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    selected = next(article for article in client.get('/api/v1/articles').json() if article['id'] == target['id'])
+    one = b'<item><guid>one</guid><title>Podoba A</title><description>Prvni popis</description></item>'
+    two = b'<item><guid>one</guid><title>Podoba B</title><description>Druhy popis</description></item>'
+    extra = b'<item><guid>three</guid><title>Samostatna</title></item>'
+    current['body'] = b'<rss><channel>' + one + two + extra + b'</channel></rss>'
+    result = client.post(path + '/refresh').json()
+    assert result['added'] == 1 and result['updated'] == 0 and result['conflicts'] == 2
+    assert result['changed'] == result['selections_stale'] == 0
+    unchanged = next(article for article in client.get('/api/v1/articles').json() if article['id'] == target['id'])
+    assert unchanged == selected and unchanged['decision_stale'] is False
+    items = client.get(path + '/conflicts').json()['items']
+    assert {item['snapshot']['item']['title'] for item in items} == {'Podoba A', 'Podoba B'}
+    for item in items:
+        assert [c['id'] for c in item['snapshot']['candidates']] == [target['id']]
+        peers = item['snapshot']['batch_peers']
+        assert peers['count'] == 1 and len(peers['items']) == 1
+        assert {'identity', 'external_id', 'stored_article'} <= set(peers['items'][0]['matched_by'])
+    first = next(item for item in items if item['snapshot']['item']['title'] == 'Podoba A')
+    assert client.post(path + '/conflicts/' + first['id'] + '/decision',
+                       json={'action': 'skip', 'expected_state': 'pending'}).status_code == 200
+    # Reordering the same response must not manufacture a new observation.
+    current['body'] = b'<rss><channel>' + two + extra + one + b'</channel></rss>'
+    repeated = client.post(path + '/refresh').json()
+    assert repeated['conflicts'] == 1 and calls[-1]['etag'] is None
+    remaining = client.get(path + '/conflicts').json()['items']
+    assert len(remaining) == 1 and remaining[0]['id'] != first['id']
+    assert client.get(path + '/conflicts?state=skipped').json()['items'][0]['id'] == first['id']
+    assert next(article for article in client.get('/api/v1/articles').json() if article['id'] == target['id']) == selected
+    assert client.post(path + '/conflicts/' + remaining[0]['id'] + '/decision',
+                       json={'action': 'skip', 'expected_state': 'pending'}).status_code == 200
+    assert client.post(path + '/refresh').json()['conflicts'] == 0
+    assert calls[-1]['etag'] is None
+    assert client.post(path + '/refresh').json()['conflicts'] == 0
+    assert calls[-1]['etag'] == '"etag"'
+    assert next(article for article in client.get('/api/v1/articles').json() if article['id'] == target['id']) == selected
+
+
+def test_batch_conflict_without_saved_article_is_visible_and_other_items_are_imported(setup):
+    client, _, current, _, _ = setup
+    feed = client.post('/api/v1/feeds', json={'title': 'Dalsi', 'url': 'https://other.example/feed'}).json()
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel>
+      <item><guid>a</guid><link>https://other.example/shared</link><title>Prvni podoba</title></item>
+      <item><guid>b</guid><link>https://other.example/shared</link><title>Druha podoba</title></item>
+      <item><guid>c</guid><title>Jednoznacna</title></item>
+      <item><guid>c</guid><title>Jednoznacna</title></item>
+      </channel></rss>'''
+    result = client.post(path + '/refresh').json()
+    assert result['added'] == 1 and result['updated'] == 0 and result['conflicts'] == 2
+    items = client.get(path + '/conflicts').json()['items']
+    assert len(items) == 2 and all(item['snapshot']['candidates'] == [] for item in items)
+    assert all(item['snapshot']['batch_peers']['items'][0]['matched_by'] == ['url'] for item in items)
+    assert [a['title'] for a in client.get('/api/v1/articles').json() if a['feed_id'] == feed['id']] == ['Jednoznacna']
+
+
+def test_changing_an_unshown_batch_peer_invalidates_skip_decision(setup):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    def xml(changed=False):
+        items = [f'<item><guid>one</guid><title>Podoba {i}</title><description>{"zmena" if changed and i == 6 else "obsah"}</description></item>' for i in range(7)]
+        return ('<rss><channel>' + ''.join(items) + '</channel></rss>').encode()
+    current['body'] = xml()
+    assert client.post(path + '/refresh').json()['conflicts'] == 7
+    items = client.get(path + '/conflicts').json()['items']
+    first = next(item for item in items if item['snapshot']['item']['title'] == 'Podoba 0')
+    peers = first['snapshot']['batch_peers']
+    assert peers['count'] == 6 and len(peers['items']) == 5
+    assert client.post(path + '/conflicts/' + first['id'] + '/decision',
+                       json={'action': 'skip', 'expected_state': 'pending'}).status_code == 200
+    current['body'] = xml(changed=True)
+    assert client.post(path + '/refresh').json()['conflicts'] == 7
+    new = [item for item in client.get(path + '/conflicts').json()['items']
+           if item['snapshot']['item']['title'] == 'Podoba 0']
+    assert len(new) == 1 and new[0]['id'] != first['id']
+
+
+def test_oversized_conflict_evidence_is_rejected_before_database_write(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from newsrs.feed_conflicts import record_conflict
+    monkeypatch.setattr('newsrs.feed_conflicts.ensure_current_revision', lambda session, article: SimpleNamespace(id=article.id))
+    entry = SimpleNamespace(identity_key='key', external_id='"' * 2048, url='"' * 2048,
+                            title='"' * 1000, summary='"' * 20000, published_at=None)
+    matches = [SimpleNamespace(id=str(i), identity_key='key', external_id=entry.external_id,
+                               url=entry.url, title='"' * 1000) for i in range(3)]
+    class NoWrites:
+        def execute(self, *_args, **_kwargs):
+            pytest.fail('Oversized evidence must be rejected before any database write')
+    with pytest.raises(HTTPException) as error:
+        record_conflict(NoWrites(), 'feed', entry, matches, '2026-11-03T00:00:00Z')
+    assert error.value.status_code == 507
+
+
+def test_batch_conflicts_survive_backup_and_restore(setup, tmp_path, monkeypatch):
+    client, feed, current, _, _ = setup
+    path = f"/api/v1/feeds/{feed['id']}"
+    current['body'] = b'''<rss><channel>
+      <item><guid>one</guid><title>Podoba A</title><description>Popis A</description></item>
+      <item><guid>one</guid><title>Podoba B</title><description>Popis B</description></item>
+      </channel></rss>'''
+    assert client.post(path + '/refresh').json()['conflicts'] == 2
+    pending = client.get(path + '/conflicts').json()['items']
+    assert len(pending) == 2
+    archive = tmp_path / 'batch-conflicts.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored-batch-conflicts'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert client.get(path + '/conflicts').json()['items'] == pending

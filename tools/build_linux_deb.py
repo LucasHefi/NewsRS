@@ -17,7 +17,7 @@ import tempfile
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = '0.0.0~prototype20261103.13'
+VERSION = '0.0.0~prototype20261103.14'
 CONTROL = f'''Package: newsrs-prototype
 Version: {VERSION}
 Section: utils

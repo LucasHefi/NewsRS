@@ -68,7 +68,7 @@ def test_changed_feed_requires_explicit_reconfirmation(tmp_path, monkeypatch):
         engine.dispose()
 
 
-def test_refresh_change_counts_are_distinct_and_ignore_new_or_already_stale_selection(tmp_path, monkeypatch):
+def test_refresh_defers_two_observations_for_same_article_and_counts_stale_selection(tmp_path, monkeypatch):
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
     upgrade_database(tmp_path / 'newsrs.sqlite3')
     client = TestClient(app)
@@ -87,8 +87,13 @@ def test_refresh_change_counts_are_distinct_and_ignore_new_or_already_stale_sele
       <item><link>https://example.org/a</link><title>Ctvrta</title></item>
       </channel></rss>'''
     result = client.post(path).json()
-    assert result['updated'] == 2 and result['changed'] == result['selections_stale'] == 1
+    assert result['updated'] == 0 and result['changed'] == result['selections_stale'] == 0
+    assert result['conflicts'] == 2
+    assert client.get('/api/v1/articles').json()[0]['decision_stale'] is False
     body = b'<rss><channel><item><guid>one</guid><title>Pata</title></item></channel></rss>'
+    result = client.post(path).json()
+    assert result['changed'] == result['selections_stale'] == 1
+    body = b'<rss><channel><item><guid>one</guid><title>Sesta</title></item></channel></rss>'
     result = client.post(path).json()
     assert result['changed'] == 1 and result['selections_stale'] == 0
     assert client.get('/api/v1/articles').json()[0]['decision_stale'] is True

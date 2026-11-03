@@ -21,7 +21,7 @@ def time_text(value):
     return value.isoformat(timespec='microseconds').replace('+00:00', 'Z')
 
 
-def record_conflict(session, feed_id, entry, matches, timestamp):
+def record_conflict(session, feed_id, entry, matches, timestamp, *, batch_peers=None):
     """Capture immutable input and matching revisions inside the refresh transaction."""
     candidates = []
     for article in sorted(matches, key=lambda item: item.id):
@@ -36,7 +36,11 @@ def record_conflict(session, feed_id, entry, matches, timestamp):
                          'external_id': entry.external_id, 'summary': entry.summary,
                          'published_at': time_text(entry.published_at) if entry.published_at else None},
                 'candidates': candidates}
+    if batch_peers:
+        snapshot['batch_peers'] = batch_peers
     payload = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    if len(payload) > 65536:
+        raise HTTPException(507, 'Sporná položka je příliš rozsáhlá k uložení; obnova nebyla uložena.')
     fingerprint = sha256(payload.encode('utf-8')).hexdigest()
     row = session.execute(text('SELECT id,ignored_at FROM feed_conflict_records WHERE feed_id=:feed AND fingerprint=:fingerprint'),
                           {'feed': feed_id, 'fingerprint': fingerprint}).mappings().first()

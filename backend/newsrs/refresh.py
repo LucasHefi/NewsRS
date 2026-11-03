@@ -1,6 +1,8 @@
 """Manual RSS refresh with network work outside the SQLite write transaction."""
 from urllib.parse import urlsplit
 from datetime import timedelta
+from hashlib import sha256
+import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -31,6 +33,50 @@ def _origin(url: str):
     return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
+def _batch_conflicts(entries, existing_matches):
+    """Find distinct observations in this response that share an identity."""
+    keys = {}
+    for index, entry in enumerate(entries):
+        for kind, value in (('identity', entry.identity_key), ('external_id', entry.external_id), ('url', entry.url)):
+            if value:
+                keys.setdefault((kind, value), []).append(index)
+        for article in existing_matches[index]:
+            keys.setdefault(('stored_article', article.id), []).append(index)
+    related = [{} for _ in entries]
+    for (kind, _), indexes in keys.items():
+        if len(indexes) < 2:
+            continue
+        for index in indexes:
+            for other in indexes:
+                if index != other:
+                    related[index].setdefault(other, set()).add(kind)
+    # Hash complete peers once; the record must change even if an altered
+    # peer falls beyond the five titles shown in the interface.
+    fingerprints = [sha256(json.dumps({
+        'identity': entry.identity_key, 'external_id': entry.external_id, 'url': entry.url,
+        'title': entry.title, 'summary': entry.summary,
+        'published_at': entry.published_at.isoformat() if entry.published_at else None,
+    }, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+                    for entry in entries]
+    result = {}
+    for index, matches in enumerate(related):
+        if not matches:
+            continue
+        # Sort by the complete parsed observation, rather than feed order, so
+        # a reordered response does not create new conflict records.
+        ordered = sorted(matches, key=lambda other: (
+            entries[other].identity_key, entries[other].external_id or '', entries[other].url or '',
+            entries[other].title, entries[other].summary or '',
+            entries[other].published_at.isoformat() if entries[other].published_at else ''))
+        digest = sha256(json.dumps(
+            [[fingerprints[other], sorted(matches[other])] for other in ordered],
+            separators=(',', ':')).encode('ascii')).hexdigest()
+        result[index] = {'count': len(ordered), 'fingerprint': digest, 'items': [
+            {'title': entries[other].title[:200], 'matched_by': sorted(matches[other])}
+            for other in ordered[:5]]}
+    return result
+
+
 @router.post("/{feed_id}/refresh", response_model=RefreshResult)
 def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     feed = get_feed(session, feed_id)
@@ -59,17 +105,22 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     stale_ids: set[str] = set()
     refreshed_at = utc_now()
     observed_at = time_text(refreshed_at)
+    existing_matches = []
     for entry in parsed:
         comparisons = [Article.identity_key == entry.identity_key]
         if entry.external_id:
             comparisons.append(Article.external_id == entry.external_id)
         if entry.url:
             comparisons.append(Article.url == entry.url)
-        matches = list(session.scalars(select(Article).where(Article.feed_id == feed_id, or_(*comparisons))))
-        if len(matches) > 1:
+        existing_matches.append(list(session.scalars(select(Article).where(Article.feed_id == feed_id, or_(*comparisons)))))
+    batch_conflicts = _batch_conflicts(parsed, existing_matches)
+    for index, entry in enumerate(parsed):
+        matches = existing_matches[index]
+        if len(matches) > 1 or index in batch_conflicts:
             # Preserve the ambiguous input and matched revisions; a user can
             # explicitly skip only this exact observation, without merging.
-            conflicts += int(record_conflict(session, feed_id, entry, matches, observed_at))
+            conflicts += int(record_conflict(session, feed_id, entry, matches, observed_at,
+                                             batch_peers=batch_conflicts.get(index)))
             continue
         if matches:
             article = matches[0]

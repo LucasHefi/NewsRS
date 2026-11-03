@@ -5,20 +5,21 @@ import pytest
 from newsrs.rss_parse import FeedParseError, parse_feed
 
 
-def test_parses_rss_and_deduplicates_guid_or_article_url():
+def test_preserves_distinct_observations_with_shared_identifiers():
     xml = b'''<?xml version="1.0"?>
     <rss version="2.0"><channel><title>Example</title>
       <item><guid>one</guid><link>https://example.org/a#top</link><title>Prvni</title>
         <description>Obsah zpravy</description><pubDate>Mon, 02 Nov 2026 11:00:00 +0100</pubDate></item>
       <item><guid>one</guid><link>https://example.org/other</link><title>Duplicita ID</title></item>
       <item><guid>two</guid><link>https://example.org/a</link><title>Duplicita URL</title></item>
+      <item><guid>two</guid><link>https://example.org/a</link><title>Duplicita URL</title></item>
       <item><guid>three</guid><link>javascript:alert(1)</link><title>Bezpecny text</title></item>
     </channel></rss>'''
     articles = parse_feed(xml, "https://example.org/feed")
-    assert [article.title for article in articles] == ["Prvni", "Bezpecny text"]
+    assert [article.title for article in articles] == ["Prvni", "Duplicita ID", "Duplicita URL", "Bezpecny text"]
     assert articles[0].url == "https://example.org/a"
     assert articles[0].published_at == datetime(2026, 11, 2, 10, 0, tzinfo=timezone.utc)
-    assert articles[1].url is None
+    assert articles[3].url is None
     assert len(articles[0].identity_key) == 64
 
 
