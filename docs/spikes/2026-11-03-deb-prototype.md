@@ -14,6 +14,10 @@ Balík je k dispozici lokálně v `data/build/newsrs-prototype_0.0.0~prototype20
 
 Potvrzení licence modelu bylo pouze testovacím záznamem v zahazovací databázi; není souhlasem uživatele ani doložením práv. Měření nehodnotilo srozumitelnost zpěvu ani nezaručuje opakovatelnost mimo tuto sestavu.
 
+### Opakování testů fronty a workeru
+
+V omezeném prostředí se test zastavil už při prvním požadavku testovacího klienta; diagnostika po 12 sekundách ukázala hlavní vlákno čekající na odpověď asynchronní smyčky a její vlákno čekající v `select`. Při zopakování na stejném počítači mimo toto omezené prostředí prošla celá vybraná sada 51 testů (`test_job_queue.py`, `test_music_watch.py`, `test_music_watch_status.py`, `test_yue_worker.py` a `test_deb_yue2_probe.py`) za 6,93 s. Také přesně původní sada 14 testů prošla za 2,21 s. Jde o rozdílné chování dvou prostředí; přesný mechanismus zablokování ani pokrytí všech způsobů pádu tím nejsou doloženy. Testy používaly dočasná data; úspěch se týká dané verze a stroje.
+
 Stále chybí desktopový shell, čistá instalace a konfigurace, upgrade, skutečná odinstalace na podporovaném systému, ověření balíku na Ubuntu 24.04 a Windows, Flatpak a test OBS/VST s balíkem. Také kompletní kontrola licencí a původu zdrojů, dostupnosti nativních knihoven na jiných instalacích a zálohování před migrací zůstávají otevřené. NEWSRS-008 a 039 jsou OPEN.
 
 ## Sestavení prototypu
