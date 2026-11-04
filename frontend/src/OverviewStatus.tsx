@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { CircleAlert, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 
-type ActiveJob = { id: string; title: string; status: 'running' | 'cancel_requested'; engine: string; model: string; progress: number | null; progress_stage?: 'nar_steps' | null; steps?: number; duration_seconds: number }
+import { musicProgressLabel, type MusicProgressStage } from './musicProgress'
+
+type ActiveJob = { id: string; title: string; status: 'running' | 'cancel_requested'; engine: string; model: string; progress: number | null; progress_stage?: MusicProgressStage | null; steps?: number; duration_seconds: number }
 type MusicStatus = { active: ActiveJob[]; waiting: number }
 type PlaylistEntry = { id: string; title: string; duration_seconds: number; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type PlaylistPreview = { total: number; current_found: boolean; entries: PlaylistEntry[] }
@@ -57,7 +59,7 @@ function isPlaylistPreview(value: unknown): value is PlaylistPreview {
 export function OverviewGeneration({ open }: { open: () => void }) {
   const { value, loading, error } = useStatus<MusicStatus>('/api/v1/music/jobs/active', isMusicStatus)
   return <div className="empty-state"><div className="empty-icon purple"><Sparkles size={25} aria-hidden /></div>
-    {loading ? <p role="status">Načítání stavu…</p> : error || !value ? <><h3>Stav není dostupný</h3><p>Stav generování se nepodařilo načíst.</p></> : value.active.length === 0 ? <><h3>Ve frontě není rozpracovaná úloha</h3><p>Čekající úlohy: {value.waiting}</p></> : <><h3>{value.active[0].status === 'cancel_requested' ? 'Čeká na zastavení' : 'Rozpracovaná úloha'}: {value.active[0].title}</h3><p>Engine: {value.active[0].engine} · Model: {value.active[0].model}</p><p>Zařízení není dostupné · Čekající úlohy: {value.waiting}</p>{value.active[0].progress === null ? <p>Průběh není k dispozici.</p> : value.active[0].progress_stage === 'nar_steps' && typeof value.active[0].steps === 'number' ? <p>Nejvyšší hlášený krok výpočtu zvuku: {Math.round(value.active[0].progress * value.active[0].steps)} z {value.active[0].steps}. Nejde o celkový průběh skladby.</p> : <p>Poslední hlášený průběh: {Math.round(value.active[0].progress * 100)} %</p>}<p>Stav podle fronty; běh procesu zde nelze potvrdit.</p>{value.active.length > 1 && <p>Rozpracovaných úloh: {value.active.length}.</p>}</>}
+    {loading ? <p role="status">Načítání stavu…</p> : error || !value ? <><h3>Stav není dostupný</h3><p>Stav generování se nepodařilo načíst.</p></> : value.active.length === 0 ? <><h3>Ve frontě není rozpracovaná úloha</h3><p>Čekající úlohy: {value.waiting}</p></> : <><h3>{value.active[0].status === 'cancel_requested' ? 'Čeká na zastavení' : 'Rozpracovaná úloha'}: {value.active[0].title}</h3><p>Engine: {value.active[0].engine} · Model: {value.active[0].model}</p><p>Zařízení není dostupné · Čekající úlohy: {value.waiting}</p><p>{musicProgressLabel(value.active[0].progress_stage, value.active[0].progress, value.active[0].steps)}</p><p>Stav podle fronty; běh procesu zde nelze potvrdit.</p>{value.active.length > 1 && <p>Rozpracovaných úloh: {value.active.length}.</p>}</>}
     <button className="subtle-button enabled-button" type="button" onClick={open}>Otevřít generování</button>
   </div>
 }

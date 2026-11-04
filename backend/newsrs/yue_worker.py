@@ -234,6 +234,23 @@ class RunningYue:
                     found.append(step)
         return max(found, default=None)
 
+    def ace_phase(self) -> int | None:
+        """Read only complete, fixed ACE-Step phase markers from the owned log."""
+        if self._log.closed:
+            return None
+        try:
+            fd = self._log.fileno()
+            size = os.fstat(fd).st_size
+            start = max(0, size - 16384)
+            chunk = os.pread(fd, size - start, start)
+        except (OSError, ValueError):
+            return None
+        lines = chunk.split(b'\n')
+        if start: lines = lines[1:]
+        found = [int(match.group(1)) for line in lines[:-1]
+                 if (match := re.fullmatch(rb'\[NEWSRS ACE\] (51|52|80|99)', line))]
+        return max(found, default=None)
+
     def wait(self, timeout_seconds: float = 600) -> int:
         if not isinstance(timeout_seconds, (int, float)) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("Neplatný časový limit.")

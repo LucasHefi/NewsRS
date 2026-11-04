@@ -35,8 +35,14 @@ async function main() {
     await overview.waitFor()
     assert.equal(await overview.count(), 1)
     await page.getByRole('button', { name: 'Generování', exact: true }).first().click()
-    await page.getByText('nejvyšší hlášený krok výpočtu zvuku: 32 z 64 (nejde o celkový průběh)', { exact: false }).waitFor()
-    console.log(JSON.stringify({ ok: true, synthetic_api_response: true, overview_phase_labeled: true, music_phase_labeled: true, no_model_started: true }))
+    await page.getByText('Nejvyšší hlášený krok výpočtu zvuku: 32 z 64. Nejde o celkový průběh skladby.', { exact: false }).waitFor()
+    Object.assign(job, { engine: 'acestep', model: 'acestep-v15-turbo', progress: null, progress_stage: 'ace_generating' })
+    await page.goto(origin)
+    const ace = 'Poslední hlášená fáze ACE-Step: generování hudby. Nejde o procento dokončení.'
+    await page.getByText(ace, { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Generování', exact: true }).first().click()
+    await page.getByText(ace, { exact: false }).waitFor()
+    console.log(JSON.stringify({ ok: true, synthetic_api_response: true, overview_phase_labeled: true, music_phase_labeled: true, ace_phase_labeled_without_percent: true, no_model_started: true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

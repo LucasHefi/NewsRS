@@ -43,7 +43,24 @@ async function main() {
     const expectedMode = input.expected_mode || 'local'
     assert(created.created && created.worker_mode === expectedMode && created.worker_started === (expectedMode === 'local'))
     const player = page.getByLabel('Přehrát skladbu Fiktivní píseň')
-    await player.waitFor({ timeout: 180000 })
+    const phases = []
+    const observe = async () => {
+      if (!input.observe_phase) return
+      const deadline = Date.now() + 180000
+      while (Date.now() < deadline) {
+        const jobs = await page.evaluate(async () => (await fetch('/api/v1/music/jobs')).json())
+        const job = jobs.find(item => item.id === created.job_id)
+        if (job?.status === 'succeeded') break
+        if (['failed','interrupted','cancelled'].includes(job?.status)) throw Error('Synthetic job stopped before completion')
+        if (job?.progress_stage) {
+          assert.equal(job.progress, null)
+          if (phases.at(-1) !== job.progress_stage) phases.push(job.progress_stage)
+        }
+        await new Promise(resolve => setTimeout(resolve, 250))
+      }
+      assert(phases.includes('ace_generating'), 'No ACE-Step generating phase was observed')
+    }
+    await Promise.all([player.waitFor({ timeout: 180000 }), observe()])
     const audio = await player.evaluate(async element => {
       const response = await fetch(element.src)
       if (!response.ok) throw Error('Audio unavailable')
@@ -71,7 +88,7 @@ async function main() {
     assert(confirmed.some(x => x.artifact_id === job.result_id && x.approved))
     console.log(JSON.stringify({ok:true,model:'acestep-v15-turbo',job_id:job.id,ui_configured_and_verified:true,individual_model_confirmation:true,
       yue_confirmation_unchanged:true,worker_mode:expectedMode,local_worker_started:created.worker_started,
-      approved_track_in_playlist:true,offline_audio:audio,physical_audio_used:false}))
+      approved_track_in_playlist:true,offline_audio:audio,physical_audio_used:false,observed_api_phases:phases}))
   } finally { process.removeListener('SIGTERM',stop); await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

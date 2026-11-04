@@ -74,7 +74,7 @@ class MusicJobView(BaseModel):
     steps: int
     prevent_early_end: bool
     progress: float | None
-    progress_stage: Literal['nar_steps'] | None = None
+    progress_stage: Literal['nar_steps', 'ace_preparing', 'ace_generating', 'ace_decoding', 'ace_finishing'] | None = None
     failure_code: str | None
     result_id: str | None
 
@@ -124,11 +124,19 @@ def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None)
     lyric = session.get(LyricRevision, job.lyric_revision_id)
     artifact = session.get(MusicArtifact, job.result_id) if job.status == 'succeeded' and job.result_id else None
     actual_duration = artifact.frames / artifact.sample_rate if artifact and artifact.job_id == job.id and artifact.sample_rate > 0 else None
+    stage = None
+    progress = job.progress
+    if job.engine == 'acestep' and job.status != 'succeeded':
+        # The engine's numeric values are phase markers, not measured completion.
+        if job.status in ('running', 'cancel_requested'):
+            stage = {0.51:'ace_preparing', 0.52:'ace_generating', 0.80:'ace_decoding', 0.99:'ace_finishing'}.get(progress)
+        progress = None
+    elif job.engine in ('yue2', 'yue2_len') and job.status in ('running', 'cancel_requested') and progress is not None:
+        stage = 'nar_steps'
     return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title, engine='yue2' if job.engine == 'yue2_len' else job.engine,
         retry_of_job_id=job.retry_of_job_id, retry_job_id=retry_job_id,
         status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps, prevent_early_end=job.prevent_early_end,
-        actual_duration_seconds=actual_duration, progress=job.progress,
-        progress_stage='nar_steps' if job.engine in ('yue2', 'yue2_len') and job.status in ('running', 'cancel_requested') and job.progress is not None else None,
+        actual_duration_seconds=actual_duration, progress=progress, progress_stage=stage,
         failure_code=job.failure_code, result_id=job.result_id)
 
 

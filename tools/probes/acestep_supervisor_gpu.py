@@ -73,11 +73,14 @@ def main():
     parser.add_argument('--upstream', type=Path, required=True)
     parser.add_argument('--test-cancellation', action='store_true')
     parser.add_argument('--test-parent-crash', action='store_true')
+    parser.add_argument('--observe-phases', action='store_true', help='Observe named phases of a longer synthetic generation.')
     args = parser.parse_args()
     if not args.run_synthetic_gpu or not args.upstream.is_absolute():
         parser.error('Specify --run-synthetic-gpu and the absolute operator-provided upstream path.')
     if args.test_cancellation and args.test_parent_crash:
         parser.error('Choose one failure scenario.')
+    if args.observe_phases and (args.test_cancellation or args.test_parent_crash):
+        parser.error('Phase observation and interruption tests require separate runs.')
     with tempfile.TemporaryDirectory(prefix='newsrs-ace-supervisor-') as tmp, patch.dict(os.environ, {'NEWSRS_DATA_DIR':tmp}):
         root = Path(tmp); database = root / 'newsrs.sqlite3'; upgrade_database(database)
         client = TestClient(app)
@@ -98,8 +101,8 @@ def main():
         try:
             queue = JobQueue(engine)
             job, created = queue.enqueue(str(uuid4()),JobSpec(lyric['current']['id'],'acestep',MODEL_ID,
-                45 if args.test_cancellation or args.test_parent_crash else 10,42,style='Czech language, melodic pop, clear vocal, piano',
-                steps=64 if args.test_cancellation or args.test_parent_crash else 8))
+                45 if args.test_cancellation or args.test_parent_crash or args.observe_phases else 10,42,style='Czech language, melodic pop, clear vocal, piano',
+                steps=64 if args.test_cancellation or args.test_parent_crash else 32 if args.observe_phases else 8))
             if not created: raise RuntimeError('Fixture job already exists')
             started = time.monotonic()
             if args.test_cancellation or args.test_parent_crash:
@@ -165,7 +168,31 @@ def main():
                             except ProcessLookupError: pass
                         os.close(pidfd)
                     parent.close()
-            outcome = run_locked(queue,root,args.upstream)
+            phases=[]
+            if args.observe_phases:
+                ctx=multiprocessing.get_context('spawn');parent,child=ctx.Pipe(duplex=False)
+                worker=ctx.Process(target=run_child,args=(str(root),str(args.upstream),child));worker.start();child.close()
+                try:
+                    deadline=time.monotonic()+240
+                    while worker.is_alive() and time.monotonic()<deadline:
+                        response=client.get('/api/v1/music/jobs/active')
+                        if response.status_code!=200:raise RuntimeError('Active job API unavailable')
+                        active=next((item for item in response.json()['active'] if item['id']==job.id),None)
+                        if active and active['progress_stage']:
+                            if active['progress'] is not None:raise RuntimeError('ACE-Step estimate was exposed as completion')
+                            if not phases or phases[-1]!=active['progress_stage']:phases.append(active['progress_stage'])
+                        time.sleep(.25)
+                    if worker.is_alive():raise RuntimeError('Synthetic phase observation timed out')
+                    if worker.exitcode!=0 or not parent.poll(2):raise RuntimeError('Worker did not report completion')
+                    outcome_data=parent.recv()
+                    if 'ace_generating' not in phases:raise RuntimeError('Generation phase was not observed')
+                    from types import SimpleNamespace
+                    outcome=SimpleNamespace(**outcome_data)
+                finally:
+                    if worker.is_alive():worker.kill();worker.join(timeout=10)
+                    parent.close()
+            else:
+                outcome = run_locked(queue,root,args.upstream)
             if outcome.status != 'succeeded' or outcome.job_id != job.id:
                 logs = list((root/'music-staging').glob('*/worker.log'))
                 if logs: print(logs[0].read_text(errors='replace')[-5000:],file=__import__('sys').stderr)
@@ -177,7 +204,8 @@ def main():
                 raise RuntimeError('Publication or cleanup mismatch')
             print(json.dumps({'ok':True,'synthetic_data':True,'queue_engine':saved.engine,'job_status':saved.status,
                 'audio_sha256':hashlib.sha256(audio.read_bytes()).hexdigest(),'elapsed_seconds':round(time.monotonic()-started,2),
-                'temporary_data':True,'user_license_acknowledgment':False,**info},indent=2))
+                'temporary_data':True,'user_license_acknowledgment':False,'observed_api_phases':phases,
+                'percent_completion_exposed':False,**info},indent=2))
         finally:
             engine.dispose();client.close()
 

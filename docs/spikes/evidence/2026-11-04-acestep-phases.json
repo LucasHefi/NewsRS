@@ -1,0 +1,97 @@
+{
+  "recorded_utc": "2026-11-04T07:20:47+00:00",
+  "environment": "Ubuntu 26.04.1; RTX 3070 8 GiB; NVIDIA 595.99.02; ACE-Step pinned checkout and model; Flatpak .33 and extracted DEB .33",
+  "source_sha256": {
+    "backend/newsrs/acestep_process.py": "7768385f96040cb8dd95a3de35dc3b9d1ff8cea242a348602a089750bc9e2e24",
+    "backend/newsrs/yue_worker.py": "7a4eddfc740cec551c76acc8b3634f2fcbeaca8640aefcd7733726c93532c8e3",
+    "backend/newsrs/music_supervisor.py": "1db2686b239fcaa4f6dcb0d1462f1a00884cb21cac6df674fbc219ede2110743",
+    "backend/newsrs/music_api.py": "e78ec2165bf82e0a97322c3ef3f13ba6bd804086c847ad11bd07af01b545b034",
+    "frontend/src/musicProgress.ts": "3637b9c32ed61702dd4981d84a6de0fcc04b6716c3709e3fa2050207ff5a5209",
+    "frontend/src/MusicPanel.tsx": "8b165c248a81079006e8c3d896c1c7c0b54b2c519a749336855ab1fe197018a9",
+    "frontend/src/OverviewStatus.tsx": "51ec3e49d4a23dd361a1f7c70b3bb10dea017b52d7d22d6963e76009275aa456",
+    "backend/tests/test_acestep_worker.py": "e1301b76610423824f13a98c99e8901332eaff488fb45354d10a45b3e0c50ca9",
+    "backend/tests/test_yue_worker.py": "85cfc88f49debc2daa71e61772aec33677dc837c1828dc0c0916b460a9a2756d",
+    "frontend/tests/musicProgress.test.mjs": "abe61ad40ad87b3df6470b849b5aa2b25823c5063822cdb1d63031347dc1d46d",
+    "tools/probes/acestep_supervisor_gpu.py": "193112800c06e80ff23f1f62c0c007ac078b2b27a2b1784161dba068f957bcd6",
+    "tools/probes/acestep_music_browser.cjs": "0677685f071e72a8f4692ec9d780e46f7c7a25602e41393d1527a65da0c4aec3",
+    "tools/probes/flatpak_acestep_browser.py": "5829970a0c7e4b96d9d3250267b95ba5ed0b8ccbe3717b9eff8bbfce23e62e0f",
+    "tools/probes/yue_progress_browser.cjs": "d6f77e12430fbbc78b19f83c75ec75a612b11bd88d5d590ab981c5fae26f1d56"
+  },
+  "source_gpu": {
+    "ok": true,
+    "synthetic_data": true,
+    "queue_engine": "acestep",
+    "job_status": "succeeded",
+    "audio_sha256": "85192a613b40cdc01745e0734a3eb34d843beb26e7f9b0f5ac334957e37058d7",
+    "elapsed_seconds": 32.5,
+    "temporary_data": true,
+    "user_license_acknowledgment": false,
+    "observed_api_phases": [
+      "ace_preparing",
+      "ace_generating",
+      "ace_decoding"
+    ],
+    "percent_completion_exposed": false,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width": 2,
+    "frames": 2160000,
+    "bytes": 8640078
+  },
+  "packaged_flatpak_gpu": {
+    "ok": true,
+    "model": "acestep-v15-turbo",
+    "job_id": "834e054a-ccba-4e10-bc9f-d6d684026ccf",
+    "ui_configured_and_verified": true,
+    "individual_model_confirmation": true,
+    "yue_confirmation_unchanged": true,
+    "worker_mode": "external",
+    "local_worker_started": false,
+    "approved_track_in_playlist": true,
+    "offline_audio": {
+      "frames": 2160000,
+      "sample_rate": 48000,
+      "nonzero": true
+    },
+    "physical_audio_used": false,
+    "observed_api_phases": [
+      "ace_preparing",
+      "ace_generating",
+      "ace_decoding"
+    ],
+    "bundle_sha256": "d6863d32fa35d56e8a68d91279f46c9851a7db875272922984884a5b100200f4",
+    "deb_sha256": "fd7da82b94a5fffbc7ede87873f042ea8c693b7863b9570f5c36c04fdd711b96",
+    "disposable_installation": true,
+    "system_installed": false,
+    "synthetic_data": true,
+    "host_checkout_hidden_from_flatpak": true,
+    "watcher_required_for_settings": true,
+    "invalid_host_path_rejected": true,
+    "host_worker_separate": true,
+    "cuda_diffusion_marker_observed": true,
+    "watcher_stopped": true,
+    "long_data_path": true,
+    "requested_duration_seconds": 45,
+    "requested_steps": 32,
+    "user_license_acknowledgment": false,
+    "isolated_obs_local_only": null,
+    "packaged_flatpak_hls": null,
+    "real_obs_or_stream": false
+  },
+  "synthetic_browser": {
+    "ok": true,
+    "synthetic_api_response": true,
+    "overview_phase_labeled": true,
+    "music_phase_labeled": true,
+    "ace_phase_labeled_without_percent": true,
+    "no_model_started": true
+  },
+  "tests": "61 targeted backend tests; frontend music progress tests and production build passed",
+  "limitations": [
+    "The source and packaged GPU tests observed preparing, generating and decoding; the short finishing phase was not observed at the polling cadence.",
+    "The UI test used simulated job responses. The actual Flatpak GPU test independently observed phases through the packaged API; it did not assert the visible text during the generation.",
+    "The phases are last reported callbacks, can be delayed or stale, do not prove a live process, and are not a percentage or a time estimate.",
+    "The desktop packages are uninstalled prototypes; Flatpak model files and GPU were hidden, and the external host worker did the computation.",
+    "All content and license acknowledgements were synthetic; no physical audio, OBS, live stream, clean installation or Windows was tested."
+  ]
+}

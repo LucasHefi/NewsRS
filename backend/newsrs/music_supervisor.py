@@ -142,7 +142,7 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRunti
     job = lease.job
     staging = Path(tempfile.mkdtemp(prefix=f"{job.id}-", dir=staging_root))
     running = None
-    started = time.monotonic(); low_count = 0; highest_nar_step = 0
+    started = time.monotonic(); low_count = 0; highest_nar_step = 0; highest_ace_phase = 0
     try:
         lyric = queue.lyric_for_worker(job.id, lease.token)
         if queue.heartbeat(job.id, lease.token):
@@ -160,10 +160,14 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRunti
         while running.process.poll() is None:
             if time.monotonic() >= next_beat:
                 verify(files)
-                step = None if ace else running.nar_step(job.steps)
-                if step is not None:
-                    highest_nar_step = max(highest_nar_step, step)
-                progress = highest_nar_step / job.steps if highest_nar_step else None
+                if ace:
+                    phase = running.ace_phase()
+                    if phase is not None: highest_ace_phase = max(highest_ace_phase, phase)
+                    progress = highest_ace_phase / 100 if highest_ace_phase else None
+                else:
+                    step = running.nar_step(job.steps)
+                    if step is not None: highest_nar_step = max(highest_nar_step, step)
+                    progress = highest_nar_step / job.steps if highest_nar_step else None
                 if queue.heartbeat(job.id, lease.token, progress=progress):
                     running.stop()
                     return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)

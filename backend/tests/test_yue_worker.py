@@ -34,6 +34,21 @@ def test_nar_progress_reads_only_complete_bounded_matching_lines_without_moving_
     assert running.nar_step(32) is None
 
 
+def test_ace_phase_accepts_only_complete_known_markers_without_moving_offset(tmp_path):
+    from newsrs.yue_worker import RunningYue
+    path = tmp_path / 'worker.log'
+    with path.open('w+b', buffering=0) as log:
+        running = RunningYue(None, log)
+        log.write(b'[NEWSRS ACE] 51\n[NEWSRS ACE] 42\nnoise [NEWSRS ACE] 99\n[NEWSRS ACE] 52')
+        end = log.tell()
+        assert running.ace_phase() == 51 and log.tell() == end
+        log.write(b'\n[NEWSRS ACE] 80\n[NEWSRS ACE] 99')
+        assert running.ace_phase() == 80
+        log.write(b'\n' + b'x' * 20000 + b'\n[NEWSRS ACE] 52\n')
+        assert running.ace_phase() == 52
+    assert running.ace_phase() is None
+
+
 def runtime_fixture(tmp_path):
     engine = tmp_path / "engine"; engine.mkdir()
     hashes = {}
