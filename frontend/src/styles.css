@@ -128,6 +128,12 @@ h3 { font-size: 14px; margin: 0; }
 .sources-grid { display: grid; grid-template-columns: minmax(280px, .75fr) minmax(0, 1.25fr); gap: 18px; align-items: start; }
 .feed-form, .feed-list { padding: 20px; }
 .feed-form, .edit-feed { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.track-search { display: grid; grid-template-columns: minmax(0, 2fr) minmax(140px, 1fr) auto auto; gap: 8px; align-items: end; }
+.track-search label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+.track-search input, .track-search select { width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; font: inherit; font-size: 13px; }
+.track-search button { min-height: 39px; }
+@media (max-width: 1050px) { .track-search { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .track-search { grid-template-columns: 1fr; } }
 .feed-form .generation-sources { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
 .feed-form .generation-sources label { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
 .feed-form .generation-sources input { flex: none; width: auto; margin: 2px 0 0; padding: 0; }

@@ -12,7 +12,7 @@ from threading import Lock
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
@@ -145,16 +145,28 @@ class FdResponse(StreamingResponse):
 
 
 @router.get("")
-def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
+def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
+                q: str | None = Query(default=None, max_length=200),
+                status: Literal['draft', 'approved', 'rejected'] | None = None,
                 session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
     session.execute(text("BEGIN"))
-    rows = session.execute(select(MusicArtifact, GenerationJob, LyricRevision, LyricDocument, ArticleRevision)
+    query = (select(MusicArtifact, GenerationJob, LyricRevision, LyricDocument, ArticleRevision)
         .join(GenerationJob, GenerationJob.id == MusicArtifact.job_id)
         .join(LyricRevision, LyricRevision.id == GenerationJob.lyric_revision_id)
         .join(LyricDocument, LyricDocument.id == LyricRevision.document_id)
         .join(ArticleRevision, ArticleRevision.id == LyricDocument.article_revision_id)
-        .where(GenerationJob.status == "succeeded", GenerationJob.result_id == MusicArtifact.id)
-        .order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
+        .where(GenerationJob.status == "succeeded", GenerationJob.result_id == MusicArtifact.id))
+    if q and (search := q.strip().casefold()):
+        query = query.where(or_(func.newsrs_casefold(LyricRevision.title).contains(search, autoescape=True),
+                                func.newsrs_casefold(LyricDocument.source_title).contains(search, autoescape=True),
+                                func.newsrs_casefold(ArticleRevision.title).contains(search, autoescape=True),
+                                func.newsrs_casefold(GenerationJob.model).contains(search, autoescape=True)))
+    if status is not None:
+        latest = (select(TrackDecision.decision).where(TrackDecision.artifact_id == MusicArtifact.id)
+                  .order_by(TrackDecision.sequence.desc()).limit(1).scalar_subquery())
+        query = query.where(func.coalesce(latest, 'draft') == status)
+    rows = session.execute(query.order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
     result = []
     from newsrs.playlist import _valid_source
     from newsrs.vst3_chain import trace

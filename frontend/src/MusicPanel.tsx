@@ -12,6 +12,7 @@ type Lyric = { id: string; current: { id: string; title: string; status: 'draft'
 type WorkerStatus = { state: 'recent' | 'stale' | 'offline' | 'unknown'; phase: 'waiting' | 'working' | 'error' | null; age_seconds: number | null }
 type Runtime = { detected: boolean; variants: { model: string; variant: string; detected: boolean }[]; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean; worker_mode: 'local' | 'external'; external_worker: WorkerStatus | null; acestep?: { model: string; detected: boolean; license_acknowledged: boolean; model_url: string; license_url: string } }
 type Job = { id: string; title: string; engine: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; actual_duration_seconds?: number | null; steps: number; prevent_early_end?: boolean; progress: number | null; progress_stage?: MusicProgressStage | null; failure_code: string | null; result_id: string | null; retry_of_job_id: string | null; retry_job_id: string | null }
+type TrackFilter = '' | 'draft' | 'approved' | 'rejected'
 type Vst3Step = { artifact_id: string; source_artifact_id: string; source_decision_sequence: number; class_id: string; snapshot_signature: string; parameters: { id: number; value: number }[]; tail_seconds: number; latency_samples: number; clipped_samples: number }
 type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; requested_duration_seconds?: number | null; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean; vst3_chain?: Vst3Step[] | null; vst3_derivation?: { source_artifact_id: string; source_decision_sequence: number; class_id: string; latency_samples: number; clipped_samples: number; tail_seconds: number; snapshot_signature: string; parameters: { id: number; value: number }[]; recovered: boolean } | null }
 type Playlist = { revision: number; entries: { artifact_id: string }[] }
@@ -72,6 +73,12 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   const [nextJob, setNextJob] = useState<Job | null>(null)
   const [nextUnknown, setNextUnknown] = useState(false)
   const [tracksPage, setTracksPage] = useState(0)
+  const [trackQueryInput, setTrackQueryInput] = useState('')
+  const [trackStatusInput, setTrackStatusInput] = useState<TrackFilter>('')
+  const [trackQuery, setTrackQuery] = useState('')
+  const [trackStatus, setTrackStatus] = useState<TrackFilter>('')
+  const [trackSearchVersion, setTrackSearchVersion] = useState(0)
+  const [trackLoadError, setTrackLoadError] = useState('')
   const [lyricsPage, setLyricsPage] = useState(0)
   const [hasMoreLyrics, setHasMoreLyrics] = useState(false)
   const inFlight = useRef(false)
@@ -114,10 +121,13 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
           if (job !== null && (!job || typeof job !== 'object' || !('id' in job) || typeof job.id !== 'string' || !('title' in job) || typeof job.title !== 'string' || !('model' in job) || typeof job.model !== 'string' || !('status' in job) || job.status !== 'queued' || !('engine' in job) || !['yue2', 'acestep'].includes(String(job.engine)))) throw new Error('Neplatná odpověď.')
           return { ok: true as const, job: job as Job | null }
         }).catch(() => ({ ok: false as const, job: null }))
+      const libraryParams = new URLSearchParams({ limit: String(pageSize + 1), offset: String(tracksPage * pageSize) })
+      if (trackQuery) libraryParams.set('q', trackQuery)
+      if (trackStatus) libraryParams.set('status', trackStatus)
       const [responses, preferred, next] = await Promise.all([Promise.all([
         apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal }), apiRequest('/api/v1/music/runtime', { signal }),
         apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal }),
-        apiRequest(`/api/v1/tracks?limit=${pageSize + 1}&offset=${tracksPage * pageSize}`, { signal }),
+        apiRequest('/api/v1/tracks?' + libraryParams, { signal, cache: 'no-store' }),
       ]), handoffRequest, nextRequest])
       const [texts, engine, pending, library] = await Promise.all(responses.map(response => response.json())) as [Lyric[], Runtime, Job[], Track[]]
       if (!Array.isArray(texts) || !Array.isArray(pending) || !Array.isArray(library)) throw new Error('Odpověď serveru není platná.')
@@ -141,14 +151,14 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       const page = texts.slice(0, 100)
       const visible = checked && pinnedLyric.current ? [checked, ...page.filter(item => item.id !== checked.id)] : page
       setNextJob(next.ok && performance.now() - requestedAt <= 15000 ? next.job : null); setNextUnknown(!next.ok || performance.now() - requestedAt > 15000)
-      setLyrics(visible); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library); setMonitorError('')
+      setLyrics(visible); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library); setTrackLoadError(''); setMonitorError('')
       setSelected(value => preselect && requestedHandoff ? requestedHandoff.documentId
         : invalidated && value === requestedHandoff?.documentId ? ''
         : visible.some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
       if (!quiet) setError('')
-    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && !handoffDismissed.current) setHandoffStatus('unavailable') } }
+    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.'); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && !handoffDismissed.current) setHandoffStatus('unavailable') } }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
-  }, [jobsPage, tracksPage, lyricsPage, handoff, onlyWaiting])
+  }, [jobsPage, tracksPage, lyricsPage, handoff, onlyWaiting, trackQuery, trackStatus, trackSearchVersion])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -315,6 +325,13 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     finally { inFlight.current = false; setBusy(false) }
   }
 
+  function applyTrackSearch(query: string, status: TrackFilter) {
+    // Fence an older response before React starts the request for these filters.
+    loadSequence.current++
+    setTracks([]); setTrackLoadError(''); setLoading(true); setTracksPage(0)
+    setTrackQuery(query.trim()); setTrackStatus(status); setTrackSearchVersion(value => value + 1)
+  }
+
   const approved = lyrics.filter(item => item.current.status === 'approved' && item.sources_current)
   const selectedModel = isAce ? runtime?.acestep : runtime?.variants?.find(item => item.model === model)
   const modelAcknowledged = isAce ? runtime?.acestep?.license_acknowledged : runtime?.license_acknowledged
@@ -364,7 +381,25 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     <Vst3Recovery onChanged={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
     <Vst3Snapshots />
     <Vst3Scan tracks={tracks.slice(0, pageSize)} onSaved={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div><div className="article-content">{playlistNotice && <p role="status">{playlistNotice}</p>}{playlistError && <p role="alert" className="error-message">{playlistError}</p>}{loading ? <p role="status">Načítání…</p> : !tracks.length ? <p>Na této stránce nejsou žádné skladby.</p> : <ul className="article-list">{tracks.slice(0, pageSize).map(track => <TrackRow key={track.id} track={track} busy={busy} decide={decision => void decide(track, decision)} addToPlaylist={() => void addToPlaylist(track)} />)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracksPage === 0} onClick={() => setTracksPage(value => value - 1)}>Předchozí skladby</button><span>Strana {tracksPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracks.length <= pageSize} onClick={() => setTracksPage(value => value + 1)}>Další skladby</button></div></div></section>
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div>
+      <div className="article-content">
+        <form className="track-search" onSubmit={event => { event.preventDefault(); applyTrackSearch(trackQueryInput, trackStatusInput) }}>
+          <div><label htmlFor="track-search">Název skladby, zprávy, zdroje nebo modelu</label>
+            <input id="track-search" value={trackQueryInput} maxLength={200} disabled={busy || loading} onChange={event => setTrackQueryInput(event.target.value)} /></div>
+          <div><label htmlFor="track-status">Stav skladby</label>
+            <select id="track-status" value={trackStatusInput} disabled={busy || loading} onChange={event => setTrackStatusInput(event.target.value as TrackFilter)}>
+              <option value="">Všechny stavy</option><option value="draft">Návrhy</option><option value="approved">Schválené</option><option value="rejected">Zamítnuté</option>
+            </select></div>
+          <button type="submit" className="subtle-button enabled-button" disabled={busy || loading}>Hledat skladby</button>{' '}
+          <button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => { setTrackQueryInput(''); setTrackStatusInput(''); applyTrackSearch('', '') }}>Zrušit filtr</button>
+        </form>
+        {(trackQuery || trackStatus) && <p>Aktivní filtr: {trackQuery || 'všechny názvy'} · {trackStatus ? trackLabels[trackStatus] : 'všechny stavy'}.</p>}
+        {playlistNotice && <p role="status">{playlistNotice}</p>}{playlistError && <p role="alert" className="error-message">{playlistError}</p>}
+        {loading ? <p role="status">Načítání…</p> : trackLoadError ? <p role="alert" className="error-message">{trackLoadError}</p> : !tracks.length ? <p>Na této stránce nejsou žádné odpovídající skladby.</p> : <ul className="article-list">{tracks.slice(0, pageSize).map(track => <TrackRow key={track.id} track={track} busy={busy} decide={decision => void decide(track, decision)} addToPlaylist={() => void addToPlaylist(track)} />)}</ul>}
+        <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracksPage === 0} onClick={() => setTracksPage(value => value - 1)}>Předchozí skladby</button><span>Strana {tracksPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracks.length <= pageSize} onClick={() => setTracksPage(value => value + 1)}>Další skladby</button></div>
+        <p>Hledá se v celé knihovně. Při souběžných změnách se skladby mezi stránkami mohou přesunout.</p>
+      </div>
+    </section>
     <p className="footer-note">Vysílání se připravuje. Schválení je redakční rozhodnutí, nikoli ověření práv.</p>
   </>
 }
