@@ -2,9 +2,10 @@
 import json, os, socket, sys, tempfile
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
-if len(sys.argv) != 3 or sys.argv[1] != '--disposable-test-data': raise SystemExit('Disposable fixture required')
+if len(sys.argv) != 3 or sys.argv[1] not in ('--disposable-test-data', '--flatpak-test-data'): raise SystemExit('Disposable fixture required')
 data = Path(sys.argv[2]).resolve(strict=True)
-if not data.is_relative_to(Path(tempfile.gettempdir()).resolve()) or not data.name.startswith('newsrs-obs-canvas-') or any(data.iterdir()): raise SystemExit('Empty temporary fixture required')
+valid = (data.name == 'newsrs-data' and data.parent.name.startswith('newsrs-flatpak-bundle-')) if sys.argv[1] == '--flatpak-test-data' else data.name.startswith('newsrs-obs-canvas-')
+if not data.is_relative_to(Path(tempfile.gettempdir()).resolve()) or not valid or any(data.iterdir()): raise SystemExit('Empty temporary fixture required')
 backend=Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT',str(root/'backend'))).resolve(strict=True)
 web=Path(os.environ.get('NEWSRS_TEST_WEB_ROOT',str(root/'frontend/dist'))).resolve(strict=True)
 sys.path[:0] = [str(backend),str(root/'backend/tests')]

@@ -1,0 +1,95 @@
+{
+  "date": "2026-11-04",
+  "scope": "Isolated real OBS canvas change and disposable Flatpak UI with synthetic OBS",
+  "real_obs": {
+    "detected_source": [
+      640,
+      480
+    ],
+    "detected_canvas": [
+      640,
+      360
+    ],
+    "probe_asserted_mismatch_before_scene_switch": true,
+    "probe_asserted_match_for_final_scene": true,
+    "synthetic_local_stream": {
+      "audio_off_control": "changed",
+      "audio_on_control": "changed",
+      "av_capture": {
+        "audio_order_ok": true,
+        "audio_seconds": 10.97,
+        "frequency_windows": [
+          [
+            1326.26,
+            4.9
+          ],
+          [
+            4082.52,
+            0.09
+          ],
+          [
+            4087.02,
+            0.01
+          ],
+          [
+            4085.03,
+            0.02
+          ],
+          [
+            2763.2,
+            1190.76
+          ],
+          [
+            0.05,
+            4082.99
+          ],
+          [
+            0.03,
+            4083.75
+          ],
+          [
+            0.09,
+            4084.06
+          ],
+          [
+            5.23,
+            2853.55
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "red_pixels": 2304,
+        "video_ok": true
+      },
+      "received_frames": 166,
+      "receiver_exit": 0,
+      "scene_control": "changed",
+      "start": "observed",
+      "stop": "observed",
+      "stream_inactive_after": true
+    },
+    "normal_profile_visible": false,
+    "graphics_device_visible": false
+  },
+  "flatpak": {
+    "sha256": "b118db3092c9019c9bdd78a2668984415729f1b41e507958ed8b613356f1a152",
+    "backend_hash_verified": true,
+    "ui_hash_verified": true,
+    "browser": {
+      "ok": true,
+      "synthetic_obs": true,
+      "mismatch_visible": true,
+      "scene_not_switched": true,
+      "packaged_flatpak": true
+    },
+    "network": "loopback shared for synthetic OBS and browser",
+    "actual_obs_started": false
+  },
+  "limits": [
+    "independent tests: actual OBS used source NewsRS backend, Flatpak used synthetic OBS",
+    "no automatic source resizing",
+    "no normal OBS profile, public platform, physical GPU, installed system package or Windows"
+  ]
+}

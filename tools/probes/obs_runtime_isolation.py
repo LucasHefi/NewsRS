@@ -499,8 +499,9 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
          'recording_active_initial':active_initial,'recording_active_later':active_later,
          'recording_active_initial_monotonic':active_initial_time,'recording_active_later_monotonic':active_later_time}
 
-async def configure_synthetic_stream(port,password,receiver_port,key='newsrs-synthetic'):
+async def configure_synthetic_stream(port,password,receiver_port,key='newsrs-synthetic',base_height=360):
  if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')!='1' or not 1024<=receiver_port<=65535 or key not in ('newsrs-synthetic','newsrs-synthetic-changed'):raise RuntimeError('stream isolation required')
+ if base_height not in (360,480):raise RuntimeError('invalid synthetic canvas')
  async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
   hello=await _receive(ws);auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
   token=_token(password,auth['salt'],auth['challenge'])
@@ -514,7 +515,7 @@ async def configure_synthetic_stream(port,password,receiver_port,key='newsrs-syn
    if reply.get('op')!=7 or body.get('requestId')!=kind or _dictionary(body.get('requestStatus')).get('result') is not True:raise RuntimeError('stream setup rejected: '+kind)
    return _dictionary(body.get('responseData',{}))
   if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('unexpected active stream')
-  await call('SetVideoSettings',{'baseWidth':640,'baseHeight':360,'outputWidth':640,'outputHeight':360,'fpsNumerator':15,'fpsDenominator':1})
+  await call('SetVideoSettings',{'baseWidth':640,'baseHeight':base_height,'outputWidth':640,'outputHeight':360,'fpsNumerator':15,'fpsDenominator':1})
   for category,name,value in [('Output','Mode','Simple'),('SimpleOutput','StreamEncoder','x264'),('SimpleOutput','VBitrate','400'),('SimpleOutput','ABitrate','96')]:
    await call('SetProfileParameter',{'parameterCategory':category,'parameterName':name,'parameterValue':value})
   server=f'rtmp://127.0.0.1:{receiver_port}/live'
@@ -798,7 +799,15 @@ try:
  if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1':
   # Create the source for the final canvas size; later stream setup uses a
   # different, still loopback-only port and never connects to this placeholder.
+  asyncio.run(configure_synthetic_stream(config['port'],config['password'],19354,base_height=480))
+  mismatch_body=payload(scene,config['port']);mismatch_body.update({'password':config['password'],'page_port':page_port,'show_current':False})
+  mismatch_scene=client.post('/api/v1/obs/create-visual-scene',json=mismatch_body)
+  if mismatch_scene.status_code!=200 or mismatch_scene.json().get('outcome')!='created':raise RuntimeError('synthetic mismatch scene creation failed')
   asyncio.run(configure_synthetic_stream(config['port'],config['password'],19354))
+  mismatch=client.post('/api/v1/obs/scene-control/preview',json={'port':config['port'],'password':config['password'],
+      'scene_name':mismatch_scene.json()['scene_name'],'action':'scene','audio_name':None,'audio_port':None,'audio_kind':None})
+  if mismatch.status_code!=200 or mismatch.json().get('visual')!={'state':'mismatch','width':640,'height':480,'base_width':640,'base_height':360}:
+   raise RuntimeError('actual OBS canvas mismatch not detected')
  body=payload(scene,config['port']);body['password']=config['password'];body['page_port']=page_port;body['show_current']=False
  audio=client.post('/api/v1/obs/create-visual-scene',json={**body,'include_playlist_audio':True,'audio_port':19321})
  audio_value=audio.json()
