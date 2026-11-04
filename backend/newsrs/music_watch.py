@@ -74,7 +74,7 @@ def pending(database: Path) -> bool:
     # Read-only mode prevents a typo from silently creating a new database.
     with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
         now = datetime.now(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z')
-        row = db.execute("SELECT 1 FROM generation_jobs WHERE (status='queued' AND engine IN ('yue2','yue2_len') AND model IN ('yue2-3b-q8_0','yue2-3b-q5_k_m','yue2-3b-q6_k')) OR (status IN ('running','cancel_requested') AND lease_until <= ?) LIMIT 1", (now,)).fetchone()
+        row = db.execute("SELECT 1 FROM generation_jobs WHERE (status='queued' AND ((engine IN ('yue2','yue2_len') AND model IN ('yue2-3b-q8_0','yue2-3b-q5_k_m','yue2-3b-q6_k')) OR (engine='acestep' AND model='acestep-v15-turbo'))) OR (status IN ('running','cancel_requested') AND lease_until <= ?) LIMIT 1", (now,)).fetchone()
         return row is not None
 
 

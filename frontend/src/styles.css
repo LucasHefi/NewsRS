@@ -140,6 +140,10 @@ h3 { font-size: 14px; margin: 0; }
 .feed-form input, .feed-form select, .feed-form textarea, .edit-feed input, .edit-feed textarea { width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; font: inherit; font-size: 13px; }
 .feed-form .form-checkbox { display: flex; align-items: flex-start; gap: 8px; }
 .feed-form .form-checkbox input { width: auto; flex: none; margin: 2px 0 0; accent-color: var(--accent); }
+.feed-form .ace-settings > label { display: block; margin: 10px 0 8px; }
+.feed-form .ace-settings > input { display: block; margin-bottom: 8px; }
+.feed-form .ace-ack { display: grid; justify-items: start; gap: 8px; }
+.feed-form .model-terms-link { color: var(--accent); text-underline-offset: 3px; }
 .feed-form p, .feed-list p { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .feed-form p { margin: 4px 0; }
 .feed-form .obs-source { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 4px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }

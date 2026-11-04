@@ -15,6 +15,7 @@ from test_job_queue import fixture_queue
 
 def test_verify_pins_model_files_and_rejects_modification(tmp_path, monkeypatch):
     root = tmp_path / 'upstream'; root.mkdir()
+    (root / '.git').mkdir()
     (root / '.venv/bin').mkdir(parents=True)
     interpreter = tmp_path / 'python/bin'; interpreter.mkdir(parents=True)
     (interpreter / 'python').write_bytes(b'python')

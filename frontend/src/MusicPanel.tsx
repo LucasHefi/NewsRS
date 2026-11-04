@@ -9,11 +9,12 @@ import type { MusicHandoff } from './musicHandoff'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
 type WorkerStatus = { state: 'recent' | 'stale' | 'offline' | 'unknown'; phase: 'waiting' | 'working' | 'error' | null; age_seconds: number | null }
-type Runtime = { detected: boolean; variants: { model: string; variant: string; detected: boolean }[]; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean; worker_mode: 'local' | 'external'; external_worker: WorkerStatus | null }
+type Runtime = { detected: boolean; variants: { model: string; variant: string; detected: boolean }[]; engine_location: 'newsrs' | 'local_studio' | null; model: string; message: string; source: 'local_studio' | 'managed' | null; license_acknowledged: boolean; worker_mode: 'local' | 'external'; external_worker: WorkerStatus | null; acestep?: { model: string; detected: boolean; license_acknowledged: boolean; model_url: string; license_url: string } }
 type Job = { id: string; title: string; engine: string; status: 'queued' | 'running' | 'cancel_requested' | 'interrupted' | 'failed' | 'cancelled' | 'succeeded'; model: string; duration_seconds: number; actual_duration_seconds?: number | null; steps: number; prevent_early_end?: boolean; progress: number | null; progress_stage?: 'nar_steps' | null; failure_code: string | null; result_id: string | null; retry_of_job_id: string | null; retry_job_id: string | null }
 type Vst3Step = { artifact_id: string; source_artifact_id: string; source_decision_sequence: number; class_id: string; snapshot_signature: string; parameters: { id: number; value: number }[]; tail_seconds: number; latency_samples: number; clipped_samples: number }
 type Track = { id: string; title: string; model: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; duration_seconds: number; requested_duration_seconds?: number | null; source_title: string; article_title: string; file_present: boolean; source_current: boolean; lyric_current: boolean; vst3_chain?: Vst3Step[] | null; vst3_derivation?: { source_artifact_id: string; source_decision_sequence: number; class_id: string; latency_samples: number; clipped_samples: number; tail_seconds: number; snapshot_signature: string; parameters: { id: number; value: number }[]; recovered: boolean } | null }
 type Playlist = { revision: number; entries: { artifact_id: string }[] }
+type AceSettings = { source: 'none' | 'saved' | 'environment'; root: string | null; token: string | null }
 type TrackDecision = { sequence: number; decision: Track['status']; created_at: string }
 const trackLabels: Record<Track['status'], string> = { draft: 'Návrh', approved: 'Schváleno', rejected: 'Zamítnuto' }
 const keyName = 'newsrs-last-music-request'
@@ -42,9 +43,15 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   const [tracks, setTracks] = useState<Track[]>([])
   const [selected, setSelected] = useState('')
   const [model, setModel] = useState('yue2-3b-q8_0')
+  const isAce = model === 'acestep-v15-turbo'
+  const [aceSettings, setAceSettings] = useState<AceSettings | null>(null)
+  const [aceSettingsVersion, setAceSettingsVersion] = useState(0)
+  const [acePath, setAcePath] = useState('')
+  const [aceSettingsError, setAceSettingsError] = useState('')
   const [style, setStyle] = useState('Czech language, melodic pop, clear vocal')
   const [duration, setDuration] = useState('45')
   const [preventEarlyEnd, setPreventEarlyEnd] = useState(false)
+  const [aceConfirmed, setAceConfirmed] = useState(false)
   const [steps, setSteps] = useState('32')
   const [seed, setSeed] = useState('42')
   const [busy, setBusy] = useState(false)
@@ -74,6 +81,17 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   const [handoffStatus, setHandoffStatus] = useState<'none' | 'loading' | 'ready' | 'changed' | 'unavailable'>(handoff ? 'loading' : 'none')
   const pageSize = 20
 
+  useEffect(() => {
+    if (!isAce) return
+    const controller = new AbortController()
+    setAceSettings(null); setAceSettingsError('')
+    apiRequest('/api/v1/music/acestep/settings', { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.json()).then((data: AceSettings) => {
+        if (!controller.signal.aborted) { setAceSettings(data); setAcePath(data.root || '') }
+      }).catch(() => { if (!controller.signal.aborted) setAceSettingsError('Nastavení ACE-Step nelze načíst.') })
+    return () => controller.abort()
+  }, [isAce, aceSettingsVersion])
+
   const load = useCallback(async (signal?: AbortSignal, quiet = false) => {
     const sequence = ++loadSequence.current
     const requestedAt = performance.now()
@@ -92,7 +110,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
         .then(response => response.json()).then((value: unknown) => {
           if (!value || typeof value !== 'object' || !('job' in value)) throw new Error('Neplatná odpověď.')
           const job = value.job
-          if (job !== null && (!job || typeof job !== 'object' || !('id' in job) || typeof job.id !== 'string' || !('title' in job) || typeof job.title !== 'string' || !('model' in job) || typeof job.model !== 'string' || !('status' in job) || job.status !== 'queued' || !('engine' in job) || job.engine !== 'yue2')) throw new Error('Neplatná odpověď.')
+          if (job !== null && (!job || typeof job !== 'object' || !('id' in job) || typeof job.id !== 'string' || !('title' in job) || typeof job.title !== 'string' || !('model' in job) || typeof job.model !== 'string' || !('status' in job) || job.status !== 'queued' || !('engine' in job) || !['yue2', 'acestep'].includes(String(job.engine)))) throw new Error('Neplatná odpověď.')
           return { ok: true as const, job: job as Job | null }
         }).catch(() => ({ ok: false as const, job: null }))
       const [responses, preferred, next] = await Promise.all([Promise.all([
@@ -171,6 +189,29 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       setJobsPage(0); setTracksPage(0)
       await load(undefined, true)
     } catch (err) { setError(err instanceof TypeError ? 'Spojení selhalo. Stav pokusu lze ověřit níže; automaticky se neposílá znovu.' : err instanceof Error ? err.message : 'Úlohu nelze zařadit.') }
+    finally { inFlight.current = false; setBusy(false) }
+  }
+
+  async function acknowledgeAce() {
+    if (!aceConfirmed || inFlight.current) return
+    inFlight.current = true; setBusy(true); setError(''); setNotice('')
+    try {
+      await apiRequest('/api/v1/music/acestep/acknowledgment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acknowledge: true }) })
+      setAceConfirmed(false); setNotice('Potvrzení modelové karty ACE-Step bylo uloženo.'); await load(undefined, true)
+    } catch (err) { setError(err instanceof Error ? err.message : 'Potvrzení nelze uložit.') }
+    finally { inFlight.current = false; setBusy(false) }
+  }
+
+  async function saveAceSettings(root: string | null) {
+    if (!aceSettings || aceSettings.source === 'environment' || inFlight.current) return
+    inFlight.current = true; setBusy(true); setAceSettingsError(''); setNotice('')
+    try {
+      const response = await apiRequest('/api/v1/music/acestep/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ root, expected_token: aceSettings.token, confirmed: true }) })
+      const value = await response.json() as AceSettings
+      setAceSettings(value); setAcePath(value.root || ''); setNotice(root ? 'Prostředí ACE-Step bylo ověřeno a nastaveno.' : 'Nastavení prostředí ACE-Step bylo odebráno.')
+      await load(undefined, true)
+    } catch (err) { setAceSettingsError(err instanceof Error ? err.message : 'Nastavení nelze uložit.') }
     finally { inFlight.current = false; setBusy(false) }
   }
 
@@ -274,13 +315,19 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   }
 
   const approved = lyrics.filter(item => item.current.status === 'approved' && item.sources_current)
-  const selectedModel = runtime?.variants?.find(item => item.model === model)
+  const selectedModel = isAce ? runtime?.acestep : runtime?.variants?.find(item => item.model === model)
+  const modelAcknowledged = isAce ? runtime?.acestep?.license_acknowledged : runtime?.license_acknowledged
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA HUDBY</p><h1>Generování a skladby</h1><p>Vytvořte hudební návrh ze schváleného textu a poslechněte si výsledek.</p></div>
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><Music2 size={20} aria-hidden /><h2>Nová hudební úloha</h2></div><button className="subtle-button enabled-button" type="button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
       <form className="feed-form" onSubmit={event => void create(event)}>
-        {loading ? <p>Ověřuji dostupnost místní instalace…</p> : !runtime ? <p>Stav enginu není dostupný.</p> : selectedModel?.detected ? <p>Engine a vybrané modelové soubory byly nalezeny; váhy jsou {runtime.source === 'managed' ? 'v úložišti NewsRS' : 'v Local Recording Studio'}. Přesné soubory se ověří při spuštění. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Engine nebo soubory vybrané varianty zatím nebyly nalezeny. Zkontrolujte obrazovku Modely.</p>}
-        {runtime && !runtime.license_acknowledged && <p>Před generováním potvrďte seznámení s podmínkami modelu v části Modely.</p>}
+        {loading ? <p>Ověřuji dostupnost místní instalace…</p> : !runtime ? <p>Stav enginu není dostupný.</p> : selectedModel?.detected ? <p>Engine a vybrané modelové soubory byly nalezeny{isAce ? ' v připraveném prostředí ACE-Step' : `; váhy jsou ${runtime.source === 'managed' ? 'v úložišti NewsRS' : 'v Local Recording Studio'}`}. Přesné soubory se ověří při spuštění. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Engine nebo soubory vybrané varianty zatím nebyly nalezeny. {isAce ? 'Vyberte předem připravené místní prostředí ACE-Step.' : 'Zkontrolujte obrazovku Modely.'}</p>}
+        {isAce && <div className="ace-settings"><p>Prostředí je nutné předem samostatně připravit; aplikace je zatím nestahuje. Při změně se ověří vyzkoušená revize a vybrané soubory modelu. Změna se uplatní na další čekající úlohy. Cesta se ukládá pouze v tomto počítači a není součástí zálohy.</p>
+          {runtime?.worker_mode === 'external' && <p>Externí hudební dohled musí mít ke stejnému prostředí přístup. Použití ACE-Step z Flatpaku s tímto dohledem zatím nebylo ověřeno.</p>}
+          {aceSettings?.source === 'environment' ? <p>Prostředí určuje nastavení při spuštění: {aceSettings.root}. Chcete-li jej změnit zde, nejprve odeberte proměnnou a aplikaci restartujte.</p> : <><label htmlFor="ace-path">Složka připraveného ACE-Step</label><input id="ace-path" value={acePath} disabled={busy || !aceSettings} onChange={event => setAcePath(event.target.value)} placeholder="Absolutní cesta ke složce" /><button type="button" className="subtle-button enabled-button" disabled={busy || !aceSettings || !acePath.trim()} onClick={() => void saveAceSettings(acePath.trim())}>Ověřit a použít prostředí ACE-Step</button>{aceSettings?.source === 'saved' && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void saveAceSettings(null)}>Odebrat nastavení ACE-Step</button>}</>}
+          {aceSettingsError && <><p className="error-message" role="alert">{aceSettingsError}</p><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => setAceSettingsVersion(value => value + 1)}>Znovu načíst nastavení ACE-Step</button></>}</div>}
+        {runtime && !modelAcknowledged && !isAce && <p>Před generováním potvrďte seznámení s podmínkami modelu v části Modely.</p>}
+        {isAce && runtime?.acestep && !runtime.acestep.license_acknowledged && <div className="ace-ack"><p>Před použitím prostudujte <a className="model-terms-link" href={runtime.acestep.license_url} target="_blank" rel="noopener noreferrer">modelovou kartu ACE-Step</a>. Karta uvádí MIT; jednotlivé součásti, vstupy a zamýšlené použití je nutné posoudit samostatně.</p><label className="form-checkbox"><input type="checkbox" checked={aceConfirmed} onChange={event => setAceConfirmed(event.target.checked)} /> Seznámil(a) jsem se s uvedenou modelovou kartou.</label><button type="button" className="subtle-button enabled-button" disabled={busy || !aceConfirmed} onClick={() => void acknowledgeAce()}>Potvrdit modelovou kartu ACE-Step</button></div>}
         {runtime?.worker_mode === 'external' && <><p role="status">{workerStatus(runtime.external_worker)}</p>{runtime.external_worker?.state === 'recent' && typeof runtime.external_worker.age_seconds === 'number' && Number.isFinite(runtime.external_worker.age_seconds) && runtime.external_worker.age_seconds >= 0 && runtime.external_worker.age_seconds <= 15 && <p>Při poslední kontrole byla zpráva stará {runtime.external_worker.age_seconds} s.</p>}</>}
         {monitorError && <p role="alert" className="error-message">{monitorError}</p>}
         {handoffStatus === 'loading' && <p role="status">Ověřuji vybraný text…</p>}
@@ -290,21 +337,21 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
         <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => chooseLyric(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
         <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { chooseLyric(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { chooseLyric(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
         {!approved.length && <p>Na této stránce není schválený text s aktuálním zdrojem. Vyberte jinou stránku nebo schvalte návrh v části Texty.</p>}
-        <label htmlFor="music-model">Varianta modelu</label><select id="music-model" value={model} onChange={event => setModel(event.target.value)}>{runtime?.variants?.map(item => <option key={item.model} value={item.model}>{item.variant}{!item.detected ? ' · soubory nenalezeny' : ''}{item.model !== 'yue2-3b-q8_0' ? ' · experimentální' : ''}</option>)}</select>
-        <p>Q5_K_M a Q6_K prošly jednou krátkou zkouškou na Linuxu s RTX 3070; kvalita zpěvu a delší běh zatím ověřené nejsou. Varianta se uloží k úloze a při opakování se zachová.</p>
+        <label htmlFor="music-model">Varianta modelu</label><select id="music-model" value={model} onChange={event => { setModel(event.target.value); setAceConfirmed(false); if (event.target.value === 'acestep-v15-turbo') { setPreventEarlyEnd(false); setSteps('8') } }}>{runtime?.variants?.map(item => <option key={item.model} value={item.model}>{item.variant}{!item.detected ? ' · soubory nenalezeny' : ''}{item.model !== 'yue2-3b-q8_0' ? ' · experimentální' : ''}</option>)}{runtime?.acestep && <option value="acestep-v15-turbo">ACE-Step 1.5 Turbo · experimentální{!runtime.acestep.detected ? ' · prostředí nenalezeno' : ''}</option>}</select>
+        {isAce ? <p>ACE-Step je experimentální místní cesta pro Linux a NVIDIA. Ověřena byla krátká úloha na RTX 3070; kvalita a funkčnost na jiném zařízení nejsou zaručeny.</p> : <p>Q5_K_M a Q6_K prošly jednou krátkou zkouškou na Linuxu s RTX 3070; kvalita zpěvu a delší běh zatím ověřené nejsou. Varianta se uloží k úloze a při opakování se zachová.</p>}
         <label htmlFor="music-style">Hudební styl</label><input id="music-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
         <label htmlFor="music-duration">Požadovaná délka v sekundách</label><input id="music-duration" type="number" min={5} max={120} step={1} required value={duration} onChange={event => setDuration(event.target.value)} /><p>Skutečná délka se může lišit; najdete ji u dokončené úlohy a v knihovně.</p>
-        <label><input type="checkbox" checked={preventEarlyEnd} onChange={event => setPreventEarlyEnd(event.target.checked)} /> Experimentálně potlačit předčasné ukončení</label><p>Model se pokusí tvořit až do požadované délky. Závěr může být nepřirozený nebo useknutý; výsledek je potřeba poslechnout. Délka ani úspěšné dokončení nejsou zaručeny. Volba se uloží k úloze a zachová při opakování. U Flatpaku je nutný aktuální samostatný hudební dohled; starší tuto úlohu nespustí.</p>
+        {!isAce && <><label><input type="checkbox" checked={preventEarlyEnd} onChange={event => setPreventEarlyEnd(event.target.checked)} /> Experimentálně potlačit předčasné ukončení</label><p>Model se pokusí tvořit až do požadované délky. Závěr může být nepřirozený nebo useknutý; výsledek je potřeba poslechnout. Délka ani úspěšné dokončení nejsou zaručeny. Volba se uloží k úloze a zachová při opakování. U Flatpaku je nutný aktuální samostatný hudební dohled; starší tuto úlohu nespustí.</p></>}
         <label htmlFor="music-steps">Počet kroků</label><input id="music-steps" type="number" min={1} max={64} step={1} required value={steps} onChange={event => setSteps(event.target.value)} />
         <label htmlFor="music-seed">Seed</label><input id="music-seed" type="number" min={0} max={2147483647} step={1} required value={seed} onChange={event => setSeed(event.target.value)} />
         <p>Proces běží odděleně a může zatížit grafickou kartu. Při ověřování souborů a generování může operace chvíli trvat. Po zavření aplikace může pracovní proces dokončit již zahájenou úlohu.</p>
-        <button className="primary-button" type="submit" disabled={busy || loading || !selected || !selectedModel?.detected || !runtime?.license_acknowledged}>Zařadit generování</button>
+        <button className="primary-button" type="submit" disabled={busy || loading || !selected || !selectedModel?.detected || !modelAcknowledged}>Zařadit generování</button>
         {busy && <p role="status">Probíhá ověření nebo ukládání…</p>}{notice && <p role="status">{notice}</p>}{error && <p className="error-message" role="alert">{error}</p>}
         {lastKey && <div><p>Identifikátor posledního pokusu: {lastKey}</p><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkLast()}>Zjistit stav posledního pokusu</button></div>}
       </form>
     </section>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>Fronta generování</h2></div>{runtime?.worker_mode === 'local' && nextJob !== null && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action('/api/v1/music/worker/start')}>Spustit čekající úlohu</button>}</div>
-      {runtime?.variants && nextJob && !runtime.variants.some(item => item.model === nextJob.model && item.detected) && <p role="status" className="article-content">Další podporovaná čekající úloha nemá v aktuálně vybraném zdroji dostupnou svoji variantu modelu. Připravte příslušné soubory nebo změňte zdroj v části Modely; úloha se sama nezmění na jinou variantu.</p>}
+      {runtime?.variants && nextJob && !(nextJob.model === 'acestep-v15-turbo' ? runtime.acestep?.detected : runtime.variants.some(item => item.model === nextJob.model && item.detected)) && <p role="status" className="article-content">Další podporovaná čekající úloha nemá v aktuálně vybraném zdroji dostupnou svoji variantu modelu. Připravte příslušné soubory nebo změňte zdroj v části Modely; úloha se sama nezmění na jinou variantu.</p>}
       {runtime?.worker_mode === 'external' && runtime.external_worker?.state === 'offline' && jobs.slice(0, pageSize).some(job => job.status === 'running' || job.status === 'cancel_requested') && <p role="status" className="article-content">Externí dohled teď neběží. U rozpracovaných úloh může předchozí stav zůstat zobrazený, než aplikace jejich stav ověří. Přerušenou úlohu sama znovu nespustí.</p>}
       {queueNotice && <p role="status" className="article-content">{queueNotice}</p>}{queueError && <p role="alert" className="article-content error-message">{queueError}</p>}
       {retryNotice && <p role="status" className="article-content">{retryNotice}</p>}{retryError && <p role="alert" className="article-content error-message">{retryError}</p>}

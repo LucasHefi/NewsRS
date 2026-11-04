@@ -6,13 +6,14 @@ import stat
 import sys
 
 from newsrs.db import create_sqlite_engine, default_database_path
+from newsrs import acestep_catalog, acestep_worker
 from newsrs.job_queue import JobQueue
 from newsrs.model_catalog import license_acknowledged
 from newsrs.model_catalog import MODEL_IDS
 from newsrs.models import GenerationJob
 from newsrs.music_runtime import selected_runtime
 from newsrs.music_supervisor import run_one
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 
@@ -29,18 +30,19 @@ def main() -> int:
         fcntl.flock(fd, fcntl.LOCK_EX)
         engine = create_sqlite_engine(database)
         try:
-            with Session(engine) as session:
-                if not license_acknowledged(session):
-                    return 2
             queue = JobQueue(engine)
             queue.recover_expired()
             with Session(engine) as session:
                 model = session.scalar(select(GenerationJob.model).where(GenerationJob.status == 'queued',
-                    GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS))
+                    or_(and_(GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS)),
+                        and_(GenerationJob.engine == 'acestep', GenerationJob.model == acestep_worker.MODEL_ID)))
                     .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+                if model is not None and not (acestep_catalog.license_acknowledged(session) if model == acestep_worker.MODEL_ID else license_acknowledged(session)):
+                    return 2
             if model is None:
                 return 0
-            runtime = selected_runtime() if model == 'yue2-3b-q8_0' else selected_runtime(model)
+            runtime = (acestep_catalog.selected_runtime() if model == acestep_worker.MODEL_ID else
+                       selected_runtime() if model == 'yue2-3b-q8_0' else selected_runtime(model))
             if runtime is None or runtime.model_id != model:
                 return 2
             outcome = run_one(queue, runtime, root, worker_lock_fd=fd)

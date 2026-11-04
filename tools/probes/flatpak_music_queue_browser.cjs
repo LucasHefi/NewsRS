@@ -29,8 +29,19 @@ async function main() {
   const next=await (await fetch(config.url+'/api/v1/music/jobs/next')).json()
   const history=await (await fetch(config.url+'/api/v1/music/jobs?status=cancelled&limit=100')).json()
   assert.equal(next.job,null); assert(history.some(job=>job.id===config.job_id))
+  if (config.expect_ace_unavailable) {
+   const form=page.locator('section').filter({has:page.getByRole('heading',{name:'Nová hudební úloha'})})
+   await form.getByLabel('Varianta modelu').selectOption('acestep-v15-turbo')
+   await form.getByText('Engine nebo soubory vybrané varianty zatím nebyly nalezeny.',{exact:false}).waitFor()
+   await form.getByLabel('Složka připraveného ACE-Step').fill('/synthetic-no-such-acestep')
+   const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/v1/music/acestep/settings') && r.request().method()==='POST'),
+    form.getByRole('button',{name:'Ověřit a použít prostředí ACE-Step'}).click()])
+   assert.equal(response.status(),409)
+   await form.getByText('Soubory ACE-Step nejsou dostupné nebo neodpovídají vyzkoušené verzi.').waitFor()
+   assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isDisabled(),true)
+  }
   console.log(JSON.stringify({ok:true,packaged_flatpak_backend_and_ui:true,external_worker_mode:true,old_job_found_beyond_first_page:true,
-   filter_and_cancel:true,stale_state_dropped_and_recovered:true,no_model_started:true}))
+   filter_and_cancel:true,stale_state_dropped_and_recovered:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
  } finally { await browser.close() }
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

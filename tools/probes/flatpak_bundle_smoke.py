@@ -62,6 +62,7 @@ def main():
     parser.add_argument('--expected-playlist-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--music-queue-browser', action='store_true')
+    parser.add_argument('--expect-ace-unavailable', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
@@ -69,6 +70,8 @@ def main():
         parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
     if args.music_queue_browser and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Queue browser test requires an absolute Chromium executable.')
+    if args.expect_ace_unavailable and not args.music_queue_browser:
+        parser.error('ACE-Step UI check requires --music-queue-browser.')
     if args.check_visual_asset_delete and not args.expected_visual_media_sha256:
         parser.error('Visual deletion requires --expected-visual-media-sha256.')
     bundle = args.bundle.resolve(strict=True)
@@ -129,7 +132,7 @@ def main():
                 raise RuntimeError('Packaged model sources do not match.')
         if args.expected_acestep_sources_sha256:
             digest_sources = hashlib.sha256()
-            for name in ('acestep_process.py', 'acestep_worker.py', 'music_supervisor.py'):
+            for name in ('acestep_process.py', 'acestep_worker.py', 'acestep_settings.py', 'acestep_catalog.py', 'music_supervisor.py'):
                 digest_sources.update(name.encode('ascii') + b'\0')
                 digest_sources.update((Path(location) / 'files/lib/newsrs/python/newsrs' / name).read_bytes())
             if not re.fullmatch('[a-f0-9]{64}', args.expected_acestep_sources_sha256) or digest_sources.hexdigest() != args.expected_acestep_sources_sha256:
@@ -355,7 +358,8 @@ esac
                 browser_env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
                                'NODE_PATH': os.environ.get('NODE_PATH', '')}
                 browser = subprocess.run(['node', str(ROOT / 'tools/probes/flatpak_music_queue_browser.cjs')],
-                    input=json.dumps({'url': url, 'job_id': synthetic_job, 'chromium': str(args.chromium)}) + '\n',
+                    input=json.dumps({'url': url, 'job_id': synthetic_job, 'chromium': str(args.chromium),
+                                      'expect_ace_unavailable':args.expect_ace_unavailable}) + '\n',
                     capture_output=True, text=True, env=browser_env, timeout=60)
                 if browser.returncode:
                     raise RuntimeError('Disposable queue browser failed: ' + browser.stderr[-1500:])

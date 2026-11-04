@@ -1,4 +1,4 @@
-"""Local, explicit queueing of the one verified YuE2 runtime."""
+"""Local, explicit queueing of independently verified music runtimes."""
 import os
 from pathlib import Path
 import subprocess
@@ -9,20 +9,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
+from newsrs import acestep_catalog, acestep_settings, acestep_worker
 from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.model_catalog import MODEL_IDS, license_acknowledged
 from newsrs.model_lifecycle import model_operation_lock
 from newsrs.local_ui_error import LocalUIError
-from newsrs.models import GenerationJob, LyricDocument, LyricRevision, MusicArtifact, MusicModelPreference
+from newsrs.models import GenerationJob, LyricDocument, LyricRevision, ModelLicenseAcknowledgment, MusicArtifact, MusicModelPreference
 from newsrs.music_runtime import managed_engine_state, selected_runtime, runtime_for_source
 from newsrs.music_watch_status import observe as observe_external_worker
 from newsrs.yue_worker import WorkerError, verified_files
+from newsrs.obs_video_apply import _local
+from fastapi import Request
 
 router = APIRouter(prefix="/api/v1/music", tags=["music"])
 
@@ -37,7 +40,7 @@ class MusicRequest(BaseModel):
     steps: int = Field(default=32, ge=1, le=64)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     prevent_early_end: bool = False
-    model: Literal['yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k'] = 'yue2-3b-q8_0'
+    model: Literal['yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k', 'acestep-v15-turbo'] = 'yue2-3b-q8_0'
 
     @field_validator("request_key", "lyric_document_id", "lyric_revision_id")
     @classmethod
@@ -86,6 +89,37 @@ class RetryRequest(BaseModel):
         return MusicRequest.canonical_id(value)
 
 
+class AceAcknowledgment(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    acknowledge: Literal[True]
+
+
+class AceSettingsInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    root: str | None = Field(max_length=4096)
+    expected_token: str | None = Field(pattern=r'^[0-9a-f]{64}$')
+    confirmed: Literal[True]
+
+
+def supported_jobs():
+    return or_(and_(GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS)),
+               and_(GenerationJob.engine == 'acestep', GenerationJob.model == acestep_worker.MODEL_ID))
+
+
+def runtime_for_model(model: str):
+    if model == acestep_worker.MODEL_ID:
+        return acestep_catalog.selected_runtime()
+    return selected_runtime() if model == 'yue2-3b-q8_0' else selected_runtime(model) if model in MODEL_IDS else None
+
+
+def license_for_model(session: Session, model: str):
+    return acestep_catalog.license_acknowledged(session) if model == acestep_worker.MODEL_ID else license_acknowledged(session)
+
+
+def verified_runtime(runtime):
+    return acestep_worker.verified_files(runtime) if isinstance(runtime, acestep_worker.AceRuntime) else verified_files(runtime)
+
+
 def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None) -> MusicJobView:
     lyric = session.get(LyricRevision, job.lyric_revision_id)
     artifact = session.get(MusicArtifact, job.result_id) if job.status == 'succeeded' and job.result_id else None
@@ -98,7 +132,7 @@ def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None)
         failure_code=job.failure_code, result_id=job.result_id)
 
 
-def launch_worker() -> None:
+def launch_worker() -> subprocess.Popen:
     # The child owns its model process; no shell or user text appears in argv.
     env = os.environ.copy()
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
@@ -109,6 +143,7 @@ def launch_worker() -> None:
     except RuntimeError:
         # The process was already started; do not misreport or retry it.
         pass
+    return process
 
 
 def worker_mode() -> Literal['local', 'external']:
@@ -133,9 +168,51 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
                                        bool(preference and runtime_for_source(preference.source, model_id)))}
                          for model_id, model in MODEL_IDS.items()],
             "source": preference.source if preference else None, "worker_mode": mode,
+            "acestep": {"detected": acestep_catalog.selected_runtime() is not None,
+                         "license_acknowledged": acestep_catalog.license_acknowledged(session),
+                         "model": acestep_worker.MODEL_ID, "model_url": acestep_catalog.MODEL_URL,
+                         "license_url": acestep_catalog.LICENSE_URL},
             "external_worker": observe_external_worker(default_database_path().parent) if mode == 'external' else None,
             "license_acknowledged": license_acknowledged(session),
             "message": "Před spuštěním se ověří přesné soubory; původ a licence vah zůstávají k posouzení."}
+
+
+@router.post('/acestep/acknowledgment')
+def acknowledge_acestep(data: AceAcknowledgment, request: Request, response: Response, session: Session = Depends(session_for_request)):
+    _local(request); response.headers['Cache-Control'] = 'no-store'
+    session.execute(text('BEGIN IMMEDIATE'))
+    if not acestep_catalog.license_acknowledged(session):
+        session.add(ModelLicenseAcknowledgment(repository=acestep_catalog.REPOSITORY, revision=acestep_catalog.REVISION,
+                    license_id=acestep_catalog.LICENSE_ID, license_url=acestep_catalog.LICENSE_URL))
+    session.commit()
+    return {'acknowledged': True, 'revision':acestep_catalog.REVISION}
+
+
+@router.get('/acestep/settings')
+def get_acestep_settings(request: Request, response: Response):
+    _local(request); response.headers['Cache-Control'] = 'no-store'
+    configured = os.environ.get('NEWSRS_ACESTEP_ROOT', '')
+    if configured:
+        return {'source':'environment', 'root':configured, 'token':None}
+    try: root, token = acestep_settings.read()
+    except acestep_settings.SettingsError as error: raise HTTPException(409, str(error)) from None
+    return {'source':'saved' if root else 'none', 'root':root, 'token':token}
+
+
+@router.post('/acestep/settings')
+def save_acestep_settings(data: AceSettingsInput, request: Request, response: Response):
+    _local(request); response.headers['Cache-Control'] = 'no-store'
+    if os.environ.get('NEWSRS_ACESTEP_ROOT', ''):
+        raise HTTPException(409, 'Prostředí ACE-Step určuje nastavení při spuštění; nejprve je odeberte a aplikaci restartujte.')
+    try:
+        if data.root is not None:
+            root=acestep_settings.clean_path(data.root)
+            with acestep_worker.verified_files(acestep_worker.AceRuntime(Path(root))): pass
+        root, token = acestep_settings.save(data.root, data.expected_token)
+    except (acestep_settings.SettingsError, WorkerError, OSError, ValueError) as error:
+        message=str(error) if isinstance(error,acestep_settings.SettingsError) else 'Soubory ACE-Step nejsou dostupné nebo neodpovídají vyzkoušené verzi.'
+        raise HTTPException(409,message) from None
+    return {'source':'saved' if root else 'none','root':root,'token':token}
 
 
 @router.get("/jobs", response_model=list[MusicJobView])
@@ -156,7 +233,7 @@ def next_job(response: Response, session: Session = Depends(session_for_request)
     """The oldest locally supported queued job; the worker rechecks at claim time."""
     response.headers['Cache-Control'] = 'no-store'
     job = session.scalar(select(GenerationJob).where(GenerationJob.status == 'queued',
-        GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS))
+        supported_jobs())
         .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
     return {'job': _view(session, job) if job is not None else None}
 
@@ -191,14 +268,17 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     lyric = session.get(LyricRevision, data.lyric_revision_id)
     if document is None or lyric is None or lyric.document_id != document.id:
         raise HTTPException(status_code=409, detail="Text nebyl nalezen nebo se změnil.")
-    spec = JobSpec(data.lyric_revision_id, "yue2", data.model, data.duration_seconds,
+    if data.model == acestep_worker.MODEL_ID and data.prevent_early_end:
+        raise HTTPException(422, 'Potlačení předčasného ukončení je dostupné pouze pro YuE2.')
+    job_engine = 'acestep' if data.model == acestep_worker.MODEL_ID else 'yue2'
+    spec = JobSpec(data.lyric_revision_id, job_engine, data.model, data.duration_seconds,
                    data.seed, style=data.style, steps=data.steps, retry_of_job_id=retry_of_job_id, prevent_early_end=data.prevent_early_end)
     existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
     if existing:
         if existing.request_hash != spec.fingerprint():
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
         return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False, "worker_mode": mode}
-    if not license_acknowledged(session):
+    if not license_for_model(session, data.model):
         raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
             or not _document_sources_confirmed(session, document)):
@@ -218,13 +298,13 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
 
 
 def _enqueue_verified_job(data: MusicRequest, spec: JobSpec):
-    runtime = selected_runtime() if data.model == 'yue2-3b-q8_0' else selected_runtime(data.model)
+    runtime = runtime_for_model(data.model)
     if runtime is None or runtime.model_id != data.model:
         raise HTTPException(status_code=409, detail="Ověřovaný lokální engine a model nebyly nalezeny.")
     try:
         # User explicitly requested generation. Do not enqueue if the exact
         # tested files no longer match; no binary is executed here.
-        with verified_files(runtime):
+        with verified_runtime(runtime):
             pass
     except (WorkerError, OSError):
         raise HTTPException(status_code=409, detail="Soubory enginu nebo modelu nejsou dostupné či neodpovídají ověřené verzi.") from None
@@ -245,7 +325,9 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
     parent = session.get(GenerationJob, job_id)
     if parent is None:
         raise HTTPException(404, "Úloha nebyla nalezena.")
-    if parent.status not in {"interrupted", "failed"} or parent.engine not in {"yue2", "yue2_len"} or parent.model not in MODEL_IDS:
+    supported = ((parent.engine in {'yue2', 'yue2_len'} and parent.model in MODEL_IDS)
+                 or (parent.engine == 'acestep' and parent.model == acestep_worker.MODEL_ID))
+    if parent.status not in {"interrupted", "failed"} or not supported:
         raise HTTPException(409, "Opakovat lze pouze přerušenou nebo neúspěšnou podporovanou úlohu.")
     lyric = session.get(LyricRevision, parent.lyric_revision_id)
     if lyric is None:
@@ -268,17 +350,17 @@ def start_worker(session: Session = Depends(session_for_request)):
     if worker_mode() == 'external':
         raise HTTPException(409, 'Je nastaven externí pracovní proces. Spusťte jeho službu na hostiteli.')
     next_model = session.scalar(select(GenerationJob.model).where(GenerationJob.status == 'queued',
-        GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS)).order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
-    runtime = selected_runtime() if next_model == 'yue2-3b-q8_0' else selected_runtime(next_model) if next_model else None
+        supported_jobs()).order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+    runtime = runtime_for_model(next_model) if next_model else None
     has_work = session.scalar(select(GenerationJob.id).where(GenerationJob.status == "queued").limit(1))
     if has_work is None:
         return {"started": False}
     if runtime is None or runtime.model_id != next_model:
         raise HTTPException(status_code=409, detail="Engine a model pro čekající úlohu nebyly nalezeny.")
-    if not license_acknowledged(session):
+    if not license_for_model(session, next_model):
         raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     try:
-        with verified_files(runtime):
+        with verified_runtime(runtime):
             pass
     except (WorkerError, OSError):
         raise HTTPException(status_code=409, detail="Soubory enginu nebo modelu nejsou dostupné či neodpovídají ověřené verzi.") from None

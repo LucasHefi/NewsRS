@@ -57,6 +57,8 @@ def verified_files(runtime: AceRuntime):
     if not sys.platform.startswith('linux') or runtime.model_id != MODEL_ID:
         raise WorkerError('ACE-Step worker je dostupný pouze pro vyzkoušený model a Linux.')
     root = runtime.root.resolve(strict=True)
+    if not (root / '.git').is_dir() or (root / '.git').is_symlink():
+        raise WorkerError('Prostředí ACE-Step musí mít vlastní adresář historie.')
     python = root / '.venv/bin/python'
     if not python.is_symlink():
         raise WorkerError('Chybí očekávané prostředí ACE-Step.')
