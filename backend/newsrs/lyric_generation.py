@@ -3,7 +3,6 @@ import asyncio
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
-import os
 from typing import Literal
 from uuid import UUID
 
@@ -148,7 +147,12 @@ def plugin_status(response: Response):
     try:
         configured = configured_plugin()
         if configured is None:
-            return {'configured': False, 'reason': 'not_configured'}
+            items = configured_plugins()
+            if len(items) > 1:
+                return {'configured': False, 'reason': 'multiple_plugins'}
+            if not items:
+                return {'configured': False, 'reason': 'not_configured'}
+            configured = items[0]
         manifest, digest, _ = configured
         return {'configured': True, 'plugin_id': manifest.plugin_id, 'version': manifest.version,
                 'manifest_sha256': digest, 'entrypoint_sha256': manifest.entrypoint_sha256,
@@ -220,10 +224,7 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
     plugin_config = None
     if provider_name == 'plugin':
         try:
-            if os.environ.get('NEWSRS_TEXT_PLUGIN_MANIFESTS', ''):
-                plugin_config = next((item for item in configured_plugins() if item[0].plugin_id == data.plugin_id), None)
-            else:
-                plugin_config = configured_plugin()
+            plugin_config = next((item for item in configured_plugins() if item[0].plugin_id == data.plugin_id), None)
         except (OSError, ValueError, AttributeError, TypeError):
             plugin_config = None
         if plugin_config is None:

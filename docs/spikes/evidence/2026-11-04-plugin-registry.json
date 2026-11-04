@@ -1,0 +1,129 @@
+{
+  "date": "2026-11-04",
+  "scope": "Explicit registration and removal of pinned local text plugins",
+  "sha256": {
+    "backend/newsrs/plugin_registry.py": "836908142ccf5a5dbb0446cda3dda5ed315b69be951822ba16b4ce8f7cb2e40f",
+    "backend/newsrs/plugin_host.py": "f2ceeea4d8bf9ddc6cc665bba432fbaea17c229000b1655887be008dc2caad23",
+    "backend/newsrs/lyric_generation.py": "2da5afa7621e1e577ee09e4def0f0c13c9db7caf67db8e228038784926c16043",
+    "backend/newsrs/main.py": "48412eb940d8d5b6e9a48f544923083c7de87a8b54270f42a1c11f1a51a71b01",
+    "backend/tests/test_plugin_registry.py": "0fa087866e04ce01b236dcabd582c1eaefa76a80818f5d40fcdb240af96fdfce",
+    "backend/tests/test_plugin_generation.py": "c19bd74314ea14b73603b20396380419d79a86f9e1663548c781d54fb6b79dc5",
+    "backend/tests/test_local_access.py": "e1e716747a28c20a73e273b70d366a81abb601787b12b1d4898fee75dc95f55c",
+    "frontend/src/TextPlugins.tsx": "f33a95f980d94a3700736117a6a907d5c32e37d75c8a314b57bbdbcd538e91bd",
+    "frontend/src/SettingsPanel.tsx": "4a3a9568c193178bc84ef5917503b814bc7f3dc4185310a27651a67bf9acf43f",
+    "tools/probes/plugin_registry_browser.cjs": "545cfb7226854446f42e6a101e8eba7afe416ff91eb0eab9b8fa6c5306594f1c",
+    "tools/probes/plugin_catalog_browser_server.py": "d2e5329db6c64175cc0c2d4998a4d4f5fcebfb6ce322e39b7ef9e0442a29fea4",
+    "tools/probes/flatpak_text_plugins.py": "d773335bed0db80a3eddb118a5a62a33d15e99c9b070926d5794e2ad92acc962",
+    "frontend/dist/assets/index-BRkhWr-3.js": "eb6d0f46538c52a44309c4b6d682cc51f898ea58a68ceaddc2a0a41bb436d15f",
+    "data/build/newsrs-prototype_20261104.55_amd64.deb": "bac0cc4f492bc0d52ad63ef3518d5061fa76049bfb01cbebb6f11546e28fe4ab",
+    "data/build/newsrs-prototype_20261104.55_x86_64.flatpak": "532746f6dad846108e1c7b1716b2469d8431d1a2e2b632df24b9ca5663f3df58"
+  },
+  "automated_tests": {
+    "targeted_backend": "41 passed",
+    "coverage": [
+      "registration requires explicit confirmation",
+      "no code executes on inspection or registration",
+      "changed code is unavailable",
+      "concurrent revision conflict",
+      "lost response recovery",
+      "in-flight generation after removal",
+      "backup excludes registry",
+      "unauthenticated API rejected",
+      "unsafe registry rejected"
+    ]
+  },
+  "browser_runs": {
+    "source": {
+      "ok": true,
+      "synthetic_data": true,
+      "explicit_registration_consent": true,
+      "actual_isolated_generation": true,
+      "origin_preserved": true,
+      "reload_persistence": true,
+      "stale_second_tab_rejected": true,
+      "removal_cancelled": true,
+      "lost_removal_response_rechecked": true,
+      "original_files_preserved": true,
+      "narrow_settings_no_overflow": true,
+      "packaged_backend_and_ui": false
+    },
+    "deb_extracted": {
+      "ok": true,
+      "synthetic_data": true,
+      "explicit_registration_consent": true,
+      "actual_isolated_generation": true,
+      "origin_preserved": true,
+      "reload_persistence": true,
+      "stale_second_tab_rejected": true,
+      "removal_cancelled": true,
+      "lost_removal_response_rechecked": true,
+      "original_files_preserved": true,
+      "narrow_settings_no_overflow": true,
+      "packaged_backend_and_ui": true
+    },
+    "first_deb_attempt": {
+      "result": "timed out waiting for the saved draft confirmation",
+      "cause": "not captured",
+      "repeat": "passed on freshly created synthetic data"
+    }
+  },
+  "flatpak_api_run": {
+    "catalog_count": 2,
+    "outcomes": [
+      {
+        "plugin_id": "newsrs-text-template",
+        "http_status": 200,
+        "status": "completed",
+        "failure_code": null
+      },
+      {
+        "plugin_id": "newsrs-text-summary",
+        "http_status": 200,
+        "status": "completed",
+        "failure_code": null
+      }
+    ],
+    "drafts": 2,
+    "generation_count": 2,
+    "isolation_plugin_passed": null,
+    "isolation_detail": null,
+    "manual_registration_and_removal": true,
+    "crash_child_exited": null,
+    "completed_snapshots_removed": null,
+    "crash_snapshot_remains": null,
+    "runtime": "unchecked",
+    "bwrap_present": false,
+    "prlimit_present": true,
+    "bundle_sha256": "532746f6dad846108e1c7b1716b2469d8431d1a2e2b632df24b9ca5663f3df58",
+    "synthetic_data": true,
+    "disposable_installation": true,
+    "parent_network_unshared": false,
+    "private_session_bus": true,
+    "no_devices": true,
+    "system_installation": false
+  },
+  "backup_ui_regression": {
+    "ok": true,
+    "disposable_data": true,
+    "launcher_restarts": true,
+    "old_data_preserved": true,
+    "cancellation_unchanged": true,
+    "pending_change_cancelled": true,
+    "lost_response_rechecked": true,
+    "multiple_windows_fenced": true,
+    "common_lock": true,
+    "explicit_recovery_to_original": true,
+    "active_directory_displayed": true,
+    "narrow_settings_no_overflow": true,
+    "network_change_retries": 1,
+    "packaged_backend_and_ui": false,
+    "packaged_flatpak": false
+  },
+  "limitations": [
+    "Only controlled local text-provider plugins; no installer, automatic file copy, network or music plugins.",
+    "Registry and registered files are not included in backups.",
+    "Removal does not stop work already initiated.",
+    "The Flatpak browser UI was not tested in this run; the parent Flatpak shared host networking for its private session portal.",
+    "No user data, actual GPU, physical audio, real screen reader, Windows, independent audit or system installation."
+  ]
+}

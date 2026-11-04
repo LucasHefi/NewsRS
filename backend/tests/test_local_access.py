@@ -177,6 +177,10 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     assert client.get('/api/v1/access-events').status_code == 401
     assert client.get('/api/v1/alert-thresholds').status_code == 401
     assert client.get('/api/v1/alert-history').status_code == 401
+    assert client.get('/api/v1/text-plugin-registry').status_code == 401
+    assert client.post('/api/v1/text-plugin-registry/inspect', json={'path':'/tmp/manifest.json'}).status_code == 401
+    assert client.post('/api/v1/text-plugin-registry/add', json={}).status_code == 401
+    assert client.post('/api/v1/text-plugin-registry/remove', json={}).status_code == 401
     assert client.get('/api/v1/backups/selection').status_code == 401
     assert client.post('/api/v1/backups/selection', json={'target': 'original', 'expected_revision': None}).status_code == 401
     assert client.get('/api/v1/lyric-generations/plugins').status_code == 401

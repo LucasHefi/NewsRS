@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Archive } from 'lucide-react'
 import { apiRequest } from './api'
 import { ProviderCredentials } from './ProviderCredentials'
+import { TextPlugins } from './TextPlugins'
 
 type AccessEvent = { id: number; created_at: string; action: 'login_accepted' | 'login_rejected' | 'login_limited' | 'login_error' | 'logout'; session_ref: string | null }
 type AccessPage = { events: AccessEvent[]; next_before: number | null }
@@ -230,6 +231,7 @@ export function SettingsPanel() {
     <LocalSession />
     <AccessHistory />
     <ProviderCredentials />
+    <TextPlugins />
     <ActivityPanel />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div>
       <div className="article-content"><p>Záloha obsahuje databázi, texty, zaznamenané skladby a importované obrázky a videa. Neobsahuje systémovou klíčenku, stažené modely, engine ani rozpracované soubory. Není šifrovaná a může obsahovat soukromý obsah; uložte ji na vhodné místo.</p>

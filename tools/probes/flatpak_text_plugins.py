@@ -27,6 +27,17 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from newsrs.main import app
 client=TestClient(app)
+manual=os.environ.get('NEWSRS_PROBE_MANUAL_REGISTRY')=='1'
+if manual:
+    revision=None
+    for path in json.loads(os.environ['NEWSRS_PROBE_PLUGIN_PATHS']):
+        r=client.post('/api/v1/text-plugin-registry/inspect',json={'path':path})
+        if r.status_code!=200:raise RuntimeError('Manual inspection failed')
+        item=r.json()
+        r=client.post('/api/v1/text-plugin-registry/add',json={'path':path,'plugin_id':item['plugin_id'],
+            'version':item['version'],'manifest_sha256':item['manifest_sha256'],'expected_revision':revision,'confirmed':True})
+        if r.status_code!=200:raise RuntimeError('Manual registration failed')
+        revision=r.json()['revision']
 plugins=client.get('/api/v1/lyric-generations/plugins').json()
 articles=client.get('/api/v1/articles').json();prompts=client.get('/api/v1/prompts').json()
 expected=3 if os.environ.get('NEWSRS_PROBE_ISOLATION')=='1' else 2
@@ -45,6 +56,14 @@ for item,model in zip(plugins['plugins'],['demo-template','demo-summary','demo-i
         outcomes.append({'plugin_id':item['plugin_id'],'http_status':409,'status':'rejected','failure_code':'runtime_unavailable'})
     else:raise RuntimeError('Unexpected HTTP status '+str(response.status_code))
 lyrics=client.get('/api/v1/lyrics').json()
+manual_removed=None
+if manual:
+    item=plugins['plugins'][0]
+    r=client.post('/api/v1/text-plugin-registry/remove',json={'plugin_id':item['plugin_id'],'expected_revision':revision,'confirmed':True})
+    manual_removed=(r.status_code==200 and len(client.get('/api/v1/lyric-generations/plugins').json()['plugins'])==expected-1
+                    and len(client.get('/api/v1/lyrics').json())==len(lyrics)
+                    and Path(json.loads(os.environ['NEWSRS_PROBE_PLUGIN_PATHS'])[0]).is_file())
+    if not manual_removed:raise RuntimeError('Manual removal failed')
 isolation=None; isolation_detail=None
 crash_child_exited=None; completed_snapshots_removed=None; crash_snapshot_remains=None
 if expected==3:
@@ -79,6 +98,7 @@ with sqlite3.connect(Path(os.environ['NEWSRS_DATA_DIR'])/'newsrs.sqlite3') as db
     generation_count=db.execute('SELECT count(*) FROM lyric_generations').fetchone()[0]
 print(json.dumps({'catalog_count':len(plugins['plugins']),'outcomes':outcomes,'drafts':len(lyrics),
                   'generation_count':generation_count,'isolation_plugin_passed':isolation,'isolation_detail':isolation_detail,
+                  'manual_registration_and_removal':manual_removed,
                   'crash_child_exited':crash_child_exited,'completed_snapshots_removed':completed_snapshots_removed,
                   'crash_snapshot_remains':crash_snapshot_remains,'runtime':plugins['runtime'],
                   'bwrap_present':Path('/usr/bin/bwrap').is_file(),'prlimit_present':Path('/usr/bin/prlimit').is_file()}))
@@ -89,9 +109,13 @@ def main():
     parser.add_argument('--run-synthetic-local',action='store_true');parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--expected-sha256',required=True)
     parser.add_argument('--with-portal',action='store_true',help='Use a private session bus for the Flatpak portal.')
     parser.add_argument('--verify-isolation',action='store_true',help='Run an extra synthetic filesystem/network isolation plugin.')
+    parser.add_argument('--manual-registry',action='store_true',help='Register and revoke fixture plugins through the local API.')
+    parser.add_argument('--expected-registry-sha256',help='Expected packaged registry implementation hash, required for manual registry.')
     args=parser.parse_args()
     if not args.run_synthetic_local:parser.error('Use --run-synthetic-local')
     if args.verify_isolation and not args.with_portal:parser.error('Isolation probe requires --with-portal')
+    if args.manual_registry and (not args.with_portal or not args.expected_registry_sha256):parser.error('Manual registry requires a private portal and an expected registry hash')
+    if args.manual_registry and args.verify_isolation:parser.error('Run the separate isolation and manual-registry probes independently')
     bundle=args.bundle.resolve(strict=True)
     if hashlib.sha256(bundle.read_bytes()).hexdigest()!=args.expected_sha256:parser.error('Bundle hash mismatch')
     with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-plugin-') as tmp, socket.socket() as sentinel:
@@ -129,11 +153,14 @@ def main():
         subprocess.run(['flatpak','install','--user','--bundle','--noninteractive','--no-related','--no-deps','--assumeyes',str(bundle)],env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=90)
         location=subprocess.run(['flatpak','info','--user','--show-location','io.github.LucasHefi.NewsRS','prototype'],env=env,capture_output=True,text=True,check=True).stdout.strip()
         if not Path(location).resolve().is_relative_to(dirs['installation'].resolve()):raise RuntimeError('Unexpected installation')
+        if args.manual_registry and hashlib.sha256((Path(location)/'files/lib/newsrs/python/newsrs/plugin_registry.py').read_bytes()).hexdigest()!=args.expected_registry_sha256:
+            raise RuntimeError('Packaged registry differs from expected version')
         manifests=json.dumps([str(plugins/name/'manifest.json') for name in names])
         command=['flatpak','run','--user','--branch=prototype',
                  *(['--session-bus'] if args.with_portal else ['--sandbox','--unshare=network','--no-session-bus']),
                  '--nodevice=all','--nosocket=x11','--nosocket=wayland','--nosocket=pulseaudio',
-                 f'--filesystem={root}:rw',f'--env=NEWSRS_DATA_DIR={data}',f'--env=NEWSRS_TEXT_PLUGIN_MANIFESTS={manifests}',
+                 f'--filesystem={root}:rw',f'--env=NEWSRS_DATA_DIR={data}',
+                 *([f'--env=NEWSRS_PROBE_PLUGIN_PATHS={manifests}','--env=NEWSRS_PROBE_MANUAL_REGISTRY=1'] if args.manual_registry else [f'--env=NEWSRS_TEXT_PLUGIN_MANIFESTS={manifests}']),
                  '--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3','io.github.LucasHefi.NewsRS','-c',RUNNER]
         if args.verify_isolation:
             command[command.index('--command=python3'):command.index('--command=python3')] = ['--env=NEWSRS_PROBE_ISOLATION=1','--env=NEWSRS_PROBE_PRIVATE_VALUE=synthetic-private']
@@ -146,6 +173,8 @@ def main():
             raise RuntimeError('Synthetic plugin isolation check failed: '+json.dumps(result))
         if args.verify_isolation and (len(result['outcomes']) != 3 or any(item['status'] != 'completed' for item in result['outcomes']) or result['drafts'] != 3):
             raise RuntimeError('Synthetic plugin generation failed: '+json.dumps(result))
+        if args.manual_registry and (not result['manual_registration_and_removal'] or len(result['outcomes']) != 2 or any(item['status'] != 'completed' for item in result['outcomes']) or result['drafts'] != 2):
+            raise RuntimeError('Manual plugin registry and generation failed: '+json.dumps(result))
         if args.verify_isolation and not (result['crash_child_exited'] and result['completed_snapshots_removed'] and result['crash_snapshot_remains']):
             raise RuntimeError('Synthetic lifecycle check failed: '+json.dumps(result))
         result.update(bundle_sha256=args.expected_sha256,synthetic_data=True,disposable_installation=True,

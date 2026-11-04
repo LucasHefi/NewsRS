@@ -11,9 +11,13 @@ backend=Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT',str(root/'backend'))).res
 web=Path(os.environ.get('NEWSRS_TEST_WEB_ROOT',str(root/'frontend/dist'))).resolve(strict=True)
 if len(sys.argv)!=4 or sys.argv[1]!='--disposable-test-data': raise SystemExit('Expected a new empty data directory and plugin directory.')
 data=Path(sys.argv[2]); plugins=Path(sys.argv[3])
-if not data.is_absolute() or not data.is_dir() or any(data.iterdir()) or not plugins.is_absolute() or not plugins.is_dir(): raise SystemExit('Invalid temporary data.')
+if (not data.is_absolute() or not data.is_dir() or any(data.iterdir()) or not plugins.is_absolute() or not plugins.is_dir()
+        or not data.resolve().is_relative_to(Path('/tmp').resolve()) or not data.parent.name.startswith('newsrs-plugin-ui-')
+        or plugins.parent.resolve() != data.parent.resolve()): raise SystemExit('Invalid temporary data.')
 paths=[str((plugins/name/'manifest.json').resolve(strict=True)) for name in ('text-template','text-summary')]
-os.environ['NEWSRS_DATA_DIR']=str(data); os.environ.pop('NEWSRS_TEXT_PLUGIN_MANIFEST',None);os.environ['NEWSRS_TEXT_PLUGIN_MANIFESTS']=json.dumps(paths)
+os.environ['NEWSRS_DATA_DIR']=str(data); os.environ.pop('NEWSRS_TEXT_PLUGIN_MANIFEST',None)
+if os.environ.get('NEWSRS_TEST_MANUAL_PLUGIN_REGISTRY') == '1': os.environ.pop('NEWSRS_TEXT_PLUGIN_MANIFESTS',None)
+else: os.environ['NEWSRS_TEXT_PLUGIN_MANIFESTS']=json.dumps(paths)
 sys.path.insert(0,str(backend))
 from newsrs.migrate import upgrade_database
 from newsrs.main import app

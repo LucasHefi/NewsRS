@@ -251,8 +251,8 @@ def configured_plugin():
     return _configured_at(raw) if raw else None
 
 
-def configured_plugins():
-    """Inspect at most eight operator-specified manifests, without execution.
+def _environment_plugins():
+    """Inspect operator-specified manifests without executing them.
 
     A duplicate identity or an invalid entry invalidates the complete list:
     otherwise the operator and user could disagree about which code is selected.
@@ -276,6 +276,18 @@ def configured_plugins():
     identifiers = [item[0].plugin_id for item in items]
     if len(identifiers) != len(set(identifiers)):
         raise ValueError('duplicate plugin identity')
+    return items
+
+
+def configured_plugins():
+    """Combine operator and user-registered manifests, failing on ambiguity."""
+    from newsrs.plugin_registry import managed_plugins
+    items = _environment_plugins()
+    managed, _invalid = managed_plugins()
+    items += managed
+    identifiers = [item[0].plugin_id for item in items]
+    if len(items) > 8 or len(identifiers) != len(set(identifiers)):
+        raise ValueError('duplicate or too many plugin identities')
     return items
 
 

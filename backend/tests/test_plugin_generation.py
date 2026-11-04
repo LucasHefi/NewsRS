@@ -116,7 +116,7 @@ def test_plugin_draft_is_discarded_if_any_source_changes_during_execution(setup_
                 article = session.get(Article, extra['id']); article.title = 'Změněno'; snapshot(session, article); session.commit()
             engine.dispose()
             return ProviderResult('Zastaralý návrh', 'test')
-    monkeypatch.setattr('newsrs.lyric_generation.configured_plugin', lambda: (manifest, digest, Changing()))
+    monkeypatch.setattr('newsrs.lyric_generation.configured_plugins', lambda: [(manifest, digest, Changing())])
     response = client.post('/api/v1/lyric-generations/plugin', json=data)
     assert response.json()['status'] == 'failed' and response.json()['failure_code'] == 'source_changed'
     assert client.get('/api/v1/lyrics').json() == []
