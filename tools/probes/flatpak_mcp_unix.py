@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
     os.environ['NEWSRS_DATA_DIR'] = directory
     token, write_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     lyric_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32)) if os.environ.get('NEWSRS_PROBE_LYRIC_WRITE') == '1' else ()
+    job_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3)) if os.environ.get('NEWSRS_PROBE_JOB_WRITE') == '1' else ()
     upgrade_database(Path(directory) / 'newsrs.sqlite3')
     engine = create_sqlite_engine(Path(directory) / 'newsrs.sqlite3')
     with Session(engine) as session:
@@ -39,8 +40,23 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
     env['NEWSRS_AGENT_NEWS_WRITE_TOKEN'] = write_token
     if lyric_tokens:
         env['NEWSRS_AGENT_LYRICS_TOKEN'], env['NEWSRS_AGENT_LYRICS_WRITE_TOKEN'] = lyric_tokens
+    if job_tokens:
+        env['NEWSRS_AGENT_JOBS_TOKEN'], env['NEWSRS_AGENT_JOBS_WRITE_TOKEN'], env['NEWSRS_AGENT_JOBS_CANCEL_TOKEN'] = job_tokens
+        env['NEWSRS_MUSIC_WORKER_MODE'] = 'external'
     env.pop('NEWSRS_AGENT_AUDIO_PORT', None); env.pop('NEWSRS_AGENT_SOCKET', None)
-    process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--unix'], env=env,
+    # Fake only model availability and terms in this disposable test process;
+    # no model is downloaded, started, or verified by this packaging probe.
+    bootstrap = """from contextlib import nullcontext
+from types import SimpleNamespace
+from newsrs import music_api
+music_api.license_for_model=lambda session,model:True
+music_api.runtime_for_model=lambda model:SimpleNamespace(model_id=model)
+music_api.verified_runtime=lambda runtime:nullcontext()
+import runpy,sys
+sys.argv=['newsrs.agent_audio_api','--unix']
+runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
+    service_args = [sys.executable, '-c', bootstrap] if job_tokens else [sys.executable, '-m', 'newsrs.agent_audio_api', '--unix']
+    process = subprocess.Popen(service_args, env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         if not select.select([process.stdout], [], [], 10)[0]: raise RuntimeError('socket not reported')
@@ -61,6 +77,8 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
                        'NEWSRS_AGENT_NEWS_TOKEN': token, 'NEWSRS_AGENT_NEWS_WRITE_TOKEN': write_token}
             if lyric_tokens:
                 options.update(NEWSRS_AGENT_LYRICS_TOKEN=lyric_tokens[0], NEWSRS_AGENT_LYRICS_WRITE_TOKEN=lyric_tokens[1])
+            if job_tokens:
+                options.update(NEWSRS_AGENT_JOBS_TOKEN=job_tokens[0], NEWSRS_AGENT_JOBS_WRITE_TOKEN=job_tokens[1], NEWSRS_AGENT_JOBS_CANCEL_TOKEN=job_tokens[2])
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options)
             async with Client(params) as client:
                 response = await client.call_tool('list_feeds', {})
@@ -95,6 +113,25 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
                     history = await client.call_tool('list_lyric_revisions', {'document_id':document_id})
                     if detail.is_error or detail.structured_content['origin'] != 'agent' or history.is_error or len(history.structured_content['items']) != 2:
                         raise RuntimeError('MCP lyric provenance failed')
+                    if job_tokens:
+                        # The operator's approval remains separate from agent write scope.
+                        from newsrs.lyrics import approve_lyric, ApproveInput
+                        approval_engine=create_sqlite_engine(Path(directory) / 'newsrs.sqlite3')
+                        with Session(approval_engine) as session:
+                            approved=approve_lyric(document_id, ApproveInput(expected_revision_id=updated.structured_content['revision_id']), session)
+                        approval_engine.dispose()
+                        request={'request':{'request_key':str(uuid4()),'lyric_document_id':document_id,
+                                            'lyric_revision_id':approved.current.id,'duration_seconds':10,'steps':8}}
+                        queued=await client.call_tool('enqueue_music_job',request)
+                        if queued.is_error or not queued.structured_content['created']: raise RuntimeError('MCP enqueue failed')
+                        job_id=queued.structured_content['job_id']
+                        if (await client.call_tool('enqueue_music_job',request)).structured_content['created']: raise RuntimeError('MCP duplicated job')
+                        status=await client.call_tool('get_job_control_context',{'job_id':job_id})
+                        if status.is_error or status.structured_content['sequence']!=1: raise RuntimeError('MCP job context failed')
+                        cancel={'job_id':job_id,'expected_status':'queued','expected_sequence':1}
+                        result=await client.call_tool('cancel_music_job',cancel)
+                        if result.is_error or result.structured_content['status']!='cancelled': raise RuntimeError('MCP cancel failed')
+                        if not (await client.call_tool('cancel_music_job',cancel)).is_error: raise RuntimeError('MCP accepted stale cancel')
                 if any(secret in str(response.content) + str(changed.content) for secret in (token, write_token)):
                     raise RuntimeError('token exposed')
         asyncio.run(exercise())
@@ -103,7 +140,7 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
         try: out, err = process.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill(); out, err = process.communicate(timeout=5)
-        if any(secret in out + err for secret in (token, write_token, *lyric_tokens)): raise RuntimeError('token exposed')
+        if any(secret in out + err for secret in (token, write_token, *lyric_tokens, *job_tokens)): raise RuntimeError('token exposed')
 print('MCP_UNIX_OK', flush=True)
 '''
 
@@ -114,8 +151,10 @@ def main():
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--run-synthetic-local', action='store_true')
     parser.add_argument('--check-lyric-write', action='store_true')
+    parser.add_argument('--check-job-write', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local: parser.error('Pass --run-synthetic-local.')
+    if args.check_job_write and not args.check_lyric_write: parser.error('Job checks require --check-lyric-write.')
     bundle = args.bundle.resolve(strict=True)
     digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
     if not re.fullmatch('[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
@@ -138,12 +177,15 @@ def main():
         command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
                    '--unshare=network', '--nodevice=all', '--env=PYTHONPATH=/app/lib/newsrs/python']
         if args.check_lyric_write: command.append('--env=NEWSRS_PROBE_LYRIC_WRITE=1')
+        if args.check_job_write: command.append('--env=NEWSRS_PROBE_JOB_WRITE=1')
         command += ['--command=python3', APP, '-c', SCRIPT]
         result = subprocess.run(command, env=env, capture_output=True, text=True,
                                 check=True, timeout=60)
         if result.stdout.strip() != 'MCP_UNIX_OK': raise RuntimeError('Unexpected test result')
     print(json.dumps({'bundle_sha256': digest, 'packaged_agent_and_mcp': True, 'private_unix_socket': True,
-                      'synthetic_feed_and_versioned_decision': True, 'lyric_creation_edit_history_and_replay':args.check_lyric_write, 'isolated_network': True, 'disposable_installation': True,
+                      'synthetic_feed_and_versioned_decision': True, 'lyric_creation_edit_history_and_replay':args.check_lyric_write,
+                      'job_queue_replay_and_cancel':args.check_job_write, 'model_and_terms_simulated':args.check_job_write,
+                      'isolated_network': True, 'disposable_installation': True,
                       'system_installation': False, 'actual_obs_started': False}))
 
 

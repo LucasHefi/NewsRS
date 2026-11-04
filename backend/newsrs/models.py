@@ -390,6 +390,11 @@ class GenerationJobEvent(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class GenerationJobAgentEvent(Base):
+    __tablename__ = 'generation_job_agent_events'
+    event_id: Mapped[str] = mapped_column(ForeignKey('generation_job_events.id', ondelete='RESTRICT'), primary_key=True)
+
+
 class PluginGeneration(Base):
     __tablename__ = 'plugin_generations'
     __table_args__ = (

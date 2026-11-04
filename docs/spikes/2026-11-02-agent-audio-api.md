@@ -25,6 +25,8 @@ Místní úložiště zvuku nyní spoléhá na linuxové mechanismy práce se so
 
 Stejný místní proces nyní kromě dvou historických audio oprávnění nabízí tři volitelná oprávnění: `NEWSRS_AGENT_NEWS_TOKEN` pro zdroje a zprávy, `NEWSRS_AGENT_LYRICS_TOKEN` pro texty včetně původu a `NEWSRS_AGENT_JOBS_TOKEN` pro stav hudebních úloh. Každá nastavená hodnota musí být platná a odlišná od všech ostatních; duplicitní nebo neplatná konfigurace odmítne požadavky. Nenastavené oprávnění nelze použít. Tokeny služba ani MCP nepřijímají v adresách, jejich bezpečné předání do prostředí procesů zůstává úkolem provozovatele.
 
+Od migrace `0046_agent_job_events` jsou k dispozici také samostatná oprávnění pro [zařazení a zrušení hudební úlohy](2026-11-02-mcp-audio.md#agentní-hudební-fronta--4-11-2026). Jsou nezávislá na čtení úloh a použijí již existující kontrolu schváleného textu, zdrojů a modelu. Zařazení může spustit samostatný pracovní proces; zrušení běžícího procesu není okamžitě potvrzeno.
+
 Čtecí koncové body mají omezení velikosti stránek, odmítají změny i prohlížečový či přeposílaný přístup a detail textu obsahuje všechny jeho zdroje. Přehled textů neobsahuje jejich těla. Testy s oddělenou databází a skutečným místním MCP klientem zahrnují oddělení všech pěti oprávnění, neplatné odpovědi, neplatné identifikátory a stránkování. To nemění omezení výše: nejde o audit, úplné zabezpečení vývojového API ani o vzdálený přístup. Podrobnosti k nástrojům jsou v [MCP evidenci](2026-11-02-mcp-audio.md).
 
 ## Ověření

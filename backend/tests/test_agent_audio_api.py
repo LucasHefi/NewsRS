@@ -127,6 +127,7 @@ def test_read_only_news_lyrics_and_jobs_have_independent_scopes(tmp_path, monkey
     _, engine, queue, spec, _, feed, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
     job, _ = queue.enqueue('agent-read-test', spec)
     configured = {'NEWS': NEWS_TOKEN, 'LYRICS': LYRICS_TOKEN, 'LYRICS_WRITE': 'h' * 43, 'JOBS': JOBS_TOKEN,
+                  'JOBS_WRITE': 'i' * 43, 'JOBS_CANCEL': 'j' * 43,
                   'PLAYLIST': PLAYLIST_TOKEN, 'AUDIO': AUDIO_TOKEN}
     for name, token in configured.items():
         monkeypatch.setenv(f'NEWSRS_AGENT_{name}_TOKEN', token)
@@ -142,7 +143,7 @@ def test_read_only_news_lyrics_and_jobs_have_independent_scopes(tmp_path, monkey
             for other, token in configured.items():
                 if other != scope:
                     assert api.get(path, headers=auth(token)).status_code == 403
-            assert api.post(path, headers=auth(configured[scope])).status_code == (403 if path == '/api/v1/lyrics' else 405)
+            assert api.post(path, headers=auth(configured[scope])).status_code == (403 if path in ('/api/v1/lyrics', '/api/v1/jobs') else 405)
     missing_audio = '/api/v1/playlist/entries/00000000-0000-0000-0000-000000000001/audio'
     assert api.get(missing_audio, headers=auth(AUDIO_TOKEN)).status_code == 404
     for other, token in configured.items():

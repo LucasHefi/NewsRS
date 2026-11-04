@@ -31,6 +31,8 @@ JOBS_TOKEN = 'j' * 43
 WRITE_TOKEN = 'w' * 43
 NEWS_WRITE_TOKEN = 'q' * 43
 LYRICS_WRITE_TOKEN = 'z' * 43
+JOBS_WRITE_TOKEN = 'y' * 43
+JOBS_CANCEL_TOKEN = 'x' * 43
 STREAM_TOKEN = 's' * 43
 STREAM_WRITE_TOKEN = 't' * 43
 ID = '00000000-0000-0000-0000-000000000001'
@@ -75,6 +77,45 @@ def test_agent_lyric_write_does_not_retry_or_leak(monkeypatch):
         server.create_lyric_draft(ID, ID, 'Název', 'Citlivý text', str(uuid4()))
     assert len(calls) == 1 and calls[0].method == 'POST'
     assert LYRICS_WRITE_TOKEN not in str(error.value) and 'Citlivý text' not in str(error.value)
+
+
+def test_agent_job_write_does_not_retry_or_leak(monkeypatch):
+    monkeypatch.setenv('NEWSRS_AGENT_JOBS_WRITE_TOKEN', JOBS_WRITE_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_JOBS_CANCEL_TOKEN', JOBS_CANCEL_TOKEN)
+    real_client = httpx.Client; calls = []
+    def handler(request):
+        calls.append(request)
+        raise httpx.ReadTimeout('secret ' + JOBS_WRITE_TOKEN, request=request)
+    monkeypatch.setattr(server.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    request = server.MusicRequest(request_key=ID, lyric_document_id=ID, lyric_revision_id=ID, style='Soukromý styl')
+    with pytest.raises(ToolError) as error: server.enqueue_music_job(request)
+    assert len(calls)==1 and JOBS_WRITE_TOKEN not in str(error.value) and 'Soukromý styl' not in str(error.value)
+    with pytest.raises(ToolError) as error: server.cancel_music_job(ID, 'queued', 1)
+    assert len(calls)==2 and JOBS_CANCEL_TOKEN not in str(error.value)
+
+
+def test_agent_job_mcp_rejects_inconsistent_service_results(monkeypatch):
+    monkeypatch.setenv('NEWSRS_AGENT_JOBS_WRITE_TOKEN', JOBS_WRITE_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_JOBS_CANCEL_TOKEN', JOBS_CANCEL_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_JOBS_TOKEN', JOBS_TOKEN)
+    real_client=httpx.Client
+    request=server.MusicRequest(request_key=ID,lyric_document_id=ID,lyric_revision_id=ID)
+    responses=[
+        ('enqueue', {'job_id':ID,'status':'queued','created':False,'worker_started':True,'worker_mode':'local'}),
+        ('enqueue', {'job_id':ID,'status':'queued','created':True,'worker_started':True,'worker_mode':'external'}),
+        ('enqueue', {'job_id':'../bad','status':'queued','created':True,'worker_started':False,'worker_mode':'external'}),
+        ('cancel', {'job_id':ID,'status':'cancelled','sequence':1,'changed':True}),
+        ('cancel', {'job_id':ID,'status':'cancel_requested','sequence':2,'changed':True}),
+        ('cancel', {'job_id':ID,'status':'cancelled','sequence':2,'changed':False}),
+        ('context', {'job_id':str(uuid4()),'status':'queued','sequence':1}),
+    ]
+    for action, body in responses:
+        def handler(_): return httpx.Response(200,json=body)
+        monkeypatch.setattr(server.httpx,'Client',lambda **kwargs:real_client(transport=httpx.MockTransport(handler),**kwargs))
+        with pytest.raises(ToolError):
+            if action=='enqueue': server.enqueue_music_job(request)
+            elif action=='cancel': server.cancel_music_job(ID,'queued',1)
+            else: server.get_job_control_context(ID)
 
 
 def test_news_response_limits_and_validation_do_not_leak_secrets(monkeypatch):
@@ -175,6 +216,68 @@ def test_verified_audio_cache_reuses_hash_and_invalidates_after_same_size_edit(t
     engine.dispose()
 
 
+def test_real_stdio_mcp_music_queue_with_simulated_runtime(tmp_path, monkeypatch):
+    _, engine, queue, _, _, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0)); port = reservation.getsockname()[1]
+    env = os.environ.copy(); env.update(NEWSRS_AGENT_JOBS_TOKEN=JOBS_TOKEN,
+        NEWSRS_AGENT_JOBS_WRITE_TOKEN=JOBS_WRITE_TOKEN, NEWSRS_AGENT_JOBS_CANCEL_TOKEN=JOBS_CANCEL_TOKEN,
+        NEWSRS_MUSIC_WORKER_MODE='external')
+    backend_dir = Path(__file__).resolve().parents[1]
+    # Only this disposable test process simulates a verified model and accepted
+    # terms. It exercises the actual agent API, queue, and stdio MCP protocol.
+    bootstrap = '''from contextlib import nullcontext
+from types import SimpleNamespace
+from newsrs import music_api
+music_api.license_for_model = lambda session, model: True
+music_api.runtime_for_model = lambda model: SimpleNamespace(model_id=model)
+music_api.verified_runtime = lambda runtime: nullcontext()
+from newsrs.agent_audio_api import app
+import sys, uvicorn
+uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), proxy_headers=False, access_log=False)
+'''
+    process = subprocess.Popen([sys.executable, '-c', bootstrap, str(port)], cwd=backend_dir,
+                               env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        for _ in range(100):
+            if process.poll() is not None: raise AssertionError('Test service stopped')
+            try:
+                with urlopen(Request(f'http://127.0.0.1:{port}/api/v1/jobs', headers={'Authorization': 'Bearer ' + JOBS_TOKEN}), timeout=1): pass
+                break
+            except URLError: time.sleep(0.05)
+        else: raise AssertionError('Test service did not start')
+        options = {'NEWSRS_AGENT_JOBS_TOKEN': JOBS_TOKEN, 'NEWSRS_AGENT_JOBS_WRITE_TOKEN': JOBS_WRITE_TOKEN,
+                   'NEWSRS_AGENT_JOBS_CANCEL_TOKEN': JOBS_CANCEL_TOKEN, 'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}
+        params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
+        async def exercise():
+            async with Client(params) as mcp:
+                tools = {t.name:t for t in (await mcp.list_tools()).tools}
+                assert tools['get_job_control_context'].annotations.read_only_hint is True
+                assert tools['enqueue_music_job'].annotations.read_only_hint is False
+                assert tools['cancel_music_job'].annotations.destructive_hint is True
+                args={'request':{'request_key':str(uuid4()),'lyric_document_id':lyric['id'],
+                                 'lyric_revision_id':lyric['current']['id'],'model':'yue2-3b-q8_0',
+                                 'style':'fiktivní','duration_seconds':10,'steps':8}}
+                first=await mcp.call_tool('enqueue_music_job',args)
+                assert not first.is_error and first.structured_content['created']
+                job_id=first.structured_content['job_id']
+                assert not (await mcp.call_tool('enqueue_music_job',args)).structured_content['created']
+                assert (await mcp.call_tool('enqueue_music_job',{'request':{**args['request'],'seed':43}})).is_error
+                assert (await mcp.call_tool('get_job',{'job_id':job_id})).structured_content['queue_origin']=='agent'
+                context=(await mcp.call_tool('get_job_control_context',{'job_id':job_id})).structured_content
+                assert context=={'job_id':job_id,'status':'queued','sequence':1}
+                cancel={'job_id':job_id,'expected_status':context['status'],'expected_sequence':context['sequence']}
+                result=await mcp.call_tool('cancel_music_job',cancel)
+                assert not result.is_error and result.structured_content=={'job_id':job_id,'status':'cancelled','sequence':2,'changed':True}
+                assert (await mcp.call_tool('cancel_music_job',cancel)).is_error
+                invalid=await mcp.call_tool('enqueue_music_job',{'request':{**args['request'],'seed':True,'style':'soukromý-test'}})
+                assert invalid.is_error and 'soukromý-test' not in str(invalid.content)
+        asyncio.run(exercise())
+    finally:
+        process.terminate(); stdout,stderr=process.communicate(timeout=10); engine.dispose()
+    assert all(token not in stdout+stderr for token in (JOBS_TOKEN,JOBS_WRITE_TOKEN,JOBS_CANCEL_TOKEN))
+
+
 def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch, capfd):
     from test_playlist import make_track
     from sqlalchemy.orm import Session
@@ -224,7 +327,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'cancel_music_job', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
                 edit_tool = next(tool for tool in listed.tools if tool.name == 'update_stream_profile')
                 required = edit_tool.input_schema['$defs']['AgentUpdateDraft']['required']

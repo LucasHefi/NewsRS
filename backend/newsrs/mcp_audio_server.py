@@ -23,8 +23,9 @@ from newsrs.articles import ArticleView
 from newsrs.feeds import FeedView
 from newsrs.lyrics import LyricView, LyricRevisionView
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate
+from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, CancelableStatus
 from newsrs.source_selection import AdditionalSource
-from newsrs.music_api import MusicJobView
+from newsrs.music_api import MusicJobView, MusicRequest
 from newsrs.stream_profiles import Draft
 from newsrs.obs_video_apply import Target, VideoState
 
@@ -454,7 +455,56 @@ def list_jobs(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
 @mcp.tool(annotations=READ_ONLY)
 def get_job(job_id: str) -> MusicJobView:
     """Načte stav jedné hudební úlohy; vyžaduje oprávnění JOBS."""
-    return _json_response('JOBS', '/api/v1/jobs/' + _id(job_id), TypeAdapter(MusicJobView))
+    job_id = _id(job_id)
+    result = _json_response('JOBS', '/api/v1/jobs/' + job_id, TypeAdapter(MusicJobView))
+    if result.id != job_id:
+        raise ToolError('Odpověď služby neodpovídá vybrané úloze.')
+    return result
+
+
+@mcp.tool(annotations=WRITE)
+def enqueue_music_job(request: MusicRequest) -> AgentJobCreation:
+    """Zařadí schválený text k místnímu generování; vyžaduje JOBS_WRITE a může spustit hudební proces."""
+    def read(response):
+        if response.status_code != 200:
+            raise ToolError('Odpověď služby není platná.')
+        result = TypeAdapter(AgentJobCreation).validate_json(_bytes(response, 32768))
+        _id(result.job_id)
+        if (not result.created and result.worker_started) or (result.worker_mode == 'external' and result.worker_started):
+            raise ToolError('Výsledek zařazení neodpovídá požadavku.')
+        return result
+    return _request('JOBS_WRITE', '/api/v1/jobs', {}, read, method='POST', payload=request.model_dump(mode='json'))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_job_control_context(job_id: str) -> AgentJobContext:
+    """Načte stav a číslo poslední události pro bezpečný požadavek na zrušení; vyžaduje JOBS."""
+    job_id = _id(job_id)
+    result = _json_response('JOBS', f'/api/v1/jobs/{job_id}/control-context', TypeAdapter(AgentJobContext))
+    if result.job_id != job_id:
+        raise ToolError('Odpověď služby neodpovídá vybrané úloze.')
+    return result
+
+
+@mcp.tool(annotations=REMOVE)
+def cancel_music_job(job_id: str, expected_status: CancelableStatus,
+                     expected_sequence: Annotated[int, Field(strict=True, ge=1, lt=2**31-1)]) -> AgentJobCancellation:
+    """Požádá o zrušení konkrétního stavu úlohy; běžící proces se může zastavovat. Vyžaduje JOBS_CANCEL."""
+    job_id = _id(job_id)
+    data = AgentJobCancel(expected_status=expected_status, expected_sequence=expected_sequence)
+    def read(response):
+        if response.status_code != 200:
+            raise ToolError('Odpověď služby není platná.')
+        result = TypeAdapter(AgentJobCancellation).validate_json(_bytes(response, 32768))
+        expected = {'queued':'cancelled', 'running':'cancel_requested',
+                    'cancel_requested':'cancel_requested', 'cancelled':'cancelled'}[data.expected_status]
+        if (result.job_id != job_id or result.status != expected
+                or result.changed != (data.expected_status in ('queued','running'))
+                or result.sequence != data.expected_sequence + int(result.changed)):
+            raise ToolError('Výsledek zrušení neodpovídá požadavku.')
+        return result
+    return _request('JOBS_CANCEL', f'/api/v1/jobs/{job_id}/cancel', {}, read,
+                    method='POST', payload=data.model_dump())
 
 
 @mcp.tool(annotations=READ_ONLY)

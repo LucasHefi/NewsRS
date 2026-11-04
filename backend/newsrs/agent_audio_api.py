@@ -28,8 +28,9 @@ from newsrs.articles import ArticleView, DecisionFilter, list_articles
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext, read_context, decide as agent_decide
 from newsrs.lyrics import LyricView, LyricRevisionView, _view as lyric_view, _revision_view
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate, create as agent_lyric_create, edit as agent_lyric_edit
+from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, create as agent_job_create, context as agent_job_context, cancel as agent_job_cancel
 from newsrs.models import Feed, GenerationJob, LyricDocument, LyricRevision
-from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
+from newsrs.music_api import MusicJobView, MusicRequest, _view as job_view, list_jobs
 from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, get_rules,
                              playlist_audio, _add_entry, _remove_entry, _reorder)
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
@@ -44,6 +45,7 @@ TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
           'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
           'news_write': 'NEWSRS_AGENT_NEWS_WRITE_TOKEN', 'lyrics_write': 'NEWSRS_AGENT_LYRICS_WRITE_TOKEN',
+          'jobs_write': 'NEWSRS_AGENT_JOBS_WRITE_TOKEN', 'jobs_cancel': 'NEWSRS_AGENT_JOBS_CANCEL_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
           'playback': 'NEWSRS_AGENT_PLAYBACK_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
@@ -139,6 +141,14 @@ def lyrics_write_permission(request: Request):
 
 def jobs_permission(request: Request):
     _authorized(request, 'jobs')
+
+
+def jobs_write_permission(request: Request):
+    _authorized(request, 'jobs_write')
+
+
+def jobs_cancel_permission(request: Request):
+    _authorized(request, 'jobs_cancel')
 
 
 def visual_permission(request: Request):
@@ -274,6 +284,11 @@ def read_jobs(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(d
     return list_jobs(limit=limit, offset=offset, session=session)
 
 
+@app.post('/api/v1/jobs', response_model=AgentJobCreation, dependencies=[Depends(jobs_write_permission)])
+def create_agent_job(data: MusicRequest, session: Session = Depends(session_for_request)):
+    return agent_job_create(data, session)
+
+
 @app.get('/api/v1/jobs/{job_id}', response_model=MusicJobView, dependencies=[Depends(jobs_permission)])
 def read_job(job_id: str, session: Session = Depends(session_for_request)):
     _canonical_id(job_id)
@@ -281,6 +296,16 @@ def read_job(job_id: str, session: Session = Depends(session_for_request)):
     if job is None:
         raise HTTPException(404, 'Úloha nebyla nalezena.')
     return job_view(session, job)
+
+
+@app.get('/api/v1/jobs/{job_id}/control-context', response_model=AgentJobContext, dependencies=[Depends(jobs_permission)])
+def read_agent_job_context(job_id: str, session: Session = Depends(session_for_request)):
+    return agent_job_context(_canonical_id(job_id), session)
+
+
+@app.post('/api/v1/jobs/{job_id}/cancel', response_model=AgentJobCancellation, dependencies=[Depends(jobs_cancel_permission)])
+def cancel_agent_job(job_id: str, data: AgentJobCancel):
+    return agent_job_cancel(_canonical_id(job_id), data)
 
 
 @app.get('/api/v1/stream-profiles/capabilities', dependencies=[Depends(stream_settings_permission)])

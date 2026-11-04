@@ -53,9 +53,10 @@ from newsrs.alert_threshold_schema import STATEMENT as ALERT_THRESHOLD_SCHEMA
 from newsrs.yue_duration_schema import STATEMENT as YUE_DURATION_SCHEMA
 from newsrs.alert_history_schema import STATEMENTS as ALERT_HISTORY_SCHEMA
 from newsrs.agent_lyric_schema import STATEMENTS as AGENT_LYRIC_SCHEMA
+from newsrs.agent_job_schema import STATEMENTS as AGENT_JOB_SCHEMA
 from newsrs.vst3_chain import MAX_EFFECTS
 
-SCHEMA = '0045_agent_lyrics'
+SCHEMA = '0046_agent_job_events'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
@@ -67,6 +68,7 @@ VISUAL_SCHEMAS.add('0041_access_events')
 VISUAL_SCHEMAS.add('0042_alert_thresholds')
 VISUAL_SCHEMAS.add('0043_yue_duration')
 VISUAL_SCHEMAS.add('0044_alert_history')
+VISUAL_SCHEMAS.add('0045_agent_lyrics')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -103,6 +105,12 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 46:
+                if db.execute('''SELECT 1 FROM generation_job_agent_events a
+                    LEFT JOIN generation_job_events e ON e.id=a.event_id
+                    WHERE e.id IS NULL OR e.event NOT IN ('queued','cancel_requested','cancelled')
+                       OR (e.event='queued' AND e.sequence != 1) LIMIT 1''').fetchone():
+                    raise BackupError('Původ události hudební úlohy není platný.')
             if int(expected_schema[:4]) >= 45:
                 for revision_id, operation, key, digest, sequence, status, document_origin, generated in db.execute('''
                     SELECT a.revision_id,a.operation,a.request_key,a.request_sha256,r.sequence,r.status,d.origin,
@@ -688,6 +696,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         for statement in ALERT_HISTORY_SCHEMA if version < 44 else ():
             db.execute(statement)
         for statement in AGENT_LYRIC_SCHEMA if version < 45 else ():
+            db.execute(statement)
+        for statement in AGENT_JOB_SCHEMA if version < 46 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

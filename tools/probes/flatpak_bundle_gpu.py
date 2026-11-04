@@ -28,6 +28,29 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from flatpak_host_worker_smoke import ENQUEUE, READ, STATUS
+
+AGENT_ENQUEUE = r'''
+import json, os, secrets, sys
+from fastapi.testclient import TestClient
+from newsrs.main import app as ordinary
+from newsrs.agent_audio_api import app
+token = secrets.token_urlsafe(32)
+os.environ['NEWSRS_AGENT_JOBS_WRITE_TOKEN'] = token
+status = TestClient(ordinary).get('/api/v1/music/runtime').json().get('external_worker')
+if not status or status.get('state') != 'recent':
+    print(json.dumps({'ok':False,'reason':'watcher_not_recent'})); sys.exit(1)
+client = TestClient(app, base_url='http://127.0.0.1:18766', client=('127.0.0.1',1234))
+payload = json.loads(sys.argv[1])
+headers = {'Authorization':'Bearer '+token}
+first = client.post('/api/v1/jobs',headers=headers,json=payload)
+if first.status_code != 200:
+    print(json.dumps({'ok':False,'http_status':first.status_code}));sys.exit(1)
+body = first.json()
+again = client.post('/api/v1/jobs',headers=headers,json=payload)
+if not body['created'] or body['worker_started'] or body['worker_mode'] != 'external' or again.status_code != 200 or again.json()['created'] or again.json()['job_id'] != body['job_id']:
+    print(json.dumps({'ok':False,'reason':'replay_or_queue_failed'}));sys.exit(1)
+print(json.dumps({'ok':True,'job_id':body['job_id'],'worker_started':False,'watcher':status['state']}))
+'''
 from newsrs.db import create_sqlite_engine
 from newsrs.main import app
 from newsrs.migrate import upgrade_database
@@ -223,6 +246,7 @@ def main():
     parser.add_argument('--deb', type=Path, required=True)
     parser.add_argument('--deb-sha256', required=True)
     parser.add_argument('--run-synthetic-gpu', action='store_true')
+    parser.add_argument('--agent-enqueue', action='store_true', help='Queue through the packaged scoped agent API.')
     parser.add_argument('--model', choices=tuple(MODEL_IDS), default='yue2-3b-q8_0')
     parser.add_argument('--download-variant-to-test-data', action='store_true',
                         help='Download the chosen non-Q8 weights into disposable test data.')
@@ -261,6 +285,8 @@ def main():
         parser.error('Ověření UI vyžaduje --verify-gpu-telemetry a absolutní cestu --chromium.')
     if args.verify_music_ui and (args.chromium is None or not args.chromium.is_absolute() or args.model != 'yue2-3b-q8_0' or args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation or args.cancel_during_generation or args.verify_gpu_ui):
         parser.error('Hudební UI test vyžaduje Chromium, výchozí model a běžný krátký běh bez ostatních UI/failure zkoušek.')
+    if args.agent_enqueue and args.verify_music_ui:
+        parser.error('Agent queue and UI queue are separate tests.')
     bundle = checked_file(args.bundle, args.bundle_sha256)
     deb = checked_file(args.deb, args.deb_sha256)
     real_home = Path.home()
@@ -414,7 +440,7 @@ esac
                         raise RuntimeError('Prohlížeč nevrátil identitu nové úlohy.')
                     job_id = result['job_id']
                 else:
-                    created = subprocess.run([*base, ENQUEUE, json.dumps(request, ensure_ascii=False)], env=flatpak_env,
+                    created = subprocess.run([*base, AGENT_ENQUEUE if args.agent_enqueue else ENQUEUE, json.dumps(request, ensure_ascii=False)], env=flatpak_env,
                                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
                     result = json.loads(created.stdout)
                     if not result['ok'] or result['worker_started']:
@@ -692,6 +718,8 @@ esac
                         raise RuntimeError('Výsledek mezi prostředími nesouhlasí.')
                     if job['model'] != args.model:
                         raise RuntimeError('Výsledná úloha nemá zvolenou variantu modelu.')
+                    if args.agent_enqueue and job.get('queue_origin') != 'agent':
+                        raise RuntimeError('Původ úlohy z agentního API se nezachoval.')
                     if args.prevent_early_end and (job.get('prevent_early_end') is not True or abs(metadata['frames'] / metadata['sample_rate'] - request['duration_seconds']) > .1):
                         raise RuntimeError('Volba nebo délka výsledné skladby nesouhlasí.')
                     if args.measure_own_gpu_memory and (not observed_vulkan or not any(v > 0 for v in gpu_memory)):
@@ -701,6 +729,7 @@ esac
                     summary = {'ok': True, 'bundle_sha256': args.bundle_sha256, 'deb_sha256': args.deb_sha256,
                                'prevent_early_end': args.prevent_early_end,
                                'flatpak_queued': True, 'host_worker_separate': True, 'companion_started_from_deb': True,
+                               'flatpak_scoped_agent_enqueue': args.agent_enqueue,
                                'model': args.model, 'variant_downloaded_in_disposable_data': args.download_variant_to_test_data,
                                'engine_reported_vulkan0': observed_vulkan,
                                'owned_gpu_memory_reported_mb_samples': gpu_memory,

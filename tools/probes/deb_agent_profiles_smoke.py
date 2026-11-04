@@ -32,12 +32,15 @@ def main():
     parser.add_argument('--simulate-obs-video', action='store_true')
     parser.add_argument('--check-news-write', action='store_true')
     parser.add_argument('--check-lyric-write', action='store_true')
+    parser.add_argument('--check-job-write', action='store_true')
     parser.add_argument('--unix', action='store_true', help='Use the private agent Unix socket.')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run with disposable data.')
     if args.check_lyric_write and not args.check_news_write:
         parser.error('Lyric creation requires the synthetic news-write fixture.')
+    if args.check_job_write and not args.check_lyric_write:
+        parser.error('Job checks require --check-lyric-write.')
     package = args.package.resolve(strict=True)
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     if not re.fullmatch(r'[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
@@ -68,6 +71,11 @@ def main():
         candidate_id = None
         news_tokens = ()
         lyric_tokens = ()
+        job_tokens = ()
+        if args.check_job_write:
+            job_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3))
+            env.update(NEWSRS_AGENT_JOBS_TOKEN=job_tokens[0], NEWSRS_AGENT_JOBS_WRITE_TOKEN=job_tokens[1],
+                       NEWSRS_AGENT_JOBS_CANCEL_TOKEN=job_tokens[2], NEWSRS_MUSIC_WORKER_MODE='external')
         if args.check_lyric_write:
             lyric_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32))
             env.update(NEWSRS_AGENT_LYRICS_TOKEN=lyric_tokens[0], NEWSRS_AGENT_LYRICS_WRITE_TOKEN=lyric_tokens[1])
@@ -87,7 +95,18 @@ engine.dispose()
 '''
             candidate_id = subprocess.run([python, '-s', '-c', seed], env=env, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
             assert re.fullmatch(r'[0-9a-f-]{36}', candidate_id)
-        service = subprocess.Popen([python, '-s', '-m', 'newsrs.agent_audio_api', *(['--unix'] if args.unix else ['--port', str(port)])],
+        # Only this disposable process simulates model availability and terms.
+        bootstrap = '''from contextlib import nullcontext
+from types import SimpleNamespace
+from newsrs import music_api
+music_api.license_for_model=lambda session,model:True
+music_api.runtime_for_model=lambda model:SimpleNamespace(model_id=model)
+music_api.verified_runtime=lambda runtime:nullcontext()
+import runpy,sys
+sys.argv=['newsrs.agent_audio_api',*sys.argv[1:]]
+runpy.run_module('newsrs.agent_audio_api',run_name='__main__')'''
+        launch = [python, '-s', '-c', bootstrap] if args.check_job_write else [python, '-s', '-m', 'newsrs.agent_audio_api']
+        service = subprocess.Popen([*launch, *(['--unix'] if args.unix else ['--port', str(port)])],
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             if args.unix:
@@ -149,6 +168,30 @@ engine.dispose()
                             assert not detail.is_error and detail.structured_content['origin']=='agent' and detail.structured_content['current']['editor']=='agent'
                             history = await client.call_tool('list_lyric_revisions', {'document_id':document_id})
                             assert not history.is_error and len(history.structured_content['items'])==2 and all(x['editor']=='agent' for x in history.structured_content['items'])
+                            if args.check_job_write:
+                                approve = '''import sys
+from sqlalchemy.orm import Session
+from newsrs.db import create_sqlite_engine,default_database_path
+from newsrs.lyrics import approve_lyric,ApproveInput
+engine=create_sqlite_engine(default_database_path())
+with Session(engine) as session:
+    result=approve_lyric(sys.argv[1],ApproveInput(expected_revision_id=sys.argv[2]),session)
+    print(result.current.id)
+engine.dispose()'''
+                                approved = subprocess.run([python,'-s','-c',approve,document_id,edited.structured_content['revision_id']],
+                                                          env=env,check=True,capture_output=True,text=True,timeout=15).stdout.strip()
+                                request={'request':{'request_key':str(uuid4()),'lyric_document_id':document_id,
+                                                    'lyric_revision_id':approved,'duration_seconds':10,'steps':8}}
+                                queued=await client.call_tool('enqueue_music_job',request)
+                                assert not queued.is_error and queued.structured_content['created']
+                                job_id=queued.structured_content['job_id']
+                                assert not (await client.call_tool('enqueue_music_job',request)).structured_content['created']
+                                context=await client.call_tool('get_job_control_context',{'job_id':job_id})
+                                assert not context.is_error and context.structured_content['sequence']==1
+                                cancel={'job_id':job_id,'expected_status':'queued','expected_sequence':1}
+                                cancelled=await client.call_tool('cancel_music_job',cancel)
+                                assert not cancelled.is_error and cancelled.structured_content['status']=='cancelled'
+                                assert (await client.call_tool('cancel_music_job',cancel)).is_error
                     result = await client.call_tool('create_stream_profile', {'draft': {'name': 'Zkušební profil', 'platform': 'custom'}})
                     assert not result.is_error
                     profile = result.structured_content
@@ -173,11 +216,12 @@ engine.dispose()
         finally:
             service.terminate()
             stdout, stderr = service.communicate(timeout=10)
-            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens, *news_tokens, *lyric_tokens)):
+            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens, *news_tokens, *lyric_tokens, *job_tokens)):
                 raise RuntimeError('Token appeared in service output.')
     print(json.dumps({'package_sha256': digest, 'disposable_data': True, 'packaged_agent_and_mcp': True,
                       'profile_create_validate_update_and_conflict': True, 'simulated_obs_video': args.simulate_obs_video,
-                      'news_decision_and_stale_rejection': args.check_news_write, 'lyric_creation_edit_history_and_replay':args.check_lyric_write, 'private_unix_socket': args.unix,
+                      'news_decision_and_stale_rejection': args.check_news_write, 'lyric_creation_edit_history_and_replay':args.check_lyric_write,
+                      'job_queue_replay_and_cancel':args.check_job_write, 'model_and_terms_simulated':args.check_job_write, 'private_unix_socket': args.unix,
                       'obs_started': False, 'system_installation': False}))
 
 

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, GenerationJobEvent,
-                           LyricDocument, LyricRevision, MusicArtifact, utc_now)
+                           GenerationJobAgentEvent, LyricDocument, LyricRevision, MusicArtifact, utc_now)
 
 
 class JobConflict(Exception):
@@ -117,9 +117,19 @@ def _snapshot(job: GenerationJob) -> JobSnapshot:
     return JobSnapshot(**values)
 
 
-def _event(session: Session, job: GenerationJob, event: str, now: datetime) -> None:
+def _event(session: Session, job: GenerationJob, event: str, now: datetime, *, agent: bool = False) -> None:
     last = session.scalar(select(func.max(GenerationJobEvent.sequence)).where(GenerationJobEvent.job_id == job.id)) or 0
-    session.add(GenerationJobEvent(job_id=job.id, sequence=last + 1, event=event, attempt=job.attempt, created_at=now))
+    row = GenerationJobEvent(job_id=job.id, sequence=last + 1, event=event, attempt=job.attempt, created_at=now)
+    session.add(row)
+    if agent:
+        session.flush()
+        session.add(GenerationJobAgentEvent(event_id=row.id))
+
+
+def _agent_queued(session: Session, job_id: str) -> bool:
+    return bool(session.scalar(select(GenerationJobAgentEvent.event_id).join(
+        GenerationJobEvent, GenerationJobEvent.id == GenerationJobAgentEvent.event_id).where(
+        GenerationJobEvent.job_id == job_id, GenerationJobEvent.sequence == 1, GenerationJobEvent.event == 'queued')))
 
 
 def _load(session: Session, job_id: str) -> GenerationJob:
@@ -146,7 +156,9 @@ class JobQueue:
         self.engine = engine
         self.clock = clock
 
-    def enqueue(self, key: str, spec: JobSpec) -> tuple[JobSnapshot, bool]:
+    def enqueue(self, key: str, spec: JobSpec, *, agent: bool = False) -> tuple[JobSnapshot, bool]:
+        if type(agent) is not bool:
+            raise ValueError('Neplatný původ požadavku.')
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
             raise ValueError("Neplatný identifikátor požadavku.")
         fingerprint = spec.fingerprint()
@@ -154,7 +166,7 @@ class JobQueue:
             session.execute(text("BEGIN IMMEDIATE"))
             existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == key))
             if existing:
-                if existing.request_hash != fingerprint:
+                if existing.request_hash != fingerprint or (agent and not _agent_queued(session, existing.id)):
                     raise JobConflict("Identifikátor již patří jinému požadavku.")
                 return _snapshot(existing), False
             if spec.retry_of_job_id is not None:
@@ -182,7 +194,7 @@ class JobQueue:
                 style=spec.style, steps=spec.steps, prevent_early_end=spec.prevent_early_end,
                 duration_seconds=spec.duration_seconds, seed=spec.seed, status="queued", attempt=0,
                 max_attempts=spec.max_attempts, created_at=now, updated_at=now)
-            session.add(job); session.flush(); _event(session, job, "queued", now)
+            session.add(job); session.flush(); _event(session, job, "queued", now, agent=agent)
             result = _snapshot(job); session.commit()
             return result, True
 
@@ -243,17 +255,38 @@ class JobQueue:
             return lyric.body
 
     def cancel(self, job_id: str) -> JobSnapshot:
+        return self._cancel(job_id)[0]
+
+    def cancel_agent(self, job_id: str, expected_sequence: int, expected_status: str) -> tuple[JobSnapshot, bool]:
+        if (type(expected_sequence) is not int or not 1 <= expected_sequence < 2**31 - 1
+                or expected_status not in {'queued', 'running', 'cancel_requested', 'cancelled'}):
+            raise ValueError('Neplatný očekávaný stav úlohy.')
+        return self._cancel(job_id, expected_sequence=expected_sequence, expected_status=expected_status, agent=True)
+
+    def _cancel(self, job_id: str, *, expected_sequence: int | None = None, expected_status: str | None = None,
+                agent: bool = False) -> tuple[JobSnapshot, bool]:
         with Session(self.engine) as session:
             session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock()
+            if agent:
+                # Use the same supported-job boundary as the read endpoint,
+                # within the transaction that performs the transition.
+                from newsrs.music_api import supported_jobs
+                if session.scalar(select(GenerationJob.id).where(GenerationJob.id == job.id, supported_jobs())) is None:
+                    raise JobNotFound('Hudební úloha nebyla nalezena.')
+            if expected_sequence is not None:
+                sequence = session.scalar(select(func.max(GenerationJobEvent.sequence)).where(GenerationJobEvent.job_id == job.id)) or 0
+                if sequence != expected_sequence or job.status != expected_status:
+                    raise JobConflict('Úloha se změnila. Načtěte její aktuální stav.')
             if job.status in {"succeeded", "failed"}:
                 raise JobConflict("Ukončenou úlohu nelze stornovat.")
             if job.status == "interrupted":
                 raise JobConflict("U přerušené úlohy není potvrzeno ukončení procesu.")
+            changed = job.status in {'running', 'queued'}
             if job.status == "running":
-                job.status = "cancel_requested"; job.updated_at = now; _event(session, job, "cancel_requested", now)
+                job.status = "cancel_requested"; job.updated_at = now; _event(session, job, "cancel_requested", now, agent=agent)
             elif job.status == "queued":
-                job.status = "cancelled"; job.updated_at = now; _event(session, job, "cancelled", now)
-            result = _snapshot(job); session.commit(); return result
+                job.status = "cancelled"; job.updated_at = now; _event(session, job, "cancelled", now, agent=agent)
+            result = _snapshot(job); session.commit(); return result, changed
 
     def acknowledge_cancel(self, job_id: str, token: str) -> JobSnapshot:
         with Session(self.engine) as session:

@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-04",
+  "scope": "Scoped local agent API and stdio MCP enqueue and fenced cancellation of supported music jobs; not remote authentication or complete audit.",
+  "source_sha256": {
+    "backend/newsrs/agent_jobs.py": "1be63cdc62eeea1e6129c7d1415e5f446d75aa47404be3d638d17c8cdd81e90b",
+    "backend/newsrs/agent_job_schema.py": "798a8459f120e60ab13da8a791cdb2a232cf432d11c94713523a1ab9c4c76535",
+    "backend/newsrs/migrations/versions/0046_agent_job_events.py": "6d7a37465d3b22120b06cd92c733cc36f10c0fb51d87bdb4945bfbc78144ccae",
+    "backend/newsrs/agent_audio_api.py": "f77684c542cf779ffb74b7af66e5c057fdef302c6cbb533b53890e8792307366",
+    "backend/newsrs/job_queue.py": "c2cbaa9db8238a4c0ac9152f0ee6a1981b195d64dc130532db9c4b069de6ce5f",
+    "backend/newsrs/music_api.py": "59296891cce4f2e94ce312f646033b4197d94088e8ec0d6c2ca844faaf7cfcdf",
+    "backend/newsrs/mcp_audio_server.py": "b3efcda70b22dc8aae1f90ecff826661b16ce241924279cf5d2ab20114d6d526",
+    "backend/newsrs/activity.py": "f32556a493a2a64fef47b4a37a9942a8f116f30cff4d986c7a488ff1f975f185",
+    "backend/newsrs/backup_bundle.py": "6cd9bff5785a5da4e5dbcd881dc082f8946d6a4e1a48eed9adf481a4f74c318d",
+    "frontend/src/ActivityPanel.tsx": "be18b4f5e12340c88462731fcc86ff2feb4b7e87a343ee8f1836ee26617077a6",
+    "frontend/src/MusicPanel.tsx": "ee1516f474c752fa536b804eab98de9da305e1f718f9a74c3a4824914e09512b",
+    "backend/tests/test_agent_jobs.py": "d1f6b7812917a74e8aaf1e6cf06136ed9c5b30bbd0c82b07f6d2f34a5108e507",
+    "backend/tests/test_mcp_audio_server.py": "f607e2c529176d48a9e915e10e2929c72308aac3a2ec93ad382b0e1265f6fc32",
+    "tools/probes/flatpak_bundle_gpu.py": "f5672d5240bf01212296d4a7c4dfafe95540cfc68c28de84908ac005d0ea4791",
+    "tools/probes/flatpak_mcp_unix.py": "30fd592656197d769ad7d19659abd474249af88eee8ceb5f6753ba4c715d8479",
+    "tools/probes/deb_agent_profiles_smoke.py": "9f11f6c0c1597ccece0355744f1ea662a2da863e1dd06562f34a773521515e06",
+    "tools/probes/music_queue_visibility_browser.cjs": "01bbc0e2cbaec7fc77c21a70c1105cca3369ecf9befb36472eb075e70b092195",
+    "tools/probes/packaged_upgrade_smoke.py": "6b89fbc68493e943a0403be63c88a44481890673f88a8ff0ca4b080cae240786"
+  },
+  "migration": "0046_agent_job_events",
+  "packages": {
+    "deb_sha256": "21543af7423bf2357ab72247613ee3f5b8fc9541379fb19a2b2583925eaa8149",
+    "flatpak_sha256": "2a789c6cce7df28c982413bd755d3e4892ba13c69300099877bfb1e36dd9d429"
+  },
+  "validation": {
+    "targeted_agent_queue": "8 passed, including local launch, failed launch and inconsistent MCP response",
+    "mcp_real_stdio": "passed against real local agent service with simulated runtime and terms",
+    "flatpak_stdio_unix": "passed in temporary network-isolated installation; runtime and terms simulated",
+    "extracted_deb_stdio_unix": "passed on disposable data; runtime and terms simulated",
+    "browser_source_and_extracted_deb": "agent origin and history visible; worker start simulated",
+    "packaged_upgrade": "both DEB and Flatpak declined and confirmed .75 to .76 migration, retained synthetic feed and made previous backup available; dialogs simulated",
+    "actual_gpu": {
+      "flatpak_scoped_agent_enqueue": true,
+      "mcp_used": false,
+      "separate_host_worker_from_deb": true,
+      "model": "yue2-3b-q8_0",
+      "engine_reported_vulkan0": true,
+      "synthetic_terms_and_text": true,
+      "requested_duration_seconds": 10,
+      "frames": 479936,
+      "sample_rate": 48000,
+      "channels": 2,
+      "audio_bytes": 1919788,
+      "audio_sha256": "c633f598d532488a55626b779fce0ab03e55dca983fbac3a79fb1cefc5b4cb43",
+      "elapsed_seconds": 44.53,
+      "companion_stopped": true
+    },
+    "full_backend": "1247 passed, 22 skipped in 388.59s; two tests added after collection passed separately"
+  },
+  "initial_findings": [
+    "An existing regression expected no POST route; expectation was updated to verify separate write scope.",
+    "Initial browser command lacked NODE_PATH; the existing locally available Playwright dependency was used.",
+    "A new test-only Flatpak probe initially had conflicting string delimiters; corrected before passing."
+  ],
+  "limitations": [
+    "No individual user or agent identity, complete security audit or protected main development API.",
+    "No system installation, remote MCP, Windows acceptance, listening test or live streaming demonstrated.",
+    "GPU test used a fabricated acknowledgment only in its disposable database; it does not establish permission to distribute or commercially use the model.",
+    "Backups are not encrypted."
+  ]
+}

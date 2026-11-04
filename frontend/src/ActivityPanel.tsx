@@ -10,7 +10,7 @@ const actions: Record<Event['kind'], Record<string, string>> = {
   feed_conflict: { skip: 'Sporná podoba přeskočena', reopen: 'Sporná podoba vrácena k prověření' },
   feed_assignment: { assigned: 'Sporná podoba přiřazena ke zprávě', created: 'Ze sporné podoby vytvořena zpráva' },
   lyric: { draft: 'Uložen návrh textu', approved: 'Text schválen' },
-  music_job: { queued: 'Hudební úloha zařazena', started: 'Generování spuštěno', succeeded: 'Generování dokončeno',
+  music_job: { queued: 'Hudební úloha zařazena', agent_queued: 'Hudební úloha zařazena přes agentní API', agent_cancel_requested: 'Přes agentní API požádáno o zrušení generování', agent_cancelled: 'Hudební úloha zrušena přes agentní API', started: 'Generování spuštěno', succeeded: 'Generování dokončeno',
     failed: 'Generování selhalo', cancelled: 'Generování zrušeno', cancel_requested: 'Požádáno o zrušení generování',
     interrupted: 'Generování přerušeno', cancel_unconfirmed: 'Zrušení generování nepotvrzeno', source_changed: 'Zdroj generování se změnil', vst3_rendered: 'Uložena upravená kopie VST3', vst3_recovered: 'Obnovena upravená kopie VST3' },
   music_review: { approved: 'Skladba schválena', rejected: 'Skladba zamítnuta', draft: 'Skladba vrácena mezi návrhy' },

@@ -2,6 +2,7 @@
 
 
 def remove_alert_history_schema(database):
+    database.execute('DROP TABLE generation_job_agent_events')
     database.execute('DROP TABLE lyric_agent_revisions')
     database.execute('DROP TABLE alert_events')
     database.execute('DROP TABLE alert_observation_state')

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
 from newsrs.models import (ArticleAgentDecision, ArticleAutoSelection, ArticleDecision, ArticleRevision, FeedConflictAssignment, FeedConflictDecision,
-                           FeedConflictRecord, GenerationJob, GenerationJobEvent,
+                           FeedConflictRecord, GenerationJob, GenerationJobEvent, GenerationJobAgentEvent,
                            LyricRevision, MusicArtifact, PlaylistEvent, PlaylistAgentEvent, PlaylistPlaybackEvent, TrackDecision)
 from newsrs.tracks import _canonical
 
@@ -43,7 +43,11 @@ def _sources():
          lambda q: q.join(FeedConflictRecord, FeedConflictAssignment.conflict_id == FeedConflictRecord.id)),
         ('lyric', LyricRevision, LyricRevision.document_id, LyricRevision.status,
          LyricRevision.sequence, LyricRevision.title, lambda q: q),
-        ('music_job', GenerationJobEvent, GenerationJobEvent.job_id, GenerationJobEvent.event,
+        ('music_job', GenerationJobEvent, GenerationJobEvent.job_id,
+         case((exists(select(GenerationJobAgentEvent.event_id).where(GenerationJobAgentEvent.event_id == GenerationJobEvent.id)),
+               case((GenerationJobEvent.event == 'queued', 'agent_queued'),
+                    (GenerationJobEvent.event == 'cancel_requested', 'agent_cancel_requested'), else_='agent_cancelled')),
+              else_=GenerationJobEvent.event),
          GenerationJobEvent.sequence, LyricRevision.title,
          lambda q: q.join(GenerationJob, GenerationJobEvent.job_id == GenerationJob.id)
                     .join(LyricRevision, GenerationJob.lyric_revision_id == LyricRevision.id)),

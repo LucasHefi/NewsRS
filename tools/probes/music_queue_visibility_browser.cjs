@@ -27,7 +27,7 @@ async function main(){
   const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Fronta generování'})})
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor()
   const start=panel.getByRole('button',{name:'Spustit čekající úlohu'})
-  await start.waitFor();assert.equal(await panel.getByText('Čeká ve frontě',{exact:true}).count(),0)
+  await start.waitFor();assert.equal(await panel.getByText('Čeká ve frontě',{exact:false}).count(),0)
   await start.click()
   await panel.getByText('Požadavek mohl proběhnout; ověřte stav ve frontě.',{exact:false}).waitFor()
   failStart=false
@@ -39,7 +39,7 @@ async function main(){
   failNext=false
   await start.waitFor({timeout:12000})
   await panel.getByLabel('Zobrazit jen čekající úlohy').check()
-  await panel.getByText('Čeká ve frontě',{exact:true}).waitFor()
+  await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor()
   assert.equal(await panel.getByText('Zrušeno',{exact:true}).count(),0)
   await panel.getByRole('button',{name:'Zrušit úlohu'}).click()
   await panel.getByText('Úloha je zrušena.').waitFor()
@@ -49,7 +49,12 @@ async function main(){
   assert.equal(state.job,null)
   const history=await (await fetch(config.origin+'/api/v1/music/jobs?status=cancelled&limit=100')).json()
   assert(history.some(job=>job.id===config.job_id))
-  console.log(JSON.stringify({ok:true,actual_backend:true,old_job_found_beyond_first_page:true,filter_and_cancel:true,action_feedback:true,uncertain_start_not_retried:true,failure_drops_stale_state_and_recovers:true,worker_start_simulated:true,no_model_started:true,packaged_backend_and_ui:Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT)}))
+  await page.getByRole('button',{name:'Nastavení',exact:true}).first().click()
+  const audit=page.locator('section').filter({has:page.getByRole('heading',{name:'Historie práce'})})
+  await audit.getByRole('button',{name:'Zobrazit',exact:true}).click()
+  await audit.getByText('Hudební úloha zařazena přes agentní API',{exact:true}).waitFor()
+  await audit.getByText('Hudební úloha zrušena přes agentní API',{exact:true}).waitFor()
+  console.log(JSON.stringify({ok:true,actual_backend:true,old_job_found_beyond_first_page:true,filter_and_cancel:true,action_feedback:true,agent_origin_and_history_visible:true,uncertain_start_not_retried:true,failure_drops_stale_state_and_recovers:true,worker_start_simulated:true,no_model_started:true,packaged_backend_and_ui:Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT)}))
  }finally{
   if(browser)await browser.close();server.kill('SIGTERM')
   await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})

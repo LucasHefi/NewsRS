@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs import acestep_catalog, acestep_settings, acestep_worker, music_watch_ace, vst3_flatpak
 from newsrs.feeds import session_for_request
-from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
+from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec, _agent_queued
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.model_catalog import MODEL_IDS, license_acknowledged
 from newsrs.model_lifecycle import model_operation_lock
@@ -77,6 +77,7 @@ class MusicJobView(BaseModel):
     progress_stage: Literal['nar_steps', 'ace_preparing', 'ace_generating', 'ace_decoding', 'ace_finishing'] | None = None
     failure_code: str | None
     result_id: str | None
+    queue_origin: Literal['agent', 'unknown'] = 'unknown'
 
 
 class RetryRequest(BaseModel):
@@ -136,6 +137,7 @@ def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None)
     return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title, engine='yue2' if job.engine == 'yue2_len' else job.engine,
         retry_of_job_id=job.retry_of_job_id, retry_job_id=retry_job_id,
         status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps, prevent_early_end=job.prevent_early_end,
+        queue_origin='agent' if _agent_queued(session, job.id) else 'unknown',
         actual_duration_seconds=actual_duration, progress=progress, progress_stage=stage,
         failure_code=job.failure_code, result_id=job.result_id)
 
@@ -285,7 +287,7 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
     return _create_job(data, session)
 
 
-def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | None = None):
+def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | None = None, *, agent: bool = False):
     mode = worker_mode()
     document = session.get(LyricDocument, data.lyric_document_id)
     lyric = session.get(LyricRevision, data.lyric_revision_id)
@@ -298,7 +300,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
                    data.seed, style=data.style, steps=data.steps, retry_of_job_id=retry_of_job_id, prevent_early_end=data.prevent_early_end)
     existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
     if existing:
-        if existing.request_hash != spec.fingerprint():
+        if existing.request_hash != spec.fingerprint() or (agent and not _agent_queued(session, existing.id)):
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
         return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False, "worker_mode": mode}
     if not license_for_model(session, data.model):
@@ -308,7 +310,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
         raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
     try:
         with model_operation_lock(default_database_path().parent, exclusive=False):
-            job, created = _enqueue_verified_job(data, spec)
+            job, created = _enqueue_verified_job(data, spec, agent=True) if agent else _enqueue_verified_job(data, spec)
     except LocalUIError as error:
         raise HTTPException(409, detail=str(error)) from None
     started = False
@@ -320,7 +322,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started, "worker_mode": mode}
 
 
-def _enqueue_verified_job(data: MusicRequest, spec: JobSpec):
+def _enqueue_verified_job(data: MusicRequest, spec: JobSpec, *, agent: bool = False):
     if data.model == acestep_worker.MODEL_ID and external_acestep():
         root=acestep_catalog.configured_root()
         if (not root or not music_watch_ace.request(default_database_path().parent,'verify_current',root)
@@ -340,7 +342,7 @@ def _enqueue_verified_job(data: MusicRequest, spec: JobSpec):
     try:
         queue = JobQueue(engine)
         try:
-            job, created = queue.enqueue(data.request_key, spec)
+            job, created = queue.enqueue(data.request_key, spec, agent=agent) if agent else queue.enqueue(data.request_key, spec)
         except (JobConflict, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
     finally:
