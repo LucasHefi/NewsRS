@@ -32,6 +32,7 @@ def main():
     parser.add_argument('--expected-ui-css-sha256')
     parser.add_argument('--expected-tracks-sha256')
     parser.add_argument('--expected-workflow-sha256')
+    parser.add_argument('--expected-orphan-recovery-sha256')
     parser.add_argument('--expected-lyrics-sha256')
     parser.add_argument('--check-lyric-source-filter', action='store_true')
     parser.add_argument('--expected-agent-sha256')
@@ -68,6 +69,7 @@ def main():
     parser.add_argument('--track-search-browser', action='store_true')
     parser.add_argument('--playlist-search-browser', action='store_true')
     parser.add_argument('--overview-player-browser', action='store_true')
+    parser.add_argument('--partial-recovery-browser', action='store_true')
     parser.add_argument('--playback-start-timeout-browser', action='store_true')
     parser.add_argument('--expect-ace-unavailable', action='store_true')
     parser.add_argument('--chromium', type=Path)
@@ -77,7 +79,7 @@ def main():
         parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
     if args.playback_start_timeout_browser and not args.overview_player_browser:
         parser.error('Playback timeout test requires the overview player fixture.')
-    if (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser) and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
+    if (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or args.partial_recovery_browser) and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Browser test requires an absolute Chromium executable.')
     if args.track_search_browser and (args.music_queue_browser or not args.expected_tracks_sha256 or not args.expected_ui_sha256):
         parser.error('Track search requires its own fixture and expected backend and UI hashes.')
@@ -85,6 +87,8 @@ def main():
         parser.error('Playlist search requires its own fixture and expected backend and UI hashes.')
     if args.overview_player_browser and (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or not args.expected_tracks_sha256 or not args.expected_ui_sha256 or not args.expected_ui_css_sha256):
         parser.error('Overview player requires its own fixture and expected backend, UI and CSS hashes.')
+    if args.partial_recovery_browser and (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or not args.expected_orphan_recovery_sha256 or not args.expected_ui_sha256):
+        parser.error('Partial recovery requires its own fixture and expected backend and UI hashes.')
     if args.check_lyric_source_filter and (not args.overview_player_browser or not args.expected_lyrics_sha256):
         parser.error('Lyric source filter requires the overview fixture and expected lyric source hash.')
     if args.expect_ace_unavailable and not args.music_queue_browser:
@@ -169,6 +173,11 @@ def main():
             if (not re.fullmatch('[a-f0-9]{64}', args.expected_workflow_sha256) or
                     hashlib.sha256(source.read_bytes()).hexdigest() != args.expected_workflow_sha256):
                 raise RuntimeError('Packaged workflow status does not match.')
+        if args.expected_orphan_recovery_sha256:
+            source = Path(location) / 'files/lib/newsrs/python/newsrs/orphan_results.py'
+            if (not re.fullmatch('[a-f0-9]{64}', args.expected_orphan_recovery_sha256) or
+                    hashlib.sha256(source.read_bytes()).hexdigest() != args.expected_orphan_recovery_sha256):
+                raise RuntimeError('Packaged recovery source does not match.')
         permissions = subprocess.run(['flatpak', 'info', '--user', '--show-permissions', APP_ID, 'prototype'],
                                      env=env, capture_output=True, text=True, check=True).stdout
         manifest = ConfigParser()
@@ -285,10 +294,19 @@ esac
             synthetic_job = json.loads(seed.stdout)['track_id']
             if not re.fullmatch(r'[a-f0-9-]{36}', synthetic_job):
                 raise RuntimeError('Invalid synthetic track identifier.')
+        elif args.partial_recovery_browser:
+            app_data.mkdir(mode=0o700)
+            seed = subprocess.run([sys.executable, str(ROOT / 'tools/probes/partial_recovery_server.py'),
+                                   '--seed-only', str(app_data)], capture_output=True, text=True, timeout=60, check=True)
+            fixture = json.loads(seed.stdout)
+            synthetic_job = fixture['job_id']
+            if not re.fullmatch(r'[a-f0-9-]{36}', synthetic_job) or not re.fullmatch(r'[a-f0-9]{64}', fixture['expected_sha256']):
+                raise RuntimeError('Invalid synthetic partial fixture.')
         queue_browser = None
         track_search_browser = None
         playlist_search_browser = None
         overview_player_browser = None
+        partial_recovery_browser = None
         playback_start_timeout_browser = None
         command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
                    '--share=network', '--nodevice=all', f'--filesystem={root}:rw',
@@ -446,6 +464,18 @@ esac
                 playlist_search_browser = json.loads(browser.stdout)
                 if playlist_search_browser.get('ok') is not True or playlist_search_browser.get('packaged_flatpak') is not True:
                     raise RuntimeError('Disposable playlist search browser returned an invalid result.')
+            if args.partial_recovery_browser:
+                browser_env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
+                               'NODE_PATH': os.environ.get('NODE_PATH', '')}
+                browser = subprocess.run(['node', str(ROOT / 'tools/probes/partial_recovery_browser.cjs'),
+                    '--run-disposable-browser', '--chromium', str(args.chromium), '--flatpak-fixture',
+                    '--url', url, '--job-id', synthetic_job, '--expected-sha256', fixture['expected_sha256']],
+                    capture_output=True, text=True, env=browser_env, timeout=120)
+                if browser.returncode:
+                    raise RuntimeError('Disposable partial recovery browser failed: ' + browser.stderr[-2500:])
+                partial_recovery_browser = json.loads(browser.stdout)
+                if partial_recovery_browser.get('ok') is not True or partial_recovery_browser.get('packaged_flatpak') is not True:
+                    raise RuntimeError('Disposable partial recovery browser returned an invalid result.')
             if args.overview_player_browser:
                 browser_env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
                                'NODE_PATH': os.environ.get('NODE_PATH', '')}
@@ -491,6 +521,7 @@ esac
                           'music_queue_browser': queue_browser, 'track_search_browser': track_search_browser,
                           'playlist_search_browser': playlist_search_browser,
                           'overview_player_browser': overview_player_browser,
+                          'partial_recovery_browser': partial_recovery_browser,
                           'playback_start_timeout_browser': playback_start_timeout_browser,
                           'lyric_source_filter_checked': args.check_lyric_source_filter,
                           'lyrics_source_hash_checked': bool(args.expected_lyrics_sha256),
@@ -498,6 +529,7 @@ esac
                           'visual_asset_delete_checked': args.check_visual_asset_delete,
                           'synthetic_model_removal_checked': args.check_model_removal,
                           'visual_media_source_hash_checked': bool(args.expected_visual_media_sha256),
+                          'orphan_recovery_source_hash_checked': bool(args.expected_orphan_recovery_sha256),
                           'visual_bridge_and_shutdown_checked': args.check_visual_bridge,
                           'visual_sources_hash_checked': all((args.expected_visual_runtime_sha256, args.expected_visual_supervisor_sha256, args.expected_visual_bridge_sha256, args.expected_visual_js_sha256)),
                           'vst3_library_sources_hash_checked': all((args.expected_vst3_api_sha256, args.expected_vst3_schema_sha256, args.expected_playlist_sha256, args.expected_tracks_sha256)),
@@ -528,7 +560,7 @@ esac
                           'external_worker_mode': True, 'external_worker_running': False,
                           'foreign_origin_refused': True, 'port_closed_on_exit': True,
                           'fake_dialogs_and_default_browser_launcher': True,
-                          'explicit_real_browser_tested': bool(queue_browser or track_search_browser or playlist_search_browser or overview_player_browser),
+                          'explicit_real_browser_tested': bool(queue_browser or track_search_browser or playlist_search_browser or overview_player_browser or partial_recovery_browser),
                           'actual_obs_started': False}, indent=2))
 
 

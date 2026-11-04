@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-04",
+  "purpose": "Explicit manual recovery of unpublished partial music WAV; synthetic local data only",
+  "source_sha256": "694f97f47bdd4b74fb38358e0ea988db1af80ce70e9a415d58dcc1a10b9eb684",
+  "ui_js_sha256": "e7d06a780e37b60a2c2fafe268377ae8f9a99ebeec57d286864c2528c8633642",
+  "tests": {
+    "full_backend_before_final_stream_slot_change": {
+      "passed": 1281,
+      "skipped": 22
+    },
+    "targeted_backend_after_final_change": {
+      "passed": 77
+    },
+    "frontend_build": "passed"
+  },
+  "browser": {
+    "source": {
+      "ok": true,
+      "synthetic_data": true,
+      "complete_downloaded": true,
+      "incomplete_rejected": true,
+      "job_unchanged": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": false
+    },
+    "extracted_deb": {
+      "ok": true,
+      "synthetic_data": true,
+      "complete_downloaded": true,
+      "incomplete_rejected": true,
+      "job_unchanged": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": true
+    },
+    "disposable_flatpak": {
+      "ok": true,
+      "synthetic_data": true,
+      "complete_downloaded": true,
+      "incomplete_rejected": true,
+      "job_unchanged": true,
+      "packaged_flatpak": true,
+      "packaged_backend_and_ui": true
+    }
+  },
+  "package_sha256": {
+    "local_only_deb": "1716cf3b1517d4f54e1f95c8ae9e49ecf471c9f21da4fcd20f43de39a378f3b6",
+    "local_only_flatpak": "e2c4eae12972ae6f6120c9cf7d148a225807483956982b51327eee2cab5bb6d8"
+  },
+  "flatpak_source_and_ui_hashes_verified": true,
+  "limits": {
+    "directory_entries": 10000,
+    "results": 25,
+    "max_file_bytes": 134217728,
+    "concurrent_verification_and_partial_streams": 2
+  },
+  "not_established": [
+    "actual GPU crash during writing",
+    "content provenance or quality",
+    "system installation",
+    "Windows",
+    "real broadcasting"
+  ],
+  "data": "Disposable private database and silent synthetic WAV; no user data or license confirmation."
+}
