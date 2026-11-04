@@ -5,7 +5,7 @@ import { obsAlert } from './obsAlert'
 import type { ObsState } from './obsMonitor'
 import { compareAlertLevels, notificationText, type AlertLevels } from './localNotifications'
 import { AlertHistory } from './AlertHistory'
-import { ObsAlertHistory } from './ObsAlertHistory'
+import { ObsAlertHistory, parseObsHistory, type ObsHistoryPage } from './ObsAlertHistory'
 
 type Issue = { key: 'disk' | 'feeds' | 'jobs' | 'gpu_temperature'; severity: 'critical' | 'warning'; count: number; available_bytes?: number; highest_celsius?: number }
 type Thresholds = { revision: number; disk_warning_mib: number; disk_critical_mib: number; gpu_warning_c: number; gpu_critical_c: number }
@@ -72,6 +72,9 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const [notificationError, setNotificationError] = useState('')
   const [editingThresholds, setEditingThresholds] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const [backgroundObs, setBackgroundObs] = useState<ObsHistoryPage | null>(null)
+  const [backgroundUnavailable, setBackgroundUnavailable] = useState(false)
+  const [obsClock, setObsClock] = useState(() => Date.now())
   const previousLevels = useRef<AlertLevels | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -91,7 +94,28 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
     void poll()
     return () => { controller.abort(); window.clearTimeout(timer) }
   }, [refresh])
-  const obsMessage = obsAlert(obs)
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number | undefined
+    async function poll() {
+      try {
+        const response = await apiRequest('/api/v1/obs-alert-history?limit=1', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), cache: 'no-store' })
+        const data = parseObsHistory(await response.json())
+        if (!controller.signal.aborted) { setBackgroundObs(data); setBackgroundUnavailable(false); setObsClock(Date.now()) }
+      } catch {
+        if (!controller.signal.aborted) { setBackgroundUnavailable(true); setObsClock(Date.now()) }
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, 10000)
+      }
+    }
+    void poll()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [])
+  const obsTimestamp = backgroundObs?.state === 'starting' ? backgroundObs.events[0]?.observed_at : backgroundObs?.last_attempt_at
+  const staleObs = backgroundObs?.enabled && (!obsTimestamp || obsClock - Date.parse(obsTimestamp) > 35000 || Date.parse(obsTimestamp) - obsClock > 5000)
+  const backgroundMessage = backgroundObs?.enabled ? backgroundUnavailable || staleObs ? 'Sledování OBS na pozadí nemá aktuální kontrolu; stav vysílání není známý.' : backgroundObs.state === 'unavailable' ? 'Sledování OBS na pozadí se přerušilo; stav vysílání není známý.' : backgroundObs.state === 'reconnecting' ? 'OBS při poslední kontrole na pozadí hlásilo opětovné připojování výstupu.' : backgroundObs.state === 'inactive_after_active' ? 'Výstup OBS je při poslední kontrole na pozadí neaktivní, ačkoli dříve aktivní byl; mohl být zastaven i úmyslně.' : null : null
+  const directObsMessage = obsAlert(obs)
+  const obsMessage = [directObsMessage, backgroundMessage].filter(Boolean).join(' ') || null
   useEffect(() => {
     if (!notifications) { previousLevels.current = null; return }
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
@@ -105,7 +129,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       feeds: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('feeds'),
       jobs: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('jobs'),
       gpu_temperature: state !== 'ready' || !snapshot ? 'unknown' : snapshot.issues.some(issue => issue.key === 'gpu_temperature') ? (snapshot.checks.gpu === 'partial' && gpuLevel === 'warning' && previousLevels.current?.gpu_temperature === 'critical' ? 'unknown' : gpuLevel) : snapshot.checks.gpu !== 'available' ? 'unknown' : 'ok',
-      obs: obsMessage ? 'warning' : (obs.phase === 'watching' || obs.phase === 'snapshot') && obs.snapshot ? 'ok' : 'unknown',
+      obs: obsMessage ? 'warning' : backgroundObs?.enabled && !backgroundUnavailable && (backgroundObs.state === 'active' || backgroundObs.state === 'inactive') ? 'ok' : !backgroundObs?.enabled && (obs.phase === 'watching' || obs.phase === 'snapshot') && obs.snapshot ? 'ok' : 'unknown',
     }
     if (previousLevels.current === null) { previousLevels.current = current; return }
     const { next, changes } = compareAlertLevels(previousLevels.current, current)
@@ -114,7 +138,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       try { const notice = notificationText(changes); new Notification(notice.title, { body: notice.body, tag: 'newsrs-sledovane-stavy' }) }
       catch { setNotifications(false); setNotificationError('Systémové upozornění se nepodařilo zobrazit. Zkontrolujte nastavení prohlížeče.') }
     }
-  }, [notifications, snapshot, state, obsMessage, obs.phase, obs.snapshot])
+  }, [notifications, snapshot, state, obsMessage, obs.phase, obs.snapshot, backgroundObs, backgroundUnavailable])
   async function enableNotifications() {
     if (!window.isSecureContext || typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
       setNotificationError('Systémová upozornění nejsou v tomto prohlížeči dostupná.'); return
@@ -130,13 +154,14 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const count = (snapshot?.issues.length ?? 0) + (obsMessage ? 1 : 0)
   const unknownDisk = state === 'ready' && snapshot?.checks.disk === 'unknown'
   const unknownGpu = state === 'ready' && snapshot?.checks.gpu !== 'available'
+  const unknownObs = (backgroundUnavailable && !backgroundObs?.enabled) || (backgroundObs?.enabled && backgroundObs.state === 'starting' && !backgroundMessage)
   const critical = snapshot?.issues.some(issue => issue.severity === 'critical') ?? false
   const categories: Record<Issue['key'], string> = { disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU' }
   const details = [...(snapshot?.issues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`) ?? []), ...(obsMessage ? ['upozornění: sledování OBS'] : [])].join(', ')
-  const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}`
+  const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}${unknownObs ? ', stav sledování OBS na pozadí není známý' : ''}`
   return <div className="alerts-wrap" onKeyDown={event => { if (event.key === 'Escape' && open) { setOpen(false); button.current?.focus() } }}>
     <span className="sr-only" role="status">{label}</span>
-    <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || unknownDisk || unknownGpu) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
+    <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || unknownDisk || unknownGpu || unknownObs) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
     {open && <section className="alerts-popover" id="alert-center" aria-label="Centrum upozornění">
       <div className="alerts-heading"><h2>Upozornění</h2><button type="button" className="subtle-button enabled-button" onClick={() => { setOpen(false); button.current?.focus() }}>Zavřít</button></div>
       {state === 'loading' ? <p role="status">Načítám sledované stavy…</p> : state === 'error' ? <p role="status">Stav aplikace není dostupný. Zkuste zkontrolovat připojení.</p> : snapshot && <p className="alerts-meta">Kontrola {new Date(snapshot.observed_at).toLocaleString('cs-CZ')} · obnova přibližně po 30 sekundách</p>}
@@ -146,6 +171,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
           {issue.key === 'disk' ? <p>Na úložišti dat aplikace zbývá přibližně {((issue.available_bytes ?? 0) / 1024 ** 2).toLocaleString('cs-CZ', { maximumFractionDigits: 0 })} MiB. Uvolněte místo.</p> : issue.key === 'feeds' ? <p>Zapnuté zdroje s chybou obnovy nebo nerozhodnutými duplicitami: {issue.count}. Podrobnosti najdete ve Zprávách.</p> : issue.key === 'jobs' ? <p>Hudební úlohy se selháním nebo přerušením za posledních 24 hodin: {issue.count}. Podrobnosti najdete v Generování.</p> : <p>Teplota nejteplejší NVIDIA GPU: {issue.highest_celsius?.toLocaleString('cs-CZ')} °C. Počet karet nad prahem: {issue.count}. Zkontrolujte chlazení a zatížení.</p>}
         </li>)}{obsMessage && <li><strong>Upozornění</strong><p>{obsMessage}</p></li>}</ul>}
       {snapshot?.checks.disk === 'unknown' && <p>Volné místo se nepodařilo zjistit.</p>}
+      {unknownObs && <p>Stav sledování OBS na pozadí není známý.</p>}
       {snapshot?.checks.gpu === 'unknown' && <p>Teplota NVIDIA GPU není dostupná; jiné typy GPU se zatím nesledují.</p>}
       {snapshot?.checks.gpu === 'partial' && <p>Některé teploty NVIDIA GPU nejsou dostupné.</p>}
       {snapshot?.gpu_observed_at && <p className="alerts-meta">Měření GPU: {new Date(snapshot.gpu_observed_at).toLocaleString('cs-CZ')}.</p>}

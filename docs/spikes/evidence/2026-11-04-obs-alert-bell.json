@@ -1,0 +1,75 @@
+{
+  "date": "2026-11-04",
+  "scope": "local prototype, synthetic OBS and disposable data",
+  "source_browser": {
+    "passed": true,
+    "initial_read_failure_unknown": true,
+    "stale_first_check_warning": true,
+    "bell_and_simulated_notification": true
+  },
+  "deb_browser": {
+    "passed": true,
+    "initial_read_failure_unknown": true,
+    "bell_and_simulated_notification": true
+  },
+  "upgrade": {
+    "old_deb_sha256": "ff3d209dba414e10096e980d309097704e48aebffa9fe2a3cf43bf4e1c127f00",
+    "new_deb_sha256": "4c4504d4ea99dad6a2796355e30f716ce688a320110e40d51d783c65b9f54c2c",
+    "flatpak_sha256": "ddd901e769666ce44b6187efb88485cc11a72859b2838884c0efd4545cb0ba1b",
+    "results": {
+      "deb": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": false,
+        "alert_history_checked": false,
+        "agent_lyric_provenance_schema_checked": false,
+        "agent_job_provenance_schema_checked": false,
+        "agent_track_provenance_schema_checked": false,
+        "obs_alert_schema_checked": true,
+        "alert_history_browser": null,
+        "yue_duration_checked": false,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      },
+      "flatpak": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": false,
+        "alert_history_checked": false,
+        "agent_lyric_provenance_schema_checked": false,
+        "agent_job_provenance_schema_checked": false,
+        "agent_track_provenance_schema_checked": false,
+        "obs_alert_schema_checked": true,
+        "alert_history_browser": null,
+        "yue_duration_checked": false,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      }
+    },
+    "fake_dialogs_and_default_browser_launcher": true,
+    "explicit_real_browser_tested": false,
+    "system_installation": false
+  },
+  "limitations": [
+    "No live OBS, streaming service, real desktop notification delivery or Windows validation.",
+    "Simulated dialogs and notification interface; no system installation."
+  ]
+}
