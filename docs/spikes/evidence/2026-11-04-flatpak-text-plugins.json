@@ -1,0 +1,99 @@
+{
+  "date": "2026-11-04",
+  "scope": "experimental local text-plugin portal, synthetic inputs; not a release or security audit",
+  "platform": "Ubuntu 26.04.1 x86_64; Flatpak 1.16.6; Python 3.14.4",
+  "flatpak_with_portal": {
+    "catalog_count": 3,
+    "outcomes": [
+      {
+        "plugin_id": "newsrs-text-template",
+        "http_status": 200,
+        "status": "completed",
+        "failure_code": null
+      },
+      {
+        "plugin_id": "newsrs-text-summary",
+        "http_status": 200,
+        "status": "completed",
+        "failure_code": null
+      },
+      {
+        "plugin_id": "newsrs-isolation-check",
+        "http_status": 200,
+        "status": "completed",
+        "failure_code": null
+      }
+    ],
+    "drafts": 3,
+    "generation_count": 3,
+    "isolation_plugin_passed": true,
+    "isolation_detail": "isolation-ok",
+    "crash_child_exited": true,
+    "completed_snapshots_removed": true,
+    "crash_snapshot_remains": true,
+    "runtime": "unchecked",
+    "bwrap_present": false,
+    "prlimit_present": true,
+    "bundle_sha256": "7cbb13c751e0ee161daf8e85f32ea28b02e47544ea4340b385f5cc98f3fd2dc5",
+    "synthetic_data": true,
+    "disposable_installation": true,
+    "parent_network_unshared": false,
+    "private_session_bus": true,
+    "no_devices": true,
+    "system_installation": false
+  },
+  "flatpak_without_session_bus": {
+    "catalog_count": 2,
+    "outcomes": [
+      {
+        "plugin_id": "newsrs-text-template",
+        "http_status": 409,
+        "status": "rejected",
+        "failure_code": "runtime_unavailable"
+      },
+      {
+        "plugin_id": "newsrs-text-summary",
+        "http_status": 409,
+        "status": "rejected",
+        "failure_code": "runtime_unavailable"
+      }
+    ],
+    "drafts": 0,
+    "generation_count": 0,
+    "runtime": "unavailable",
+    "bwrap_present": false,
+    "prlimit_present": true,
+    "bundle_sha256": "7cbb13c751e0ee161daf8e85f32ea28b02e47544ea4340b385f5cc98f3fd2dc5",
+    "synthetic_data": true,
+    "disposable_installation": true,
+    "parent_network_unshared": true,
+    "private_session_bus": false,
+    "no_devices": true,
+    "system_installation": false
+  },
+  "deb": {
+    "path": "data/build/newsrs-prototype_20261104.25_amd64.deb",
+    "sha256": "43ed736dd374e44484469691b33586a0a56650c2478a76d9e37067206316a28e",
+    "browser": {
+      "ok": true,
+      "synthetic_data": true,
+      "real_isolated_plugins": true,
+      "explicit_plugin_choice": true,
+      "single_plugin_auto_selected_with_simulated_catalog": true,
+      "missing_runtime_ui_simulated": true,
+      "consent_reset_on_choice_and_input": true,
+      "cloud_consent_reset_on_input": true,
+      "both_provenances_preserved": true,
+      "stale_plugin_rejected": true
+    },
+    "system_installed": false
+  },
+  "limitations": [
+    "Private crash snapshot of plugin code may remain; prompt and articles are passed via stdin, not written to snapshot.",
+    "Isolation probes cover specific synthetic paths, not arbitrary malicious code, descendant resource quotas, Windows, or every Flatpak environment.",
+    "The two bundled examples are formatters, not AI models.",
+    "No real account, stream, OBS profile, system installation, or external service used."
+  ],
+  "targeted_backend_tests": "22 passed in 4.44s",
+  "full_backend_regression": "1076 passed, 8 skipped in 334.48s"
+}

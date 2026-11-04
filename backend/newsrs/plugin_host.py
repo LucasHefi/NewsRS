@@ -5,6 +5,7 @@ This is not a general package installer or a security guarantee for hostile code
 """
 import argparse
 import asyncio
+from contextlib import ExitStack
 from dataclasses import dataclass
 try:
     import fcntl
@@ -23,6 +24,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from newsrs.llm_contract import PreparedInput, ProviderError, ProviderFailure, ProviderRequest, ProviderResult, execute_provider
+from newsrs import plugin_flatpak, vst3_flatpak
 
 MAX_MANIFEST = 16 * 1024
 MAX_CODE = 1024 * 1024
@@ -33,9 +35,12 @@ SHA256 = re.compile(r'[a-f0-9]{64}\Z', re.ASCII)
 
 def runtime_available():
     """Cheap preflight only; successful isolation is checked when launching."""
-    return (sys.platform.startswith('linux') and fcntl is not None and hasattr(os, 'memfd_create')
-            and all(os.path.isfile(path) and os.access(path, os.X_OK)
-                    for path in ('/usr/bin/bwrap', '/usr/bin/prlimit', '/usr/bin/python3')))
+    if not sys.platform.startswith('linux') or fcntl is None or not hasattr(os, 'memfd_create'):
+        return False
+    if vst3_flatpak.in_flatpak():
+        return plugin_flatpak.available()
+    return all(os.path.isfile(path) and os.access(path, os.X_OK)
+               for path in ('/usr/bin/bwrap', '/usr/bin/prlimit', '/usr/bin/python3'))
 
 
 class Manifest(BaseModel):
@@ -152,69 +157,77 @@ class PluginTextProvider:
         finally:
             os.close(directory_fd)
     async def generate(self, request: ProviderRequest) -> ProviderResult:
-        try:
-            if (not isinstance(request.input.system_instruction, str) or not isinstance(request.input.source_message, str)
-                    or len(request.input.system_instruction) > 13000 or len(request.input.source_message) > MAX_INPUT):
-                raise ValueError('invalid input')
-            manifest, code = self._load()
-            fd = os.memfd_create('newsrs-plugin', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        with ExitStack() as stack:
+            process = None
             try:
-                view = memoryview(code)
-                while view:
-                    written = os.write(fd, view)
-                    if written <= 0: raise OSError('cannot stage plugin')
-                    view = view[written:]
-                os.lseek(fd, 0, os.SEEK_SET)
-                fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SEAL | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_WRITE)
+                if (not isinstance(request.input.system_instruction, str) or not isinstance(request.input.source_message, str)
+                        or len(request.input.system_instruction) > 13000 or len(request.input.source_message) > MAX_INPUT):
+                    raise ValueError('invalid input')
+                manifest, code = self._load()
                 request_id = str(uuid4())
                 payload = json.dumps({'protocol_version': '1.0', 'plugin_id': manifest.plugin_id, 'request_id': request_id,
                     'capability': 'text.generate', 'grants': ['selected_text'], 'input': {'model': request.model,
                     'system_instruction': request.input.system_instruction, 'source_message': request.input.source_message,
                     'max_output_tokens': request.max_output_tokens}}, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
                 if len(payload) > MAX_INPUT: raise ValueError('input too large')
-                command = ['/usr/bin/bwrap', '--unshare-user', '--unshare-all', '--disable-userns', '--die-with-parent',
-                    '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib', '--ro-bind', '/lib64', '/lib64',
-                    '--ro-bind', '/etc/ld.so.cache', '/etc/ld.so.cache', '--proc', '/proc', '--dev', '/dev',
-                    '--dir', '/work', '--ro-bind-data', str(fd), '/plugin.py', '--remount-ro', '/', '--chdir', '/work',
-                    '--clearenv', '--setenv', 'PATH', '/usr/bin:/bin', '/usr/bin/prlimit',
-                    '--as=536870912', '--fsize=8388608', '--nofile=64', '--core=0', '--',
-                    '/usr/bin/python3', '-I', '-S', '-B', '/plugin.py']
+                if vst3_flatpak.in_flatpak():
+                    source, marker, digest = stack.enter_context(plugin_flatpak.snapshot(code))
+                    sentinel = stack.enter_context(plugin_flatpak.sentinel())
+                    port = sentinel.getsockname()[1]
+                    if not await plugin_flatpak.negative_controls(source, marker, digest, port):
+                        raise ValueError('plugin isolation control failed')
+                    command = plugin_flatpak.command(source, marker, digest, port)
+                    pass_fds = ()
+                else:
+                    fd = os.memfd_create('newsrs-plugin', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+                    stack.callback(os.close, fd)
+                    view = memoryview(code)
+                    while view:
+                        written = os.write(fd, view)
+                        if written <= 0: raise OSError('cannot stage plugin')
+                        view = view[written:]
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SEAL | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_WRITE)
+                    command = ['/usr/bin/bwrap', '--unshare-user', '--unshare-all', '--disable-userns', '--die-with-parent',
+                        '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib', '--ro-bind', '/lib64', '/lib64',
+                        '--ro-bind', '/etc/ld.so.cache', '/etc/ld.so.cache', '--proc', '/proc', '--dev', '/dev',
+                        '--dir', '/work', '--ro-bind-data', str(fd), '/plugin.py', '--remount-ro', '/', '--chdir', '/work',
+                        '--clearenv', '--setenv', 'PATH', '/usr/bin:/bin', '/usr/bin/prlimit',
+                        '--as=536870912', '--fsize=8388608', '--nofile=64', '--core=0', '--',
+                        '/usr/bin/python3', '-I', '-S', '-B', '/plugin.py']
+                    pass_fds = (fd,)
                 process = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, pass_fds=(fd,), start_new_session=True)
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, pass_fds=pass_fds, start_new_session=True)
+            except (OSError, ValueError, TypeError, ValidationError, AttributeError, TimeoutError):
+                raise ProviderError(ProviderFailure.CONFIGURATION) from None
+
+            async def exchange():
+                process.stdin.write(payload)
+                await process.stdin.drain()
+                process.stdin.close()
+                output = bytearray()
+                while True:
+                    chunk = await process.stdout.read(min(65536, MAX_OUTPUT + 1 - len(output)))
+                    if not chunk: break
+                    output.extend(chunk)
+                    if len(output) > MAX_OUTPUT: raise ValueError('output too large')
+                if await process.wait() != 0: raise ValueError('plugin failed')
+                response = PluginResponse.model_validate_json(bytes(output))
+                if (response.protocol_version != '1.0' or response.plugin_id != manifest.plugin_id
+                        or response.request_id != request_id or response.status != 'ok'
+                        or (response.result.output_tokens is not None and response.result.output_tokens > request.max_output_tokens)):
+                    raise ValueError('plugin response identity mismatch')
+                return ProviderResult(response.result.text, response.result.model, response.result.input_tokens, response.result.output_tokens)
+
+            try:
+                return await asyncio.wait_for(exchange(), timeout=request.timeout_seconds)
+            except TimeoutError:
+                raise ProviderError(ProviderFailure.TIMEOUT) from None
+            except (OSError, ValueError, ValidationError, BrokenPipeError):
+                raise ProviderError(ProviderFailure.REMOTE) from None
             finally:
-                os.close(fd)
-        except (OSError, ValueError, TypeError, ValidationError, AttributeError):
-            raise ProviderError(ProviderFailure.CONFIGURATION) from None
-
-        async def exchange():
-            process.stdin.write(payload)
-            await process.stdin.drain()
-            process.stdin.close()
-            output = bytearray()
-            while True:
-                chunk = await process.stdout.read(min(65536, MAX_OUTPUT + 1 - len(output)))
-                if not chunk: break
-                output.extend(chunk)
-                if len(output) > MAX_OUTPUT: raise ValueError('output too large')
-            if await process.wait() != 0: raise ValueError('plugin failed')
-            response = PluginResponse.model_validate_json(bytes(output))
-            if (response.protocol_version != '1.0' or response.plugin_id != manifest.plugin_id
-                    or response.request_id != request_id or response.status != 'ok'
-                    or (response.result.output_tokens is not None and response.result.output_tokens > request.max_output_tokens)):
-                raise ValueError('plugin response identity mismatch')
-            return ProviderResult(response.result.text, response.result.model, response.result.input_tokens, response.result.output_tokens)
-
-        try:
-            return await asyncio.wait_for(exchange(), timeout=request.timeout_seconds)
-        except TimeoutError:
-            raise ProviderError(ProviderFailure.TIMEOUT) from None
-        except (OSError, ValueError, ValidationError, BrokenPipeError):
-            raise ProviderError(ProviderFailure.REMOTE) from None
-        finally:
-            if process.returncode is None:
-                try: os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError: pass
-                await process.wait()
+                if process is not None:
+                    await plugin_flatpak.stop(process)
 
 
 def _configured_at(raw: str):

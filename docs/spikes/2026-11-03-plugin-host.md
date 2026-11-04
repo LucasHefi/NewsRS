@@ -66,3 +66,15 @@ Ve zdrojové aplikaci a podruhé z rozbaleného DEB `.24` prošly skutečným pr
 Samostatné testy ověřily také zachování původu obou návrhů po záloze a obnově a nepřítomnost nové úlohy při odmítnutí chybějícího prostředí.
 
 Úplná backendová regrese měla 1 071 úspěšných a 8 přeskočených testů. Byla zahájena před posledním doplněním kontrol obnovy původu a odmítnuté úlohy; závěrečná samostatná sada čtyř testů katalogu prošla.
+
+## Textové pluginy ve Flatpaku — 4. 11. 2026
+
+Novější místní prototyp `.25` doplňuje experimentální spuštění textového pluginu přes portál Flatpaku. Závěr o chybějícím spuštění u `.24` výše je historický. Když portál a jeho pomocné nástroje nejsou dostupné, API žádost odmítne před založením úlohy. Dostupnost se v katalogu ověřuje jen předběžně; před každým skutečným spuštěním se navíc testují dvě záměrně oslabené konfigurace a neúspěšná kontrola spuštění zastaví.
+
+Schválený zdroj pluginu se zkopíruje do soukromého dočasného adresáře; vybrané zprávy ani prompty se do této kopie nezapisují. Portál spustí oddělené prostředí bez sítě a po dalších kontrolách se schválený obsah znovu ověří otiskem a spustí ze zapečetěné kopie v paměti. Vstup a výstup jdou přes standardní proudy. Běžně se dočasná kopie odstraní; při násilném ukončení aplikace může zůstat soukromá kopie **kódu** a testovací značka. Automatický úklid po takovém pádu zatím není implementován.
+
+Ve vlastní dočasné instalaci Flatpaku `.25` s privátní session bus a fiktivními daty vytvořily oba přiložené formátovače návrh. Třetí zkušební plugin neviděl soukromý testovací soubor ani testovací proměnnou, nepřipojil se k dosažitelnému hostitelskému soketu, neviděl vybraná zařízení a nedokázal zapsat do zapečetěné kopie kódu. Při uměle vyvolaném pádu jeho zkušebního rodičovského procesu skončil i plugin; ověřila se i zbylá dočasná kopie. Bez session busu byly oba požadavky odmítnuty před vytvořením úlohy. Test se netýká každé konfigurace Flatpaku, odolnosti proti veškerému škodlivému kódu, souhrnných limitů potomků ani Windows. Příklady nejsou AI modely; běžná instalace, správce pluginů, audit a NEWSRS-037 zůstávají otevřené. [Evidence](evidence/2026-11-04-flatpak-text-plugins.json).
+
+Neinstalovaný DEB `.25` prošel po rozbalení prohlížečovým testem obou příkladů, jejich původu, resetu souhlasu a odmítnutí změněného souboru. Volba jediného pluginu a nedostupnost prostředí byly při tomto prohlížečovém testu simulované. Test Flatpaku výše probíhal přes API zabaleného backendu, nikoli přes prohlížeč.
+
+Úplná backendová regrese po této změně: 1 076 úspěšných a 8 přeskočených testů; cílená sada hostu a katalogu: 22 úspěšných testů.
