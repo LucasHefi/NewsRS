@@ -534,6 +534,11 @@ class TrackDecision(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class TrackAgentDecision(Base):
+    __tablename__ = 'track_agent_decisions'
+    decision_id: Mapped[str] = mapped_column(ForeignKey('track_decisions.id', ondelete='RESTRICT'), primary_key=True)
+
+
 class PlaylistState(Base):
     __tablename__ = "playlist_state"
     __table_args__ = (CheckConstraint("id = 'main' AND revision >= 0", name="ck_playlist_state"),)

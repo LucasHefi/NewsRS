@@ -13,7 +13,7 @@ const actions: Record<Event['kind'], Record<string, string>> = {
   music_job: { queued: 'Hudební úloha zařazena', agent_queued: 'Hudební úloha zařazena přes agentní API', agent_cancel_requested: 'Přes agentní API požádáno o zrušení generování', agent_cancelled: 'Hudební úloha zrušena přes agentní API', started: 'Generování spuštěno', succeeded: 'Generování dokončeno',
     failed: 'Generování selhalo', cancelled: 'Generování zrušeno', cancel_requested: 'Požádáno o zrušení generování',
     interrupted: 'Generování přerušeno', cancel_unconfirmed: 'Zrušení generování nepotvrzeno', source_changed: 'Zdroj generování se změnil', vst3_rendered: 'Uložena upravená kopie VST3', vst3_recovered: 'Obnovena upravená kopie VST3' },
-  music_review: { approved: 'Skladba schválena', rejected: 'Skladba zamítnuta', draft: 'Skladba vrácena mezi návrhy' },
+  music_review: { approved: 'Skladba schválena', rejected: 'Skladba zamítnuta', draft: 'Skladba vrácena mezi návrhy', agent_approved: 'Skladba schválena přes agentní API', agent_rejected: 'Skladba zamítnuta přes agentní API', agent_draft: 'Skladba vrácena mezi návrhy přes agentní API' },
   playlist: { agent_added: 'Skladba přidána přes agentní API', agent_removed: 'Skladba odebrána přes agentní API', agent_reordered: 'Playlist seřazen přes agentní API', added: 'Skladba přidána do playlistu', auto_added: 'Schválená skladba automaticky přidána do playlistu', removed: 'Skladba odebrána z playlistu', reordered: 'Pořadí playlistu změněno' },
   playback: { reported: 'Přehrávač nahlásil spuštění skladby' },
 }

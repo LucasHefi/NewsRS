@@ -1,0 +1,62 @@
+{
+  "date": "2026-11-04",
+  "scope": "Local scoped track audio review, version-fenced decision and agent provenance; not remote security or human acceptance.",
+  "source_sha256": {
+    "backend/newsrs/agent_tracks.py": "27d4573ab51bf9e6471af90d3a86477b575eea180c978aa3e9d2e65f82b35bd7",
+    "backend/newsrs/agent_track_schema.py": "9fb31de3ad31a5da92966cb9b22b7609c1bbedfd644a3cd83bcda9d682b6689f",
+    "backend/newsrs/migrations/versions/0047_agent_track_decisions.py": "c65618b0d3fb6343ffe72700d14de6de4edb7e4397d92a8dd496363bacddc341",
+    "backend/newsrs/agent_audio_api.py": "95a9f5e7e4c2c556f440c83dc95e843b3ee560838f0129bce8e9c674482b7e5f",
+    "backend/newsrs/tracks.py": "6f94573e0303429442f86f8890acb3682ce9dc4804e3dfdecc772c57bbdf2f9e",
+    "backend/newsrs/mcp_audio_server.py": "fd97ec8a30ce9414e96ae4862e770d0fed030bf5e160e19f76c3fa7309ee78fc",
+    "backend/newsrs/activity.py": "73bef578a2b3d01a8168ec1c050e591a16797342793690d99584845ac113a695",
+    "backend/newsrs/backup_bundle.py": "069ad255df233cef1c5c68448230670fbe77b3ca60ca6cd2d51d9aacde469d98",
+    "frontend/src/ActivityPanel.tsx": "4b91110a960f2cec55d941d30a5c6abd5eb467ed9c320af9ca9ad60df4a6af26",
+    "frontend/src/MusicPanel.tsx": "86dbbcb1c24f333208a950378c94ac3c87069fbea52986be2b50928ed21a102b",
+    "backend/tests/test_agent_tracks.py": "64caae6eb17dfeb38ddd6717f2396f766c6e758d1a35eb38860ac88389893721",
+    "backend/tests/test_mcp_audio_server.py": "66b4767884aae773a0a2f1f9b1c39f6dca7ec82cd9071741bd805d1f1857423f",
+    "tools/probes/flatpak_bundle_gpu.py": "7c933219ccaefc37073d660f489feac8910c2acbd7fb2d4bb2700b8537473848",
+    "tools/probes/flatpak_mcp_unix.py": "85a5befdd45651ca138e56092a5f2cb2a389f14a880f8736e3d39800572ceb50",
+    "tools/probes/deb_agent_profiles_smoke.py": "01c5470a71efd7615fe078c044025c8de14bcef55c3e255f2dacf4725178ed95",
+    "tools/probes/music_queue_visibility_browser.cjs": "c6e0e4b36f92adabe4ceafefb9e1787b56449584597c61d52fed42f09e3876ca",
+    "tools/probes/music_queue_visibility_server.py": "b8aba8eed355b53eff73055d0d5e6a2a6d139cc29598f248327b7c89592a517d",
+    "tools/probes/packaged_upgrade_smoke.py": "3fbdbe066c4210fa1376022ab07a4075e01e5a6ab924d8f30cea55d2cc2256f8"
+  },
+  "migration": "0047_agent_track_decisions",
+  "packages": {
+    "deb_sha256": "ff3d209dba414e10096e980d309097704e48aebffa9fe2a3cf43bf4e1c127f00",
+    "flatpak_sha256": "84cc4a9991a45971d40ed8e83b0cc53d511f47f5c4d4403818b1f2617dc21297"
+  },
+  "validation": {
+    "targeted_api_mcp_autofill": "33 passed",
+    "post_collection_additional_security": "5 passed, additional real MCP invalid input checked separately",
+    "packaged_mcp": "real stdio MCP via private Unix socket passed draft audio and version-fenced approval in disposable Flatpak and extracted DEB, using synthetic WAV and simulated model/terms",
+    "browser": "actual UI and backend from source and extracted DEB displayed agent decision and history",
+    "upgrade": "both packages passed synthetic .76 to .77 decline, approval, migration and access to prior backup; dialogs simulated",
+    "actual_gpu_to_mcp_playlist": {
+      "agent_enqueued_in_flatpak": true,
+      "host_worker_from_extracted_deb": true,
+      "engine": "YuE2 Q8",
+      "engine_reported_vulkan0": true,
+      "requested_duration_seconds": 10,
+      "frames": 479936,
+      "sample_rate": 48000,
+      "channels": 2,
+      "bytes": 1919788,
+      "mcp_audio_chunks": 8,
+      "sha256": "c633f598d532488a55626b779fce0ab03e55dca983fbac3a79fb1cefc5b4cb43",
+      "approval_synthetic": true,
+      "added_to_disposable_playlist": true,
+      "elapsed_seconds": 51.67,
+      "worker_stopped": true
+    },
+    "full_backend": "1253 passed, 22 skipped in 388.69 seconds; post-collection additional security test passed separately",
+    "frontend": "build, playlist rules and playback lease tests passed; source and extracted DEB browser checks passed"
+  },
+  "limitations": [
+    "No human listening, perceptual quality assessment or rights approval is implied by agent approval.",
+    "No remote security, identity or complete audit; main local development API is outside these scopes.",
+    "The configured auto-add rule can put an agent-approved track into the playlist and affect active playback.",
+    "No system installation, actual live broadcast, platform accounts or Windows 11 tested.",
+    "Backups are not encrypted."
+  ]
+}

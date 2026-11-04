@@ -24,6 +24,7 @@ from newsrs.feeds import FeedView
 from newsrs.lyrics import LyricView, LyricRevisionView
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, CancelableStatus
+from newsrs.agent_tracks import TrackContext, TrackDecisionInput, TrackDecisionResult, Decision as TrackDecision
 from newsrs.source_selection import AdditionalSource
 from newsrs.music_api import MusicJobView, MusicRequest
 from newsrs.stream_profiles import Draft
@@ -508,6 +509,36 @@ def cancel_music_job(job_id: str, expected_status: CancelableStatus,
 
 
 @mcp.tool(annotations=READ_ONLY)
+def get_track_decision_context(artifact_id: str) -> TrackContext:
+    """Načte rozhodnutí a kontrolní součet konkrétní skladby; vyžaduje TRACKS."""
+    artifact_id = _id(artifact_id)
+    result = _json_response('TRACKS', f'/api/v1/tracks/{artifact_id}/decision-context', TypeAdapter(TrackContext))
+    if result.artifact_id != artifact_id:
+        raise ToolError('Odpověď služby neodpovídá vybrané skladbě.')
+    return result
+
+
+@mcp.tool(annotations=REMOVE)
+def decide_track(artifact_id: str, decision: TrackDecision,
+                 expected_sequence: Annotated[int, Field(strict=True, ge=0, le=1000000)],
+                 expected_sha256: str) -> TrackDecisionResult:
+    """Rozhodne o konkrétním zvuku. Schválení může skladbu vložit do playlistu; vyžaduje TRACKS_WRITE."""
+    artifact_id = _id(artifact_id)
+    data = TrackDecisionInput(decision=decision, expected_sequence=expected_sequence, expected_sha256=expected_sha256)
+    def read(response):
+        if response.status_code != 200:
+            raise ToolError('Odpověď služby není platná.')
+        result = TypeAdapter(TrackDecisionResult).validate_json(_bytes(response, 32768))
+        if (result.artifact_id != artifact_id or result.sequence != expected_sequence + 1 or result.decision != decision
+                or (decision != 'approved' and result.playlist_result != 'not_applicable')
+                or (decision == 'approved' and result.playlist_result == 'not_applicable')):
+            raise ToolError('Výsledek rozhodnutí neodpovídá požadavku.')
+        return result
+    return _request('TRACKS_WRITE', f'/api/v1/tracks/{artifact_id}/decision', {}, read,
+                    method='POST', payload=data.model_dump())
+
+
+@mcp.tool(annotations=READ_ONLY)
 def list_stream_capabilities() -> StreamCapabilities:
     """Datované podklady návrhů; neověřují OBS ani platformní účty. Vyžaduje STREAM_SETTINGS."""
     return _json_response('STREAM_SETTINGS', '/api/v1/stream-profiles/capabilities', TypeAdapter(StreamCapabilities))
@@ -646,11 +677,23 @@ def audio_read_chunk(entry_id: str, offset: Annotated[int, Field(strict=True, ge
                      length: Annotated[int, Field(strict=True, ge=1, le=CHUNK)] = CHUNK,
                      expected_sha256: str | None = None) -> AudioChunk:
     """Načte nejvýše 256 KiB schváleného WAV jako base64; další části vyžadují sha256 první části."""
+    return _audio_read_chunk('AUDIO', f'/api/v1/playlist/entries/{_id(entry_id)}/audio', offset, length, expected_sha256)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def track_audio_read_chunk(artifact_id: str, offset: Annotated[int, Field(strict=True, ge=0, lt=MAX_AUDIO)] = 0,
+                           length: Annotated[int, Field(strict=True, ge=1, le=CHUNK)] = CHUNK,
+                           expected_sha256: str | None = None) -> AudioChunk:
+    """Načte WAV skladby i před schválením pro kontrolu; vyžaduje TRACK_AUDIO."""
+    return _audio_read_chunk('TRACK_AUDIO', f'/api/v1/tracks/{_id(artifact_id)}/audio', offset, length, expected_sha256)
+
+
+def _audio_read_chunk(scope: str, path: str, offset: int, length: int, expected_sha256: str | None) -> AudioChunk:
     try:
-        valid_id = str(UUID(entry_id)) == entry_id
-    except (ValueError, TypeError, AttributeError):
-        valid_id = False
-    if not valid_id or (expected_sha256 is not None and HASH.fullmatch(expected_sha256) is None) or (offset > 0 and expected_sha256 is None):
+        valid_hash = expected_sha256 is None or HASH.fullmatch(expected_sha256) is not None
+    except TypeError:
+        valid_hash = False
+    if not valid_hash or (offset > 0 and expected_sha256 is None):
         raise ToolError('Identifikátor nebo kontrolní součet není platný.')
     headers = {'Range': f'bytes={offset}-{offset + length - 1}'}
     if expected_sha256 is not None:
@@ -673,7 +716,7 @@ def audio_read_chunk(entry_id: str, offset: Annotated[int, Field(strict=True, ge
             raise ToolError('Přenos skladby je neúplný.')
         return {'offset': start, 'bytes': actual, 'total_bytes': total, 'sha256': digest,
                 'base64': base64.b64encode(data).decode('ascii'), 'next_offset': end + 1 if end + 1 < total else None}
-    return _request('AUDIO', f'/api/v1/playlist/entries/{entry_id}/audio', headers, read)
+    return _request(scope, path, headers, read)
 
 
 if __name__ == '__main__':

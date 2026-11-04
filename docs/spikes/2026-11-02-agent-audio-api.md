@@ -27,6 +27,8 @@ Stejný místní proces nyní kromě dvou historických audio oprávnění nabí
 
 Od migrace `0046_agent_job_events` jsou k dispozici také samostatná oprávnění pro [zařazení a zrušení hudební úlohy](2026-11-02-mcp-audio.md#agentní-hudební-fronta--4-11-2026). Jsou nezávislá na čtení úloh a použijí již existující kontrolu schváleného textu, zdrojů a modelu. Zařazení může spustit samostatný pracovní proces; zrušení běžícího procesu není okamžitě potvrzeno.
 
+Od migrace `0047_agent_track_decisions` lze odděleně povolit čtení rozhodovacího kontextu, přenos zvuku i před schválením a [rozhodnutí o skladbě](2026-11-02-mcp-audio.md#agentní-kontrola-a-rozhodnutí-o-skladbách--4-11-2026). Při zapnutém automatickém doplňování playlistu může schválení ovlivnit i probíhající přehrávání. Přístup k návrhům i možnost rozhodovat je třeba předávat uvážlivě.
+
 Čtecí koncové body mají omezení velikosti stránek, odmítají změny i prohlížečový či přeposílaný přístup a detail textu obsahuje všechny jeho zdroje. Přehled textů neobsahuje jejich těla. Testy s oddělenou databází a skutečným místním MCP klientem zahrnují oddělení všech pěti oprávnění, neplatné odpovědi, neplatné identifikátory a stránkování. To nemění omezení výše: nejde o audit, úplné zabezpečení vývojového API ani o vzdálený přístup. Podrobnosti k nástrojům jsou v [MCP evidenci](2026-11-02-mcp-audio.md).
 
 ## Ověření

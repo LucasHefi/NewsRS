@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from newsrs.feeds import session_for_request
 from newsrs.models import (ArticleAgentDecision, ArticleAutoSelection, ArticleDecision, ArticleRevision, FeedConflictAssignment, FeedConflictDecision,
                            FeedConflictRecord, GenerationJob, GenerationJobEvent, GenerationJobAgentEvent,
-                           LyricRevision, MusicArtifact, PlaylistEvent, PlaylistAgentEvent, PlaylistPlaybackEvent, TrackDecision)
+                           LyricRevision, MusicArtifact, PlaylistEvent, PlaylistAgentEvent, PlaylistPlaybackEvent, TrackAgentDecision, TrackDecision)
 from newsrs.tracks import _canonical
 
 router = APIRouter(prefix='/api/v1/activity', tags=['activity'])
@@ -51,7 +51,11 @@ def _sources():
          GenerationJobEvent.sequence, LyricRevision.title,
          lambda q: q.join(GenerationJob, GenerationJobEvent.job_id == GenerationJob.id)
                     .join(LyricRevision, GenerationJob.lyric_revision_id == LyricRevision.id)),
-        ('music_review', TrackDecision, TrackDecision.artifact_id, TrackDecision.decision,
+        ('music_review', TrackDecision, TrackDecision.artifact_id,
+         case((exists(select(TrackAgentDecision.decision_id).where(TrackAgentDecision.decision_id == TrackDecision.id)),
+               case((TrackDecision.decision == 'approved', 'agent_approved'),
+                    (TrackDecision.decision == 'rejected', 'agent_rejected'), else_='agent_draft')),
+              else_=TrackDecision.decision),
          TrackDecision.sequence, LyricRevision.title,
          lambda q: q.join(MusicArtifact, TrackDecision.artifact_id == MusicArtifact.id)
                     .join(GenerationJob, MusicArtifact.job_id == GenerationJob.id)

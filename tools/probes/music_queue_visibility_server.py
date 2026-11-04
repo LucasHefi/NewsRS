@@ -16,19 +16,27 @@ if not Path(newsrs.__file__).resolve().is_relative_to(backend) or not (web/'inde
     raise SystemExit('Expected backend or web build is unavailable.')
 from pytest import MonkeyPatch
 from test_job_queue import fixture_queue
+from test_playlist import make_track
 from newsrs.job_queue import JobSpec
+from newsrs.agent_tracks import TrackDecisionInput, decide as decide_track
+from sqlalchemy.orm import Session
+import hashlib
 from newsrs.main import app
 from newsrs.local_ui import mount_web
 import uvicorn
 patch=MonkeyPatch()
 database,engine,queue,spec,*_=fixture_queue(data,patch)
 spec=JobSpec(spec.lyric_revision_id,'yue2','yue2-3b-q8_0',45,42)
+track=make_track(data,queue,spec,'agent-review-ui')
+digest=hashlib.sha256((data/'music-artifacts'/f'{track}.wav').read_bytes()).hexdigest()
 job,_=queue.enqueue('waiting-oldest',spec,agent=True)
 for _ in range(25):
     recent,_=queue.enqueue(str(uuid4()),spec)
     queue.cancel(recent.id)
 agent_cancelled,_=queue.enqueue('agent-cancelled',spec,agent=True)
 queue.cancel_agent(agent_cancelled.id,1,'queued')
+with Session(engine) as session:
+    decide_track(track,TrackDecisionInput(decision='approved',expected_sequence=0,expected_sha256=digest),session)
 listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
 origin=f'http://127.0.0.1:{listener.getsockname()[1]}'
 app.state.desktop_origin=origin;mount_web(app,web)

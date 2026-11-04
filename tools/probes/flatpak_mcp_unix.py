@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
     token, write_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     lyric_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32)) if os.environ.get('NEWSRS_PROBE_LYRIC_WRITE') == '1' else ()
     job_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3)) if os.environ.get('NEWSRS_PROBE_JOB_WRITE') == '1' else ()
+    track_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3)) if os.environ.get('NEWSRS_PROBE_TRACK_REVIEW') == '1' else ()
     upgrade_database(Path(directory) / 'newsrs.sqlite3')
     engine = create_sqlite_engine(Path(directory) / 'newsrs.sqlite3')
     with Session(engine) as session:
@@ -43,6 +44,8 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
     if job_tokens:
         env['NEWSRS_AGENT_JOBS_TOKEN'], env['NEWSRS_AGENT_JOBS_WRITE_TOKEN'], env['NEWSRS_AGENT_JOBS_CANCEL_TOKEN'] = job_tokens
         env['NEWSRS_MUSIC_WORKER_MODE'] = 'external'
+    if track_tokens:
+        env['NEWSRS_AGENT_TRACKS_TOKEN'], env['NEWSRS_AGENT_TRACK_AUDIO_TOKEN'], env['NEWSRS_AGENT_TRACKS_WRITE_TOKEN'] = track_tokens
     env.pop('NEWSRS_AGENT_AUDIO_PORT', None); env.pop('NEWSRS_AGENT_SOCKET', None)
     # Fake only model availability and terms in this disposable test process;
     # no model is downloaded, started, or verified by this packaging probe.
@@ -79,6 +82,8 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
                 options.update(NEWSRS_AGENT_LYRICS_TOKEN=lyric_tokens[0], NEWSRS_AGENT_LYRICS_WRITE_TOKEN=lyric_tokens[1])
             if job_tokens:
                 options.update(NEWSRS_AGENT_JOBS_TOKEN=job_tokens[0], NEWSRS_AGENT_JOBS_WRITE_TOKEN=job_tokens[1], NEWSRS_AGENT_JOBS_CANCEL_TOKEN=job_tokens[2])
+            if track_tokens:
+                options.update(NEWSRS_AGENT_TRACKS_TOKEN=track_tokens[0], NEWSRS_AGENT_TRACK_AUDIO_TOKEN=track_tokens[1], NEWSRS_AGENT_TRACKS_WRITE_TOKEN=track_tokens[2])
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options)
             async with Client(params) as client:
                 response = await client.call_tool('list_feeds', {})
@@ -132,6 +137,28 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
                         result=await client.call_tool('cancel_music_job',cancel)
                         if result.is_error or result.structured_content['status']!='cancelled': raise RuntimeError('MCP cancel failed')
                         if not (await client.call_tool('cancel_music_job',cancel)).is_error: raise RuntimeError('MCP accepted stale cancel')
+                        if track_tokens:
+                            import wave,hashlib,base64
+                            from newsrs.job_queue import JobQueue,JobSpec
+                            fixture_engine=create_sqlite_engine(Path(directory)/'newsrs.sqlite3')
+                            queue=JobQueue(fixture_engine)
+                            fixture,_=queue.enqueue('synthetic-track',JobSpec(approved.current.id,'yue2','test',10,42))
+                            lease=queue.claim()
+                            folder=Path(directory)/'music-artifacts';folder.mkdir(mode=0o700,exist_ok=True)
+                            audio=folder/(fixture.id+'.wav')
+                            with wave.open(str(audio),'wb') as output:
+                                output.setnchannels(2);output.setsampwidth(2);output.setframerate(48000);output.writeframes(b'\0\0\0\0'*100)
+                            raw=audio.read_bytes();digest=hashlib.sha256(raw).hexdigest()
+                            queue.finish_artifact(fixture.id,lease.token,digest,{'bytes':len(raw),'frames':100,'sample_rate':48000,'channels':2,'sample_width':2})
+                            fixture_engine.dispose()
+                            context=await client.call_tool('get_track_decision_context',{'artifact_id':fixture.id})
+                            chunk=await client.call_tool('track_audio_read_chunk',{'artifact_id':fixture.id})
+                            if context.is_error or chunk.is_error or context.structured_content['sha256']!=digest or base64.b64decode(chunk.structured_content['base64'])!=raw:
+                                raise RuntimeError('MCP track review failed')
+                            decision={'artifact_id':fixture.id,'decision':'approved','expected_sequence':0,'expected_sha256':digest}
+                            result=await client.call_tool('decide_track',decision)
+                            if result.is_error or result.structured_content['decision']!='approved':raise RuntimeError('MCP track approval failed')
+                            if not (await client.call_tool('decide_track',decision)).is_error:raise RuntimeError('MCP accepted stale decision')
                 if any(secret in str(response.content) + str(changed.content) for secret in (token, write_token)):
                     raise RuntimeError('token exposed')
         asyncio.run(exercise())
@@ -140,7 +167,7 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
         try: out, err = process.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill(); out, err = process.communicate(timeout=5)
-        if any(secret in out + err for secret in (token, write_token, *lyric_tokens, *job_tokens)): raise RuntimeError('token exposed')
+        if any(secret in out + err for secret in (token, write_token, *lyric_tokens, *job_tokens, *track_tokens)): raise RuntimeError('token exposed')
 print('MCP_UNIX_OK', flush=True)
 '''
 
@@ -152,9 +179,11 @@ def main():
     parser.add_argument('--run-synthetic-local', action='store_true')
     parser.add_argument('--check-lyric-write', action='store_true')
     parser.add_argument('--check-job-write', action='store_true')
+    parser.add_argument('--check-track-review', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local: parser.error('Pass --run-synthetic-local.')
     if args.check_job_write and not args.check_lyric_write: parser.error('Job checks require --check-lyric-write.')
+    if args.check_track_review and not args.check_job_write: parser.error('Track checks require --check-job-write.')
     bundle = args.bundle.resolve(strict=True)
     digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
     if not re.fullmatch('[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
@@ -178,6 +207,7 @@ def main():
                    '--unshare=network', '--nodevice=all', '--env=PYTHONPATH=/app/lib/newsrs/python']
         if args.check_lyric_write: command.append('--env=NEWSRS_PROBE_LYRIC_WRITE=1')
         if args.check_job_write: command.append('--env=NEWSRS_PROBE_JOB_WRITE=1')
+        if args.check_track_review: command.append('--env=NEWSRS_PROBE_TRACK_REVIEW=1')
         command += ['--command=python3', APP, '-c', SCRIPT]
         result = subprocess.run(command, env=env, capture_output=True, text=True,
                                 check=True, timeout=60)
@@ -185,6 +215,7 @@ def main():
     print(json.dumps({'bundle_sha256': digest, 'packaged_agent_and_mcp': True, 'private_unix_socket': True,
                       'synthetic_feed_and_versioned_decision': True, 'lyric_creation_edit_history_and_replay':args.check_lyric_write,
                       'job_queue_replay_and_cancel':args.check_job_write, 'model_and_terms_simulated':args.check_job_write,
+                      'track_review_and_approval':args.check_track_review,
                       'isolated_network': True, 'disposable_installation': True,
                       'system_installation': False, 'actual_obs_started': False}))
 

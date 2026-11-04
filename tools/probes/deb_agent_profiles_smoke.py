@@ -33,6 +33,7 @@ def main():
     parser.add_argument('--check-news-write', action='store_true')
     parser.add_argument('--check-lyric-write', action='store_true')
     parser.add_argument('--check-job-write', action='store_true')
+    parser.add_argument('--check-track-review', action='store_true')
     parser.add_argument('--unix', action='store_true', help='Use the private agent Unix socket.')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -41,6 +42,8 @@ def main():
         parser.error('Lyric creation requires the synthetic news-write fixture.')
     if args.check_job_write and not args.check_lyric_write:
         parser.error('Job checks require --check-lyric-write.')
+    if args.check_track_review and not args.check_job_write:
+        parser.error('Track review requires --check-job-write.')
     package = args.package.resolve(strict=True)
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     if not re.fullmatch(r'[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
@@ -72,6 +75,11 @@ def main():
         news_tokens = ()
         lyric_tokens = ()
         job_tokens = ()
+        track_tokens = ()
+        if args.check_track_review:
+            track_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3))
+            env.update(NEWSRS_AGENT_TRACKS_TOKEN=track_tokens[0], NEWSRS_AGENT_TRACK_AUDIO_TOKEN=track_tokens[1],
+                       NEWSRS_AGENT_TRACKS_WRITE_TOKEN=track_tokens[2])
         if args.check_job_write:
             job_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3))
             env.update(NEWSRS_AGENT_JOBS_TOKEN=job_tokens[0], NEWSRS_AGENT_JOBS_WRITE_TOKEN=job_tokens[1],
@@ -192,6 +200,30 @@ engine.dispose()'''
                                 cancelled=await client.call_tool('cancel_music_job',cancel)
                                 assert not cancelled.is_error and cancelled.structured_content['status']=='cancelled'
                                 assert (await client.call_tool('cancel_music_job',cancel)).is_error
+                                if args.check_track_review:
+                                    import base64
+                                    make_fixture='''import sys,wave,hashlib,json
+from pathlib import Path
+from newsrs.db import create_sqlite_engine,default_database_path
+from newsrs.job_queue import JobQueue,JobSpec
+engine=create_sqlite_engine(default_database_path());queue=JobQueue(engine)
+job,_=queue.enqueue('synthetic-track',JobSpec(sys.argv[1],'yue2','test',10,42));lease=queue.claim()
+folder=default_database_path().parent/'music-artifacts';folder.mkdir(mode=0o700,exist_ok=True)
+audio=folder/(job.id+'.wav')
+with wave.open(str(audio),'wb') as output:
+    output.setnchannels(2);output.setsampwidth(2);output.setframerate(48000);output.writeframes(b'\\0\\0\\0\\0'*100)
+raw=audio.read_bytes();digest=hashlib.sha256(raw).hexdigest()
+queue.finish_artifact(job.id,lease.token,digest,{'bytes':len(raw),'frames':100,'sample_rate':48000,'channels':2,'sample_width':2})
+print(json.dumps({'id':job.id,'sha256':digest,'size':len(raw)}));engine.dispose()'''
+                                    fixture=json.loads(subprocess.run([python,'-s','-c',make_fixture,approved],env=env,check=True,capture_output=True,text=True,timeout=15).stdout)
+                                    context=await client.call_tool('get_track_decision_context',{'artifact_id':fixture['id']})
+                                    chunk=await client.call_tool('track_audio_read_chunk',{'artifact_id':fixture['id']})
+                                    assert not context.is_error and not chunk.is_error and context.structured_content['sha256']==fixture['sha256']
+                                    assert hashlib.sha256(base64.b64decode(chunk.structured_content['base64'])).hexdigest()==fixture['sha256']
+                                    decision={'artifact_id':fixture['id'],'decision':'approved','expected_sequence':0,'expected_sha256':fixture['sha256']}
+                                    result=await client.call_tool('decide_track',decision)
+                                    assert not result.is_error and result.structured_content['decision']=='approved'
+                                    assert (await client.call_tool('decide_track',decision)).is_error
                     result = await client.call_tool('create_stream_profile', {'draft': {'name': 'Zkušební profil', 'platform': 'custom'}})
                     assert not result.is_error
                     profile = result.structured_content
@@ -216,12 +248,13 @@ engine.dispose()'''
         finally:
             service.terminate()
             stdout, stderr = service.communicate(timeout=10)
-            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens, *news_tokens, *lyric_tokens, *job_tokens)):
+            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens, *news_tokens, *lyric_tokens, *job_tokens, *track_tokens)):
                 raise RuntimeError('Token appeared in service output.')
     print(json.dumps({'package_sha256': digest, 'disposable_data': True, 'packaged_agent_and_mcp': True,
                       'profile_create_validate_update_and_conflict': True, 'simulated_obs_video': args.simulate_obs_video,
                       'news_decision_and_stale_rejection': args.check_news_write, 'lyric_creation_edit_history_and_replay':args.check_lyric_write,
                       'job_queue_replay_and_cancel':args.check_job_write, 'model_and_terms_simulated':args.check_job_write, 'private_unix_socket': args.unix,
+                      'track_review_and_approval':args.check_track_review,
                       'obs_started': False, 'system_installation': False}))
 
 

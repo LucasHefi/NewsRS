@@ -51,6 +51,54 @@ if not body['created'] or body['worker_started'] or body['worker_mode'] != 'exte
     print(json.dumps({'ok':False,'reason':'replay_or_queue_failed'}));sys.exit(1)
 print(json.dumps({'ok':True,'job_id':body['job_id'],'worker_started':False,'watcher':status['state']}))
 '''
+
+AGENT_REVIEW = r'''
+import asyncio, hashlib, json, os, secrets, select, subprocess, sys, time
+from mcp import Client
+from mcp.client.stdio import StdioServerParameters
+job_id=sys.argv[1]
+tokens={name:secrets.token_urlsafe(32) for name in ('TRACKS','TRACK_AUDIO','TRACKS_WRITE','PLAYLIST','PLAYLIST_WRITE')}
+env=os.environ.copy();env.update({'NEWSRS_AGENT_'+name+'_TOKEN':value for name,value in tokens.items()})
+env.pop('NEWSRS_AGENT_AUDIO_PORT',None);env.pop('NEWSRS_AGENT_SOCKET',None)
+service=subprocess.Popen([sys.executable,'-m','newsrs.agent_audio_api','--unix'],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+try:
+ if not select.select([service.stdout],[],[],15)[0]:raise RuntimeError('agent socket unavailable')
+ path=service.stdout.readline().strip()
+ if not path.startswith('/'):raise RuntimeError('bad agent socket')
+ env['NEWSRS_AGENT_SOCKET']=path
+ async def run():
+  params=StdioServerParameters(command=sys.executable,args=['-m','newsrs.mcp_audio_server'],env=env)
+  async with Client(params) as client:
+   context=await client.call_tool('get_track_decision_context',{'artifact_id':job_id})
+   if context.is_error:raise RuntimeError('track context failed')
+   ctx=context.structured_content
+   if ctx['status']!='draft' or ctx['sequence']!=0 or not ctx['source_current'] or not ctx['lyric_current']:raise RuntimeError('unexpected track status')
+   digest=hashlib.sha256();offset=0;chunks=0
+   import base64
+   while offset is not None:
+    part=await client.call_tool('track_audio_read_chunk',{'artifact_id':job_id,'offset':offset,'expected_sha256':ctx['sha256']})
+    if part.is_error:raise RuntimeError('track audio failed')
+    value=part.structured_content
+    digest.update(base64.b64decode(value['base64'],validate=True));offset=value['next_offset'];chunks+=1
+   if digest.hexdigest()!=ctx['sha256'] or chunks<2:raise RuntimeError('track audio mismatch')
+   decision={'artifact_id':job_id,'decision':'approved','expected_sequence':0,'expected_sha256':ctx['sha256']}
+   result=await client.call_tool('decide_track',decision)
+   if result.is_error or result.structured_content['decision']!='approved':raise RuntimeError('track decision failed')
+   if not (await client.call_tool('decide_track',decision)).is_error:raise RuntimeError('stale decision accepted')
+   playlist=await client.call_tool('playlist_list',{})
+   if playlist.is_error:raise RuntimeError('playlist read failed')
+   added=await client.call_tool('playlist_add',{'artifact_id':job_id,'expected_revision':playlist.structured_content['revision']})
+   if added.is_error or not added.structured_content['changed']:raise RuntimeError('playlist add failed')
+   current=await client.call_tool('playlist_list',{})
+   if current.is_error or not any(entry['artifact_id']==job_id for entry in current.structured_content['entries']):raise RuntimeError('playlist did not contain track')
+   return {'ok':True,'mcp_read_chunks':chunks,'audio_sha256':digest.hexdigest(),'agent_approved':True,'playlist_added':True}
+ result=asyncio.run(run())
+finally:
+ service.terminate()
+ out,err=service.communicate(timeout=15)
+ if any(token in out+err for token in tokens.values()):raise RuntimeError('test token exposed')
+print(json.dumps(result))
+'''
 from newsrs.db import create_sqlite_engine
 from newsrs.main import app
 from newsrs.migrate import upgrade_database
@@ -247,6 +295,7 @@ def main():
     parser.add_argument('--deb-sha256', required=True)
     parser.add_argument('--run-synthetic-gpu', action='store_true')
     parser.add_argument('--agent-enqueue', action='store_true', help='Queue through the packaged scoped agent API.')
+    parser.add_argument('--agent-review', action='store_true', help='Review the generated track and add it to the test playlist through MCP.')
     parser.add_argument('--model', choices=tuple(MODEL_IDS), default='yue2-3b-q8_0')
     parser.add_argument('--download-variant-to-test-data', action='store_true',
                         help='Download the chosen non-Q8 weights into disposable test data.')
@@ -287,6 +336,8 @@ def main():
         parser.error('Hudební UI test vyžaduje Chromium, výchozí model a běžný krátký běh bez ostatních UI/failure zkoušek.')
     if args.agent_enqueue and args.verify_music_ui:
         parser.error('Agent queue and UI queue are separate tests.')
+    if args.agent_review and (not args.agent_enqueue or args.kill_companion_during_generation or args.cancel_during_generation or args.reject_source_during_generation):
+        parser.error('Agent review requires a successful agent-enqueue scenario.')
     bundle = checked_file(args.bundle, args.bundle_sha256)
     deb = checked_file(args.deb, args.deb_sha256)
     real_home = Path.home()
@@ -720,6 +771,13 @@ esac
                         raise RuntimeError('Výsledná úloha nemá zvolenou variantu modelu.')
                     if args.agent_enqueue and job.get('queue_origin') != 'agent':
                         raise RuntimeError('Původ úlohy z agentního API se nezachoval.')
+                    review = None
+                    if args.agent_review:
+                        reviewed=subprocess.run([*base, AGENT_REVIEW, job_id],env=flatpak_env,stdin=subprocess.DEVNULL,
+                                                capture_output=True,text=True,timeout=90,check=True)
+                        review=json.loads(reviewed.stdout)
+                        if not review.get('ok') or review.get('audio_sha256') != audio_hash:
+                            raise RuntimeError('MCP kontrola vygenerované skladby nesouhlasí.')
                     if args.prevent_early_end and (job.get('prevent_early_end') is not True or abs(metadata['frames'] / metadata['sample_rate'] - request['duration_seconds']) > .1):
                         raise RuntimeError('Volba nebo délka výsledné skladby nesouhlasí.')
                     if args.measure_own_gpu_memory and (not observed_vulkan or not any(v > 0 for v in gpu_memory)):
@@ -730,6 +788,7 @@ esac
                                'prevent_early_end': args.prevent_early_end,
                                'flatpak_queued': True, 'host_worker_separate': True, 'companion_started_from_deb': True,
                                'flatpak_scoped_agent_enqueue': args.agent_enqueue,
+                               'flatpak_agent_mcp_review': review,
                                'model': args.model, 'variant_downloaded_in_disposable_data': args.download_variant_to_test_data,
                                'engine_reported_vulkan0': observed_vulkan,
                                'owned_gpu_memory_reported_mb_samples': gpu_memory,

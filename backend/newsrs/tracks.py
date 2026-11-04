@@ -19,7 +19,7 @@ from newsrs.db import default_database_path
 from newsrs.vst3_parameters import decode_parameters
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import ArticleRevision, GenerationJob, GenerationJobEvent, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackDecision, Vst3Derivation
+from newsrs.models import ArticleRevision, GenerationJob, GenerationJobEvent, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackAgentDecision, TrackDecision, Vst3Derivation
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
 _verified_files: OrderedDict[tuple, None] = OrderedDict()
@@ -195,6 +195,7 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
         chain = trace(session, job) if job.engine == 'vst3' else []
         result.append({"id": artifact.id, "title": lyric.title, "model": job.model,
                        "status": decision.decision if decision else "draft", "decision_sequence": decision.sequence if decision else 0,
+                       "decision_origin": 'agent' if decision and session.get(TrackAgentDecision, decision.id) else 'unknown',
                        "duration_seconds": artifact.frames / artifact.sample_rate,
                        "requested_duration_seconds": job.duration_seconds if job.engine != 'vst3' else None,
                        "created_at": artifact.created_at,
@@ -224,14 +225,21 @@ def decision_history(artifact_id: str, limit: int = Query(default=100, ge=1, le=
     _track(session, artifact_id)
     decisions = session.scalars(select(TrackDecision).where(TrackDecision.artifact_id == artifact_id)
                                 .order_by(TrackDecision.sequence.desc()).offset(offset).limit(limit))
-    return [{"sequence": d.sequence, "decision": d.decision, "created_at": d.created_at} for d in decisions]
+    return [{"sequence": d.sequence, "decision": d.decision, "created_at": d.created_at,
+             "origin": 'agent' if session.get(TrackAgentDecision, d.id) else 'unknown'} for d in decisions]
 
 
 @router.post("/{artifact_id}/decisions", status_code=201)
 def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depends(session_for_request)):
+    return _decide_track(artifact_id, data, session)
+
+
+def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, agent: bool = False, expected_sha256: str | None = None):
     # Verify bytes before acquiring the database write lock. Keep the descriptor
     # open to detect ordinary in-place writes until the decision is committed.
     artifact, _ = _track(session, artifact_id)
+    if expected_sha256 is not None and artifact.sha256 != expected_sha256:
+        raise HTTPException(status_code=409, detail='Skladba se změnila; znovu ji zkontrolujte.')
     expected_file = (artifact.id, artifact.sha256, artifact.size_bytes)
     fd = _open_artifact(artifact) if data.decision == "approved" else None
     try:
@@ -263,6 +271,9 @@ def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depen
                 raise HTTPException(status_code=409, detail="Zvukový soubor se během kontroly změnil.")
         decision = TrackDecision(artifact_id=artifact.id, sequence=sequence + 1, decision=data.decision)
         session.add(decision)
+        if agent:
+            session.flush()
+            session.add(TrackAgentDecision(decision_id=decision.id))
         playlist_result = 'not_applicable'
         if data.decision == 'approved':
             # Avoid a top-level cycle: the playlist also uses track verification.
