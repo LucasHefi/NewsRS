@@ -6,6 +6,8 @@ async function main() {
   const input = JSON.parse(process.argv[2])
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(input.origin) || !input.chromium.startsWith('/') || !input.upstream.startsWith('/') || !/^[a-f0-9-]{36}$/.test(input.lyric_id)) throw Error('Invalid disposable fixture')
   const browser = await chromium.launch({ headless: true, executablePath: input.chromium, args: ['--no-sandbox', '--mute-audio'] })
+  const stop = () => { browser.close().finally(() => process.exit(143)) }
+  process.once('SIGTERM',stop)
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     await page.goto(input.origin)
@@ -13,7 +15,8 @@ async function main() {
     const form = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Nová hudební úloha' }) })
     await form.getByLabel('Varianta modelu').selectOption('acestep-v15-turbo')
     await form.getByLabel('Schválený text').selectOption(input.lyric_id)
-    await form.getByLabel('Požadovaná délka v sekundách').fill('10')
+    await form.getByLabel('Požadovaná délka v sekundách').fill(String(input.duration || 10))
+    if (input.steps) await form.getByLabel('Počet kroků').fill(String(input.steps))
     await form.getByLabel('Hudební styl').fill('Czech language, melodic pop, clear vocal, piano')
     await form.getByLabel('Složka připraveného ACE-Step').fill(input.upstream)
     if (input.screenshot) await page.screenshot({ path: input.screenshot, fullPage: true })
@@ -62,6 +65,6 @@ async function main() {
     console.log(JSON.stringify({ok:true,model:'acestep-v15-turbo',job_id:job.id,ui_configured_and_verified:true,individual_model_confirmation:true,
       yue_confirmation_unchanged:true,worker_mode:expectedMode,local_worker_started:created.worker_started,
       approved_track_in_playlist:true,offline_audio:audio,physical_audio_used:false}))
-  } finally { await browser.close() }
+  } finally { process.removeListener('SIGTERM',stop); await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

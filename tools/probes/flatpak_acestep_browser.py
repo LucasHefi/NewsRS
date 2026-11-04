@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import select
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +25,10 @@ from flatpak_bundle_gpu import GPU_UI_SERVER
 APP_ID='io.github.LucasHefi.NewsRS'
 
 
+def terminate_with_cleanup(signum, _frame):
+    raise SystemExit(128+signum)
+
+
 def checked(path,digest):
     path=path.resolve(strict=True)
     if not re.fullmatch('[0-9a-f]{64}',digest) or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
@@ -32,11 +37,13 @@ def checked(path,digest):
 
 
 def main():
+    signal.signal(signal.SIGTERM,terminate_with_cleanup)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-gpu',action='store_true')
     parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--upstream',type=Path,required=True);parser.add_argument('--chromium',type=Path,required=True)
+    parser.add_argument('--long-run',action='store_true',help='Use a longer synthetic task for concurrent integration measurements.')
     args=parser.parse_args()
     if not args.run_synthetic_gpu or not args.upstream.is_absolute() or not args.chromium.is_absolute():
         parser.error('Explicit GPU flag and absolute upstream and Chromium paths required')
@@ -119,14 +126,26 @@ esac
                 line=ui.stdout.readline()
                 if not line:raise RuntimeError('Flatpak UI failed: '+ui.stderr.read()[-1000:])
                 settings=json.loads(line);settings.update({'chromium':str(args.chromium),'upstream':str(args.upstream),
-                                                            'lyric_id':lyric['id'],'expected_mode':'external'})
-                browser=subprocess.run(['node',str(Path(__file__).with_name('acestep_music_browser.cjs')),json.dumps(settings)],
-                                       capture_output=True,text=True,timeout=240)
+                                                            'lyric_id':lyric['id'],'expected_mode':'external',
+                                                            'duration':45 if args.long_run else 10,
+                                                            'steps':32 if args.long_run else 8})
+                browser=subprocess.Popen(['node',str(Path(__file__).with_name('acestep_music_browser.cjs')),json.dumps(settings)],
+                                         stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
+                try:browser_stdout,browser_stderr=browser.communicate(timeout=240)
+                finally:
+                    if browser.poll() is None:
+                        try:os.killpg(browser.pid,signal.SIGTERM)
+                        except ProcessLookupError:pass
+                        try:browser.communicate(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            try:os.killpg(browser.pid,signal.SIGKILL)
+                            except ProcessLookupError:pass
+                            browser.communicate(timeout=10)
                 if browser.returncode:
                     logs=list((data/'music-staging').glob('*/worker.log'))
                     detail=logs[0].read_text(errors='replace')[-2500:] if logs else ''
-                    raise RuntimeError('Browser failed: '+browser.stderr[-1500:]+'\n'+detail)
-                result=json.loads(browser.stdout)
+                    raise RuntimeError('Browser failed: '+browser_stderr[-1500:]+'\n'+detail)
+                result=json.loads(browser_stdout)
                 if not result.get('ok') or not saw_cuda:raise RuntimeError('CUDA or browser result not confirmed')
                 ui.communicate(input='done\n',timeout=20)
                 if ui.returncode:raise RuntimeError('UI did not exit cleanly')
@@ -137,7 +156,8 @@ esac
                     disposable_installation=True,system_installed=False,synthetic_data=True,
                     host_checkout_hidden_from_flatpak=True,watcher_required_for_settings=True,invalid_host_path_rejected=True,
                     host_worker_separate=True,cuda_diffusion_marker_observed=True,watcher_stopped=True,
-                    long_data_path=True,user_license_acknowledgment=False,real_obs_or_stream=False)
+                    long_data_path=True,requested_duration_seconds=45 if args.long_run else 10,
+                    requested_steps=32 if args.long_run else 8,user_license_acknowledgment=False,real_obs_or_stream=False)
                 print(json.dumps(result,indent=2,ensure_ascii=False))
             finally:
                 if ui and ui.poll() is None:
