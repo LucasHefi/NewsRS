@@ -5,6 +5,7 @@ import { ObsStatus, type useObsMonitor } from './ObsStatus'
 import { VisualScenes } from './VisualScenes'
 import { compareObsVideo } from './obsVideoCompare'
 import { ObsVideoApply } from './ObsVideoApply'
+import { ObsOutputInspect } from './ObsOutputInspect'
 import { ObsVstPanel } from './ObsVstPanel'
 import { ObsStreamControl } from './ObsStreamControl'
 
@@ -112,6 +113,7 @@ export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boo
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Ovládání i čtení stavu OBS jsou experimentální. Profily níže neověřují účet, enkodér ani skutečný přenos; obrazové hodnoty lze v OBS změnit samostatně po kontrole.</p></div></section>
     <ObsStatus {...obs} />
     <ObsStreamControl />
+    <ObsOutputInspect target={draft} initialPort={obs.state.port ?? 4455} />
     <ObsVideoApply target={{ width: draft.width, height: draft.height, fps_numerator: draft.fps_numerator, fps_denominator: draft.fps_denominator }} initialPort={obs.state.port ?? 4455} />
     <ObsVstPanel />
     <VisualScenes onDirtyChange={setVisualDirty} />
