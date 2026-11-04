@@ -145,6 +145,9 @@ def test_live_effect_configuration_requires_explicit_local_confirmation(configur
     config['parameters'] = [{'id':1, 'value':0.1}, {'id':1, 'value':0.3}]
     assert client.post('/api/v1/obs/hls-bridge/start', json=body).status_code == 422
     config['parameters'] = []
+    config['on_failure'] = 'continue'
+    assert client.post('/api/v1/obs/hls-bridge/start', json=body).status_code == 422
+    del config['on_failure']
     assert client.post('/api/v1/obs/hls-bridge/start', json=body, headers={'Origin':'https://untrusted.example'}).status_code == 403
     assert client.get('/api/v1/obs/hls-bridge/live-effect-status', headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
     assert client.get('/api/v1/obs/hls-bridge/live-effect-control', headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
@@ -152,7 +155,8 @@ def test_live_effect_configuration_requires_explicit_local_confirmation(configur
     assert client.get('/api/v1/obs/hls-bridge').json()['status'] == 'stopped'
 
 
-def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
+@pytest.mark.parametrize('failure_policy', ['default', 'dry'])
+def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured, failure_policy):
     host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LSP_PLUGIN')
     if not host or not plugin:
         pytest.skip('optional compiled host and LSP VST3 not configured')
@@ -186,6 +190,7 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
         config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
                   'class_id':'647370206B31732020202020756E7363', 'snapshot_signature':signature,
                   'parameters':[{'id':536350147, 'value':gain}], 'confirmed':True}
+        if failure_policy == 'dry': config['on_failure'] = 'dry'
         result = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_path':str(encoder), 'live_vst3':config})
         assert result.status_code == 200
         connection = http.client.HTTPConnection('127.0.0.1', result.json()['port'], timeout=20)
@@ -223,16 +228,17 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
                     energy = sum(value * value for value in audio[::2])
                     if 0 < energy < low * 10: break
                 else: pytest.fail('effect audio did not return')
-                # While bypassed, the plugin still runs and a stall must stop
-                # the stream rather than silently leaving the dry path on.
+                # Test default stop while bypassed and explicit dry recovery
+                # while the effect is audible.
                 if hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'):
-                    assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json=command).json() == {'state':'accepted'}
+                    if failure_policy == 'default':
+                        assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json=command).json() == {'state':'accepted'}
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline:
                         state = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
-                        if state.get('bypassed') and not state.get('pending'): break
+                        if state.get('bypassed') is (failure_policy == 'default') and not state.get('pending'): break
                         time.sleep(.05)
-                    else: pytest.fail('second bypass was not applied')
+                    else: pytest.fail('effect state did not settle')
                     candidates = []
                     for pid in owned_descendants(manager._process.pid):
                         try: cmdline = (Path('/proc') / str(pid) / 'cmdline').read_bytes().split(b'\0')
@@ -245,13 +251,36 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
                         assert candidates[0] in owned_descendants(manager._process.pid)
                         signal.pidfd_send_signal(handle, signal.SIGSTOP)
                         deadline = time.monotonic() + 5
+                        expected = 'fallback' if failure_policy == 'dry' else 'failed'
                         while time.monotonic() < deadline:
                             status = client.get('/api/v1/obs/hls-bridge/live-effect-status').json()
-                            if status.get('state') == 'failed': break
+                            if status.get('state') == expected: break
                             time.sleep(.05)
-                        assert status.get('state') == 'failed'
+                        assert status.get('state') == expected
                         assert client.get('/api/v1/obs/hls-bridge/live-effect-control').json() == {'state':'inactive'}
                         assert select.select([handle], [], [], 5)[0], 'stalled owned plugin remained alive'
+                        if failure_policy == 'dry':
+                            assert client.get('/api/v1/obs/hls-bridge/live-status').json()['phase'] == 'sending'
+                            for _ in range(40):
+                                audio = struct.unpack('<' + 'h' * 9600, response.read(4800 * 4))
+                                if sum(value * value for value in audio[::2]) > 100 * low: break
+                            else: pytest.fail('dry recovery did not reach the listener')
+                            response.close(); connection.close()
+                            deadline = time.monotonic() + 10
+                            while time.monotonic() < deadline:
+                                if client.get('/api/v1/obs/hls-bridge/live-status').json()['phase'] == 'idle': break
+                                time.sleep(.05)
+                            else: pytest.fail('recovered listener did not disconnect')
+                            assert client.get('/api/v1/obs/hls-bridge/live-effect-status').json()['state'] == 'fallback'
+                            connection = http.client.HTTPConnection('127.0.0.1', result.json()['port'], timeout=20)
+                            connection.request('GET', '/live/audio.ts'); response = connection.getresponse()
+                            assert response.status == 200 and response.read() == b''
+                            deadline = time.monotonic() + 5
+                            while time.monotonic() < deadline:
+                                status = client.get('/api/v1/obs/hls-bridge/live-effect-status').json()
+                                if status.get('state') == 'failed': break
+                                time.sleep(.05)
+                            assert status.get('state') == 'failed', 'new listener must not silently reuse dead effect'
                     finally:
                         try: signal.pidfd_send_signal(handle, signal.SIGCONT)
                         except ProcessLookupError: pass
@@ -265,7 +294,8 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
 
 
 @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
-                                               ('skip', True), ('skip_strict', False), ('previous_removed', False)])
+                                               ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                               ('fallback_removed', False)])
 def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
     host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
     if not host or not plugin:
@@ -293,6 +323,7 @@ def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, 
     with stage_vst3(host, plugin) as snap: signature = snap['signature']
     config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
               'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+    if trigger == 'fallback_removed': config['on_failure'] = 'dry'
     started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
     assert started.status_code == 200
     connection = http.client.HTTPConnection('127.0.0.1', started.json()['port'], timeout=15)
@@ -316,6 +347,30 @@ def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, 
             time.sleep(.03)
         else: pytest.fail('the first delayed track did not reach the listener')
         old_session = control['session_id']
+        if trigger == 'fallback_removed':
+            if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+                pytest.skip('pidfd support required for controlled stall')
+            candidates = []
+            for pid in owned_descendants(manager._process.pid):
+                try: args = (Path('/proc') / str(pid) / 'cmdline').read_bytes().split(b'\0')
+                except OSError: continue
+                if args[0] == b'/work/vst3-host' and any(arg.startswith(b'--realtime=') for arg in args): candidates.append(pid)
+            assert len(candidates) == 1
+            handle = os.pidfd_open(candidates[0])
+            try:
+                assert candidates[0] in owned_descendants(manager._process.pid)
+                signal.pidfd_send_signal(handle, signal.SIGSTOP)
+                deadline = time.monotonic() + 6
+                while time.monotonic() < deadline:
+                    effect_status = client.get('/api/v1/obs/hls-bridge/live-effect-status').json()
+                    if effect_status.get('state') == 'fallback': break
+                    time.sleep(.03)
+                assert effect_status.get('state') == 'fallback'
+                assert select.select([handle], [], [], 5)[0]
+            finally:
+                try: signal.pidfd_send_signal(handle, signal.SIGCONT)
+                except ProcessLookupError: pass
+                os.close(handle)
         if bypassed:
             assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={'session_id':old_session,'bypassed':True}).json() == {'state':'accepted'}
             deadline = time.monotonic() + 5
@@ -331,7 +386,7 @@ def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, 
                 if live.get('phase') == 'sending' and live.get('entry_id') == entries[1]: break
                 time.sleep(.03)
             else: pytest.fail('second track did not start')
-        if trigger in ('removed', 'previous_removed'):
+        if trigger in ('removed', 'previous_removed', 'fallback_removed'):
             assert client.post(f'/api/v1/playlist/entries/{entries[0]}/remove', json={'expected_revision':4}).status_code == 200
         elif trigger == 'rejected':
             assert client.post(f'/api/v1/tracks/{first}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
@@ -345,17 +400,24 @@ def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, 
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
             control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
-            if control.get('state') != 'active' or control.get('session_id') != old_session:
+            live = client.get('/api/v1/obs/hls-bridge/live-status').json() if trigger == 'fallback_removed' else None
+            if (trigger == 'fallback_removed' and live.get('phase') == 'sending' and live.get('entry_id') == entries[1]
+                    or trigger != 'fallback_removed' and (control.get('state') != 'active' or control.get('session_id') != old_session)):
                 reset_seen = time.monotonic(); break
             time.sleep(.02)
         else: pytest.fail('effect did not reset after invalidation or skip')
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
-            if control.get('state') == 'active' and control.get('session_id') != old_session and any(2 in s for t, s in observations if t > reset_seen + 1): break
+            settled = (control.get('state') == 'inactive' if trigger == 'fallback_removed'
+                       else control.get('state') == 'active' and control.get('session_id') != old_session)
+            if settled and any(2 in s for t, s in observations if t > reset_seen + 1): break
             time.sleep(.03)
         else: pytest.fail('fresh effect or following track did not resume')
-        assert control['bypassed'] is bypassed and not control['pending']
+        if trigger == 'fallback_removed':
+            assert client.get('/api/v1/obs/hls-bridge/live-effect-status').json()['state'] == 'fallback'
+        else:
+            assert control['bypassed'] is bypassed and not control['pending']
         assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={'session_id':old_session,'bypassed':not bypassed}).json() == {'state':'changed'}
         assert all(1 not in samples for stamp, samples in observations if stamp > reset_seen + 1)
         assert client.get('/api/v1/obs/hls-bridge/live-status').json()['phase'] != 'failed'
@@ -369,7 +431,8 @@ def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, 
         assert client.post('/api/v1/obs/hls-bridge/stop').status_code == 200
 
 
-def test_changed_effect_during_reset_stops_instead_of_bypassing(configured):
+@pytest.mark.parametrize('failure_policy', ['stop','dry'])
+def test_changed_effect_during_reset_stops_instead_of_bypassing(configured, failure_policy):
     host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
     if not host or not plugin:
         pytest.skip('optional two-second synthetic VST3 fixture not configured')
@@ -393,7 +456,8 @@ def test_changed_effect_during_reset_stops_instead_of_bypassing(configured):
     with stage_vst3(own_host, own_plugin) as snap: signature = snap['signature']
     encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
     config = {'host_path':str(own_host), 'plugin_path':str(own_plugin),
-              'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature,'parameters':[],'confirmed':True}
+              'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature,'parameters':[],
+              'on_failure':failure_policy,'confirmed':True}
     started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
     assert started.status_code == 200
     connection = http.client.HTTPConnection('127.0.0.1', started.json()['port'], timeout=15)

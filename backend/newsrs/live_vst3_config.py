@@ -1,5 +1,6 @@
 """Explicit, temporary configuration for one live VST3 effect."""
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -19,6 +20,7 @@ class LiveVst3Config(BaseModel):
     class_id: str = Field(pattern=r'^[0-9A-Fa-f]{32}$')
     snapshot_signature: str = Field(pattern=r'^[0-9a-f]{64}$')
     parameters: list[LiveParameter] = Field(default_factory=list, max_length=128)
+    on_failure: Literal['stop', 'dry'] = 'stop'
     confirmed: bool
 
     @field_validator('host_path', 'plugin_path')

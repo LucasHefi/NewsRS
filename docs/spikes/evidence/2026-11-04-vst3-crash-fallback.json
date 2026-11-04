@@ -1,0 +1,840 @@
+{
+  "date": "2026-11-04",
+  "scope": "Explicit opt-in dry continuation after running VST3 processing failure; not startup or reset failure.",
+  "source_sha256": {
+    "backend/newsrs/hls_supervisor.py": "d39622ac59f5bb5162dc1908aee533082eac0ce8a25fd524d4336fc20c02b91c",
+    "backend/newsrs/live_vst3_config.py": "dc5e0d62651cc2a18e5a9a84b1c2d4b90b83d9ffc2168776cbd36499cb061a2e",
+    "backend/newsrs/obs_hls_runtime.py": "06d164e89e7ea33ec933e7aa16804142f5691f398153623b3494315b3df8ed86",
+    "backend/newsrs/sandbox_hls_bridge.py": "0fd767249e0fc264474236fb60e2eec964c959d7091a2eae1ac40c08a7751c2d",
+    "backend/newsrs/sandbox_live_audio.py": "b0e8ea49ee141ec7aab5e9d37b78f8ef5a4f51645aa0523d56e44b156ece783c",
+    "backend/newsrs/sandbox_live_mix.py": "4af5d727feb8849525983aedd1973a2593a73af1a8c46662a7fb738039bba17e",
+    "backend/tests/test_managed_live_vst3.py": "6253584866412914b359fe7c7ed22d97b18c859baf92069f7595c7bee4345104",
+    "backend/tests/test_sandbox_live_mix.py": "fc6777746d345d4d29ab97c77f0fc680457d4163b34d456720413ca87adbf372",
+    "backend/tests/fixtures/vst3_delay_fixture.cpp": "6ee6d919a459c55cdcc86d577bef59ca0bdbbb166b28ebd8a15d3e0def08d994",
+    "frontend/src/LiveVst3Choice.tsx": "f404b31c14dc728bc7c097ff972681ed44c5170717f272d04ca33c1971d16647",
+    "frontend/src/ObsHlsBridge.tsx": "8649eea56f90a637db91a606ab04ae9e890f3eb903ed33dc8cc4ffe1f8ef2714",
+    "tools/probes/live_vst3_browser.cjs": "946590f86bdeccaf6dffec2a0980337c6b901d3ba537fefc0208fdebd6c3af34",
+    "tools/probes/vst3_direct_obs.py": "248315ce54750e04bf77d98595c3c51171c84254f5d94e66054f64ce0ea6c279"
+  },
+  "packages": {
+    "flatpak": "data/build/newsrs-prototype_20261104.73_x86_64.flatpak",
+    "flatpak_sha256": "2b48e4806f39671b98f8b4f0e4641b6b15eb03cf424730fa031925e31ee544d4",
+    "deb": "data/build/newsrs-prototype_20261104.73_amd64.deb",
+    "deb_sha256": "83f8238f3d86a48117cb5fb6d3ceb5d39dcdc9106cfafad10b09cfc12dbab4dd",
+    "host_sha256": "53c8f7cef3e5acc7faa3927176b10ea5157b2bac62c11fcc3967946c1368b3bf",
+    "real_lsp_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0"
+  },
+  "fixtures": {
+    "sdk": "externally staged Steinberg VST3 SDK from JUCE source package; not distributed",
+    "delay_frames": 513,
+    "gain_divisor": 4,
+    "failure_after_process_blocks": 700,
+    "crash": "fixture process calls std::_Exit(71)",
+    "stall": "fixture blocks for three seconds; processing request deadline is one second",
+    "other_fixtures": "LongDelay 96000 frames; SlowDelay adds 2500 ms initialization"
+  },
+  "local_tests": {
+    "regression": "108 passed, 2 skipped; includes previous tests before added reconnect and invalid-policy assertions",
+    "reconnect_and_policy": "3 passed, 12 deselected with final test source",
+    "deb73_managed": "15 passed, backend import checked against extracted DEB",
+    "browser_deb73": {
+      "ok": true,
+      "actual_ui": true,
+      "simulated_effect_and_bridge": true,
+      "explicit_selection": true,
+      "parameter_forwarded": true,
+      "latency_and_clipping_shown": true,
+      "reset_status_shown": true,
+      "bypass_commands_bound_to_session": true,
+      "uncertain_result_not_retried": true,
+      "fallback_opt_in_default_off": true,
+      "fallback_alert_shown": true
+    },
+    "real_effect": "LSP Compressor Stereo: pause only owned pidfd; default stopped, opt-in resumed dry, old session inactive and new listener failed closed",
+    "long_delay": "After opt-in fallback, removing current entry cleared delayed dry samples; another approved track resumed. Changing plugin before reset stopped even under opt-in."
+  },
+  "obs73_synthetic": {
+    "crash": {
+      "fixture_binary_sha256": "3ce4c37e700fbd1baf49133f0745d6cd1b75d9c9f3765093ff5b29a034033fd9",
+      "private_loopback_only": true,
+      "separate_obs_sandbox": true,
+      "listener_closed": true,
+      "obs_exited_cleanly": true,
+      "source_revocation_refused": true,
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true,
+      "decoded_frames": 1289216,
+      "active_then_fallback_and_inactive_control_verified_by_probe": true,
+      "wet_window_indices": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "dry_window_indices": [
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ],
+      "wet_before_dry_count": 14,
+      "frequency_windows": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          914.03,
+          1.08,
+          2.57,
+          923.08
+        ],
+        [
+          1023.32,
+          0.06,
+          0.01,
+          1023.69
+        ],
+        [
+          1025.43,
+          0.05,
+          0.03,
+          1023.31
+        ],
+        [
+          1021.02,
+          0.07,
+          0.03,
+          1023.92
+        ],
+        [
+          1024.26,
+          0.06,
+          0.03,
+          1025.92
+        ],
+        [
+          1021.82,
+          0.05,
+          0.03,
+          1027.02
+        ],
+        [
+          1024.17,
+          0.02,
+          0.03,
+          1025.94
+        ],
+        [
+          1020.38,
+          0.02,
+          0.04,
+          1026.32
+        ],
+        [
+          1020.42,
+          0.04,
+          0.03,
+          1022.68
+        ],
+        [
+          1026.5,
+          0.04,
+          0.02,
+          1022.16
+        ],
+        [
+          1018.86,
+          0.04,
+          0.04,
+          1023.24
+        ],
+        [
+          1025.42,
+          0.03,
+          0.04,
+          1025.08
+        ],
+        [
+          1025.57,
+          0.06,
+          0.03,
+          1024.33
+        ],
+        [
+          1352.24,
+          4.98,
+          4.13,
+          1351.25
+        ],
+        [
+          4110.54,
+          0.11,
+          0.19,
+          4087.83
+        ],
+        [
+          4098.51,
+          0.16,
+          0.22,
+          4090.07
+        ],
+        [
+          4085.13,
+          0.25,
+          0.1,
+          4089.29
+        ],
+        [
+          4118.12,
+          0.29,
+          0.04,
+          4088.79
+        ],
+        [
+          4092.5,
+          0.12,
+          0.09,
+          4081.49
+        ],
+        [
+          4087.35,
+          0.34,
+          0.11,
+          4088.07
+        ],
+        [
+          4110.33,
+          0.27,
+          0.03,
+          4091.6
+        ],
+        [
+          4101.57,
+          0.04,
+          0.11,
+          4080.37
+        ],
+        [
+          4088.91,
+          0.09,
+          0.19,
+          4079.65
+        ],
+        [
+          4093.86,
+          0.05,
+          0.26,
+          4081.75
+        ],
+        [
+          4107.0,
+          0.02,
+          0.13,
+          4084.55
+        ],
+        [
+          4091.49,
+          0.02,
+          0.04,
+          4083.71
+        ],
+        [
+          4086.27,
+          0.15,
+          0.19,
+          4076.96
+        ],
+        [
+          4099.44,
+          0.07,
+          0.13,
+          4080.26
+        ],
+        [
+          4093.41,
+          0.09,
+          0.04,
+          4084.2
+        ],
+        [
+          4092.54,
+          0.14,
+          0.09,
+          4081.97
+        ],
+        [
+          4096.18,
+          0.07,
+          0.04,
+          4077.38
+        ],
+        [
+          4084.11,
+          0.07,
+          0.13,
+          4088.08
+        ],
+        [
+          4096.85,
+          0.13,
+          0.12,
+          4087.49
+        ],
+        [
+          4090.61,
+          0.3,
+          0.19,
+          4088.06
+        ],
+        [
+          4081.17,
+          0.15,
+          0.05,
+          4087.63
+        ],
+        [
+          4092.14,
+          0.26,
+          0.15,
+          4081.74
+        ],
+        [
+          4083.34,
+          0.1,
+          0.09,
+          4094.03
+        ],
+        [
+          4085.01,
+          0.11,
+          0.03,
+          4093.85
+        ],
+        [
+          4093.08,
+          0.11,
+          0.01,
+          4086.39
+        ],
+        [
+          4083.2,
+          0.01,
+          0.03,
+          4092.97
+        ],
+        [
+          4088.27,
+          0.03,
+          0.05,
+          4090.7
+        ],
+        [
+          4097.3,
+          0.01,
+          0.07,
+          4091.53
+        ],
+        [
+          4093.27,
+          0.01,
+          0.0,
+          4092.09
+        ],
+        [
+          4093.38,
+          0.04,
+          0.03,
+          4092.14
+        ],
+        [
+          4092.06,
+          0.02,
+          0.02,
+          4092.27
+        ],
+        [
+          4092.15,
+          0.03,
+          0.02,
+          4091.92
+        ],
+        [
+          4090.19,
+          0.02,
+          0.02,
+          4092.65
+        ],
+        [
+          4092.9,
+          0.03,
+          0.02,
+          4093.01
+        ],
+        [
+          4092.27,
+          0.02,
+          0.03,
+          4092.55
+        ]
+      ]
+    },
+    "stall": {
+      "fixture_binary_sha256": "c9e6173d55e5f2e5f302c07da3bd3e83737cb5109eef8e19a10925c4932c57d9",
+      "private_loopback_only": true,
+      "separate_obs_sandbox": true,
+      "listener_closed": true,
+      "obs_exited_cleanly": true,
+      "source_revocation_refused": true,
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true,
+      "decoded_frames": 1289216,
+      "active_then_fallback_and_inactive_control_verified_by_probe": true,
+      "wet_window_indices": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "dry_window_indices": [
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ],
+      "wet_before_dry_count": 14,
+      "frequency_windows": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          41.75,
+          1.75,
+          2.83,
+          51.05
+        ],
+        [
+          1016.38,
+          0.02,
+          0.01,
+          1019.53
+        ],
+        [
+          1026.23,
+          0.04,
+          0.04,
+          1023.19
+        ],
+        [
+          1026.26,
+          0.04,
+          0.02,
+          1025.17
+        ],
+        [
+          1020.62,
+          0.03,
+          0.04,
+          1024.65
+        ],
+        [
+          1024.92,
+          0.03,
+          0.03,
+          1024.89
+        ],
+        [
+          1021.73,
+          0.05,
+          0.03,
+          1026.16
+        ],
+        [
+          1022.25,
+          0.01,
+          0.02,
+          1027.06
+        ],
+        [
+          1023.2,
+          0.04,
+          0.02,
+          1027.1
+        ],
+        [
+          1021.61,
+          0.02,
+          0.02,
+          1022.76
+        ],
+        [
+          1023.21,
+          0.04,
+          0.06,
+          1022.43
+        ],
+        [
+          1019.26,
+          0.09,
+          0.11,
+          1022.86
+        ],
+        [
+          1024.72,
+          0.05,
+          0.02,
+          1023.47
+        ],
+        [
+          1026.91,
+          0.04,
+          0.07,
+          1023.48
+        ],
+        [
+          1788.51,
+          4.26,
+          5.01,
+          1801.41
+        ],
+        [
+          4122.74,
+          0.08,
+          0.15,
+          4083.78
+        ],
+        [
+          4097.44,
+          0.05,
+          0.08,
+          4081.34
+        ],
+        [
+          4086.75,
+          0.09,
+          0.2,
+          4097.81
+        ],
+        [
+          4113.47,
+          0.17,
+          0.23,
+          4088.09
+        ],
+        [
+          4095.46,
+          0.14,
+          0.19,
+          4086.12
+        ],
+        [
+          4089.5,
+          0.12,
+          0.14,
+          4092.58
+        ],
+        [
+          4108.84,
+          0.13,
+          0.19,
+          4084.65
+        ],
+        [
+          4094.16,
+          0.2,
+          0.23,
+          4076.93
+        ],
+        [
+          4083.44,
+          0.09,
+          0.05,
+          4083.37
+        ],
+        [
+          4106.4,
+          0.13,
+          0.11,
+          4085.66
+        ],
+        [
+          4103.82,
+          0.06,
+          0.04,
+          4085.48
+        ],
+        [
+          4086.89,
+          0.17,
+          0.29,
+          4080.17
+        ],
+        [
+          4091.05,
+          0.28,
+          0.32,
+          4077.47
+        ],
+        [
+          4099.29,
+          0.15,
+          0.07,
+          4081.73
+        ],
+        [
+          4095.64,
+          0.17,
+          0.16,
+          4077.43
+        ],
+        [
+          4092.84,
+          0.29,
+          0.04,
+          4076.9
+        ],
+        [
+          4101.56,
+          0.2,
+          0.06,
+          4084.12
+        ],
+        [
+          4083.08,
+          0.12,
+          0.13,
+          4086.54
+        ],
+        [
+          4092.12,
+          0.29,
+          0.14,
+          4083.54
+        ],
+        [
+          4089.62,
+          0.17,
+          0.16,
+          4089.91
+        ],
+        [
+          4079.85,
+          0.09,
+          0.13,
+          4091.33
+        ],
+        [
+          4095.9,
+          0.16,
+          0.16,
+          4086.47
+        ],
+        [
+          4086.38,
+          0.04,
+          0.17,
+          4093.85
+        ],
+        [
+          4081.1,
+          0.02,
+          0.09,
+          4086.48
+        ],
+        [
+          4097.38,
+          0.08,
+          0.09,
+          4090.52
+        ],
+        [
+          4084.57,
+          0.05,
+          0.03,
+          4092.59
+        ],
+        [
+          4087.85,
+          0.01,
+          0.06,
+          4089.63
+        ],
+        [
+          4098.0,
+          0.04,
+          0.03,
+          4092.47
+        ],
+        [
+          4092.69,
+          0.02,
+          0.0,
+          4092.85
+        ],
+        [
+          4093.19,
+          0.02,
+          0.03,
+          4092.44
+        ],
+        [
+          4091.83,
+          0.04,
+          0.04,
+          4092.31
+        ],
+        [
+          4092.79,
+          0.01,
+          0.01,
+          4092.69
+        ],
+        [
+          4090.77,
+          0.02,
+          0.02,
+          4092.14
+        ],
+        [
+          4092.19,
+          0.03,
+          0.01,
+          4092.46
+        ],
+        [
+          4093.62,
+          0.01,
+          0.04,
+          4093.32
+        ]
+      ]
+    }
+  },
+  "limitations": [
+    "No physical audio or user listening assessment.",
+    "No streaming account or external network used.",
+    "No arbitrary plugins, prolonged operation, audiovisual sync, Windows application, Windows OBS or Windows 11 verified.",
+    "Reported latency is trusted for alignment; already encoded or buffered audio cannot be recalled.",
+    "A change in level or an audible interruption remains possible.",
+    "After fallback a fresh connection requires stopping and restarting the bridge."
+  ]
+}

@@ -183,6 +183,7 @@ class HlsServer(BridgeServer):
         self.live_checkpoint = None
         self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
         self.effect_client = None
+        self.effect_on_failure = 'stop'
         self.live_effect_status = {'state': 'disabled', 'latency_frames': None, 'clipped_samples': 0}
         self.effect_session_id = None
         self.effect_bypassed = False
@@ -564,6 +565,7 @@ def main():
     parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
     parser.add_argument('--control-fd', type=int, help=argparse.SUPPRESS)
     parser.add_argument('--effect-fd', type=int, help=argparse.SUPPRESS)
+    parser.add_argument('--effect-on-failure', choices=('stop', 'dry'), default='stop', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not sys.platform.startswith('linux') or not 0 <= args.port <= 65535 or not args.ffmpeg.is_absolute():
         parser.error('Vyžaduje Linux, absolutní cestu k FFmpeg a platný port.')
@@ -582,7 +584,10 @@ def main():
             if args.effect_fd < 3 or args.effect_fd == args.control_fd:
                 raise ValueError('invalid effect descriptor')
             server.effect_client = LiveEffectClient(socket.socket(fileno=args.effect_fd))
+            server.effect_on_failure = args.effect_on_failure
             server.live_effect_status = {'state': 'ready', 'latency_frames': None, 'clipped_samples': 0}
+        elif args.effect_on_failure != 'stop':
+            raise ValueError('effect failure policy without effect')
         if args.control_fd is not None:
             if args.control_fd < 3:
                 raise ValueError('invalid control descriptor')

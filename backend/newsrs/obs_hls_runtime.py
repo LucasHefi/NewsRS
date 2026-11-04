@@ -389,7 +389,7 @@ class HlsManager:
                              and type(value['skip_pending']) is bool)
                 elif operation == 'effect':
                     valid = (isinstance(value, dict) and set(value) == {'state', 'latency_frames', 'clipped_samples'}
-                             and value['state'] in ('disabled', 'ready', 'resetting', 'active', 'failed')
+                             and value['state'] in ('disabled', 'ready', 'resetting', 'active', 'fallback', 'failed')
                              and (value['latency_frames'] is None or type(value['latency_frames']) is int
                                   and 0 <= value['latency_frames'] <= 480000)
                              and type(value['clipped_samples']) is int and 0 <= value['clipped_samples'] <= 2**63 - 1)

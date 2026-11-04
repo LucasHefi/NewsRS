@@ -14,6 +14,7 @@ import wave
 
 from sandbox_playback_lease import LeaseProblem
 from sandbox_live_mix import LiveEffectMix
+from sandbox_live_vst3 import LiveEffectError
 
 
 FRAMES = 4800  # Write 100 ms at a time; encoder and client buffers add latency.
@@ -74,6 +75,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         reset_done = None
         reset_error = None
         reset_bypassed = False
+        fallback = False
 
         def write_pcm(chunk):
             view = memoryview(chunk)
@@ -184,6 +186,14 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             reset_thread = threading.Thread(target=restart, name='newsrs-live-effect-reset', daemon=True)
             reset_thread.start()
 
+        def clear_fallback_audio():
+            nonlocal effect_reset_needed, mixer
+            # A dead effect is never relaunched in the same connection. A
+            # fresh delay line discards old tracks before continuing dry.
+            mixer = LiveEffectMix(effect.latency_frames, bypassed=True)
+            used_effect_entries.clear()
+            effect_reset_needed = False
+
         try:
             if effect is not None:
                 effect.begin()
@@ -208,7 +218,10 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                         else:
                             mark_skipped(identity[0]); end_current(invalidate=True)
                 if effect_reset_needed and reset_thread is None:
-                    start_effect_reset()
+                    if fallback:
+                        clear_fallback_audio()
+                    else:
+                        start_effect_reset()
                 if reset_thread is not None:
                     if not reset_done.is_set():
                         if lease is not None:
@@ -298,8 +311,11 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                         mark_skipped(identity[0]); end_current(invalidate=True); next_check = 0.0
                         continue
                 if effect_reset_needed and reset_thread is None:
-                    start_effect_reset()
-                    continue
+                    if fallback:
+                        clear_fallback_audio()
+                    else:
+                        start_effect_reset()
+                        continue
                 if current is None:
                     waiting = 'waiting_invalid' if entries and skipped and not any(playable(row) for row in entries) else 'waiting'
                     if phase != waiting:
@@ -326,14 +342,27 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                 if len(chunk) % 4:
                     raise ValueError('invalid audio frames')
                 if effect is not None:
-                    wet = effect.process(chunk)
+                    if fallback:
+                        chunk = mixer.fallback(chunk)
+                    else:
+                        try:
+                            wet = effect.process(chunk)
+                        except LiveEffectError:
+                            if getattr(server, 'effect_on_failure', 'stop') != 'dry' or stop.is_set():
+                                raise
+                            # The entire failed wet chunk is discarded. The
+                            # pre-existing latency-aligned dry path continues.
+                            fallback = True
+                            server.update_live_effect(status_token, 'fallback', effect.latency_frames, effect.clipped_samples)
+                            chunk = mixer.fallback(chunk)
+                        else:
+                            bypassed = server.effect_target(status_token)
+                            chunk, transition_complete = mixer.process(chunk, wet, bypassed)
+                            server.update_live_effect(status_token, 'active', effect.latency_frames, effect.clipped_samples)
                     if identity is not None:
                         used_effect_entries[identity[0]] = identity[1]
-                    bypassed = server.effect_target(status_token)
-                    chunk, transition_complete = mixer.process(chunk, wet, bypassed)
-                    server.update_live_effect(status_token, 'active', effect.latency_frames, effect.clipped_samples)
                 delay = write_pcm(chunk)
-                if effect is not None and not stop.is_set() and transition_complete:
+                if effect is not None and not fallback and not stop.is_set() and transition_complete:
                     server.finish_effect_transition(status_token, bypassed)
                 if delay > 0:
                     stop.wait(delay)

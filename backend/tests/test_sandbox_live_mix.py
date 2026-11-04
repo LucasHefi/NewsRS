@@ -54,6 +54,27 @@ def test_new_instance_can_resume_bypassed_without_exposing_wet_output():
     assert complete and mixed == dry
 
 
+def test_failure_fades_to_delayed_dry_without_losing_frames_or_reusing_wet():
+    mixer = LiveEffectMix(513)
+    source = [(1000, -500)] * 1400
+    wet = [(3000, -1500)] * 700
+    assert mixer.process(pcm(source[:700]), pcm(wet), False)[0] == pcm(wet)
+    first = values(mixer.fallback(pcm(source[700:900])))
+    second = values(mixer.fallback(pcm(source[900:])))
+    joined = first + second
+    assert joined[0][0] < 3000 and joined[0][1] > -1500
+    assert joined[FADE_FRAMES - 1:] == [(1000, -500)] * (700 - FADE_FRAMES + 1)
+    assert all(joined[i][0] >= joined[i + 1][0] and joined[i][1] <= joined[i + 1][1] for i in range(FADE_FRAMES - 1))
+    with pytest.raises(ValueError): mixer.process(pcm([(1, -1)]), pcm([(2, -2)]), False)
+
+
+def test_failure_while_already_bypassed_keeps_dry_path_continuous():
+    mixer = LiveEffectMix(0, bypassed=True)
+    source = pcm([(1000, -1000)] * 20)
+    assert mixer.process(source, bytes(len(source)), True)[0] == source
+    assert mixer.fallback(source) == source
+
+
 @pytest.mark.parametrize('latency', [0, 1, 513, 1500])
 def test_matching_delayed_wet_and_dry_stay_exact_during_switches(latency):
     frames = [(n % 20000 - 10000, 10000 - n % 20000) for n in range(1600)]

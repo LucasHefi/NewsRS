@@ -5,8 +5,9 @@
 #include "pluginterfaces/vst/vstspeaker.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include <array>
+#include <cstdlib>
 #include <cstring>
-#ifdef NEWSRS_TEST_SLOW_SETUP_MS
+#if defined(NEWSRS_TEST_SLOW_SETUP_MS) || defined(NEWSRS_TEST_STALL_PROCESS)
 #include <chrono>
 #include <thread>
 #endif
@@ -17,7 +18,11 @@ using namespace Steinberg::Vst;
 #ifndef NEWSRS_TEST_DELAY_FRAMES
 #define NEWSRS_TEST_DELAY_FRAMES 513
 #endif
+#ifndef NEWSRS_TEST_GAIN_DIVISOR
+#define NEWSRS_TEST_GAIN_DIVISOR 1
+#endif
 static_assert(NEWSRS_TEST_DELAY_FRAMES > 0 && NEWSRS_TEST_DELAY_FRAMES < 480000);
+static_assert(NEWSRS_TEST_GAIN_DIVISOR > 0);
 
 static const TUID ids[] = {
  {'N','R','S','T','E','S','T','L','A','T','E','N','C','Y','0','1'},
@@ -27,6 +32,9 @@ static const TUID ids[] = {
 
 class Effect final : public IComponent, public IAudioProcessor {
  uint32 refs=1, position=0; int variant; bool changed=false;
+#ifdef NEWSRS_TEST_FAILURE_AFTER_BLOCKS
+ uint32 processed_blocks=0;
+#endif
  std::array<std::array<float,NEWSRS_TEST_DELAY_FRAMES>,2> delay{};
 public:
  explicit Effect(int v):variant(v) {}
@@ -74,8 +82,17 @@ public:
   if(data.processMode!=kRealtime)return kResultFalse;
 #endif
   if(data.numInputs!=1 || data.numOutputs!=1 || data.numSamples<0 || data.numSamples>512 || !data.inputs || !data.outputs || data.inputs[0].numChannels!=2 || data.outputs[0].numChannels!=2)return kInvalidArgument;
+#ifdef NEWSRS_TEST_FAILURE_AFTER_BLOCKS
+  if(++processed_blocks == NEWSRS_TEST_FAILURE_AFTER_BLOCKS) {
+#ifdef NEWSRS_TEST_STALL_PROCESS
+   std::this_thread::sleep_for(std::chrono::seconds(3));
+#else
+   std::_Exit(71);
+#endif
+  }
+#endif
   for(int32 i=0;i<data.numSamples;++i) {
-   for(int channel=0;channel<2;++channel) { auto* in=data.inputs[0].channelBuffers32[channel];auto* out=data.outputs[0].channelBuffers32[channel];out[i]=delay[channel][position];delay[channel][position]=in[i]; }
+   for(int channel=0;channel<2;++channel) { auto* in=data.inputs[0].channelBuffers32[channel];auto* out=data.outputs[0].channelBuffers32[channel];out[i]=delay[channel][position]/NEWSRS_TEST_GAIN_DIVISOR;delay[channel][position]=in[i]; }
    position=(position+1)%NEWSRS_TEST_DELAY_FRAMES;
   }
   changed=true;return kResultOk;

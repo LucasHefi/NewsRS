@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
 
-export type LiveVst3Config = { host_path: string; plugin_path: string; class_id: string; snapshot_signature: string; parameters: { id: number; value: number }[]; confirmed: true }
+export type LiveVst3Config = { host_path: string; plugin_path: string; class_id: string; snapshot_signature: string; parameters: { id: number; value: number }[]; on_failure: 'stop' | 'dry'; confirmed: true }
 export type LiveVst3Choice = { enabled: boolean; config: LiveVst3Config | null }
 type Effect = { class_id: string; name: string; vendor: string; version: string }
 type Parameter = { id: number; title: string; unit: string; steps: number; editable: boolean; current: number }
@@ -16,6 +16,7 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   const [selected, setSelected] = useState('')
   const [parameters, setParameters] = useState<Parameter[] | null>(null)
   const [values, setValues] = useState<Record<number, number>>({})
+  const [onFailure, setOnFailure] = useState<'stop' | 'dry'>('stop')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -23,10 +24,10 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
     const changes = (parameters ?? []).filter(item => item.editable && values[item.id] !== item.current)
       .map(item => ({ id: item.id, value: values[item.id] }))
     const config = enabled && !busy && selected && signature && changes.length <= 128
-      ? { host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, parameters: changes, confirmed: true as const }
+      ? { host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, parameters: changes, on_failure: onFailure, confirmed: true as const }
       : null
     onChange({ enabled, config })
-  }, [enabled, busy, host, plugin, selected, signature, parameters, values, onChange])
+  }, [enabled, busy, host, plugin, selected, signature, parameters, values, onFailure, onChange])
 
   function clear() { onChange({ enabled, config: null }); setEffects([]); setSignature(''); setSelected(''); setParameters(null); setValues({}); setError('') }
   async function scan() {
@@ -70,7 +71,9 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   return <div>
     <label><input type="checkbox" checked={enabled} disabled={disabled || busy} onChange={event => { setEnabled(event.target.checked); onChange({ enabled: event.target.checked, config: null }) }} /> Použít VST3 efekt v průběžném toku</label>
     {enabled && <div>
-      <p>Experimentální funkce: efekt se použije před převodem zvuku pro OBS. Při jeho chybě se tok zastaví. Před vysíláním proveďte poslechovou kontrolu; efekt může přidat zpoždění nebo zvuk přebudit.</p>
+      <p>Experimentální funkce: efekt se použije před převodem zvuku pro OBS. Před vysíláním proveďte poslechovou kontrolu; efekt může přidat zpoždění nebo zvuk přebudit.</p>
+      <label><input type="checkbox" checked={onFailure === 'dry'} disabled={disabled || busy} onChange={event => { onChange({ enabled, config: null }); setOnFailure(event.target.checked ? 'dry' : 'stop') }} /> Při selhání běžícího efektu pokračovat bez jeho účinku</label>
+      <p>{onFailure === 'dry' ? 'Při pádu nebo neodpovídání již běžícího efektu se tok pokusí pokračovat přímým zvukem. Hlasitost se může změnit a může vzniknout výpadek; efekt se v tomto připojení automaticky neobnoví. Chyba při jeho přípravě tok zastaví.' : 'Při selhání efektu se tok zastaví.'}</p>
       <label htmlFor="live-vst3-host">Úplná cesta k VST3 hostiteli</label>
       <input id="live-vst3-host" value={host} maxLength={4096} disabled={disabled || busy} onChange={event => { setHost(event.target.value); clear() }} />
       <label htmlFor="live-vst3-plugin">Úplná cesta k VST3 balíku</label>

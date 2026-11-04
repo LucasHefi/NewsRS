@@ -126,6 +126,7 @@ def main():
                     effect_worker = threading.Thread(target=serve_live_vst3, args=(effect_socket, effect_config), daemon=True)
                     effect_worker.start()
                     command.extend(['--effect-fd', str(bridge_effect_socket.fileno())])
+                    command.extend(['--effect-on-failure', effect_config['on_failure']])
                     fds.append(bridge_effect_socket.fileno())
                 try:
                     bridge = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
