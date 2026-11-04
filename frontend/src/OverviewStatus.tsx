@@ -53,8 +53,14 @@ export function OverviewWorkflow({ open, obsActive }: { open: (index: number) =>
     loading ? 'Načítání stavu…' : error || count === undefined ? 'Stav není dostupný' : `${label}: ${count}`
   // Counts describe independent collections, not a single article's path.
   // Existing drafts also prevent suggesting that the user start over.
-  const suggestNews = !loading && !error && !!value &&
-    [value.selected_articles, value.approved_lyrics, value.lyric_documents, value.track_records, value.playlist_entries].every(count => count === 0)
+  const recommendation = !loading && !error && value ? (() => {
+    if (value.playlist_entries > 0) return { index: 3, text: 'Zkontrolujte položky playlistu a jejich zdroje před dalším použitím.' }
+    if (value.track_records > 0) return { index: 2, text: 'Zkontrolujte uložené skladby a případně je schvalte před přidáním do playlistu.' }
+    if (value.approved_lyrics > 0) return { index: 2, text: 'U schválených textů zkontrolujte zdroje a dostupnost hudebního modelu.' }
+    if (value.lyric_documents > 0) return { index: 1, text: 'Zkontrolujte uložené texty a jejich zdroje.' }
+    if (value.selected_articles > 0) return { index: 1, text: 'Máte vybrané zprávy a zatím žádné uložené texty.' }
+    return { index: 0, text: 'Začněte výběrem zprávy.' }
+  })() : null
   const stages = [
     { label: 'Zpráva', icon: Rss, description: status(value?.selected_articles, 'Vybraných zpráv'), action: 'Vybrat zprávy' },
     { label: 'Text', icon: FileText, description: status(value?.approved_lyrics, 'Schválených textů'), action: 'Spravovat texty' },
@@ -63,9 +69,9 @@ export function OverviewWorkflow({ open, obsActive }: { open: (index: number) =>
     { label: 'Stream', icon: Radio, description: obsActive === null ? 'Stav OBS není známý' : obsActive ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo', action: 'Navrhnout kvalitu' },
   ]
   return <section aria-labelledby="workflow-title">
-    <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>{suggestNews && 'Začněte výběrem zprávy. '}Souhrnné počty nemusí patřit k jedné zprávě; platnost zdrojů a souborů se ověřuje zvlášť.</p></div></div>
+    <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p id="workflow-suggestion">{recommendation && <>Možný další krok: {recommendation.text} </>}Souhrnné počty nemusí patřit k jedné zprávě; platnost zdrojů a souborů se ověřuje zvlášť.</p></div></div>
     <div className="workflow">{stages.map(({ label, icon: StageIcon, description, action }, index) => <div className="stage-wrap" key={label}>
-      <div className={`stage ${index === 0 && suggestNews ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" className="stage-action" onClick={() => open(index)}>{action}</button></div>
+      <div className={`stage ${index === recommendation?.index ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" className="stage-action" aria-describedby={index === recommendation?.index ? 'workflow-suggestion' : undefined} onClick={() => open(index)}>{action}</button></div>
       {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
     </div>)}</div>
   </section>

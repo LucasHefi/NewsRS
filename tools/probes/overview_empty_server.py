@@ -23,11 +23,15 @@ import newsrs
 from newsrs.migrate import upgrade_database
 from newsrs.main import app
 from newsrs.local_ui import mount_web
+from newsrs.rss_fetch import FeedResponse
+import newsrs.refresh
 import uvicorn
 
 if not Path(newsrs.__file__).resolve().is_relative_to(backend) or not (web / 'index.html').is_file():
     raise SystemExit('Test backend or UI unavailable.')
 upgrade_database(data / 'newsrs.sqlite3')
+# The probe never accesses an external RSS server or user data.
+newsrs.refresh.fetch_feed = lambda url, **kwargs: FeedResponse(200, b'<rss><channel><item><guid>overview-test</guid><title>Fiktivni zprava</title></item></channel></rss>', None, None, url)
 listener = socket.socket()
 listener.bind(('127.0.0.1', 0)); listener.listen(128)
 origin = f'http://127.0.0.1:{listener.getsockname()[1]}'

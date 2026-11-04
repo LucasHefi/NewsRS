@@ -32,13 +32,45 @@ async function main() {
     assert.equal(await workflow.locator('.stage-first').count(), 1)
     assert.equal(await workflow.locator('.stage-first button').innerText(), 'Vybrat zprávy')
     if (screenshot) await page.screenshot({ path: screenshot, fullPage: true })
+    await page.evaluate(async () => {
+      async function request(path, method='GET', body) {
+        const result=await fetch(path,{method,headers:body ? {'Content-Type':'application/json'} : {},body:body ? JSON.stringify(body) : undefined})
+        if (!result.ok) throw Error('Synthetic setup failed: '+path+' '+result.status)
+        return result.json()
+      }
+      const feed=await request('/api/v1/feeds','POST',{title:'Fiktivní zdroj',url:'https://example.org/rss'})
+      await request('/api/v1/feeds/'+feed.id+'/refresh','POST')
+      const articles=await request('/api/v1/articles')
+      await request('/api/v1/articles/'+articles[0].id+'/decision','POST',{decision:'selected'})
+    })
+    await workflow.getByText('Máte vybrané zprávy a zatím žádné uložené texty.',{exact:false}).waitFor({timeout:12000})
+    assert.equal(await workflow.locator('.stage-first button').innerText(),'Spravovat texty')
+    let response = null
+    await page.route('**/api/v1/workflow/status', route => response ? route.fulfill({json:response}) : route.fulfill({status:503}))
+    const scenarios = [
+      [{selected_articles:1,lyric_documents:0,approved_lyrics:0,track_records:0,playlist_entries:0}, 'Máte vybrané zprávy a zatím žádné uložené texty.', 'Spravovat texty'],
+      [{selected_articles:0,lyric_documents:1,approved_lyrics:0,track_records:0,playlist_entries:0}, 'Zkontrolujte uložené texty a jejich zdroje.', 'Spravovat texty'],
+      [{selected_articles:1,lyric_documents:1,approved_lyrics:1,track_records:0,playlist_entries:0}, 'U schválených textů zkontrolujte zdroje a dostupnost hudebního modelu.', 'Spravovat hudbu'],
+      [{selected_articles:1,lyric_documents:1,approved_lyrics:1,track_records:1,playlist_entries:0}, 'Zkontrolujte uložené skladby a případně je schvalte před přidáním do playlistu.', 'Spravovat hudbu'],
+      [{selected_articles:0,lyric_documents:0,approved_lyrics:0,track_records:1,playlist_entries:1}, 'Zkontrolujte položky playlistu a jejich zdroje před dalším použitím.', 'Spravovat playlist'],
+    ]
+    for (const [data, message, action] of scenarios) {
+      response=data; await page.reload(); await workflow.getByText(message,{exact:false}).waitFor()
+      assert.equal(await workflow.locator('.stage-first').count(),1)
+      assert.equal(await workflow.locator('.stage-first button').innerText(),action)
+      assert.equal(await workflow.locator('.stage-first button').getAttribute('aria-describedby'),'workflow-suggestion')
+    }
+    response=null;await page.reload();await workflow.getByText('Stav není dostupný').first().waitFor()
+    assert.equal(await workflow.locator('.stage-first').count(),0)
+    await page.unroute('**/api/v1/workflow/status');await page.reload()
+    await workflow.getByText('Máte vybrané zprávy a zatím žádné uložené texty.',{exact:false}).waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.equal(await workflow.getByRole('button', { name: 'Vybrat zprávy' }).isVisible(), true)
     await workflow.getByRole('button', { name: 'Vybrat zprávy' }).click()
     await page.getByRole('heading', { name: 'Zprávy', level: 1 }).waitFor()
-    console.log(JSON.stringify({ ok: true, actual_empty_database: true, empty_recommendation: true, news_navigation: true,
-      no_horizontal_overflow_390: true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
+    console.log(JSON.stringify({ ok: true, actual_empty_database: true, empty_recommendation: true, actual_selected_synthetic_news:true, news_navigation: true,
+      no_horizontal_overflow_390: true, simulated_workflow_scenarios: scenarios.length, no_recommendation_on_error:true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
