@@ -174,6 +174,42 @@ def generated_audio_experiment(experiment, reference_pcm, full_track=False):
     return result.replace(old, "'generated_audio_similarity':comparison,'unrelated_control_similarity':unrelated", 1)
 
 
+def visual_overlay_overlap(reference, recorded):
+    """Compare non-red overlay pixels in a source and recorded 64×36 frame."""
+    if len(reference) != 64 * 36 * 4 or len(recorded) != 64 * 36 * 4:
+        raise ValueError('Invalid visual comparison frame')
+    source = {i // 4 for i in range(0, len(reference), 4)
+              if not (reference[i] > 200 and reference[i+1] < 70 and reference[i+2] < 70 and reference[i+3] > 200)}
+    output = {i // 4 for i in range(0, len(recorded), 4)
+              if not (recorded[i] > 180 and recorded[i+1] < 90 and recorded[i+2] < 90 and recorded[i+3] > 200)}
+    overlap = len(source & output)
+    return {'source_pixels': len(source), 'recorded_pixels': len(output), 'overlap_pixels': overlap,
+            'matched': len(source) >= 10 and overlap >= max(10, len(source) // 4)}
+
+
+def add_recorded_visual_check(experiment):
+    """Require fixture pixels and the overlay shape in decoded video frames."""
+    audio_decode_anchor = "  pcm=subprocess.run("
+    recorded_video = textwrap.indent(inspect.getsource(visual_overlay_overlap), '  ') + """  def recorded_frame_at(seconds):
+   frame=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-ss',str(seconds),'-i',str(path),'-map','0:v:0',
+    '-frames:v','1','-vf','scale=64:36','-f','rawvideo','-pix_fmt','rgba','pipe:1'],
+    stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
+   if len(frame)!=64*36*4:raise RuntimeError('Recorded video frame missing')
+   return frame
+  def recorded_red(frame):
+   return sum(1 for i in range(0,len(frame),4) if frame[i]>180 and frame[i+1]<90 and frame[i+2]<90 and frame[i+3]>200)
+  frame_3s=recorded_frame_at(3);frame_8s=recorded_frame_at(8)
+  recorded_red_3s=recorded_red(frame_3s);recorded_red_8s=recorded_red(frame_8s)
+  if min(recorded_red_3s,recorded_red_8s)<1900:raise RuntimeError('Expected image absent from recorded video')
+  recorded_overlay=visual_overlay_overlap(rgba,frame_8s)
+  if not recorded_overlay['matched']:raise RuntimeError('Expected overlay shape absent from recorded video')
+"""
+    if audio_decode_anchor not in experiment or "'visual_red_pixels':visual_red," not in experiment:
+        raise RuntimeError('Recorded visual fixture mismatch.')
+    return experiment.replace(audio_decode_anchor,recorded_video+audio_decode_anchor,1).replace(
+        "'visual_red_pixels':visual_red,", "'recorded_red_3s':recorded_red_3s,'recorded_red_8s':recorded_red_8s,'recorded_overlay':recorded_overlay,'visual_red_pixels':visual_red,",1)
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -232,8 +268,10 @@ def arguments():
     if args.full_track and not (args.generated_audio and args.live_audio):
         parser.error('Full-track test requires generated audio and continuous-audio mode.')
     if args.generated_audio:
-        if any((args.control_audio, args.repeat, args.skip, args.manual_skip, args.reconnect, args.edit, args.visual)):
-            parser.error('Generated audio uses a dedicated HLS or continuous-audio experiment without other scenarios.')
+        if any((args.control_audio, args.repeat, args.skip, args.manual_skip, args.reconnect, args.edit)):
+            parser.error('Generated audio excludes the other audio scenarios.')
+        if args.visual and not (args.live_audio and args.full_track):
+            parser.error('Generated audio with visual output requires a full-track continuous-audio experiment.')
         source=args.generated_audio.resolve(strict=True)
         if (not source.is_relative_to((ROOT/'data/spikes').resolve()) or not stat.S_ISREG(source.stat().st_mode)
                 or source.stat().st_size > 20*1024*1024 or not re.fullmatch('[a-f0-9]{64}',args.expected_audio_sha256)
@@ -309,7 +347,7 @@ def inner(args):
             runner=runner.replace(insertion,replacement,1).replace("'frames':288000,", "'frames':generated_frames,",1)
             ready_extra="'phase':'ready','reference_read_only_confirmed':True,"
             if args.live_audio:
-                ready_extra += "'live_entry':check(client.get('/api/v1/playlist'))['entries'][0]['id'],"
+                ready_extra += "'live_entry':check(client.get('/api/v1/playlist'))['entries'][0]['id'],'live_title':check(client.get('/api/v1/playlist'))['entries'][0]['title'],"
             runner=runner.replace("'phase':'ready','port':port,", ready_extra+"'port':port,",1)
         if args.visual:
             anchor="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
@@ -322,8 +360,11 @@ def inner(args):
    visual_started=check(client.post('/api/v1/obs/visual-bridge/start',json={'scene_id':visual_scene['id'],'allow_local_clients':True,'allow_current':True}))
    if visual_started['status']!='running':raise RuntimeError('Packaged visual bridge did not start')
 """
-            if anchor not in runner or "'phase':'ready','port':port," not in runner:raise RuntimeError('Visual fixture mismatch.')
-            runner=runner.replace(anchor,setup+anchor,1).replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'visual_port':visual_started['port'],'visual_scene':visual_scene['id'],",1)
+            ready_anchor = "'phase':'ready','reference_read_only_confirmed':True," if args.generated_audio else "'phase':'ready','port':port,"
+            if anchor not in runner or ready_anchor not in runner:raise RuntimeError('Visual fixture mismatch.')
+            ready_visual = ("'phase':'ready','visual_port':visual_started['port'],'visual_scene':visual_scene['id'],"
+                            + ("'reference_read_only_confirmed':True," if args.generated_audio else "'port':port,"))
+            runner=runner.replace(anchor,setup+anchor,1).replace(ready_anchor,ready_visual,1)
             stop_anchor="   if check(client.post('/api/v1/obs/hls-bridge/stop'))['status']!='stopped':raise RuntimeError('Bridge did not stop')"
             if stop_anchor not in runner:raise RuntimeError('Visual stop fixture mismatch.')
             runner=runner.replace(stop_anchor,"   if check(client.post('/api/v1/obs/visual-bridge/stop'))['status']!='stopped':raise RuntimeError('Visual bridge did not stop')\n"+stop_anchor,1)
@@ -434,8 +475,11 @@ def inner(args):
   visual_red=sum(1 for i in range(0,len(rgba),4) if rgba[i]>200 and rgba[i+1]<70 and rgba[i+2]<70 and rgba[i+3]>200)
   if len(rgba)!=64*36*4 or visual_red<2000:raise RuntimeError('Packaged visual scene did not render')
 """.replace('VISUAL_PORT',str(visual_port)).replace('VISUAL_SCENE',visual_scene)
-                    if anchor not in experiment or "'matching_stereo_windows':good," not in experiment:raise RuntimeError('Visual OBS fixture mismatch.')
-                    experiment=experiment.replace(anchor,visual+anchor,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'visual_red_pixels':visual_red,",1)
+                    result_anchor = "'generated_audio_similarity':comparison," if args.generated_audio else "'matching_stereo_windows':good,"
+                    if anchor not in experiment or result_anchor not in experiment:raise RuntimeError('Visual OBS fixture mismatch.')
+                    experiment=experiment.replace(anchor,visual+anchor,1).replace(result_anchor, "'visual_red_pixels':visual_red,"+result_anchor,1)
+                    if args.generated_audio:
+                        experiment=add_recorded_visual_check(experiment)
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
@@ -522,7 +566,13 @@ def inner(args):
                         raise RuntimeError('Skip OBS fixture mismatch.')
                     experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
                 if args.visual:
-                    delay='   await asyncio.sleep(12)' if args.repeat else '   await asyncio.sleep(8)'
+                    if args.generated_audio:
+                        expected_title=ready.get('live_title')
+                        if not isinstance(expected_title,str) or not expected_title or len(expected_title)>200:
+                            raise RuntimeError('Invalid synthetic track title.')
+                        delay=f"   if live_status.get('phase')!='sending' or live_status.get('entry_id')!={live_entry!r}:raise RuntimeError('Expected generated track is not being sent')"
+                    else:
+                        delay='   await asyncio.sleep(12)' if args.repeat else '   await asyncio.sleep(8)'
                     after="""
    import urllib.request
    with urllib.request.urlopen('http://127.0.0.1:VISUAL_PORT/api/v1/playback/lease/current',timeout=5) as response: visual_report=json.loads(response.read())
@@ -533,8 +583,18 @@ def inner(args):
    title_red=sum(1 for i in range(0,len(rgba),4) if rgba[i]>200 and rgba[i+1]<70 and rgba[i+2]<70 and rgba[i+3]>200)
    if len(rgba)!=64*36*4 or title_red>=visual_red-10:raise RuntimeError('Packaged current track was not visible in OBS')
 """.replace('VISUAL_PORT',str(visual_port))
+                    if args.generated_audio:
+                        after = "\n   await asyncio.sleep(2)" + after
+                        after = after.replace("if not visual_report.get('reported') or not visual_report['reported'].get('title'):",
+                            f"if not visual_report.get('reported') or visual_report['reported'].get('title')!={expected_title!r}:",1)
                     if delay not in experiment or "'visual_red_pixels':visual_red," not in experiment:raise RuntimeError('Visual title fixture mismatch.')
-                    experiment=experiment.replace(delay,delay+after,1).replace("'visual_red_pixels':visual_red,", "'visual_red_pixels':visual_red,'visual_title_red_pixels':title_red,'reported_title':visual_report['reported']['title'],",1)
+                    # The non-repeating synthetic tone lasts only six seconds.
+                    # Check its title while it is playing, then keep recording
+                    # for the same eight seconds used by the original fixture.
+                    replacement=delay+after
+                    if not args.generated_audio and not args.repeat:
+                        replacement='   await asyncio.sleep(3)'+after+'\n   await asyncio.sleep(5)'
+                    experiment=experiment.replace(delay,replacement,1).replace("'visual_red_pixels':visual_red,", "'visual_red_pixels':visual_red,'visual_title_red_pixels':title_red,'reported_title':visual_report['reported']['title'],",1)
                 edit_result=[]
                 def edit_when_playing():
                     try:

@@ -118,11 +118,62 @@ def test_generated_reference_is_bounded_pcm_and_downsampled(probe, tmp_path, mon
     assert probe.arguments().live_audio is True
     monkeypatch.setattr(sys, 'argv', sys.argv + ['--full-track'])
     assert probe.arguments().full_track is True
+    monkeypatch.setattr(sys, 'argv', sys.argv + ['--visual'])
+    assert probe.arguments().visual is True and probe.arguments().full_track is True
     decoded = probe.decode_reference(source)
     assert len(decoded) == 80000 * 2 and set(decoded) == {0}
     raw = source.read_bytes(); source.write_bytes(raw[:-4])
     with pytest.raises(ValueError, match='Incomplete'):
         probe.decode_reference(source)
+
+
+def test_generated_visual_check_requires_and_decodes_recorded_frames(probe):
+    from array import array
+    samples = array('h', ((i % 2000) * (1 + ((i // 400) % 8)) for i in range(80000)))
+    base = probe.generated_audio_experiment(probe.OBS_EXPERIMENT, samples.tobytes(), full_track=True)
+    with pytest.raises(RuntimeError, match='fixture mismatch'):
+        probe.add_recorded_visual_check(base)
+    marked = base.replace("'generated_audio_similarity':comparison,", "'visual_red_pixels':visual_red,'generated_audio_similarity':comparison,", 1)
+    checked = probe.add_recorded_visual_check(marked)
+    assert 'recorded_frame_at(3)' in checked and 'recorded_frame_at(8)' in checked
+    assert 'Expected image absent from recorded video' in checked
+    assert 'Expected overlay shape absent from recorded video' in checked
+    assert "'recorded_red_3s':recorded_red_3s" in checked
+    compile(checked, '<generated recorded visual experiment>', 'exec')
+
+
+def test_visual_overlay_requires_matching_positions_and_real_overlay(probe):
+    background = bytes((240, 32, 32, 255)) * (64 * 36)
+    reference = bytearray(background); captured = bytearray(background); unrelated = bytearray(background)
+    for i in range(60):
+        reference[i * 4:i * 4 + 4] = b'\0\0\0\xff'
+        captured[i * 4:i * 4 + 4] = b'\0\0\0\xff'
+        unrelated[(i + 300) * 4:(i + 300) * 4 + 4] = b'\0\0\0\xff'
+    assert probe.visual_overlay_overlap(reference, captured)['matched'] is True
+    assert probe.visual_overlay_overlap(reference, unrelated)['matched'] is False
+    assert probe.visual_overlay_overlap(background, captured)['matched'] is False
+    with pytest.raises(ValueError, match='Invalid visual'):
+        probe.visual_overlay_overlap(reference, b'bad')
+
+
+def test_generated_visual_requires_full_live_track_before_any_process(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    spikes = tmp_path / 'data/spikes'; spikes.mkdir(parents=True)
+    source = spikes / 'generated.wav'
+    with wave.open(str(source), 'wb') as audio:
+        audio.setparams((2, 2, 48000, 0, 'NONE', 'not compressed'))
+        audio.writeframes(b'\0\0\0\0' * 480000)
+    monkeypatch.setattr(probe, 'ROOT', tmp_path)
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    monkeypatch.setattr(probe.subprocess, 'Popen', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    base = ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
+            '--run-synthetic-recording', '--generated-audio', str(source), '--expected-audio-sha256',
+            hashlib.sha256(source.read_bytes()).hexdigest(), '--visual']
+    for flags in ([], ['--live-audio'], ['--live-audio', '--full-track', '--repeat']):
+        monkeypatch.setattr(sys, 'argv', base + flags)
+        with pytest.raises(SystemExit) as error:
+            probe.main()
+        assert error.value.code == 2
 
 
 @pytest.mark.parametrize('flags', [

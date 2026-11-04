@@ -1,0 +1,162 @@
+{
+  "date": "2026-11-04",
+  "description": "Previously generated synthetic samples through packaged Flatpak live audio and visual bridge into a locally recorded, isolated OBS; no live stream.",
+  "bundle_version": "20261104.56",
+  "sha256_at_completion": {
+    "tools/probes/flatpak_obs_hls_smoke.py": "b418dd962384173e6a787aa9888db934fd7382381ac6c901140d9e65dab4abc7",
+    "tools/probes/flatpak_hls_smoke.py": "da78b54c5b8b0b136a97339bf7ec37b7edfb9e842b50ffe7ea95ba4697adbcd5",
+    "tools/probes/obs_runtime_isolation.py": "3f1b315f343bb466c1cbb40ffcdde1c04126ea079f1be055a44b0bca3fbdd679",
+    "tools/probes/audio_similarity.py": "32ef9279814a7a56f5d1eeba75ecb283097ccd8a97502a4ea1e9e5fa89abff8c",
+    "backend/tests/test_flatpak_obs_hls_probe.py": "71431f8f74eb40d9cd9c0204881b29b6bd9a6f9626e381f0b9cdd3d4a4b90dc4",
+    "data/build/newsrs-prototype_20261104.56_x86_64.flatpak": "8c0acefc1aa7c1e7c798480eb733a78b171bb3695e451de05a0475f6ca5dcc89",
+    "data/spikes/2026-11-02-yue2/long/song.wav": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+    "data/spikes/2026-11-02-acestep/output/run-1/5d8a5302-c26c-4488-2110-1f72cf058a2b.wav": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d"
+  },
+  "probe_sha256_during_full_track_recordings": "79cc9295189966679a25f0ffcd58704a8b9e32dc12270d5a8161a1248210a619",
+  "probe_change_after_full_track_recordings": "Adjusted only the non-generated, non-repeating visual fixture to check title during its six-second tone; the generated-audio branch used for both recorded samples was unchanged.",
+  "negative_isolation_control": {
+    "test_leak_visible": true,
+    "isolation_pass": false,
+    "negative_control_pass": true
+  },
+  "automated_tests": {
+    "passed": 128,
+    "command": "pytest -q tests/test_flatpak_obs_hls_probe.py tests/test_obs_runtime_isolation_guard.py tests/test_probe_audio_similarity.py"
+  },
+  "results": {
+    "yue2": {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "packaged_visual_test": true,
+        "generated_audio_reference_read_only": true,
+        "full_track_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "audio_similarity": {
+        "capture_offset_seconds": 1.3,
+        "correlation": 0.9478,
+        "matched": true,
+        "overlap_seconds": 44.95
+      },
+      "unrelated_audio_control": {
+        "capture_offset_seconds": 0.4,
+        "correlation": 0.0546,
+        "matched": false,
+        "overlap_seconds": 44.95
+      },
+      "bridge_phase_during": "sending",
+      "bridge_phase_after": "waiting",
+      "skipped": 0,
+      "synthetic_title_reported_by_bridge": "Zkusebni text",
+      "source_red_pixels_before_caption": 2304,
+      "source_red_pixels_with_caption": 2244,
+      "recorded_red_pixels_at_3s": 2304,
+      "recorded_red_pixels_at_8s": 2222,
+      "recorded_caption_shape_overlap": {
+        "matched": true,
+        "overlap_pixels": 60,
+        "recorded_pixels": 82,
+        "source_pixels": 60
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true,
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers"
+    },
+    "acestep": {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "packaged_visual_test": true,
+        "generated_audio_reference_read_only": true,
+        "full_track_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "audio_similarity": {
+        "capture_offset_seconds": 1.4,
+        "correlation": 0.9554,
+        "matched": true,
+        "overlap_seconds": 45.0
+      },
+      "unrelated_audio_control": {
+        "capture_offset_seconds": 1.2,
+        "correlation": 0.0447,
+        "matched": false,
+        "overlap_seconds": 45.0
+      },
+      "bridge_phase_during": "sending",
+      "bridge_phase_after": "waiting",
+      "skipped": 0,
+      "synthetic_title_reported_by_bridge": "Zkusebni text",
+      "source_red_pixels_before_caption": 2304,
+      "source_red_pixels_with_caption": 2244,
+      "recorded_red_pixels_at_3s": 2304,
+      "recorded_red_pixels_at_8s": 2222,
+      "recorded_caption_shape_overlap": {
+        "matched": true,
+        "overlap_pixels": 60,
+        "recorded_pixels": 82,
+        "source_pixels": 60
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true,
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers"
+    }
+  },
+  "non_generated_visual_fixture": {
+    "before_fix": "Two attempts failed because the 6-second fixture had finished when the probe requested the current title at 8 seconds.",
+    "after_fix": {
+      "ok": true,
+      "title": "Zkusebni text",
+      "source_red_pixels": 2304,
+      "source_red_pixels_with_title": 2244,
+      "matching_stereo_windows": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "stream_inactive": true
+    }
+  },
+  "limitations": [
+    "Audio generated in prior runs; GPU generation was not running during these recordings.",
+    "OBS used files from the Flatpak under manually assembled isolation, not a normal desktop Flatpak launch.",
+    "A static synthetic red image was used; not video or slideshow. Two recorded frames were sampled, not continuous visual tracking.",
+    "The bridge API supplied the synthetic title; pixel mask overlap confirms overlay shape, not OCR or semantic reading of title text.",
+    "Similarity uses 50 ms mono RMS envelopes, not bit equality, stereo channel independence, audio quality, intelligibility, or fine audiovisual synchronization.",
+    "Source revocation was checked after completion against new HLS requests, not immediate cutoff of already buffered live audio.",
+    "No physical audio device, user OBS profile, public stream, platform accounts, Windows, clean system installation or long-duration operation were tested."
+  ]
+}
