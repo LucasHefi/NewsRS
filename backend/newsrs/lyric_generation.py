@@ -6,7 +6,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ from newsrs.feeds import session_for_request
 from newsrs.credential_store import CredentialError, CredentialStore
 from newsrs.llm_contract import (ProviderError, ProviderRequest, SourceContext, execute_provider, prepare_input)
 from newsrs.llm_providers import AnthropicProvider, LocalOpenAICompatibleProvider, OpenAIProvider, _local_endpoint
-from newsrs.lyrics import _source_is_confirmed, _selected_additional_sources
+from newsrs.lyrics import GenerationInputView, _source_is_confirmed, _selected_additional_sources
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument, LyricGeneration, PluginGeneration,
                            LyricDocumentSource, LyricGenerationSource,
                            LyricRevision, PromptRevision, PromptTemplate, utc_now)
@@ -121,6 +121,16 @@ class GenerationStatus(BaseModel):
     updated_at: datetime
 
 
+class GenerationHistoryItem(GenerationStatus):
+    provider: Literal['local', 'openai', 'anthropic', 'plugin']
+    prompt_name: str
+    article_title: str
+
+
+class GenerationRequestInputView(GenerationInputView):
+    generation_id: str
+
+
 def _status(generation: LyricGeneration) -> GenerationStatus:
     status = generation.status
     if status == "running" and utc_now() > generation.created_at + timedelta(seconds=generation.timeout_seconds + 10):
@@ -182,6 +192,32 @@ def get_generation_by_request(request_key: str, session: Session = Depends(sessi
     if generation is None:
         raise HTTPException(status_code=404, detail="Požadavek nebyl nalezen.")
     return _status(generation)
+
+
+@router.get('', response_model=list[GenerationHistoryItem])
+def generation_history(response: Response, limit: int = Query(default=25, ge=1, le=100),
+                       offset: int = Query(default=0, ge=0, le=1000000),
+                       session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    session.execute(text('BEGIN'))
+    rows = session.execute(select(LyricGeneration, ArticleRevision, PluginGeneration)
+        .join(ArticleRevision, ArticleRevision.id == LyricGeneration.article_revision_id)
+        .outerjoin(PluginGeneration, PluginGeneration.generation_id == LyricGeneration.id)
+        .order_by(LyricGeneration.created_at.desc(), LyricGeneration.id).offset(offset).limit(limit))
+    return [GenerationHistoryItem(**_status(generation).model_dump(),
+            provider='plugin' if plugin else generation.provider, prompt_name=generation.prompt_name,
+            article_title=source.title) for generation, source, plugin in rows]
+
+
+@router.get('/{generation_id}/input', response_model=GenerationRequestInputView)
+def generation_input(generation_id: str, response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    generation = session.get(LyricGeneration, generation_id)
+    if generation is None:
+        raise HTTPException(404, 'Generování nebylo nalezeno.', headers={'Cache-Control': 'private, no-store'})
+    return GenerationRequestInputView(generation_id=generation.id, prompt_revision_id=generation.prompt_revision_id,
+        system_instruction=generation.system_instruction, source_message=generation.source_message,
+        output_limit=generation.output_limit, timeout_seconds=generation.timeout_seconds)
 
 
 @router.get("/{generation_id}", response_model=GenerationStatus)

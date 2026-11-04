@@ -36,6 +36,7 @@ def main():
     parser.add_argument('--expected-workflow-sha256')
     parser.add_argument('--expected-orphan-recovery-sha256')
     parser.add_argument('--expected-lyrics-sha256')
+    parser.add_argument('--expected-lyric-generation-sha256')
     parser.add_argument('--check-lyric-source-filter', action='store_true')
     parser.add_argument('--expected-agent-sha256')
     parser.add_argument('--expected-agent-obs-sha256')
@@ -135,7 +136,8 @@ def main():
                                   env=env, capture_output=True, text=True, check=True).stdout.strip()
         if not Path(location).resolve().is_relative_to(installation.resolve()):
             raise RuntimeError('App was not installed into the disposable installation')
-        for name, expected in (('music_api.py', args.expected_music_api_sha256),
+        for name, expected in (('lyric_generation.py', args.expected_lyric_generation_sha256),
+                               ('music_api.py', args.expected_music_api_sha256),
                                ('visual_media.py', args.expected_visual_media_sha256),
                                ('agent_audio_api.py', args.expected_agent_sha256),
                                ('agent_obs_video.py', args.expected_agent_obs_sha256),
@@ -602,6 +604,7 @@ esac
                           'playback_start_timeout_browser': playback_start_timeout_browser,
                           'lyric_source_filter_checked': args.check_lyric_source_filter,
                           'lyrics_source_hash_checked': bool(args.expected_lyrics_sha256),
+                          'lyric_generation_source_hash_checked': bool(args.expected_lyric_generation_sha256),
                           'music_api_source_hash_checked': bool(args.expected_music_api_sha256),
                           'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
                           'visual_asset_delete_checked': args.check_visual_asset_delete,

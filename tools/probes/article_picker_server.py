@@ -16,7 +16,7 @@ from newsrs.article_revisions import snapshot, latest_revision
 from newsrs.agent_audio_api import app as agent_app
 from fastapi.testclient import TestClient
 from uuid import uuid4
-from newsrs.models import Article, ArticleDecision, utc_now
+from newsrs.models import Article, ArticleDecision, LyricGeneration, utc_now
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 import uvicorn
@@ -48,6 +48,18 @@ class Provider:
 mp.setattr('newsrs.lyric_generation.make_provider',lambda _:Provider())
 mp.setenv('NEWSRS_AGENT_LYRICS_WRITE_TOKEN','z'*43)
 agent=TestClient(agent_app,base_url='http://127.0.0.1:18766',client=('127.0.0.1',1234))
+
+@app.post('/__synthetic_test__/interrupted-generation/{generation_id}')
+def synthetic_interrupted_generation(generation_id: str):
+ with Session(engine) as session:
+  source=session.get(LyricGeneration,generation_id)
+  if source is None or source.status!='completed':raise ValueError('Expected disposable completed generation.')
+  record=LyricGeneration(request_key=str(uuid4()),request_hash='a'*64,article_revision_id=source.article_revision_id,
+   selection_decision_id=source.selection_decision_id,prompt_revision_id=source.prompt_revision_id,prompt_name=source.prompt_name,
+   status='interrupted',provider=source.provider,model_requested=source.model_requested,endpoint=source.endpoint,
+   system_instruction=source.system_instruction,source_message=source.source_message,output_limit=source.output_limit,
+   timeout_seconds=source.timeout_seconds,failure_code='restore_interrupted')
+  session.add(record);session.commit();return {'id':record.id}
 
 @app.post('/__synthetic_test__/agent-lyric/{article_id}')
 def synthetic_agent_lyric(article_id: str):

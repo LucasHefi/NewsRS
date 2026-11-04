@@ -517,3 +517,56 @@ def test_original_generation_input_survives_later_edits_and_backup(setup_generat
     restored=tmp_path/'input-restored'; restore_backup(archive,restored)
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
     assert client.get(url).json() == record
+
+
+def test_history_finds_interrupted_request_after_restoring_backup(setup_generation, monkeypatch, tmp_path):
+    client,payload,_,_,prompt=setup_generation
+    entered=Event();release=Event()
+    class Provider:
+        async def generate(self, request):
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 20)
+            return ProviderResult('Pozdější sloka', 'model')
+    monkeypatch.setattr('newsrs.lyric_generation.make_provider', lambda _: Provider())
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(lambda: client.post('/api/v1/lyric-generations',json=payload))
+            assert entered.wait(5)
+            listing=client.get('/api/v1/lyric-generations?limit=1')
+            assert listing.status_code==200 and listing.headers['cache-control']=='private, no-store'
+            row=listing.json()[0]
+            assert row['status']=='running' and row['article_title']=='Testovaci zprava' and row['prompt_name']=='Zpravodajská píseň'
+            captured=client.get(f"/api/v1/lyric-generations/{row['id']}/input")
+            assert captured.status_code==200 and captured.headers['cache-control']=='private, no-store'
+            assert captured.json()['prompt_revision_id']==prompt['current']['id'] and 'pop' in captured.json()['source_message']
+            assert client.get('/api/v1/lyric-generations?limit=0').status_code==422
+            from newsrs.backup_bundle import create_backup, restore_backup
+            archive=tmp_path/'running-request-backup.zip';create_backup(tmp_path,archive)
+            restored=tmp_path/'running-request-restored';restore_backup(archive,restored)
+            # Complete the provider against the original before switching the
+            # test client to the independently restored copy.
+            release.set();assert future.result(timeout=10).json()['status']=='completed'
+        monkeypatch.setenv('NEWSRS_DATA_DIR',str(restored))
+        row=client.get('/api/v1/lyric-generations?limit=1').json()[0]
+        assert row['status']=='interrupted' and row['failure_code']=='restore_interrupted' and row['document_id'] is None
+        assert client.get(f"/api/v1/lyric-generations/{row['id']}/input").json()==captured.json()
+        assert client.get('/api/v1/lyrics').json()==[]
+        assert client.get('/api/v1/lyric-generations?limit=1&offset=1').json()==[]
+    finally:
+        release.set()
+
+
+def test_generation_history_pages_without_exposing_request_key(setup_generation, monkeypatch):
+    client,payload,_,_,_=setup_generation
+    class Provider:
+        async def generate(self, request): return ProviderResult('Sloka', 'model')
+    monkeypatch.setattr('newsrs.lyric_generation.make_provider',lambda _: Provider())
+    identifiers=[]
+    for _ in range(23):
+        result=client.post('/api/v1/lyric-generations',json={**payload,'request_key':str(uuid4())}).json()
+        identifiers.append(result['id'])
+    first=client.get('/api/v1/lyric-generations?limit=20').json()
+    second=client.get('/api/v1/lyric-generations?limit=20&offset=20').json()
+    assert len(first)==20 and len(second)==3
+    assert {item['id'] for item in first+second}==set(identifiers)
+    assert all('request_key' not in item and 'source_message' not in item for item in first+second)

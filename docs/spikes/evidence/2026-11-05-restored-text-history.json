@@ -1,0 +1,53 @@
+{
+  "date": "2026-11-05",
+  "scope": "Synthetic provider, disposable data. Backend exercised actual backup and restore while provider was waiting; browser used a separately constructed interrupted record. No external service, user data, system installation or Windows.",
+  "backend": {
+    "passed": 57,
+    "scope": "text generations, backup, plugin generation and lyric revisions",
+    "restore_interrupted_request_found": true,
+    "original_input_preserved": true,
+    "original_provider_completed_separately": true,
+    "automatic_resend": false,
+    "history_pagination_checked": true
+  },
+  "source_browser": {
+    "ok": true,
+    "synthetic_only": true,
+    "empty_and_related_source": true,
+    "all_sources_toggle": true,
+    "failure_clears_stale_results": true,
+    "historic_source_visible_and_warned": true,
+    "revoked_reselected_warned": true,
+    "new_draft_valid": true,
+    "agent_origin_and_revision_history_visible": true,
+    "original_generation_input_visible": true,
+    "interrupted_request_history_visible": true,
+    "packaged_backend_and_ui": false
+  },
+  "deb_browser": {
+    "ok": true,
+    "synthetic_only": true,
+    "empty_and_related_source": true,
+    "all_sources_toggle": true,
+    "failure_clears_stale_results": true,
+    "historic_source_visible_and_warned": true,
+    "revoked_reselected_warned": true,
+    "new_draft_valid": true,
+    "agent_origin_and_revision_history_visible": true,
+    "original_generation_input_visible": true,
+    "interrupted_request_history_visible": true,
+    "packaged_backend_and_ui": true
+  },
+  "flatpak_smoke": {
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "lyric_generation_source_hash_checked": true,
+    "port_closed_on_exit": true
+  },
+  "sha256": {
+    "lyric_generation": "90c0bf040820238a70b91a09c65fc217855abece5da299aedfab93f53900f17b",
+    "ui_js": "157579aa6473e186bd95c82d22db866c2465304a9e35a022371f63a94dbaa0bf",
+    "deb": "2f859cb1d1dff6d791e49cb6b2f5d02a9479dfe52c6c4c252542e51b2fd96e1d",
+    "flatpak": "8099f94b8b715b7b7ad72ab97a037c8ebdf24105c8344a23b4e0599b6b281d5a"
+  }
+}
