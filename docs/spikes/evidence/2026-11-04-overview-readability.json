@@ -1,0 +1,297 @@
+{
+  "date": "2026-11-04",
+  "scope": "Overview readability, honest first-action hint and draft-aware counts",
+  "sha256": {
+    "backend/newsrs/workflow_status.py": "9ae7dee2cb402602730cc07422bd04b2b00cda8b71a5a2ee85704fe9d6fcf00c",
+    "backend/tests/test_workflow_status.py": "cc532567c30ed4df5c3242b5a3a1b154e0b6da4f216ac323db8c79a5364ea1c0",
+    "frontend/src/OverviewStatus.tsx": "3fb1b761d50d8bc6edc260223cb57becab63284fc9a6a29e52d1a81158cd475e",
+    "frontend/src/styles.css": "73d5a00bed3e4ee8209c4f78969fef941e6fdaa39ec66aab4b8077f019c26e27",
+    "tools/probes/overview_player_browser.cjs": "76a3d53a9236ed3c1b43a2432a13d5ca04bf1fe7ca54786038b83158681104b2",
+    "tools/probes/overview_player_server.py": "ebc56d230707b9adf468b5409d9b18d0fb0779e601caa30ce87cc967cd305f66",
+    "tools/probes/overview_empty_browser.cjs": "53eae9e307c67e1bf3821d6183d89bbb5280ca312c04cde183bf25e49abdcec0",
+    "tools/probes/overview_empty_server.py": "d5b30a512eab6b88d30a7d914963889d8dd78fa81d14a69ae9960a3590a2f30a",
+    "tools/probes/flatpak_bundle_smoke.py": "99c11f183ae70389458b93ad00f64c1f981787194ce624c165058cbe13a02439",
+    "frontend/dist/assets/index-DyO2n7ww.js": "516ac70ca6188b4c4527a244440f95865bd3d11742c23ef1d7399c49ea3c912e",
+    "frontend/dist/assets/index-CF7ihem1.css": "71c5e96dc75efa030b49f17e1350db51437c9b4c62ca35cfcd3a31f5b77d47be",
+    "data/build/newsrs-prototype_20261104.56_amd64.deb": "3e2cad7650755cd97828f8c99f286287087e105e7d15ff8dbd50444360c7815d",
+    "data/build/newsrs-prototype_20261104.56_x86_64.flatpak": "8c0acefc1aa7c1e7c798480eb733a78b171bb3695e451de05a0475f6ca5dcc89",
+    "docs/design/verification/2026-11-04-prehled-citelnost-1920.png": "57626c3f0e4a418a66957389289b87d39d4a6311e7b3ddfb886daeb33f910614",
+    "docs/design/verification/2026-11-04-prehled-citelnost-390.png": "d13e67ee80d4d0ba75ae57a48a7972af789da32fa03f5ee6bd457a152313533e",
+    "docs/design/verification/2026-11-04-prehled-citelnost-640.png": "cfcdfc84966e47cc97b58b29be36ce9814f830e80ed152d003f4d55201bb8d09",
+    "docs/design/verification/2026-11-04-prehled-citelnost-light.png": "408dea8dc43d64693f0ae43eb7bc4ecfc0f154906910f0ca08d06dffa7f6fb77",
+    "docs/design/verification/2026-11-04-prehled-citelnost-prazdny.png": "6e12ae7d7d862dae835c6ddc6664e90c1ebb2dcad23405be04d1512a2c55e67a"
+  },
+  "tests": {
+    "backend": "23 passed: workflow status, playlist and local access",
+    "frontend_playback_lease": "10 passed",
+    "frontend_build": "passed"
+  },
+  "browser_runs": {
+    "source-final": {
+      "ok": true,
+      "real_api_and_silent_audio": true,
+      "workflow_counts_and_failure_recovery": true,
+      "empty_workflow_suggests_news": true,
+      "draft_only_has_no_inferred_priority": true,
+      "nonempty_and_unavailable_have_no_inferred_priority": true,
+      "workflow_keyboard_focus_visible": true,
+      "workflow_news_action_navigation": true,
+      "priority_contrast_dark": {
+        "color": "rgb(8, 41, 35)",
+        "bg": "rgb(41, 229, 203)"
+      },
+      "priority_contrast_light": {
+        "color": "rgb(255, 255, 255)",
+        "bg": "rgb(0, 127, 113)"
+      },
+      "hardware_metrics_simulated": true,
+      "keyboard_and_rules_persisted": true,
+      "play_pause_resume_stop": true,
+      "next_previous_tested": true,
+      "icon_controls_named": true,
+      "small_screen_no_overflow": true,
+      "mobile_stream_metrics_single_column": true,
+      "workflow_fits_1920_640_390": true,
+      "css_zoom_200_controls_fit": true,
+      "overview_typography": {
+        "statusSize": 13,
+        "actionSize": 13,
+        "headingSize": 18,
+        "articleSize": 16,
+        "metricSize": 13,
+        "statusColor": "rgb(162, 173, 189)",
+        "stageBg": "rgb(25, 31, 41)",
+        "actionColor": "rgb(237, 242, 247)",
+        "actionBg": "rgb(34, 42, 54)"
+      },
+      "light_workflow_colors": {
+        "statusColor": "rgb(82, 98, 117)",
+        "stageBg": "rgb(255, 255, 255)",
+        "actionColor": "rgb(20, 35, 51)",
+        "actionBg": "rgb(238, 243, 245)"
+      },
+      "dark_colors": {
+        "color": "rgb(8, 41, 35)",
+        "bg": "rgb(41, 229, 203)"
+      },
+      "light_colors": {
+        "color": "rgb(255, 255, 255)",
+        "bg": "rgb(0, 127, 113)"
+      },
+      "failed_rules_visible_when_collapsed": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": false
+    },
+    "deb": {
+      "ok": true,
+      "real_api_and_silent_audio": true,
+      "workflow_counts_and_failure_recovery": true,
+      "empty_workflow_suggests_news": true,
+      "draft_only_has_no_inferred_priority": true,
+      "nonempty_and_unavailable_have_no_inferred_priority": true,
+      "workflow_keyboard_focus_visible": true,
+      "workflow_news_action_navigation": true,
+      "priority_contrast_dark": {
+        "color": "rgb(8, 41, 35)",
+        "bg": "rgb(41, 229, 203)"
+      },
+      "priority_contrast_light": {
+        "color": "rgb(255, 255, 255)",
+        "bg": "rgb(0, 127, 113)"
+      },
+      "hardware_metrics_simulated": true,
+      "keyboard_and_rules_persisted": true,
+      "play_pause_resume_stop": true,
+      "next_previous_tested": true,
+      "icon_controls_named": true,
+      "small_screen_no_overflow": true,
+      "mobile_stream_metrics_single_column": true,
+      "workflow_fits_1920_640_390": true,
+      "css_zoom_200_controls_fit": true,
+      "overview_typography": {
+        "statusSize": 13,
+        "actionSize": 13,
+        "headingSize": 18,
+        "articleSize": 16,
+        "metricSize": 13,
+        "statusColor": "rgb(162, 173, 189)",
+        "stageBg": "rgb(25, 31, 41)",
+        "actionColor": "rgb(237, 242, 247)",
+        "actionBg": "rgb(34, 42, 54)"
+      },
+      "light_workflow_colors": {
+        "statusColor": "rgb(82, 98, 117)",
+        "stageBg": "rgb(255, 255, 255)",
+        "actionColor": "rgb(20, 35, 51)",
+        "actionBg": "rgb(238, 243, 245)"
+      },
+      "dark_colors": {
+        "color": "rgb(8, 41, 35)",
+        "bg": "rgb(41, 229, 203)"
+      },
+      "light_colors": {
+        "color": "rgb(255, 255, 255)",
+        "bg": "rgb(0, 127, 113)"
+      },
+      "failed_rules_visible_when_collapsed": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": true
+    },
+    "flatpak": {
+      "bundle_sha256": "8c0acefc1aa7c1e7c798480eb733a78b171bb3695e451de05a0475f6ca5dcc89",
+      "disposable_user_installation": true,
+      "music_queue_browser": null,
+      "track_search_browser": null,
+      "playlist_search_browser": null,
+      "overview_player_browser": {
+        "ok": true,
+        "real_api_and_silent_audio": true,
+        "workflow_counts_and_failure_recovery": true,
+        "empty_workflow_suggests_news": true,
+        "draft_only_has_no_inferred_priority": true,
+        "nonempty_and_unavailable_have_no_inferred_priority": true,
+        "workflow_keyboard_focus_visible": true,
+        "workflow_news_action_navigation": true,
+        "priority_contrast_dark": {
+          "color": "rgb(8, 41, 35)",
+          "bg": "rgb(41, 229, 203)"
+        },
+        "priority_contrast_light": {
+          "color": "rgb(255, 255, 255)",
+          "bg": "rgb(0, 127, 113)"
+        },
+        "hardware_metrics_simulated": true,
+        "keyboard_and_rules_persisted": true,
+        "play_pause_resume_stop": true,
+        "next_previous_tested": true,
+        "icon_controls_named": true,
+        "small_screen_no_overflow": true,
+        "mobile_stream_metrics_single_column": true,
+        "workflow_fits_1920_640_390": true,
+        "css_zoom_200_controls_fit": true,
+        "overview_typography": {
+          "statusSize": 13,
+          "actionSize": 13,
+          "headingSize": 18,
+          "articleSize": 16,
+          "metricSize": 13,
+          "statusColor": "rgb(162, 173, 189)",
+          "stageBg": "rgb(25, 31, 41)",
+          "actionColor": "rgb(237, 242, 247)",
+          "actionBg": "rgb(34, 42, 54)"
+        },
+        "light_workflow_colors": {
+          "statusColor": "rgb(82, 98, 117)",
+          "stageBg": "rgb(255, 255, 255)",
+          "actionColor": "rgb(20, 35, 51)",
+          "actionBg": "rgb(238, 243, 245)"
+        },
+        "dark_colors": {
+          "color": "rgb(8, 41, 35)",
+          "bg": "rgb(41, 229, 203)"
+        },
+        "light_colors": {
+          "color": "rgb(255, 255, 255)",
+          "bg": "rgb(0, 127, 113)"
+        },
+        "failed_rules_visible_when_collapsed": true,
+        "packaged_flatpak": true,
+        "packaged_backend_and_ui": false
+      },
+      "lyric_source_filter_checked": false,
+      "lyrics_source_hash_checked": false,
+      "linux_metrics_checked": false,
+      "visual_asset_delete_checked": false,
+      "synthetic_model_removal_checked": false,
+      "visual_media_source_hash_checked": false,
+      "visual_bridge_and_shutdown_checked": false,
+      "visual_sources_hash_checked": false,
+      "vst3_library_sources_hash_checked": false,
+      "vst3_recovery_sources_hash_checked": false,
+      "model_sources_and_variant_api_checked": false,
+      "acestep_sources_hash_checked": false,
+      "system_installation": false,
+      "local_ui_and_api": true,
+      "ui_asset_hash_checked": true,
+      "ui_css_hash_checked": true,
+      "track_source_hash_checked": true,
+      "agent_source_hash_checked": false,
+      "agent_obs_source_hash_checked": false,
+      "obs_stream_control_source_hash_checked": false,
+      "hls_source_hash_checked": false,
+      "live_source_hash_checked": false,
+      "playback_bridge_hash_checked": false,
+      "supervisor_hash_checked": false,
+      "playback_lease_hash_checked": false,
+      "hls_runtime_hash_checked": false,
+      "obs_scene_hash_checked": false,
+      "obs_scene_control_hash_checked": false,
+      "mcp_source_hash_checked": false,
+      "vst3_unavailable_checked": false,
+      "default_data_in_disposable_directory": true,
+      "default_data_persists_between_runs": true,
+      "default_data_matches_host_companion": true,
+      "studio_directories_read_only": true,
+      "obs_and_other_studio_files_hidden": true,
+      "external_worker_mode": true,
+      "external_worker_running": false,
+      "foreign_origin_refused": true,
+      "port_closed_on_exit": true,
+      "fake_dialogs_and_default_browser_launcher": true,
+      "explicit_real_browser_tested": true,
+      "actual_obs_started": false
+    }
+  },
+  "actual_empty_database_runs": {
+    "source": {
+      "ok": true,
+      "actual_empty_database": true,
+      "empty_recommendation": true,
+      "news_navigation": true,
+      "no_horizontal_overflow_390": true,
+      "metrics_and_alerts_simulated_unavailable": true,
+      "packaged_backend_and_ui": false
+    },
+    "deb": {
+      "ok": true,
+      "actual_empty_database": true,
+      "empty_recommendation": true,
+      "news_navigation": true,
+      "no_horizontal_overflow_390": true,
+      "metrics_and_alerts_simulated_unavailable": true,
+      "packaged_backend_and_ui": true
+    }
+  },
+  "settings_regression": {
+    "ok": true,
+    "synthetic_data": true,
+    "explicit_registration_consent": true,
+    "actual_isolated_generation": true,
+    "origin_preserved": true,
+    "reload_persistence": true,
+    "stale_second_tab_rejected": true,
+    "removal_cancelled": true,
+    "lost_removal_response_rechecked": true,
+    "original_files_preserved": true,
+    "narrow_settings_no_overflow": true,
+    "packaged_backend_and_ui": false
+  },
+  "measured_text_contrast_ratios": {
+    "dark_status": 7.29,
+    "light_status": 6.24,
+    "dark_button": 12.84,
+    "light_button": 14.24,
+    "dark_priority": 9.74,
+    "light_priority": 4.91
+  },
+  "package_notes": {
+    "deb": "Extracted, not installed; workflow, tracks, JS and CSS hashes verified.",
+    "flatpak": "Disposable user installation; workflow, tracks, JS and CSS hashes verified; explicitly mounted synthetic data and shared host network for loopback; no devices or session bus."
+  },
+  "limitations": [
+    "Viewport 640x450 approximates available width at 200% of a 1280px window; it is not actual browser zoom. CSS zoom 200% checked only player controls.",
+    "No full accessibility audit, actual screen reader, real OBS, real broadcasting, physical audio, Windows or system installation.",
+    "Workflow counters are independent library aggregates; they do not prove a single connected article-to-stream pipeline.",
+    "Empty counts are simulated in the populated browser scenario; the separate empty database scenario uses a real API."
+  ]
+}

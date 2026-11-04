@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/workflow", tags=["workflow"])
 
 @router.get("/status")
 def workflow_status(response: Response, session: Session = Depends(session_for_request)):
-    # All four counts describe the same SQLite snapshot. They are library-wide
+    # All counts describe the same SQLite snapshot. They are library-wide
     # records, not a claim that one particular news item has reached every step.
     response.headers["Cache-Control"] = "private, no-store"
     session.execute(text("BEGIN"))
@@ -31,6 +31,7 @@ def workflow_status(response: Response, session: Session = Depends(session_for_r
                            .order_by(LyricRevision.sequence.desc()).limit(1).scalar_subquery())
     approved_lyrics = session.scalar(select(func.count()).select_from(LyricDocument)
                                      .where(latest_lyric_status == "approved"))
+    lyric_documents = session.scalar(select(func.count()).select_from(LyricDocument))
     tracks = session.scalar(select(func.count()).select_from(MusicArtifact)
                             .join(GenerationJob, GenerationJob.id == MusicArtifact.job_id)
                             .join(LyricRevision, LyricRevision.id == GenerationJob.lyric_revision_id)
@@ -38,5 +39,5 @@ def workflow_status(response: Response, session: Session = Depends(session_for_r
                             .join(ArticleRevision, ArticleRevision.id == LyricDocument.article_revision_id)
                             .where(GenerationJob.status == "succeeded", GenerationJob.result_id == MusicArtifact.id))
     playlist_entries = session.scalar(select(func.count()).select_from(PlaylistEntry))
-    return {"selected_articles": selected, "approved_lyrics": approved_lyrics,
+    return {"selected_articles": selected, "approved_lyrics": approved_lyrics, "lyric_documents": lyric_documents,
             "track_records": tracks, "playlist_entries": playlist_entries}

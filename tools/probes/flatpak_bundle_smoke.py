@@ -31,6 +31,7 @@ def main():
     parser.add_argument('--expected-ui-sha256')
     parser.add_argument('--expected-ui-css-sha256')
     parser.add_argument('--expected-tracks-sha256')
+    parser.add_argument('--expected-workflow-sha256')
     parser.add_argument('--expected-lyrics-sha256')
     parser.add_argument('--check-lyric-source-filter', action='store_true')
     parser.add_argument('--expected-agent-sha256')
@@ -160,6 +161,11 @@ def main():
             if (not re.fullmatch('[a-f0-9]{64}', args.expected_tracks_sha256) or
                     hashlib.sha256(source.read_bytes()).hexdigest() != args.expected_tracks_sha256):
                 raise RuntimeError('Packaged track verification does not match.')
+        if args.expected_workflow_sha256:
+            source = Path(location) / 'files/lib/newsrs/python/newsrs/workflow_status.py'
+            if (not re.fullmatch('[a-f0-9]{64}', args.expected_workflow_sha256) or
+                    hashlib.sha256(source.read_bytes()).hexdigest() != args.expected_workflow_sha256):
+                raise RuntimeError('Packaged workflow status does not match.')
         permissions = subprocess.run(['flatpak', 'info', '--user', '--show-permissions', APP_ID, 'prototype'],
                                      env=env, capture_output=True, text=True, check=True).stdout
         manifest = ConfigParser()

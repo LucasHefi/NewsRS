@@ -8,7 +8,7 @@ type ActiveJob = { id: string; title: string; status: 'running' | 'cancel_reques
 type MusicStatus = { active: ActiveJob[]; waiting: number }
 type PlaylistEntry = { id: string; title: string; duration_seconds: number; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type PlaylistPreview = { total: number; current_found: boolean; entries: PlaylistEntry[] }
-type WorkflowStatus = { selected_articles: number; approved_lyrics: number; track_records: number; playlist_entries: number }
+type WorkflowStatus = { selected_articles: number; approved_lyrics: number; lyric_documents: number; track_records: number; playlist_entries: number }
 
 function useStatus<T>(url: string, valid: (value: unknown) => value is T): { value: T | null; loading: boolean; error: boolean } {
   const [value, setValue] = useState<T | null>(null)
@@ -43,7 +43,7 @@ function useStatus<T>(url: string, valid: (value: unknown) => value is T): { val
 function isWorkflowStatus(value: unknown): value is WorkflowStatus {
   if (!value || typeof value !== 'object') return false
   const candidate = value as WorkflowStatus
-  return [candidate.selected_articles, candidate.approved_lyrics, candidate.track_records, candidate.playlist_entries]
+  return [candidate.selected_articles, candidate.approved_lyrics, candidate.lyric_documents, candidate.track_records, candidate.playlist_entries]
     .every(count => Number.isSafeInteger(count) && count >= 0)
 }
 
@@ -51,17 +51,21 @@ export function OverviewWorkflow({ open, obsActive }: { open: (index: number) =>
   const { value, loading, error } = useStatus<WorkflowStatus>('/api/v1/workflow/status', isWorkflowStatus)
   const status = (count: number | undefined, label: string) =>
     loading ? 'Načítání stavu…' : error || count === undefined ? 'Stav není dostupný' : `${label}: ${count}`
+  // Counts describe independent collections, not a single article's path.
+  // Existing drafts also prevent suggesting that the user start over.
+  const suggestNews = !loading && !error && !!value &&
+    [value.selected_articles, value.approved_lyrics, value.lyric_documents, value.track_records, value.playlist_entries].every(count => count === 0)
   const stages = [
-    { label: 'Zpráva', icon: Rss, description: status(value?.selected_articles, 'Vybraných zpráv'), action: 'Spravovat zdroje' },
+    { label: 'Zpráva', icon: Rss, description: status(value?.selected_articles, 'Vybraných zpráv'), action: 'Vybrat zprávy' },
     { label: 'Text', icon: FileText, description: status(value?.approved_lyrics, 'Schválených textů'), action: 'Spravovat texty' },
     { label: 'Píseň', icon: Music2, description: status(value?.track_records, 'Záznamů skladeb'), action: 'Spravovat hudbu' },
     { label: 'Playlist', icon: ListMusic, description: status(value?.playlist_entries, 'Položek playlistu'), action: 'Spravovat playlist' },
     { label: 'Stream', icon: Radio, description: obsActive === null ? 'Stav OBS není známý' : obsActive ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo', action: 'Navrhnout kvalitu' },
   ]
   return <section aria-labelledby="workflow-title">
-    <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>Souhrnné počty nemusí patřit k jedné zprávě; platnost zdrojů a souborů se ověřuje zvlášť.</p></div></div>
+    <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>{suggestNews && 'Začněte výběrem zprávy. '}Souhrnné počty nemusí patřit k jedné zprávě; platnost zdrojů a souborů se ověřuje zvlášť.</p></div></div>
     <div className="workflow">{stages.map(({ label, icon: StageIcon, description, action }, index) => <div className="stage-wrap" key={label}>
-      <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" className="stage-action" onClick={() => open(index)}>{action}</button></div>
+      <div className={`stage ${index === 0 && suggestNews ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" className="stage-action" onClick={() => open(index)}>{action}</button></div>
       {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
     </div>)}</div>
   </section>
