@@ -174,6 +174,7 @@ def main() -> int:
             reporter = Reporter(root, token)
             gpu_stop = threading.Event()
             gpu_thread = None
+            ace_server = None
             try:
                 from newsrs.music_watch_gpu import run as report_gpu
                 candidate = threading.Thread(target=report_gpu, args=(root, token, gpu_stop), daemon=True, name='newsrs-gpu-observer')
@@ -181,6 +182,12 @@ def main() -> int:
                 gpu_thread = candidate
             except (ImportError, RuntimeError, OSError):
                 # A missing or unavailable optional sensor must not disable the queue.
+                pass
+            try:
+                from newsrs.music_watch_ace import Server
+                candidate = Server(root, token); candidate.start(); ace_server = candidate
+            except (ImportError, OSError, RuntimeError, ValueError):
+                # Queue operation remains available when the optional verifier cannot start.
                 pass
             try:
                 if args.ready_fd is not None:
@@ -192,6 +199,8 @@ def main() -> int:
                         os.close(args.ready_fd)
                 watch(root, stop, args.poll_seconds, reporter)
             finally:
+                if ace_server is not None:
+                    ace_server.close()
                 gpu_stop.set()
                 if gpu_thread is not None:
                     gpu_thread.join(timeout=3)

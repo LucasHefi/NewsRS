@@ -13,7 +13,7 @@ from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
-from newsrs import acestep_catalog, acestep_settings, acestep_worker
+from newsrs import acestep_catalog, acestep_settings, acestep_worker, music_watch_ace, vst3_flatpak
 from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec
 from newsrs.lyrics import _current, _document_sources_confirmed
@@ -153,6 +153,16 @@ def worker_mode() -> Literal['local', 'external']:
     return value
 
 
+def external_acestep():
+    return vst3_flatpak.in_flatpak() and worker_mode() == 'external'
+
+
+def ace_preflight():
+    if not external_acestep():return acestep_catalog.selected_runtime() is not None
+    root=acestep_catalog.configured_root()
+    return bool(root and music_watch_ace.request(default_database_path().parent,'preflight',root,timeout=2))
+
+
 @router.get("/runtime")
 def runtime_status(response: Response, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
@@ -168,7 +178,8 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
                                        bool(preference and runtime_for_source(preference.source, model_id)))}
                          for model_id, model in MODEL_IDS.items()],
             "source": preference.source if preference else None, "worker_mode": mode,
-            "acestep": {"detected": acestep_catalog.selected_runtime() is not None,
+            "acestep": {"detected": ace_preflight(),
+                         "external_verifier_required": external_acestep(),
                          "license_acknowledged": acestep_catalog.license_acknowledged(session),
                          "model": acestep_worker.MODEL_ID, "model_url": acestep_catalog.MODEL_URL,
                          "license_url": acestep_catalog.LICENSE_URL},
@@ -207,7 +218,11 @@ def save_acestep_settings(data: AceSettingsInput, request: Request, response: Re
     try:
         if data.root is not None:
             root=acestep_settings.clean_path(data.root)
-            with acestep_worker.verified_files(acestep_worker.AceRuntime(Path(root))): pass
+            if external_acestep():
+                if not music_watch_ace.request(default_database_path().parent,'verify_candidate',root):
+                    raise HTTPException(409,'Externí hudební dohled nemohl ověřit prostředí ACE-Step. Ověřte, že běží aktuální dohled a má k němu přístup.')
+            else:
+                with acestep_worker.verified_files(acestep_worker.AceRuntime(Path(root))): pass
         root, token = acestep_settings.save(data.root, data.expected_token)
     except (acestep_settings.SettingsError, WorkerError, OSError, ValueError) as error:
         message=str(error) if isinstance(error,acestep_settings.SettingsError) else 'Soubory ACE-Step nejsou dostupné nebo neodpovídají vyzkoušené verzi.'
@@ -298,16 +313,21 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
 
 
 def _enqueue_verified_job(data: MusicRequest, spec: JobSpec):
-    runtime = runtime_for_model(data.model)
-    if runtime is None or runtime.model_id != data.model:
-        raise HTTPException(status_code=409, detail="Ověřovaný lokální engine a model nebyly nalezeny.")
-    try:
-        # User explicitly requested generation. Do not enqueue if the exact
-        # tested files no longer match; no binary is executed here.
-        with verified_runtime(runtime):
-            pass
-    except (WorkerError, OSError):
-        raise HTTPException(status_code=409, detail="Soubory enginu nebo modelu nejsou dostupné či neodpovídají ověřené verzi.") from None
+    if data.model == acestep_worker.MODEL_ID and external_acestep():
+        root=acestep_catalog.configured_root()
+        if (not root or not music_watch_ace.request(default_database_path().parent,'verify_current',root)
+                or acestep_catalog.configured_root()!=root):
+            raise HTTPException(409,'Externí hudební dohled nemohl ověřit nastavené prostředí ACE-Step.')
+    else:
+        runtime = runtime_for_model(data.model)
+        if runtime is None or runtime.model_id != data.model:
+            raise HTTPException(status_code=409, detail="Ověřovaný lokální engine a model nebyly nalezeny.")
+        try:
+            # Do not enqueue if the exact tested files no longer match.
+            with verified_runtime(runtime):
+                pass
+        except (WorkerError, OSError):
+            raise HTTPException(status_code=409, detail="Soubory enginu nebo modelu nejsou dostupné či neodpovídají ověřené verzi.") from None
     engine = create_sqlite_engine(default_database_path())
     try:
         queue = JobQueue(engine)

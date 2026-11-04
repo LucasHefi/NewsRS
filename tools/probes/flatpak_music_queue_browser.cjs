@@ -37,7 +37,7 @@ async function main() {
    const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/v1/music/acestep/settings') && r.request().method()==='POST'),
     form.getByRole('button',{name:'Ověřit a použít prostředí ACE-Step'}).click()])
    assert.equal(response.status(),409)
-   await form.getByText('Soubory ACE-Step nejsou dostupné nebo neodpovídají vyzkoušené verzi.').waitFor()
+   await form.getByText('Externí hudební dohled nemohl ověřit prostředí ACE-Step.',{exact:false}).waitFor()
    assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isDisabled(),true)
   }
   console.log(JSON.stringify({ok:true,packaged_flatpak_backend_and_ui:true,external_worker_mode:true,old_job_found_beyond_first_page:true,

@@ -21,16 +21,20 @@ def license_acknowledged(session):
         ModelLicenseAcknowledgment.license_id == LICENSE_ID).limit(1)))
 
 
-def selected_runtime():
-    """Cheap structural preflight; no source, model or dependency is trusted here."""
-    if not sys.platform.startswith('linux'):
-        return None
+def configured_root():
     configured = os.environ.get('NEWSRS_ACESTEP_ROOT', '')
     if not configured:
         try: configured = acestep_settings.read()[0] or ''
         except acestep_settings.SettingsError: return None
     if (not configured or len(configured) > 4096
             or any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in configured)):
+        return None
+    return configured if Path(configured).is_absolute() else None
+
+
+def runtime_at_root(configured):
+    """Cheap structural preflight; no source, model or dependency is trusted here."""
+    if not sys.platform.startswith('linux') or not configured:
         return None
     root = Path(configured)
     if not root.is_absolute(): return None
@@ -40,3 +44,9 @@ def selected_runtime():
     except OSError:
         return None
     return AceRuntime(root)
+
+
+def selected_runtime():
+    if not sys.platform.startswith('linux'):
+        return None
+    return runtime_at_root(configured_root())

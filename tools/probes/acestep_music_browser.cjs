@@ -37,7 +37,8 @@ async function main() {
     ])
     assert.equal(response.status(), 200)
     const created = await response.json()
-    assert(created.created && created.worker_started && created.worker_mode === 'local')
+    const expectedMode = input.expected_mode || 'local'
+    assert(created.created && created.worker_mode === expectedMode && created.worker_started === (expectedMode === 'local'))
     const player = page.getByLabel('Přehrát skladbu Fiktivní píseň')
     await player.waitFor({ timeout: 180000 })
     const audio = await player.evaluate(async element => {
@@ -59,7 +60,8 @@ async function main() {
     if (!playlist.entries.length) await add.click()
     await page.waitForFunction(async id => (await (await fetch('/api/v1/playlist')).json()).entries.some(x => x.artifact_id === id && x.approved), job.result_id)
     console.log(JSON.stringify({ok:true,model:'acestep-v15-turbo',job_id:job.id,ui_configured_and_verified:true,individual_model_confirmation:true,
-      yue_confirmation_unchanged:true,real_worker_started:true,approved_track_in_playlist:true,offline_audio:audio,physical_audio_used:false}))
+      yue_confirmation_unchanged:true,worker_mode:expectedMode,local_worker_started:created.worker_started,
+      approved_track_in_playlist:true,offline_audio:audio,physical_audio_used:false}))
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

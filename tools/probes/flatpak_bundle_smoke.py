@@ -132,7 +132,7 @@ def main():
                 raise RuntimeError('Packaged model sources do not match.')
         if args.expected_acestep_sources_sha256:
             digest_sources = hashlib.sha256()
-            for name in ('acestep_process.py', 'acestep_worker.py', 'acestep_settings.py', 'acestep_catalog.py', 'music_supervisor.py'):
+            for name in ('acestep_process.py', 'acestep_worker.py', 'acestep_settings.py', 'acestep_catalog.py', 'music_watch_ace.py', 'music_supervisor.py'):
                 digest_sources.update(name.encode('ascii') + b'\0')
                 digest_sources.update((Path(location) / 'files/lib/newsrs/python/newsrs' / name).read_bytes())
             if not re.fullmatch('[a-f0-9]{64}', args.expected_acestep_sources_sha256) or digest_sources.hexdigest() != args.expected_acestep_sources_sha256:

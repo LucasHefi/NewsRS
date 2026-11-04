@@ -6,7 +6,7 @@ import zipfile
 
 from fastapi.testclient import TestClient
 
-from newsrs import acestep_catalog, acestep_settings, acestep_worker, music_daemon, music_watch
+from newsrs import acestep_catalog, acestep_settings, acestep_worker, music_daemon, music_watch, music_watch_ace, vst3_flatpak
 from newsrs.main import app
 from newsrs.yue_worker import WorkerError
 from newsrs.backup_bundle import create_backup, restore_backup
@@ -161,3 +161,30 @@ def test_unsupported_platform_fails_closed_without_accessing_local_settings(monk
     def forbidden(): raise AssertionError('Non-Linux preflight should not read local settings')
     monkeypatch.setattr(acestep_settings,'read',forbidden)
     assert acestep_catalog.selected_runtime() is None
+
+
+def test_flatpak_uses_host_verifier_and_never_queues_on_failure(tmp_path,monkeypatch):
+    _database, engine, queue, client, payload, _runtime = setup_ace(tmp_path,monkeypatch)
+    monkeypatch.delenv('NEWSRS_ACESTEP_ROOT',raising=False)
+    monkeypatch.setattr(vst3_flatpak,'in_flatpak',lambda:True)
+    seen=[];enabled={'value':False}
+    def ask(root,operation,path,**_kwargs):
+        seen.append((root,operation,path));return enabled['value']
+    monkeypatch.setattr(music_watch_ace,'request',ask)
+    target=str(tmp_path/'only-on-host')
+    config={'root':target,'expected_token':None,'confirmed':True}
+    assert client.post('/api/v1/music/acestep/settings',json=config).status_code == 409
+    assert not (tmp_path/acestep_settings.NAME).exists()
+    enabled['value']=True
+    assert client.post('/api/v1/music/acestep/settings',json=config).status_code == 200
+    assert client.get('/api/v1/music/runtime').json()['acestep']['detected']
+    assert client.post('/api/v1/music/acestep/acknowledgment',json={'acknowledge':True}).status_code == 200
+    enabled['value']=False
+    assert client.post('/api/v1/music/jobs',json=payload).status_code == 409
+    assert client.get('/api/v1/music/jobs').json()==[]
+    enabled['value']=True
+    response=client.post('/api/v1/music/jobs',json=payload)
+    assert response.status_code == 200 and queue.get(response.json()['job_id']).engine == 'acestep'
+    assert {operation for _root,operation,_path in seen} == {'verify_candidate','preflight','verify_current'}
+    assert all(root==tmp_path and path==target for root,_operation,path in seen)
+    engine.dispose();client.close()
