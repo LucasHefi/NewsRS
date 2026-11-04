@@ -57,7 +57,7 @@ def main():
             with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
                 before=database.execute('SELECT version_num FROM alembic_version').fetchone()[0]
                 database.execute("UPDATE alembic_version SET version_num='unsupported-test-schema'");database.commit()
-            refusal=subprocess.run([str(python),str(launcher)],env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=30)
+            refusal=subprocess.run([str(python),'-I',str(launcher)],env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=30)
             if refusal.returncode==0:raise RuntimeError('Existing unsupported schema was silently accepted.')
             with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
                 if database.execute('SELECT version_num FROM alembic_version').fetchone()[0]!='unsupported-test-schema':
