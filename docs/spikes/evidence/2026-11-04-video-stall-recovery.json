@@ -1,0 +1,76 @@
+{
+  "date": "2026-11-04",
+  "behavior": "After 15 seconds of no observed video playback-clock advancement in a visible, not heavily throttled page, show fallback and retry after 30 seconds if the item is still active. A stopped picture while currentTime advances need not be detected.",
+  "source_sha256": {
+    "frontend/src/SceneSlideshow.tsx": "a4f92b6f4a96ed0a55f299f24e486b4f2fb0c61b6c79494e56f1a657105de7d7",
+    "tools/probes/flatpak_obs_hls_smoke.py": "f2c8d23b6dcb8d77624b9104ead1b23b26c381c14ed13182cc54ac2addbf2348",
+    "tools/probes/visual_slideshow_recovery_browser.cjs": "34c90133681461aa7b3959d011731abab33861dcc829ca8ef06556f4da6fff1c"
+  },
+  "packages": {
+    "flatpak": "data/build/newsrs-prototype_20261104.74_x86_64.flatpak",
+    "flatpak_sha256": "a977eb8696b2c48f9f3ae4a80b4ebbe47e260d5489ced68c7f3f67592829c593",
+    "deb": "data/build/newsrs-prototype_20261104.74_amd64.deb",
+    "deb_sha256": "ba201872b643e045b00e94ac64af38d42bcad46bfffced695d2bdbcbe7dd62a0",
+    "web_js_and_visual_assets_built_from_same_component": true
+  },
+  "browser_deb": {
+    "ok": true,
+    "synthetic_data": true,
+    "image_recovers_after_404": true,
+    "video_recovers_and_plays_after_404": true,
+    "stalled_image_times_out_and_recovers": true,
+    "healthy_video_not_restarted_after_31_seconds": true,
+    "stalled_video_recovers": true,
+    "hidden_video_not_false_failed": true,
+    "stale_video_watch_cancelled_on_slide_change": true,
+    "retry_cancelled_when_slide_changes": true,
+    "image_recovers_through_visual_bridge": true,
+    "bridge_stalled_video_recovers": true,
+    "visual_bridge_stopped": true,
+    "scene_duration_seconds": 600,
+    "imageRequests": 2,
+    "videoRequests": 2,
+    "hungRequests": 2,
+    "shortRequests": 1,
+    "bridgeRequests": 2,
+    "bridgeStatuses": [
+      404,
+      200
+    ],
+    "visualBundleRequests": 1,
+    "browser_version": "156.0.8078.4"
+  },
+  "browser_method": "One synthetic video reports a fixed currentTime while actually playing; test first holds document.hidden true, then makes it visible, observes fallback and recovery. A separate test repeats the simulated stopped clock through the packaged visual bridge. A working short looping video is observed for 31 seconds.",
+  "obs_flatpak_healthy_video": {
+    "ok": true,
+    "private_loopback_only": true,
+    "separate_obs_sandbox": true,
+    "actual_obs_started": true,
+    "synthetic_data": true,
+    "slideshow_stability_test": true,
+    "video_stability": {
+      "late_green": 11,
+      "late_total": 22,
+      "late_yellow": 11,
+      "sampled_colors": "GYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGYGY"
+    },
+    "audio_test_ok": true,
+    "stream_inactive": true,
+    "obs_exited_cleanly": true,
+    "listener_closed": true,
+    "method": "Synthetic VP8 WebM alternates green and yellow; video frames sampled twice per second. Late counts begin 17 seconds into recording. OBS ran in a disposable manually isolated profile with packaged Flatpak bridge."
+  },
+  "tests": {
+    "targeted_backend": "73 passed, 2 skipped",
+    "frontend": "TypeScript and production visual-output builds passed",
+    "source_browser": "passed before adding the later slide-change and bridge-stall checks",
+    "deb_browser": "passed including slide-change and simulated bridge-stall checks"
+  },
+  "limitations": [
+    "Playback-clock stall is simulated in Chromium, not caused by a real decoder or network freeze in OBS.",
+    "OBS long test checks healthy looping, not actual stall recovery.",
+    "A video can have a frozen image while its clock advances; this watchdog does not detect that.",
+    "Hidden pages and throttled event loops delay detection and recovery.",
+    "No user media, physical audio, actual account, live broadcast, Windows, or prolonged operation tested."
+  ]
+}

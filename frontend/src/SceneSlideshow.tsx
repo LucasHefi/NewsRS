@@ -22,6 +22,30 @@ function Frame({ item, cycle, output, transition }: { item: SceneItem; cycle: nu
     return () => window.clearTimeout(timer)
   }, [ready, failed, attempt])
   useEffect(() => {
+    const element = video.current
+    if (!ready || failed || !item.media_type.startsWith('video/') || !element) return
+    let lastTick = performance.now(), lastProgress = lastTick, previousTime = element.currentTime
+    const observeProgress = () => {
+      const time = element.currentTime
+      if (!document.hidden && Number.isFinite(time) && time !== previousTime) lastProgress = performance.now()
+      previousTime = time
+    }
+    element.addEventListener('timeupdate', observeProgress)
+    const timer = window.setInterval(() => {
+      const now = performance.now()
+      // A hidden or heavily throttled page cannot reliably judge playback.
+      if (document.hidden || now - lastTick > 5000) {
+        lastProgress = now
+        previousTime = element.currentTime
+      } else {
+        observeProgress()
+        if (now - lastProgress >= 15000) { setReady(false); setFailed(true) }
+      }
+      lastTick = now
+    }, 1000)
+    return () => { window.clearInterval(timer); element.removeEventListener('timeupdate', observeProgress) }
+  }, [ready, failed, attempt, item.media_type])
+  useEffect(() => {
     if (!failed) return
     const timer = window.setTimeout(() => { setReady(false); setAttempt(value => value + 1); setFailed(false) }, 30000)
     return () => window.clearTimeout(timer)

@@ -260,6 +260,26 @@ def add_slideshow_recording_check(experiment):
     return experiment.replace(anchor,code+anchor,1).replace(result_anchor,"'slideshow':slideshow,"+result_anchor,1)
 
 
+def add_video_stability_recording_check(experiment):
+    anchor = "  pcm=subprocess.run("
+    result_anchor = "'visual_red_pixels':visual_red,"
+    if anchor not in experiment or result_anchor not in experiment:
+        raise RuntimeError('Video stability recording fixture mismatch.')
+    code = textwrap.indent(inspect.getsource(classify_slideshow_frame), '  ')
+    code += """  video=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:v:0',
+   '-vf','fps=2,scale=64:36','-f','rawvideo','-pix_fmt','rgba','pipe:1'],
+   stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,check=True).stdout
+  frame_size=64*36*4
+  if len(video)%frame_size or len(video)<frame_size*40:raise RuntimeError('Video stability recording incomplete')
+  colors=[classify_slideshow_frame(video[i:i+frame_size]) for i in range(0,len(video),frame_size)]
+  late=colors[34:]
+  if len(late)<8 or late.count('G')<2 or late.count('Y')<2 or sum(c in ('G','Y') for c in late)<len(late)*.8:
+   raise RuntimeError('Video stopped advancing or showed a fallback after 17 seconds')
+  stability={'sampled_colors':''.join(colors),'late_green':late.count('G'),'late_yellow':late.count('Y'),'late_total':len(late)}
+"""
+    return experiment.replace(anchor,code+anchor,1).replace(result_anchor,"'video_stability':stability,"+result_anchor,1)
+
+
 def add_visual_recovery_recording_check(experiment):
     anchor = "  pcm=subprocess.run("
     result_anchor = "'visual_red_pixels':visual_red,"
@@ -436,6 +456,7 @@ def arguments():
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--slideshow', action='store_true', help='Record and check synthetic image/video slideshow in OBS.')
+    parser.add_argument('--slideshow-stability', action='store_true', help='Check a looping video remains healthy beyond the stall timeout.')
     parser.add_argument('--visual-recovery', action='store_true', help='Restore an unavailable synthetic image while OBS records.')
     parser.add_argument('--vst2-product', action='store_true', help='Toggle a verified VST2 filter through the packaged application while recording.')
     parser.add_argument('--vst2-control', action='store_true', help='Keep the VST2 filter disabled in all three measurement intervals.')
@@ -469,6 +490,8 @@ def arguments():
         parser.error('Visual experiment requires live audio and excludes skip.')
     if args.slideshow and not (args.visual and args.live_audio and args.repeat and not args.generated_audio):
         parser.error('Slideshow requires repeating synthetic live audio and visual mode.')
+    if args.slideshow_stability and not args.slideshow:
+        parser.error('Video stability requires the slideshow scenario.')
     if args.visual_recovery and not (args.visual and args.live_audio and args.repeat and not args.generated_audio and not args.slideshow):
         parser.error('Visual recovery requires repeating synthetic live audio and visual mode only.')
     if args.vst2_product and not (args.live_audio and args.repeat and not any((args.visual,args.generated_audio,args.slideshow,args.visual_recovery))):
@@ -622,6 +645,12 @@ def inner(args):
     {'asset_id':visual_asset['id'],'fit':'cover','duration_seconds':3},
     {'asset_id':video_asset['id'],'fit':'cover','duration_seconds':4},
     {'asset_id':blue_asset['id'],'fit':'cover','duration_seconds':3}]}),201)"""
+                if args.slideshow_stability:
+                    old="""[\n    {'asset_id':visual_asset['id'],'fit':'cover','duration_seconds':3},
+    {'asset_id':video_asset['id'],'fit':'cover','duration_seconds':4},
+    {'asset_id':blue_asset['id'],'fit':'cover','duration_seconds':3}]"""
+                    if slideshow_setup.count(old)!=1:raise RuntimeError('Video stability scene fixture mismatch.')
+                    slideshow_setup=slideshow_setup.replace(old,"[{'asset_id':video_asset['id'],'fit':'cover','duration_seconds':60}]",1)
                 if original not in setup:raise RuntimeError('Slideshow fixture mismatch.')
                 setup=setup.replace(original,slideshow_setup,1)
             if args.visual_recovery:
@@ -800,7 +829,8 @@ def inner(args):
                     if args.generated_audio:
                         experiment=add_recorded_visual_check(experiment)
                     if args.slideshow:
-                        experiment=add_slideshow_recording_check(experiment)
+                        experiment=(add_video_stability_recording_check(experiment) if args.slideshow_stability
+                                    else add_slideshow_recording_check(experiment))
                         if 'run(),timeout=35' not in experiment:raise RuntimeError('Slideshow timeout fixture mismatch.')
                         experiment=experiment.replace('run(),timeout=35','run(),timeout=60',1)
                     if args.visual_recovery:
@@ -891,6 +921,9 @@ def inner(args):
                     if args.visual_recovery:
                         if '   await asyncio.sleep(12)' not in experiment:raise RuntimeError('Recovery timing fixture mismatch.')
                         experiment=experiment.replace('   await asyncio.sleep(12)','   await asyncio.sleep(34)',1)
+                    if args.slideshow_stability:
+                        if '   await asyncio.sleep(12)' not in experiment:raise RuntimeError('Video stability timing fixture mismatch.')
+                        experiment=experiment.replace('   await asyncio.sleep(12)','   await asyncio.sleep(25)',1)
                 if args.vst2_product:
                     old='   await asyncio.sleep(8)'
                     timeline='   await asyncio.sleep(6)\n   product_vst(True)\n   await asyncio.sleep(7)\n   product_vst(False)\n   await asyncio.sleep(7)'
@@ -1060,6 +1093,7 @@ def inner(args):
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,'reconnect_test':args.reconnect,
                     'packaged_visual_test':args.visual,
                     'slideshow_test':args.slideshow,
+                    'slideshow_stability_test':args.slideshow_stability,
                     'visual_recovery_test':args.visual_recovery,
                     'synthetic_visual_restored':bool(recovery_result) if args.visual_recovery else None,
                     'vst2_product_test':args.vst2_product,
@@ -1105,6 +1139,7 @@ def main():
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
         if args.slideshow:command.append('--slideshow')
+        if args.slideshow_stability:command.append('--slideshow-stability')
         if args.visual_recovery:command.append('--visual-recovery')
         if args.vst2_product:command.append('--vst2-product')
         if args.vst2_control:command.append('--vst2-control')

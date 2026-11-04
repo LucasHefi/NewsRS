@@ -65,13 +65,16 @@ async function main() {
     const shortScene = await api('/api/v1/visual/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Stridani', items: [
       { asset_id: image.id, duration_seconds: 2, fit: 'contain' }, { asset_id: video.id, duration_seconds: 600, fit: 'contain' },
     ] }) })
+    const shortVideoScene = await api('/api/v1/visual/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Stridani videa', items: [
+      { asset_id: video.id, duration_seconds: 2, fit: 'contain' }, { asset_id: image.id, duration_seconds: 600, fit: 'contain' },
+    ] }) })
     const bridge = await api('/api/v1/obs/visual-bridge/start', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
       body: JSON.stringify({ scene_id: imageScene.id, allow_local_clients: true, allow_current: false }) })
     assert.equal(bridge.status, 'running'); assert(Number.isInteger(bridge.port) && bridge.port > 0)
     browser = await chromium.launch({ headless: true, executablePath: chromiumPath, args: ['--no-sandbox'] })
-    const imagePage = await browser.newPage(), videoPage = await browser.newPage(), hungPage = await browser.newPage(), shortPage = await browser.newPage(), bridgePage = await browser.newPage()
+    const imagePage = await browser.newPage(), videoPage = await browser.newPage(), hungPage = await browser.newPage(), shortPage = await browser.newPage(), bridgePage = await browser.newPage(), stalledVideoPage = await browser.newPage(), shortVideoPage = await browser.newPage()
     let imageBlocked = true, videoBlocked = true, hungBlocked = true, bridgeBlocked = true, releaseHeld
-    let imageRequests = 0, videoRequests = 0, hungRequests = 0, shortRequests = 0, bridgeRequests = 0, visualBundleRequests = 0
+    let imageRequests = 0, videoRequests = 0, hungRequests = 0, shortRequests = 0, bridgeRequests = 0, visualBundleRequests = 0, stalledVideoRequests = 0
     const bridgeStatuses = []
     bridgePage.on('response', response => { if (response.url().includes(`/api/v1/visual/assets/${image.id}/content?`)) bridgeStatuses.push(response.status()) })
     await imagePage.route(`**/api/v1/visual/assets/${image.id}/content?*`, route => {
@@ -80,6 +83,7 @@ async function main() {
     await videoPage.route(`**/api/v1/visual/assets/${video.id}/content?*`, route => {
       videoRequests++; return videoBlocked ? route.fulfill({ status: 404, body: 'missing' }) : route.continue()
     })
+    await stalledVideoPage.route(`**/api/v1/visual/assets/${video.id}/content?*`, route => { stalledVideoRequests++; return route.continue() })
     await hungPage.route(`**/api/v1/visual/assets/${image.id}/content?*`, async route => {
       hungRequests++
       if (hungBlocked) { await new Promise(done => { releaseHeld = done }); try { await route.abort() } catch {} }
@@ -89,9 +93,22 @@ async function main() {
     await bridgePage.route(`**/api/v1/visual/assets/${image.id}/content?*`, route => { bridgeRequests++; return bridgeBlocked ? route.fulfill({ status: 404, body: 'missing' }) : route.continue() })
     await bridgePage.route('**/visual.js', route => { visualBundleRequests++; return route.continue() })
     const open = (page, value) => page.goto(origin + '/?newsrs_visual_scene=' + encodeURIComponent(value.id))
-    await Promise.all([open(imagePage, imageScene), open(videoPage, videoScene), open(hungPage, imageScene), open(shortPage, shortScene),
+    await Promise.all([open(imagePage, imageScene), open(videoPage, videoScene), open(hungPage, imageScene), open(shortPage, shortScene), open(stalledVideoPage, videoScene), open(shortVideoPage, shortVideoScene),
       bridgePage.goto(`http://127.0.0.1:${bridge.port}/?newsrs_visual_scene=${encodeURIComponent(imageScene.id)}`)])
     const fallback = page => page.getByRole('status').filter({ hasText: 'Médium není k dispozici' })
+    const switchedVideo = (async () => {
+      await shortVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-output video'); return v && !v.paused && v.currentTime > .1 }, null, { timeout: 5000 })
+      await shortVideoPage.evaluate(() => {
+        const v = document.querySelector('.scene-output video'), time = v.currentTime
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: () => time })
+      })
+      await shortVideoPage.locator('.scene-output img').waitFor({ timeout: 5000 })
+      await shortVideoPage.waitForTimeout(17000)
+      assert.equal(await fallback(shortVideoPage).count(), 0)
+      assert.equal(await shortVideoPage.locator('.scene-output img').count(), 1)
+    })()
+    switchedVideo.catch(() => {})
     await Promise.all([fallback(imagePage).waitFor(), fallback(videoPage).waitFor(), fallback(shortPage).waitFor(), fallback(bridgePage).waitFor()])
     await shortPage.locator('.scene-output video').waitFor({ timeout: 5000 })
     assert.equal(imageRequests, 1); assert.equal(videoRequests, 1)
@@ -107,10 +124,29 @@ async function main() {
       assert.equal(await videoPage.evaluate(() => window.__testedVideo === document.querySelector('.scene-output video') && !window.__testedVideo.paused), true)
       assert.equal(videoRequests, 2)
     })()
+    const stalledVideo = (async () => {
+      await stalledVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-output video'); return v && !v.paused && v.currentTime > 0.1 }, null, { timeout: 10000 })
+      await stalledVideoPage.evaluate(() => {
+        const v = document.querySelector('.scene-output video'), time = v.currentTime
+        window.__stalledVideo = v
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: () => time })
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      })
+      await stalledVideoPage.waitForTimeout(16000)
+      assert.equal(await fallback(stalledVideoPage).count(), 0, 'hidden pages must not be considered stalled')
+      await stalledVideoPage.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }))
+      await fallback(stalledVideoPage).waitFor({ timeout: 20000 })
+      assert.equal(stalledVideoRequests, 1)
+      await stalledVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-output video'); return v && v !== window.__stalledVideo && !v.paused && v.currentTime > .1 }, null, { timeout: 40000 })
+      assert.equal(stalledVideoRequests, 2)
+      assert.equal(await fallback(stalledVideoPage).count(), 0)
+    })()
     const loadedImage = page => page.waitForFunction(() => { const img = document.querySelector('.scene-output img'); return img && img.complete && img.naturalWidth > 0 }, null, { timeout: 45000 })
     await Promise.all([
       loadedImage(imagePage),
       stableVideo,
+      stalledVideo,
+      switchedVideo,
       loadedImage(hungPage),
       loadedImage(bridgePage),
     ])
@@ -122,9 +158,32 @@ async function main() {
     assert.equal(await fallback(imagePage).count(), 0); assert.equal(await fallback(videoPage).count(), 0); assert.equal(await fallback(hungPage).count(), 0)
     const stopped = await api('/api/v1/obs/visual-bridge/stop', { method: 'POST', headers: { Origin: origin } })
     assert.equal(stopped.status, 'stopped')
+    let bridgeStalledVideoRecovers = false
+    if (process.argv.includes('--bridge-stall')) {
+      const nextBridge = await api('/api/v1/obs/visual-bridge/start', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+        body: JSON.stringify({ scene_id: videoScene.id, allow_local_clients: true, allow_current: false }) })
+      assert.equal(nextBridge.status, 'running')
+      const bridgeVideoPage = await browser.newPage(); let requests = 0
+      await bridgeVideoPage.route(`**/api/v1/visual/assets/${video.id}/content?*`, route => { requests++; return route.continue() })
+      await bridgeVideoPage.goto(`http://127.0.0.1:${nextBridge.port}/?newsrs_visual_scene=${encodeURIComponent(videoScene.id)}`)
+      await bridgeVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-output video'); return v && !v.paused && v.currentTime > .1 }, null, { timeout: 10000 })
+      await bridgeVideoPage.evaluate(() => {
+        const v = document.querySelector('.scene-output video'), time = v.currentTime
+        window.__stalledBridgeVideo = v
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: () => time })
+      })
+      await fallback(bridgeVideoPage).waitFor({ timeout: 20000 })
+      assert.equal(requests, 1)
+      await bridgeVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-output video'); return v && v !== window.__stalledBridgeVideo && !v.paused && v.currentTime > .1 }, null, { timeout: 40000 })
+      assert.equal(requests, 2)
+      assert.equal(await fallback(bridgeVideoPage).count(), 0)
+      assert.equal((await api('/api/v1/obs/visual-bridge/stop', { method: 'POST', headers: { Origin: origin } })).status, 'stopped')
+      bridgeStalledVideoRecovers = true
+    }
     console.log(JSON.stringify({ ok: true, synthetic_data: true, image_recovers_after_404: true, video_recovers_and_plays_after_404: true,
-      stalled_image_times_out_and_recovers: true, healthy_video_not_restarted_after_31_seconds: true, retry_cancelled_when_slide_changes: true,
-      image_recovers_through_visual_bridge: true, visual_bridge_stopped: true, scene_duration_seconds: 600, imageRequests, videoRequests,
+      stalled_image_times_out_and_recovers: true, healthy_video_not_restarted_after_31_seconds: true, stalled_video_recovers: true, hidden_video_not_false_failed: true, stale_video_watch_cancelled_on_slide_change: true, retry_cancelled_when_slide_changes: true,
+      image_recovers_through_visual_bridge: true, bridge_stalled_video_recovers: bridgeStalledVideoRecovers, visual_bridge_stopped: true, scene_duration_seconds: 600, imageRequests, videoRequests,
       hungRequests, shortRequests, bridgeRequests, bridgeStatuses, visualBundleRequests, browser_version: browser.version() }))
   } finally {
     if (browser) await browser.close()
