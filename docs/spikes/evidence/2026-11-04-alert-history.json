@@ -1,0 +1,111 @@
+{
+  "recorded_utc": "2026-11-04T08:07:06+00:00",
+  "scope": "Bounded alert transition history and background observations with synthetic data",
+  "source_sha256": {
+    "backend/newsrs/alert_history.py": "ed89dbcd70e71011626922623981789a6c60b14f3c6f7953efbbda678b0a3444",
+    "backend/newsrs/alert_history_schema.py": "c8942c3ad1f81367e9b81156628f0d8402af51f54653fbfc34c9b1b37ba95a01",
+    "backend/newsrs/migrations/versions/0044_alert_history.py": "c16d8e80a38f52971e27af59f0b2ca05fff2c62d894d3c75e06f8b92f3558a4c",
+    "backend/newsrs/backup_bundle.py": "a38bd2d37a433990784c43e1ffbb4b20c3e42b0b6ba005f3f14e44bf89f72920",
+    "backend/newsrs/main.py": "2dacc637111243a1e3b7f4084572b76e3f3b690acabe3f600caa1eea2a86ad96",
+    "backend/newsrs/models.py": "a5540be389704636b41bcd7f813adea20523ff97b84d7401f76694aea229dfb1",
+    "backend/tests/test_alert_history.py": "950b90b2f6d9934e36c618716eb502c0cf66310f495176aa4235dd30fd27ec01",
+    "backend/tests/previous_schema.py": "16a05dafbb48bea2b7cb33867a72a824fd74f8105ac7e6047d56215e3aac0a86",
+    "frontend/src/AlertHistory.tsx": "68f04dc5e69af110749a6c0c0fb873fac5e4f0af6f0b45fa22dd60f9fef1074b",
+    "frontend/src/AlertCenter.tsx": "0b7cb24dc9eed2c779ba7b6958195a670ab281e8fcf642884f8181c505dce2ee",
+    "tools/probes/alert_history_browser.cjs": "f475285beff5e996908d8fca21a3459aaa7019d668b78a36568ae0f1a24fad2f",
+    "tools/probes/alert_history_browser_server.py": "634151ea7cc0a59eb5de4d7183acd8af18b6ba250dbd30318e1889fc6cc3cd3b",
+    "tools/probes/packaged_upgrade_smoke.py": "e4a81166b930b0eb313fa1a70f626c05c410506618d88f0be3f77cd10b36d4f8",
+    "tools/probes/alert_history_flatpak_browser.cjs": "0ce5b99bf4bb61076f10e2f0dc494c2dfe9ed11ec6d6c7325ca937caaac56195"
+  },
+  "packages": {
+    "deb_sha256": "4f24b37a717f634a4d8d2bbe318374ef828c1f2b29cc95737b6e6bbcb62692c5",
+    "flatpak_sha256": "616f2378bdb5c3d39f166f40e689463191457bd372f097f323c26252ce3c0f48",
+    "frontend_js_sha256": "f8f0e40ef4f5a12082c9a394e0f8597e30a3092f2733395b7356451423fea35b"
+  },
+  "source_browser": {
+    "ok": true,
+    "real_api": true,
+    "background_monitor": true,
+    "synthetic_readings": true,
+    "critical_and_recovery": true,
+    "unknown_sensor": true,
+    "persisted_after_reload": true,
+    "existing_history_preserved_while_refreshing": true,
+    "stale_monitor_warning": true,
+    "failed_load_clears_old_history": true,
+    "packaged_backend_and_ui": false
+  },
+  "extracted_deb_browser": {
+    "ok": true,
+    "real_api": true,
+    "background_monitor": true,
+    "synthetic_readings": true,
+    "critical_and_recovery": true,
+    "unknown_sensor": true,
+    "persisted_after_reload": true,
+    "existing_history_preserved_while_refreshing": true,
+    "stale_monitor_warning": true,
+    "failed_load_clears_old_history": true,
+    "packaged_backend_and_ui": true
+  },
+  "packaged_upgrade": {
+    "old_deb_sha256": "5b5b6e9a176464d9ec3c6545725c634bf7f6274752d020ab275c8f9aca91eb5e",
+    "new_deb_sha256": "4f24b37a717f634a4d8d2bbe318374ef828c1f2b29cc95737b6e6bbcb62692c5",
+    "flatpak_sha256": "616f2378bdb5c3d39f166f40e689463191457bd372f097f323c26252ce3c0f48",
+    "results": {
+      "deb": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": false,
+        "alert_history_checked": true,
+        "alert_history_browser": null,
+        "yue_duration_checked": false,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      },
+      "flatpak": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": false,
+        "alert_history_checked": true,
+        "alert_history_browser": {
+          "ok": true,
+          "packaged_flatpak": true,
+          "actual_history_api": true,
+          "stale_and_failure_simulated": true,
+          "read_only": true
+        },
+        "yue_duration_checked": false,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      }
+    },
+    "fake_dialogs_and_default_browser_launcher": true,
+    "explicit_real_browser_tested": true,
+    "system_installation": false
+  },
+  "checks": "Full backend regression 1111 passed, 8 skipped; additional 4 alert-history tests passed after a test-only privacy assertion; frontend production build passed.",
+  "limitations": [
+    "The monitor samples only while the backend is running, nominally every 30 seconds. Short transitions, downtime and complete collection failures can be missed.",
+    "A normal observation does not prove the underlying issue was fixed. Threshold changes and the 24-hour job window can also change the state. OBS is excluded.",
+    "Synthetic sensor readings were used for source and DEB browser tests. Flatpak browser loaded actual history; stale and failed responses were simulated. No real disk exhaustion, desktop notification delivery, system installation, prolonged use or Windows was tested."
+  ]
+}

@@ -1,4 +1,4 @@
-from previous_schema import remove_feed_assignment_schema
+from previous_schema import remove_alert_history_schema, remove_feed_assignment_schema
 
 import sqlite3
 
@@ -118,6 +118,7 @@ def test_0026_upgrade_preserves_existing_assignment_and_replay(tmp_path, monkeyp
                        json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
     with sqlite3.connect(database) as db:
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

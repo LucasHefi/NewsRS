@@ -45,6 +45,9 @@ def main():
     parser.add_argument('--check-vst3-tail', action='store_true')
     parser.add_argument('--check-access-history', action='store_true')
     parser.add_argument('--check-alert-thresholds', action='store_true')
+    parser.add_argument('--check-alert-history', action='store_true')
+    parser.add_argument('--alert-history-browser', action='store_true')
+    parser.add_argument('--chromium', type=Path)
     parser.add_argument('--check-yue-duration', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
@@ -58,6 +61,10 @@ def main():
         parser.error('Alert-threshold check requires the 0041 to 0042 upgrade.')
     if args.check_yue_duration and (args.old_schema != '0042_alert_thresholds' or args.new_schema != '0043_yue_duration'):
         parser.error('YuE2-duration check requires the 0042 to 0043 upgrade.')
+    if args.check_alert_history and (args.old_schema != '0043_yue_duration' or args.new_schema != '0044_alert_history'):
+        parser.error('Alert-history check requires the 0043 to 0044 upgrade.')
+    if args.alert_history_browser and (not args.check_alert_history or args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
+        parser.error('Alert-history browser test requires the upgrade check and an absolute Chromium path.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
         parser.error('Autofill check requires the 0029 to 0030 upgrade.')
     if args.check_vst3_derivations and (args.old_schema != '0030_playlist_autofill' or args.new_schema != '0031_vst3_derivations'):
@@ -131,6 +138,9 @@ esac
                 stamp = '2026-11-03T00:00:00.000000Z'
                 if args.check_alert_thresholds:
                     db.execute("INSERT INTO access_events(created_at,action) VALUES (?, 'login_rejected')", (stamp,))
+                if args.check_alert_history:
+                    db.execute('INSERT INTO alert_thresholds VALUES (1,1,2048,128,75,90)')
+                    assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='alert_events'").fetchone() is None
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
                 if args.check_playlist_autofill:
@@ -162,6 +172,7 @@ esac
                 launch[launch.index('--env=TEST_ANSWER=no')] = '--env=TEST_ANSWER=yes'
             process = subprocess.Popen(launch, env=trial_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.PIPE, text=True, start_new_session=True)
+            alert_browser = None
             try:
                 deadline = time.monotonic() + 50
                 while not (test_root / 'ready').exists() or not (test_root / 'url').exists():
@@ -190,6 +201,28 @@ esac
                     req = Request(address + '/api/v1/alert-thresholds', data=json.dumps(values).encode(), method='PUT', headers={'Content-Type': 'application/json', 'Origin': address})
                     with http.open(req, timeout=5) as response:
                         assert json.load(response) == {**values, 'revision': 1}
+                if args.check_alert_history:
+                    http = build_opener(ProxyHandler({}))
+                    deadline = time.monotonic() + 10
+                    while True:
+                        with http.open(address + '/api/v1/alert-history', timeout=5) as response:
+                            history = json.load(response)
+                        if history['last_observed_at'] is not None:
+                            break
+                        if time.monotonic() > deadline:
+                            raise RuntimeError('Alert monitor did not record an observation.')
+                        time.sleep(.1)
+                    assert {item['key'] for item in history['events']} == {'disk','feeds','jobs','gpu_temperature'}
+                    if args.alert_history_browser and kind == 'flatpak':
+                        browser_env = dict(env, NODE_PATH=os.environ.get('NODE_PATH', ''))
+                        browser = subprocess.run(['node', str(Path(__file__).with_name('alert_history_flatpak_browser.cjs')),
+                            '--disposable-upgrade', address, str(data), str(args.chromium)], env=browser_env,
+                            capture_output=True, text=True, timeout=60)
+                        if browser.returncode:
+                            raise RuntimeError('Disposable Flatpak browser failed: ' + browser.stderr[-2000:])
+                        alert_browser = json.loads(browser.stdout)
+                        if alert_browser.get('ok') is not True or alert_browser.get('packaged_flatpak') is not True:
+                            raise RuntimeError('Unexpected Flatpak alert history browser result.')
                 with sqlite3.connect(database) as db:
                     assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.new_schema,)
                     if args.check_access_history:
@@ -197,6 +230,9 @@ esac
                     if args.check_alert_thresholds:
                         assert db.execute('SELECT revision,disk_warning_mib FROM alert_thresholds').fetchone() == (1, 2048)
                         assert db.execute('SELECT count(*) FROM access_events').fetchone() == (1,)
+                    if args.check_alert_history:
+                        assert db.execute('SELECT revision,disk_warning_mib FROM alert_thresholds').fetchone() == (1, 2048)
+                        assert db.execute('SELECT count(*) FROM alert_observation_state').fetchone() == (4,)
                     if args.check_yue_duration:
                         column = {row[1]: row for row in db.execute('PRAGMA table_info(generation_jobs)')}['prevent_early_end']
                         assert column[3:5] == (1, '0')
@@ -271,6 +307,8 @@ esac
                              'old_backup_available': True, 'backup_listed_and_downloaded': True,
                              'empty_access_history_checked': args.check_access_history,
                              'alert_thresholds_checked': args.check_alert_thresholds,
+                             'alert_history_checked': args.check_alert_history,
+                             'alert_history_browser': alert_browser,
                              'yue_duration_checked': args.check_yue_duration,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
                              'vst3_derivations_checked': args.check_vst3_derivations,
@@ -281,7 +319,9 @@ esac
                              'playlist_autofill_checked': args.check_playlist_autofill}
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,
-                          'fake_dialogs_and_browser': True, 'system_installation': False}, indent=2))
+                          'fake_dialogs_and_default_browser_launcher': True,
+                          'explicit_real_browser_tested': args.alert_history_browser,
+                          'system_installation': False}, indent=2))
 
 
 if __name__ == '__main__':

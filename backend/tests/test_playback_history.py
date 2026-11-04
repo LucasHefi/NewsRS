@@ -1,3 +1,5 @@
+from previous_schema import remove_alert_history_schema
+
 from concurrent.futures import ThreadPoolExecutor
 import sqlite3
 from uuid import uuid4
@@ -83,6 +85,7 @@ def test_history_backup_and_legacy_0028_upgrade(tmp_path, monkeypatch):
     engine.dispose()
     with sqlite3.connect(database) as db:
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

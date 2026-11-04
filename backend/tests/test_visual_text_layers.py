@@ -1,3 +1,5 @@
+from previous_schema import remove_alert_history_schema
+
 import sqlite3
 from pathlib import Path
 
@@ -50,6 +52,7 @@ def test_previous_schema_upgrade_and_backup_keep_scene(visual_client, tmp_path, 
         db.execute('ALTER TABLE vst3_derivations DROP COLUMN parameters_json')
         db.execute('ALTER TABLE vst3_publications DROP COLUMN parameters_json')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

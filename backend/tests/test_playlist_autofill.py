@@ -1,3 +1,5 @@
+from previous_schema import remove_alert_history_schema
+
 from concurrent.futures import ThreadPoolExecutor
 import sqlite3
 from fastapi.testclient import TestClient
@@ -149,6 +151,7 @@ def test_backup_and_previous_database_upgrade_preserve_rule_and_events(tmp_path,
     engine.dispose()
     with sqlite3.connect(database) as db:
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

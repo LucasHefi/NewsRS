@@ -1,7 +1,13 @@
 """Construct older test databases by removing newer, unused schema additions."""
 
 
+def remove_alert_history_schema(database):
+    database.execute('DROP TABLE alert_events')
+    database.execute('DROP TABLE alert_observation_state')
+
+
 def remove_feed_assignment_schema(database):
+    remove_alert_history_schema(database)
     database.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
     database.execute('DROP TABLE alert_thresholds')
     database.execute('DROP TABLE access_events')

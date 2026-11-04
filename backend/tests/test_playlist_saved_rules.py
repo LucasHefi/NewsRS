@@ -1,3 +1,5 @@
+from previous_schema import remove_alert_history_schema
+
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import json
@@ -61,6 +63,7 @@ def test_backup_restores_saved_rules_and_old_database_upgrades(tmp_path, monkeyp
     engine.dispose()
     with sqlite3.connect(database) as db:
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')
@@ -102,6 +105,7 @@ def test_desktop_upgrade_from_0027_backs_up_before_creating_defaults(tmp_path, m
     engine.dispose()
     with sqlite3.connect(database) as db:
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')
@@ -134,6 +138,7 @@ def test_downgrade_refuses_to_discard_saved_rules(tmp_path, monkeypatch):
     engine.dispose()
     with sqlite3.connect(database) as db:
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

@@ -51,9 +51,10 @@ from newsrs.agent_playlist_schema import STATEMENTS as AGENT_PLAYLIST_SCHEMA
 from newsrs.access_event_schema import STATEMENTS as ACCESS_EVENT_SCHEMA
 from newsrs.alert_threshold_schema import STATEMENT as ALERT_THRESHOLD_SCHEMA
 from newsrs.yue_duration_schema import STATEMENT as YUE_DURATION_SCHEMA
+from newsrs.alert_history_schema import STATEMENTS as ALERT_HISTORY_SCHEMA
 from newsrs.vst3_chain import MAX_EFFECTS
 
-SCHEMA = '0043_yue_duration'
+SCHEMA = '0044_alert_history'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
@@ -63,6 +64,7 @@ VISUAL_SCHEMAS.add('0039_vst3_chain')
 VISUAL_SCHEMAS.add('0040_agent_playlist')
 VISUAL_SCHEMAS.add('0041_access_events')
 VISUAL_SCHEMAS.add('0042_alert_thresholds')
+VISUAL_SCHEMAS.add('0043_yue_duration')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -99,6 +101,21 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 44:
+                from newsrs.alert_history import _valid_row, KEYS, MAX_EVENTS
+                db.row_factory = sqlite3.Row
+                observed = db.execute('SELECT key,state,coverage,observed_at FROM alert_observation_state LIMIT 5').fetchall()
+                events = db.execute('SELECT id,key,state,coverage,observed_at FROM alert_events LIMIT ?', (MAX_EVENTS + 1,)).fetchall()
+                try:
+                    if (len(observed) not in (0, len(KEYS)) or len(events) > MAX_EVENTS
+                            or len({r['key'] for r in observed}) != len(observed)
+                            or len({r['observed_at'] for r in observed}) > 1):
+                        raise ValueError
+                    for row in [*observed, *events]:
+                        _valid_row(dict(row))
+                except (AttributeError, TypeError, ValueError, OverflowError):
+                    raise BackupError('Historie upozornění není platná.') from None
+                db.row_factory = None
             if int(expected_schema[:4]) >= 43:
                 if db.execute("SELECT 1 FROM generation_jobs WHERE typeof(prevent_early_end)!='integer' OR prevent_early_end NOT IN (0,1) OR (prevent_early_end=1 AND engine!='yue2_len') OR (prevent_early_end=0 AND engine='yue2_len') LIMIT 1").fetchone():
                     raise BackupError('Volba délky hudební úlohy není platná.')
@@ -653,6 +670,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(ALERT_THRESHOLD_SCHEMA)
         if version < 43:
             db.execute(YUE_DURATION_SCHEMA)
+        for statement in ALERT_HISTORY_SCHEMA if version < 44 else ():
+            db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 

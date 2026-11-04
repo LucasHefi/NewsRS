@@ -1,3 +1,5 @@
+from previous_schema import remove_alert_history_schema
+
 import json
 from pathlib import Path
 import shutil
@@ -90,6 +92,7 @@ def test_old_database_and_backup_gain_empty_parameter_provenance(prepared, tmp_p
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
         db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
+        remove_alert_history_schema(db)
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

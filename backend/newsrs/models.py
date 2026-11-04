@@ -19,6 +19,35 @@ class Base(DeclarativeBase):
     pass
 
 
+class AlertObservationState(Base):
+    __tablename__ = 'alert_observation_state'
+    __table_args__ = (
+        CheckConstraint("key IN ('disk','feeds','jobs','gpu_temperature')"),
+        CheckConstraint("state IN ('normal','warning','critical','unknown')"),
+        CheckConstraint("coverage IN ('available','partial','unknown')"),
+    )
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    coverage: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class AlertEvent(Base):
+    __tablename__ = 'alert_events'
+    __table_args__ = (
+        CheckConstraint('id BETWEEN 1 AND 9007199254740991'),
+        CheckConstraint("key IN ('disk','feeds','jobs','gpu_temperature')"),
+        CheckConstraint("state IN ('normal','warning','critical','unknown')"),
+        CheckConstraint("coverage IN ('available','partial','unknown')"),
+        {'sqlite_autoincrement': True},
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    coverage: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class AlertThresholds(Base):
     __tablename__ = 'alert_thresholds'
     __table_args__ = (
