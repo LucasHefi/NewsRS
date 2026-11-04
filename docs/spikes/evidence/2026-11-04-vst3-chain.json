@@ -1,0 +1,204 @@
+{
+  "date": "2026-11-04",
+  "description": "Isolated VST3 chain tests with synthetic audio; no real audio device, streaming or system installation.",
+  "host_sha256": "faa1ed705ca7585202092de3efbc915266dc58e7b73f232de4efbefb31f50a44",
+  "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "deb_sha256": "80f558c15e8b796984d87e4567406e7088c365f070b7623117807829b51411af",
+  "source": {
+    "ok": true,
+    "synthetic_track_frames": 144000,
+    "class_count": 194,
+    "class_verified": true,
+    "preview_changed_audio": true,
+    "input_unchanged": true,
+    "approval_and_playlist_unchanged": true,
+    "changed_plugin_rejected": true,
+    "temporary_files_cleaned": true,
+    "source_sha256": "0efe2879aa675aa61b44bf7ef031be10637fb1cb928c137c7d6dcda4bd521a20",
+    "preview_sha256": "d4ab61237e2307b7acbfc44ca9270df1c688045cee8622e4432a4bde36c3fb54",
+    "library_render": {
+      "derived_sha256": "6b503a3aa1435a516c116908968142963e6f531be57d88bb4b4391ab08aa4b07",
+      "draft_then_approved": true,
+      "playlist_audio_available": true,
+      "source_revocation_blocks_audio": true,
+      "request_idempotent": true,
+      "source_unchanged": true,
+      "chain": {
+        "stages": 2,
+        "classes": [
+          "647370206B31732020202020756E7363",
+          "647370206B763136732020206B626272"
+        ],
+        "second_sha256": "5bdbe496f06881055a153aaea4d4d60d597085e16cb39781e683fceee269ef89",
+        "second_differs_from_first": true,
+        "order_verified": true
+      }
+    },
+    "parameter_test": {
+      "parameter_count": 48,
+      "class_id": "647370206B31732020202020756E7363",
+      "changed_parameter_id": 536350147,
+      "configured_sha256": "6b503a3aa1435a516c116908968142963e6f531be57d88bb4b4391ab08aa4b07",
+      "different_from_default": true,
+      "invalid_discrete_rejected": true
+    },
+    "backend_root_checked": false,
+    "clipped_samples": 0,
+    "latency_samples": 0,
+    "system_configuration_changed": false
+  },
+  "deb": {
+    "ok": true,
+    "synthetic_track_frames": 144000,
+    "class_count": 194,
+    "class_verified": true,
+    "preview_changed_audio": true,
+    "input_unchanged": true,
+    "approval_and_playlist_unchanged": true,
+    "changed_plugin_rejected": true,
+    "temporary_files_cleaned": true,
+    "source_sha256": "0efe2879aa675aa61b44bf7ef031be10637fb1cb928c137c7d6dcda4bd521a20",
+    "preview_sha256": "d4ab61237e2307b7acbfc44ca9270df1c688045cee8622e4432a4bde36c3fb54",
+    "library_render": {
+      "derived_sha256": "6b503a3aa1435a516c116908968142963e6f531be57d88bb4b4391ab08aa4b07",
+      "draft_then_approved": true,
+      "playlist_audio_available": true,
+      "source_revocation_blocks_audio": true,
+      "request_idempotent": true,
+      "source_unchanged": true,
+      "chain": {
+        "stages": 2,
+        "classes": [
+          "647370206B31732020202020756E7363",
+          "647370206B763136732020206B626272"
+        ],
+        "second_sha256": "5bdbe496f06881055a153aaea4d4d60d597085e16cb39781e683fceee269ef89",
+        "second_differs_from_first": true,
+        "order_verified": true
+      }
+    },
+    "parameter_test": {
+      "parameter_count": 48,
+      "class_id": "647370206B31732020202020756E7363",
+      "changed_parameter_id": 536350147,
+      "configured_sha256": "6b503a3aa1435a516c116908968142963e6f531be57d88bb4b4391ab08aa4b07",
+      "different_from_default": true,
+      "invalid_discrete_rejected": true
+    },
+    "backend_root_checked": true,
+    "clipped_samples": 0,
+    "latency_samples": 0,
+    "system_configuration_changed": false
+  },
+  "flatpak": {
+    "ok": true,
+    "app_data_staging": true,
+    "private_marker_rejected": true,
+    "unconfined_control_rejected": true,
+    "loopback_listener_reachable_from_parent": true,
+    "network_and_bus_excluded_by_guard": true,
+    "host_and_plugin_read_only": true,
+    "child_exited_after_client_killed": true,
+    "classes": 194,
+    "class_id": "647370206B31732020202020756E7363",
+    "frames": 1024,
+    "channels": 2,
+    "latency_samples": 0,
+    "output_rms": [
+      0.1419831360136948,
+      0.14106829943733248
+    ],
+    "newsrs_api": {
+      "status_available": true,
+      "classes": 194,
+      "parameters": 48,
+      "inputs_from_app_data": true,
+      "preview_created": true,
+      "saved_as_draft": true,
+      "tail_seconds": 1,
+      "source_unchanged": true,
+      "backend_from_bundle": true,
+      "child_exited_after_parent_crash": true,
+      "completed_snapshots_removed": true,
+      "crash_snapshot_explicitly_removed": true,
+      "unconfirmed_and_changed_cleanup_rejected": true
+    },
+    "browser": {
+      "ok": true,
+      "browser_scan": true,
+      "parameter_changed": true,
+      "preview_created": true,
+      "draft_saved": true,
+      "tail_seconds": 1,
+      "real_effect": true,
+      "synthetic_track": true,
+      "crash_snapshot_removed_in_ui": true,
+      "settings_persisted_after_reload": true,
+      "settings_applied_before_preview": true,
+      "two_stage_chain_in_flatpak": true
+    },
+    "portal_unavailable_reported": true,
+    "bundle_sha256": "4185146307147f853663dfd73c441be76f127c6a2f982e8e13c0179a00bb6377",
+    "host_sha256": "faa1ed705ca7585202092de3efbc915266dc58e7b73f232de4efbefb31f50a44",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "temporary_installation": true,
+    "system_configuration_changed": false,
+    "actual_audio_device_used": false
+  },
+  "source_browser": {
+    "ok": true,
+    "synthetic_track": true,
+    "actual_vst3_effect": true,
+    "parameter_list_loaded": true,
+    "changed_value": 0.7,
+    "preview_invalidated_on_change": true,
+    "saved_copy_is_draft": true,
+    "parameter_provenance_saved": true,
+    "tail_seconds_saved": 1,
+    "artistic_delay_parameters": 598,
+    "bounded_page_size": 25,
+    "search_and_pagination": true,
+    "hidden_changes_preserved": true,
+    "chained_two_different_classes": true,
+    "source_unchanged": true,
+    "packaged_backend_and_ui": false
+  },
+  "source_browser_host_sha256": "7a12da5c71e0ca2f844d54c2ed63d68ddf80bbb45e89248a143e6466e8bf13a3",
+  "packaged_upgrade": {
+    "old_deb_sha256": "8557844e3582dd1df945eacdad3bbee6d8a18622872cca0eab6c2405db3564ad",
+    "new_deb_sha256": "80f558c15e8b796984d87e4567406e7088c365f070b7623117807829b51411af",
+    "flatpak_sha256": "4185146307147f853663dfd73c441be76f127c6a2f982e8e13c0179a00bb6377",
+    "results": {
+      "deb": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      },
+      "flatpak": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      }
+    },
+    "fake_dialogs_and_browser": true,
+    "system_installation": false
+  }
+}

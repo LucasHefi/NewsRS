@@ -6,13 +6,16 @@ import { Vst3ParameterSettings } from './Vst3ParameterSettings'
 type VstClass = { class_id: string; name: string; vendor: string; version: string }
 type VstParameter = { id: number; steps: number; flags: number; default: number; current: number; title: string; unit: string; editable: boolean }
 type ScanResult = { classes: VstClass[]; compatibility_verified: boolean; snapshot_signature: string }
-type PreviewTrack = { id: string; title: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; file_present: boolean; source_current: boolean; lyric_current: boolean; vst3_derivation?: object | null }
+type PreviewTrack = { id: string; title: string; status: 'draft' | 'approved' | 'rejected'; decision_sequence: number; file_present: boolean; source_current: boolean; lyric_current: boolean; vst3_derivation?: object | null; vst3_chain?: object[] | null }
 type Preview = { url: string; trackId: string; sequence: number; title: string; clipped: number; latency: number }
 const saveKey = 'newsrs-last-vst3-render'
 function lastSavedRequest() { try { return sessionStorage.getItem(saveKey) || '' } catch { return '' } }
 
 function eligible(track: PreviewTrack): boolean {
   return track.status === 'approved' && track.decision_sequence > 0 && track.file_present && track.source_current && track.lyric_current
+}
+function canAppend(track: PreviewTrack): boolean {
+  return !track.vst3_derivation || (Array.isArray(track.vst3_chain) && track.vst3_chain.length < 4)
 }
 
 export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved: () => void }) {
@@ -142,7 +145,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   }
   async function saveCopy() {
     if (!preview) return
-    const track = tracks.find(item => item.id === preview.trackId && item.decision_sequence === preview.sequence && eligible(item) && !item.vst3_derivation)
+    const track = tracks.find(item => item.id === preview.trackId && item.decision_sequence === preview.sequence && eligible(item) && canAppend(item))
     if (phase || !saveConfirmed || !track || !selected || !signature) return
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže vytvořit identifikátor pokusu.'); return }
     const id = saveRequest.current ?? globalThis.crypto.randomUUID()
@@ -178,7 +181,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
     finally { setPhase(null) }
   }
   const current = classes?.find(item => item.class_id === selected)
-  const availableTracks = tracks.filter(track => eligible(track) && !track.vst3_derivation)
+  const availableTracks = tracks.filter(track => eligible(track) && canAppend(track))
   const currentTrack = availableTracks.find(item => item.id === trackId)
   return <section className="panel articles-panel">
     <div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>VST3 efekty · experiment</h2></div></div>
@@ -204,7 +207,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
           {classes.map(item => <option key={item.class_id} value={item.class_id}>{item.name}{item.vendor ? ` · ${item.vendor}` : ''}</option>)}
         </select>
         {current && <p>Identifikátor: <code>{current.class_id}</code>{current.version && <> · verze {current.version}</>}</p>}
-        <p>Seznam sám neověřuje kompatibilitu. Vybraný stereo efekt lze použít na dočasný náhled schválené skladby z této stránky knihovny.</p>
+        <p>Seznam sám neověřuje kompatibilitu. Vybraný stereo efekt lze použít na schválenou skladbu nebo schválenou upravenou kopii z této stránky knihovny. Postupně lze použít nejvýše čtyři efekty; každý krok vytvoří samostatnou kopii ke kontrole a schválení.</p>
         <button type="button" className="subtle-button enabled-button" disabled={!!phase || !current || !confirmed} onClick={() => void loadParameters()}>Načíst parametry efektu</button>
         {phase === 'parameters' && <p role="status">Načítám parametry v odděleném procesu…</p>}
         {parameters && <details><summary>Parametry efektu ({editableParameters.length} upravitelných)</summary>
@@ -225,7 +228,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
         <label htmlFor="vst3-track">Skladba pro náhled</label>
         <select id="vst3-track" value={trackId} disabled={!!phase} onChange={event => { setTrackId(event.target.value); clearPreview() }}>
           <option value="">Vyberte skladbu</option>
-          {availableTracks.map(track => <option key={track.id} value={track.id}>{track.title}</option>)}
+          {availableTracks.map(track => <option key={track.id} value={track.id}>{track.title} · {track.vst3_derivation ? 'VST3 kopie' : 'původní skladba'} · {track.id.slice(0, 8)}</option>)}
         </select>
         {!availableTracks.length && <p>Na této stránce knihovny není schválená skladba s aktuálním textem a zdrojem.</p>}
         <label htmlFor="vst3-tail">Délka dozvuku za koncem skladby</label>

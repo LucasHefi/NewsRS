@@ -60,13 +60,14 @@ def test_failed_publication_keeps_recoverable_copy_and_does_not_add_track(prepar
     assert copy['status']=='draft' and copy['vst3_derivation']['recovered'] is True
 
 
-def test_processing_a_processed_copy_is_refused(prepared):
+def test_processing_a_copy_requires_its_own_approval(prepared):
     local, setup, original, data, _, _, _ = prepared
     first = local.post('/api/v1/vst3/render',json={**data,'request_id':str(uuid4())}).json()
     copied = first['artifact_id']
+    assert local.post('/api/v1/vst3/render',json={**data,'artifact_id':copied,'request_id':str(uuid4())}).status_code == 409
     assert setup.post(f'/api/v1/tracks/{copied}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
     attempt = local.post('/api/v1/vst3/render',json={**data,'artifact_id':copied,'request_id':str(uuid4())})
-    assert attempt.status_code == 409
+    assert attempt.status_code == 200 and attempt.json()['status'] == 'draft'
 
 
 def test_backup_restores_derivative_and_source_links(prepared, tmp_path, monkeypatch):

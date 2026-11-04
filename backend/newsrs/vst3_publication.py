@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import default_database_path
 from newsrs.models import GenerationJob, GenerationJobEvent, MusicArtifact, Vst3Derivation, Vst3Publication, utc_now
 from newsrs.vst3_parameters import decode_parameters
+from newsrs.vst3_chain import MAX_EFFECTS, approved_depth
 from newsrs.playlist import _valid_source
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track
 
@@ -272,7 +273,8 @@ def publish(session: Session, request_id: str, *, recovered: bool):
             raise HTTPException(409, 'Identifikátor výsledku již používá jiná skladba.')
         original, expected_source = approved_source(session,row.source_artifact_id,row.source_decision_sequence)
         parent = session.get(GenerationJob,original.job_id)
-        if (parent is None or parent.engine == 'vst3' or original.sha256 != row.source_sha256
+        depth = approved_depth(session, parent, _latest_decision) if parent else None
+        if (depth is None or depth >= MAX_EFFECTS or original.sha256 != row.source_sha256
                 or row.frames != original.frames + row.tail_seconds * 48000):
             raise HTTPException(409, 'Původní skladba neodpovídá záznamu uložení.')
         source_fd = _open_artifact(original); before = stat_identity(os.fstat(source_fd))
@@ -282,7 +284,8 @@ def publish(session: Session, request_id: str, *, recovered: bool):
             raise HTTPException(409, 'Záznam uložení se změnil.')
         original, actual_source = approved_source(session,row.source_artifact_id,row.source_decision_sequence)
         parent = session.get(GenerationJob,original.job_id)
-        if (actual_source != expected_source or parent is None or parent.engine == 'vst3' or original.sha256 != row.source_sha256
+        depth = approved_depth(session, parent, _latest_decision) if parent else None
+        if (actual_source != expected_source or depth is None or depth >= MAX_EFFECTS or original.sha256 != row.source_sha256
                 or row.frames != original.frames + row.tail_seconds * 48000):
             raise HTTPException(409, 'Původní skladba se změnila.')
         source_path = os.stat(f'{original.id}.wav',dir_fd=folder,follow_symlinks=False)

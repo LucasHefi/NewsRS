@@ -65,10 +65,16 @@ async function main() {
     assert.equal(copy.vst3_derivation.tail_seconds, 1)
     assert.ok(Math.abs(copy.duration_seconds - tracks.find(track => track.id === data.track).duration_seconds - 1) < 1 / 48000)
     assert.deepEqual(copy.vst3_derivation.parameters, [{ id: 536350147, value: 0.7 }])
+    const library = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Knihovna skladeb' }) })
+    const firstCopyRow = library.locator('li').filter({ hasText: 'Upravená kopie VST3' }).first()
+    await firstCopyRow.getByRole('button', { name: /Schválit skladbu/ }).click()
+    await panel.locator('option[value="' + copy.id + '"]').waitFor({ state: 'attached', timeout: 30000 })
     await classes.selectOption('647370206B763136732020206B626272')
     await panel.getByRole('button', { name: 'Načíst parametry efektu' }).click()
     const largeGroup = panel.locator('details').filter({ hasText: /^Parametry efektu \(598 upravitelných\)/ })
-    await largeGroup.locator('summary').waitFor({ timeout: 30000 }); await largeGroup.locator('summary').click()
+    try { await largeGroup.locator('summary').waitFor({ timeout: 30000 }) }
+    catch (error) { console.error('VST3 panel summaries:', await panel.locator('details summary').allTextContents(), 'errors:', await panel.locator('[role="alert"]').allTextContents()); throw error }
+    await largeGroup.locator('summary').click()
     assert.equal(await largeGroup.locator('input[type=range]').count(), 25)
     await largeGroup.locator('#vst3-param-490312032').fill('1')
     await largeGroup.getByRole('button', { name: 'Další parametry' }).click()
@@ -83,7 +89,7 @@ async function main() {
     await search.fill('')
     assert.equal(await largeGroup.locator('#vst3-param-490312032').inputValue(), '1')
     assert.match(await largeGroup.textContent(), /změněno celkem: 2/)
-    await panel.getByLabel('Skladba pro náhled').selectOption(data.track)
+    await panel.getByLabel('Skladba pro náhled').selectOption(copy.id)
     await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check()
     await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
     await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout: 60000 })
@@ -94,11 +100,17 @@ async function main() {
     const delayCopy = updatedTracks.find(track => track.vst3_derivation?.class_id === '647370206B763136732020206B626272')
     assert.equal(delayCopy.status, 'draft')
     assert.deepEqual(delayCopy.vst3_derivation.parameters, [{ id: 409613204, value: 0.6 }, { id: 490312032, value: 1 }])
+    assert.equal(delayCopy.vst3_derivation.source_artifact_id, copy.id)
+    assert.deepEqual(delayCopy.vst3_chain.map(step => step.class_id), ['647370206B31732020202020756E7363', '647370206B763136732020206B626272'])
+    const finalRow = library.locator('li').filter({ hasText: 'Upravená kopie VST3' }).first()
+    await finalRow.getByText('Původ upravené kopie', { exact: true }).click()
+    await finalRow.getByText('Krok 1', { exact: false }).waitFor()
+    await finalRow.getByText('Krok 2', { exact: false }).waitFor()
     const sourceAfter = await sourceHash()
     assert.equal(sourceBefore, sourceAfter)
     console.log(JSON.stringify({ ok: true, synthetic_track: true, actual_vst3_effect: true, parameter_list_loaded: true, changed_value: .7,
       preview_invalidated_on_change: true, saved_copy_is_draft: true, parameter_provenance_saved: true, tail_seconds_saved: 1,
-      artistic_delay_parameters: 598, bounded_page_size: 25, search_and_pagination: true, hidden_changes_preserved: true,
+      artistic_delay_parameters: 598, bounded_page_size: 25, search_and_pagination: true, hidden_changes_preserved: true, chained_two_different_classes: true,
       source_unchanged: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
   } finally {
     if (browser) await browser.close()

@@ -32,11 +32,14 @@ def main():
     parser.add_argument('--run-synthetic-preview',action='store_true')
     parser.add_argument('--render-library',action='store_true')
     parser.add_argument('--test-parameters',action='store_true')
+    parser.add_argument('--test-chain',action='store_true')
     parser.add_argument('--expected-backend-root',type=Path)
     parser.add_argument('--host',type=Path,required=True);parser.add_argument('--host-sha256',required=True)
     parser.add_argument('--plugin',type=Path,required=True);parser.add_argument('--plugin-sha256',required=True)
     args=parser.parse_args()
     if not args.run_synthetic_preview:parser.error('Explicit --run-synthetic-preview is required.')
+    if args.test_chain and (not args.render_library or not args.test_parameters):
+        parser.error('--test-chain requires --render-library and --test-parameters.')
     if args.expected_backend_root and not Path(newsrs.__file__).resolve().is_relative_to(args.expected_backend_root.resolve(strict=True)):
         parser.error('Loaded backend is not from the expected package.')
     host=args.host.resolve(strict=True);plugin=args.plugin.resolve(strict=True)
@@ -122,7 +125,26 @@ def main():
                                 raise RuntimeError('Changed settings were accepted for the same request.')
                             if setup.post(f'/api/v1/tracks/{derived}/decisions',json={'decision':'approved','expected_sequence':0}).status_code!=201:
                                 raise RuntimeError('Derived copy approval failed.')
-                            entry=setup.post('/api/v1/playlist/entries',json={'artifact_id':derived,'expected_revision':0})
+                            played=derived; chain_test=None
+                            if args.test_chain:
+                                second_class='647370206B763136732020206B626272'
+                                if sum(1 for item in found['classes'] if item['class_id']==second_class)!=1:
+                                    raise RuntimeError('Second test class is unavailable.')
+                                second_request={**preview,'artifact_id':derived,'expected_decision_sequence':1,
+                                                'request_id':str(uuid4()),'class_id':second_class,'parameters':[]}
+                                second=client.post('/api/v1/vst3/render',json=second_request)
+                                if second.status_code!=200:raise RuntimeError('Second real VST3 stage failed: '+str(second.status_code)+' '+second.text[:200])
+                                played=second.json()['artifact_id'];second_file=assets/f'{played}.wav'
+                                if sha(second_file)==sha(output) or second.json()['source_artifact_id']!=derived:
+                                    raise RuntimeError('Second stage audio or provenance was not changed.')
+                                if setup.post(f'/api/v1/tracks/{played}/decisions',json={'decision':'approved','expected_sequence':0}).status_code!=201:
+                                    raise RuntimeError('Second VST3 copy could not be approved.')
+                                chain=next(t for t in setup.get('/api/v1/tracks').json() if t['id']==played)['vst3_chain']
+                                if [x['artifact_id'] for x in chain]!=[derived,played]:raise RuntimeError('Wrong VST3 chain order.')
+                                if [x['class_id'] for x in chain]!=[cid,second_class]:raise RuntimeError('Wrong effect class order.')
+                                chain_test={'stages':len(chain),'classes':[cid,second_class],
+                                    'second_sha256':sha(second_file),'second_differs_from_first':True,'order_verified':True}
+                            entry=setup.post('/api/v1/playlist/entries',json={'artifact_id':played,'expected_revision':0})
                             if entry.status_code!=201:raise RuntimeError('Derived copy could not be added to playlist.')
                             entry_id=entry.json()['entries'][0]['id']
                             if setup.get(f'/api/v1/playlist/entries/{entry_id}/audio').status_code!=200:
@@ -136,7 +158,8 @@ def main():
                             if setup.get(f'/api/v1/playlist/entries/{entry_id}/audio').status_code!=409:
                                 raise RuntimeError('Derived copy remained playable after source revocation.')
                             rendered={'derived_sha256':sha(output),'draft_then_approved':True,'playlist_audio_available':True,
-                                'source_revocation_blocks_audio':True,'request_idempotent':True,'source_unchanged':sha(source)==original}
+                                'source_revocation_blocks_audio':True,'request_idempotent':True,'source_unchanged':sha(source)==original,
+                                'chain':chain_test}
                         if not args.render_library:
                             metadata=copied_plugin/'Contents/Resources/moduleinfo.json'
                             with metadata.open('ab') as changed:changed.write(b' ')

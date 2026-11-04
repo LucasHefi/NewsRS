@@ -157,6 +157,7 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
         .order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
     result = []
     from newsrs.playlist import _valid_source
+    from newsrs.vst3_chain import trace
     for artifact, job, lyric, document, article in rows:
         decision = _latest_decision(session, artifact.id)
         path = default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav"
@@ -167,6 +168,7 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
             present = False
         source_current, lyric_current = _valid_source(session, job)
         derivation = session.get(Vst3Derivation, artifact.id) if job.engine == 'vst3' else None
+        chain = trace(session, job) if job.engine == 'vst3' else []
         result.append({"id": artifact.id, "title": lyric.title, "model": job.model,
                        "status": decision.decision if decision else "draft", "decision_sequence": decision.sequence if decision else 0,
                        "duration_seconds": artifact.frames / artifact.sample_rate,
@@ -174,6 +176,11 @@ def list_tracks(limit: int = Query(default=50, ge=1, le=200), offset: int = Quer
                        "created_at": artifact.created_at,
                        "source_title": document.source_title, "article_title": article.title, "file_present": present,
                        "source_current": source_current, "lyric_current": lyric_current,
+                       "vst3_chain": ([{"artifact_id": item.artifact_id, "source_artifact_id": item.source_artifact_id,
+                           "source_decision_sequence": item.source_decision_sequence, "class_id": item.class_id,
+                           "snapshot_signature": item.snapshot_signature, "parameters": decode_parameters(item.parameters_json),
+                           "tail_seconds": item.tail_seconds, "latency_samples": item.latency_samples,
+                           "clipped_samples": item.clipped_samples} for item in chain] if chain is not None else None),
                        "vst3_derivation": ({"source_artifact_id": derivation.source_artifact_id,
                           "source_decision_sequence": derivation.source_decision_sequence,
                           "class_id": derivation.class_id, "snapshot_signature": derivation.snapshot_signature,

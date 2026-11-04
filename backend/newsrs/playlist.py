@@ -15,7 +15,7 @@ from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
-                           PlaylistEntry, PlaylistEvent, PlaylistRules, PlaylistState, Vst3Derivation)
+                           PlaylistEntry, PlaylistEvent, PlaylistRules, PlaylistState)
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
@@ -69,14 +69,8 @@ def _valid_source(session: Session, job: GenerationJob) -> tuple[bool, bool]:
     article = session.get(ArticleRevision, document.article_revision_id)
     source_current = _document_sources_confirmed(session, document)
     if job.engine == 'vst3':
-        derivation = session.get(Vst3Derivation, job.result_id) if job.result_id else None
-        source = session.get(MusicArtifact, derivation.source_artifact_id) if derivation else None
-        original_job = session.get(GenerationJob, source.job_id) if source else None
-        decision = _latest_decision(session, source.id) if source else None
-        source_current = bool(source_current and derivation and source and original_job and
-            original_job.engine != 'vst3' and original_job.status == 'succeeded' and original_job.result_id == source.id and
-            original_job.lyric_revision_id == job.lyric_revision_id and source.sha256 == derivation.source_sha256 and
-            decision and decision.decision == 'approved' and decision.sequence == derivation.source_decision_sequence)
+        from newsrs.vst3_chain import approved_depth
+        source_current = bool(source_current and approved_depth(session, job, _latest_decision) is not None)
     return source_current, _current(session, document.id).id == lyric.id and lyric.status == "approved"
 
 

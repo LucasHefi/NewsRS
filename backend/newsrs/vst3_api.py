@@ -25,6 +25,7 @@ from newsrs.models import GenerationJob, LyricRevision, MusicArtifact, Vst3Deriv
 from newsrs.vst3_process import Vst3Error, scan_vst3_classes, scan_vst3_parameters
 from newsrs.vst3_parameters import normalize_parameters, encode_parameters, decode_parameters
 from newsrs.vst3_render import RenderError, render_wav
+from newsrs.vst3_chain import MAX_EFFECTS, approved_depth
 from newsrs.vst3_snapshot import stage_vst3
 from newsrs import vst3_flatpak, vst3_snapshot_cleanup
 from newsrs.vst3_publication import (approved_source as _approved_source, stat_identity as _stat_identity,
@@ -191,6 +192,10 @@ def preview(data: PreviewInput, request: Request, session: Session = Depends(ses
     handed_off = False
     try:
         artifact, expected = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
+        parent = session.get(GenerationJob, artifact.job_id)
+        depth = approved_depth(session, parent, _latest_decision) if parent else None
+        if depth is None or depth >= MAX_EFFECTS:
+            raise HTTPException(409, 'Původ skladby nelze ověřit nebo je dosažen limit čtyř VST3 efektů.')
         if artifact.frames + data.tail_seconds * 48_000 > 48_000 * 600 or artifact.size_bytes > 48_000 * 600 * 4 + 1024 * 1024:
             raise HTTPException(409, 'Skladba je pro tento náhled příliš dlouhá.')
         fd = _open_artifact(artifact)
@@ -345,9 +350,7 @@ def render_to_library(data: SaveInput, request: Request, response: Response, ses
             return _match_saved(session, existing, data)
         if pending_row(session, data.request_id) is not None:
             raise HTTPException(409, 'Tento pokus čeká na kontrolu v přerušených VST3 uloženích.')
-        artifact, source_job = _track(session, data.artifact_id)
-        if source_job.engine == 'vst3' or session.get(Vst3Derivation, artifact.id) is not None:
-            raise HTTPException(409, 'Další zpracování již upravené kopie zatím není podporováno.')
+        artifact, _ = _track(session, data.artifact_id)
         rendered = preview(data, request, session)
         fd = directory_fd = staged_fd = None
         try:
@@ -386,7 +389,8 @@ def render_to_library(data: SaveInput, request: Request, response: Response, ses
                 raise HTTPException(409, 'Tento pokus čeká na kontrolu v přerušených VST3 uloženích.')
             artifact, actual = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
             parent = session.get(GenerationJob, artifact.job_id)
-            if actual != expected or parent is None or parent.engine == 'vst3' or session.get(Vst3Derivation, artifact.id):
+            depth = approved_depth(session, parent, _latest_decision) if parent else None
+            if actual != expected or depth is None or depth >= MAX_EFFECTS:
                 raise HTTPException(409, 'Původní skladba se během zpracování změnila.')
             count = session.scalar(select(func.count()).select_from(Vst3Publication))
             if count >= 1000:

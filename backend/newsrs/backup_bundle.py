@@ -47,12 +47,14 @@ from newsrs.vst3_parameters import decode_parameters
 from newsrs.vst3_settings_schema import STATEMENTS as VST3_SETTINGS_SCHEMA, MAX_SETTINGS, MAX_PER_EFFECT, clean_name
 from newsrs.selection_rule_schema import STATEMENTS as SELECTION_SCHEMA, decode_terms
 from newsrs.agent_article_schema import STATEMENTS as AGENT_ARTICLE_SCHEMA
+from newsrs.vst3_chain import MAX_EFFECTS
 
-SCHEMA = '0038_agent_decisions'
+SCHEMA = '0039_vst3_chain'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
 VISUAL_SCHEMAS.add('0037_selection_rules')
+VISUAL_SCHEMAS.add('0038_agent_decisions')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -267,13 +269,17 @@ def _db_info(path: Path, expected_schema: str | None = None):
             if int(expected_schema[:4]) < 31 and db.execute("SELECT 1 FROM generation_jobs WHERE engine='vst3' LIMIT 1").fetchone():
                 raise BackupError('Starší verze databáze nemůže obsahovat VST3 kopie.')
             if int(expected_schema[:4]) >= 31:
+                old_schema = int(expected_schema[:4]) < 39
                 bad_derivation = db.execute('''SELECT 1 FROM vst3_derivations AS d
                     LEFT JOIN music_artifacts AS a ON a.id=d.artifact_id
                     LEFT JOIN generation_jobs AS j ON j.id=a.job_id
                     LEFT JOIN music_artifacts AS src ON src.id=d.source_artifact_id
                     LEFT JOIN generation_jobs AS sj ON sj.id=src.job_id
                     LEFT JOIN track_decisions AS sd ON sd.artifact_id=src.id AND sd.sequence=d.source_decision_sequence
-                    WHERE a.id IS NULL OR src.id IS NULL OR j.engine!='vst3' OR sj.engine='vst3'
+                    WHERE a.id IS NULL OR src.id IS NULL OR j.id IS NULL OR sj.id IS NULL OR j.engine!='vst3'
+                       OR (? AND sj.engine='vst3')
+                       OR (NOT ? AND (j.status!='succeeded' OR j.result_id IS NOT a.id
+                           OR sj.status!='succeeded' OR sj.result_id IS NOT src.id))
                        OR j.lyric_revision_id!=sj.lyric_revision_id OR d.source_sha256!=src.sha256
                        OR sd.id IS NULL OR sd.decision!='approved'
                        OR length(d.request_id)!=36
@@ -282,7 +288,7 @@ def _db_info(path: Path, expected_schema: str | None = None):
                        OR typeof(d.source_decision_sequence)!='integer' OR typeof(d.clipped_samples)!='integer'
                        OR typeof(d.latency_samples)!='integer'
                        OR d.source_decision_sequence<1 OR d.clipped_samples<0 OR d.clipped_samples>a.frames*2
-                       OR d.latency_samples NOT BETWEEN 0 AND 480000 LIMIT 1''').fetchone()
+                       OR d.latency_samples NOT BETWEEN 0 AND 480000 LIMIT 1''', (old_schema, old_schema)).fetchone()
                 missing_derivation = db.execute('''SELECT 1 FROM generation_jobs AS j
                     LEFT JOIN vst3_derivations AS d ON d.artifact_id=j.result_id
                     WHERE j.status='succeeded' AND j.engine='vst3' AND d.artifact_id IS NULL LIMIT 1''').fetchone()
@@ -290,6 +296,29 @@ def _db_info(path: Path, expected_schema: str | None = None):
                     raise BackupError('Původ VST3 kopie v databázi není platný.')
                 if any(not _uuid(row[0]) for row in db.execute('SELECT request_id FROM vst3_derivations')):
                     raise BackupError('Identifikátor VST3 zpracování není platný.')
+                chains = {}
+                if not old_schema:
+                    links = db.execute('''SELECT d.artifact_id,d.source_artifact_id,sj.engine FROM vst3_derivations d
+                        JOIN music_artifacts src ON src.id=d.source_artifact_id
+                        JOIN generation_jobs sj ON sj.id=src.job_id LIMIT ?''', (MAX_ASSETS + 1,)).fetchall()
+                    if len(links) > MAX_ASSETS:
+                        raise BackupError('Záloha obsahuje příliš mnoho VST3 kopií.')
+                    parents = {identifier: (source, engine) for identifier, source, engine in links}
+                    if len(parents) != len(links):
+                        raise BackupError('Duplicitní původ VST3 kopie.')
+                    for identifier in parents:
+                        visited = set(); current = identifier; depth = 0
+                        while current in parents:
+                            if current in visited:
+                                raise BackupError('Řetězec VST3 obsahuje cyklus.')
+                            visited.add(current); depth += 1
+                            if depth > MAX_EFFECTS:
+                                raise BackupError('Řetězec VST3 obsahuje příliš mnoho efektů.')
+                            source, engine = parents[current]
+                            if engine == 'vst3' and source not in parents:
+                                raise BackupError('Původ VST3 kopie v databázi není platný.')
+                            current = source if engine == 'vst3' else None
+                        chains[identifier] = depth
             if int(expected_schema[:4]) >= 32:
                 pending = db.execute('''SELECT p.request_id,p.artifact_id,p.source_artifact_id,p.source_decision_sequence,
                     p.source_sha256,p.snapshot_signature,p.class_id,p.clipped_samples,p.latency_samples,p.output_sha256,
@@ -309,7 +338,7 @@ def _db_info(path: Path, expected_schema: str | None = None):
                      committed_hash, committed_size, committed_frames) = item
                     if (not all(_uuid(value) for value in (request_id, artifact_id, source_id)) or artifact_id == source_id
                             or type(sequence) is not int or sequence < 1 or source_hash != stored_source_hash
-                            or source_engine is None or source_engine == 'vst3' or approval != 'approved'
+                            or source_engine is None or (source_engine == 'vst3' and (old_schema or source_id not in chains or chains[source_id] >= MAX_EFFECTS)) or approval != 'approved'
                             or not isinstance(signature,str) or not re.fullmatch('[0-9a-f]{64}', signature)
                             or not isinstance(class_id,str) or not re.fullmatch('[0-9A-F]{32}', class_id)
                             or not isinstance(output_hash,str) or not re.fullmatch('[0-9a-f]{64}', output_hash)
