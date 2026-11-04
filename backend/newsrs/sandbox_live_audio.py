@@ -18,6 +18,26 @@ from sandbox_playback_lease import LeaseProblem
 FRAMES = 4800  # Write 100 ms at a time; encoder and client buffers add latency.
 CHECK_SECONDS = 1.0
 MAX_SKIPPED_IDENTITIES = 1000
+# A scheduling target, not a bound on downstream buffering or revocation time.
+ENCODER_LEAD_SECONDS = 0.3
+
+
+class FeedPacer:
+    """Keep a bounded lead in the encoder while retaining realtime pacing."""
+    def __init__(self, now):
+        self.deadline = now - ENCODER_LEAD_SECONDS
+
+    def start_track(self, now):
+        # A slow read can consume the lead, but never permits an unbounded burst.
+        self.deadline = max(self.deadline, now - ENCODER_LEAD_SECONDS)
+
+    def after_write(self, frames, now):
+        self.deadline += frames / 48000
+        delay = self.deadline - now
+        if delay < -0.5:
+            self.deadline = now - ENCODER_LEAD_SECONDS
+            return 0.0
+        return max(0.0, delay)
 
 
 def stream_live(handler, initial, snapshot, audio, compatible, live_rules, status_token, bridge_error, lease, checkpoint=None):
@@ -44,7 +64,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         played_any = checkpoint[4] if checkpoint else False
         resume_pending = checkpoint[5] if checkpoint else None
         next_check = 0.0
-        deadline = time.monotonic()
+        pacer = FeedPacer(time.monotonic())
         phase = 'starting'
 
         def save_checkpoint():
@@ -191,8 +211,8 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     consumed.add(identifier)
                     played_any = True
                     save_checkpoint()
-                    # A slow file read must not make later audio race ahead.
-                    deadline = max(deadline, time.monotonic())
+                    # Keep the lead bounded even after a slow file read.
+                    pacer.start_track(time.monotonic())
                 if lease is not None:
                     try:
                         lease.report(identity[0] if identity is not None else None)
@@ -236,12 +256,9 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     if written <= 0:
                         raise OSError('encoder input closed')
                     view = view[written:]
-                deadline += len(chunk) / (48000 * 4)
-                delay = deadline - time.monotonic()
+                delay = pacer.after_write(len(chunk) // 4, time.monotonic())
                 if delay > 0:
                     stop.wait(delay)
-                elif delay < -0.5:
-                    deadline = time.monotonic()
         except Exception:
             # The stream fails closed on any upstream, validation or encoder
             # error. Never return error bodies or token values to a listener.

@@ -9,6 +9,29 @@ from newsrs import sandbox_hls_bridge as bridge
 import sandbox_live_audio as live
 
 
+def test_feed_pacer_absorbs_short_transition_without_unbounded_burst():
+    pacer = live.FeedPacer(0.0)
+    now = 0.0
+    for _ in range(10):
+        now += pacer.after_write(4800, now)
+    # After waiting, the chunk deadlines target 300 ms ahead of the clock.
+    assert now == pytest.approx(0.7)
+
+    now += 0.25  # Simulate a slow playlist transition.
+    pacer.start_track(now)
+    caught_up = now
+    for _ in range(3):
+        caught_up += pacer.after_write(4800, caught_up)
+    assert caught_up - now == pytest.approx(0.05)
+
+    now = caught_up + 10  # A long pause must not produce an unlimited burst.
+    pacer.start_track(now)
+    after_audio = now
+    for _ in range(10):
+        after_audio += pacer.after_write(4800, after_audio)
+    assert after_audio - now == pytest.approx(0.7)
+
+
 def pcm_wav(value):
     output = io.BytesIO()
     with wave.open(output, 'wb') as audio:
