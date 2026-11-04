@@ -44,6 +44,12 @@ try:
     approve(target)
     for i in range(101):approve(make_track(data,queue,spec,f'synthetic-approved-{i}'))
     for i in range(105):make_track(data,queue,spec,f'synthetic-draft-{i}')
+    # These newer approved records must not consume the first page of
+    # actually addable tracks when their files are unavailable.
+    for i in range(101):
+        identifier=make_track(data,queue,spec,f'synthetic-missing-{i}')
+        approve(identifier)
+        (data/'music-artifacts'/f'{identifier}.wav').unlink()
     first=client.get('/api/v1/tracks?status=approved&limit=100').json()
     if len(first)!=100 or any(x['id']==target or x['status']!='approved' for x in first):
         raise RuntimeError('Synthetic playlist page has unexpected contents.')

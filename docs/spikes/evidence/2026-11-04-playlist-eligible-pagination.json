@@ -1,0 +1,48 @@
+{
+  "date": "2026-11-04",
+  "scope": "Temporary synthetic tracks and playlist; DEB unpacked without installation. No real playback, OBS, live stream or Windows.",
+  "backend_tests": {
+    "passed": 29,
+    "scope": "track search, playlist, agent tracks, autofill, track verification and lyric provenance"
+  },
+  "source_browser": {
+    "ok": true,
+    "real_api": true,
+    "synthetic_tracks": true,
+    "approved_before_pagination": true,
+    "unicode_literal_search": true,
+    "active_query_distinguished": true,
+    "older_page": true,
+    "uncertain_commit_not_repeated": true,
+    "approval_rechecked": true,
+    "normal_add": true,
+    "load_failure_clears_stale_state": true,
+    "malformed_response_czech_error": true,
+    "narrow_controls_fit": true,
+    "packaged_flatpak": false,
+    "packaged_backend_and_ui": false
+  },
+  "deb_browser": {
+    "ok": true,
+    "real_api": true,
+    "synthetic_tracks": true,
+    "approved_before_pagination": true,
+    "missing_files_before_pagination": true,
+    "unicode_literal_search": true,
+    "active_query_distinguished": true,
+    "older_page": true,
+    "uncertain_commit_not_repeated": true,
+    "approval_rechecked": true,
+    "normal_add": true,
+    "load_failure_clears_stale_state": true,
+    "malformed_response_czech_error": true,
+    "narrow_controls_fit": true,
+    "packaged_flatpak": false,
+    "packaged_backend_and_ui": true
+  },
+  "sha256": {
+    "backend_tracks": "df7f131bccf569e851c9768c3f870372af3ca167b36f3bf4f1fbe3e54d105358",
+    "web_js": "4e627798ea5d0fac123bfa12f1bd2381675334263c5a6eb94192ae2c60284e3c",
+    "deb": "71fd4444d6af699b10b19d9a50dc2e96910c810dd2725cf0e91c6593d25d3811"
+  }
+}

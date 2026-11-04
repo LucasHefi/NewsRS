@@ -26,7 +26,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
     setLoading(true)
     try {
       const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)
-      const query = new URLSearchParams({ limit: '101', offset: String(tracksPage * 100), status: 'approved' })
+      const query = new URLSearchParams({ limit: '101', offset: String(tracksPage * 100), playlist_eligible: 'true' })
       if (appliedQuery) query.set('q', appliedQuery)
       const [list, library] = await Promise.all([apiRequest('/api/v1/playlist', { signal: requestSignal }), apiRequest(`/api/v1/tracks?${query}`, { signal: requestSignal })])
       const [data, items] = await Promise.all([list.json(), library.json()]) as [Playlist, Track[]]
@@ -50,6 +50,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       const response = await apiRequest(path, { method, signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, expected_revision: playlist.revision }) })
       const updated = await response.json() as Playlist
       setPlaylist(updated); setNotice(message); setSelected('')
+      await load()
     } catch (err) {
       setPlaylist(null); setTracks([]); setSelected(''); setHasMoreTracks(false)
       setError(err instanceof TypeError || err instanceof SyntaxError || (err instanceof DOMException && err.name === 'TimeoutError') ? 'Výsledek změny není známý. Obnovte playlist a ověřte stav před dalším pokusem.' : (err instanceof Error ? err.message : 'Změnu nelze uložit.') + ' Obnovte playlist a ověřte stav před dalším pokusem.')

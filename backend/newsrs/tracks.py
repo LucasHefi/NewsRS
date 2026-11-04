@@ -148,6 +148,7 @@ class FdResponse(StreamingResponse):
 def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
                 q: str | None = Query(default=None, max_length=200),
                 status: Literal['draft', 'approved', 'rejected'] | None = None,
+                playlist_eligible: bool = False,
                 artifact_id: str | None = Query(default=None, max_length=36),
                 lyric_document_id: str | None = Query(default=None, max_length=36),
                 session: Session = Depends(session_for_request)):
@@ -164,10 +165,14 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
                                 func.newsrs_casefold(LyricDocument.source_title).contains(search, autoescape=True),
                                 func.newsrs_casefold(ArticleRevision.title).contains(search, autoescape=True),
                                 func.newsrs_casefold(GenerationJob.model).contains(search, autoescape=True)))
-    if status is not None:
+    if playlist_eligible and status not in (None, 'approved'):
+        raise HTTPException(422, 'Pro playlist lze vybírat jen schválené skladby.')
+    if status is not None or playlist_eligible:
         latest = (select(TrackDecision.decision).where(TrackDecision.artifact_id == MusicArtifact.id)
                   .order_by(TrackDecision.sequence.desc()).limit(1).scalar_subquery())
-        query = query.where(func.coalesce(latest, 'draft') == status)
+        query = query.where(func.coalesce(latest, 'draft') == (status or 'approved'))
+    if playlist_eligible:
+        query = query.where(~select(PlaylistEntry.id).where(PlaylistEntry.artifact_id == MusicArtifact.id).exists())
     if artifact_id is not None:
         if not _canonical(artifact_id):
             raise HTTPException(422, 'Identifikátor skladby není platný.')
@@ -178,19 +183,33 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
         # Keep historical revisions and VST3 descendants discoverable; their
         # current approval and source validity are reported separately below.
         query = query.where(LyricDocument.id == lyric_document_id)
-    rows = session.execute(query.order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
+    query = query.order_by(MusicArtifact.created_at.desc(), MusicArtifact.id)
+    # Eligibility also depends on the filesystem and on the complete source
+    # and effect lineage. Apply pagination only after those checks.
+    if not playlist_eligible:
+        query = query.offset(offset).limit(limit)
+    rows = session.execute(query.execution_options(yield_per=128) if playlist_eligible else query)
     result = []
+    eligible_seen = 0
     from newsrs.playlist import _valid_source
     from newsrs.vst3_chain import trace
     for artifact, job, lyric, document, article in rows:
-        decision = _latest_decision(session, artifact.id)
         path = default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav"
         try:
             info = path.lstat()
             present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
         except OSError:
             present = False
+        if playlist_eligible and not present:
+            continue
         source_current, lyric_current = _valid_source(session, job)
+        if playlist_eligible:
+            if not (present and source_current and lyric_current):
+                continue
+            eligible_seen += 1
+            if eligible_seen <= offset:
+                continue
+        decision = _latest_decision(session, artifact.id)
         derivation = session.get(Vst3Derivation, artifact.id) if job.engine == 'vst3' else None
         chain = trace(session, job) if job.engine == 'vst3' else []
         result.append({"id": artifact.id, "title": lyric.title, "model": job.model,
@@ -215,6 +234,8 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
                           "recovered": bool(session.scalar(select(GenerationJobEvent.id).where(
                               GenerationJobEvent.job_id == job.id, GenerationJobEvent.event == 'vst3_recovered').limit(1)))}
                           if derivation else None)})
+        if playlist_eligible and len(result) >= limit:
+            break
     return result
 
 

@@ -92,7 +92,7 @@ async function main(){
     await page.setViewportSize({width:390,height:850})
     const dimensions=await panel.locator('form').evaluateAll(forms=>forms.every(form=>[...form.querySelectorAll('input,select,button')].every(el=>{const b=el.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth})))
     assert.equal(dimensions,true)
-    console.log(JSON.stringify({ok:true,real_api:true,synthetic_tracks:true,approved_before_pagination:true,unicode_literal_search:true,active_query_distinguished:true,older_page:true,uncertain_commit_not_repeated:true,approval_rechecked:true,normal_add:true,load_failure_clears_stale_state:true,malformed_response_czech_error:true,narrow_controls_fit:true,packaged_flatpak:external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+    console.log(JSON.stringify({ok:true,real_api:true,synthetic_tracks:true,approved_before_pagination:true,missing_files_before_pagination:true,unicode_literal_search:true,active_query_distinguished:true,older_page:true,uncertain_commit_not_repeated:true,approval_rechecked:true,normal_add:true,load_failure_clears_stale_state:true,malformed_response_czech_error:true,narrow_controls_fit:true,packaged_flatpak:external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
   } finally {if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

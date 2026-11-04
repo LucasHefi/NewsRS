@@ -69,3 +69,34 @@ def test_search_and_status_filter_before_paging_with_literal_unicode_query(tmp_p
     assert len(drafts) == 4 and old in {row['id'] for row in drafts}
     assert len(rest) == 23
     client.close();engine.dispose()
+
+
+def test_playlist_eligibility_is_applied_before_pagination(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, _, article, _, _ = fixture_queue(tmp_path, monkeypatch)
+    valid = [make_track(tmp_path, queue, spec, f'eligible-{i}') for i in range(2)]
+    included = make_track(tmp_path, queue, spec, 'already-in-playlist')
+    missing = make_track(tmp_path, queue, spec, 'missing-file')
+    stale_lyric = client.post('/api/v1/lyrics', json={'article_id':article['id'], 'article_revision_id':article['current_revision_id'],
+        'title':'Starý návrh', 'body':'Sloka'}).json()
+    stale_lyric = client.post(f"/api/v1/lyrics/{stale_lyric['id']}/approval", json={'expected_revision_id':stale_lyric['current']['id']}).json()
+    stale = make_track(tmp_path, queue, JobSpec(stale_lyric['current']['id'], 'yue2', 'model', 10, 42), 'outdated-lyric')
+    for identifier in valid + [included, missing, stale]:
+        assert client.post(f'/api/v1/tracks/{identifier}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
+    assert client.post('/api/v1/playlist/entries', json={'artifact_id':included,'expected_revision':0}).status_code == 201
+    (tmp_path / 'music-artifacts' / f'{missing}.wav').unlink()
+    assert client.post(f"/api/v1/lyrics/{stale_lyric['id']}/revisions", json={'expected_revision_id':stale_lyric['current']['id'],
+        'title':'Nový návrh', 'body':'Nová sloka'}).status_code == 200
+    # A regular library query still exposes historical/ineligible records.
+    assert len(client.get('/api/v1/tracks', params={'status':'approved'}).json()) == 5
+    params = {'playlist_eligible': 'true', 'limit': 1}
+    first = client.get('/api/v1/tracks', params=params)
+    second = client.get('/api/v1/tracks', params={**params, 'offset': 1})
+    assert first.status_code == second.status_code == 200
+    assert {first.json()[0]['id'], second.json()[0]['id']} == set(valid)
+    assert client.get('/api/v1/tracks', params={**params, 'offset': 2}).json() == []
+    assert client.get('/api/v1/tracks', params={**params, 'status':'draft'}).status_code == 422
+    assert client.get('/api/v1/tracks', params={**params, 'q':'neshoduje se'}).json() == []
+    removed = client.post(f'/api/v1/playlist/entries/{client.get("/api/v1/playlist").json()["entries"][0]["id"]}/remove', json={'expected_revision':1})
+    assert removed.status_code == 200
+    assert included in {row['id'] for row in client.get('/api/v1/tracks', params={'playlist_eligible':'true'}).json()}
+    client.close(); engine.dispose()
