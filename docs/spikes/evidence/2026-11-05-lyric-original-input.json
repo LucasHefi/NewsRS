@@ -1,0 +1,35 @@
+{
+  "date": "2026-11-05",
+  "scope": "Synthetic provider and articles; disposable databases. No real provider, paid request, publication, system installation or Windows.",
+  "tests": {
+    "backend_passed": 44,
+    "backend_scope": "lyric generation, lyrics, prompts, agent lyrics, plugin generation",
+    "subsequent_source_edit_and_backup_restore_passed": true,
+    "source_browser_passed": true,
+    "deb_browser": {
+      "ok": true,
+      "synthetic_only": true,
+      "empty_and_related_source": true,
+      "all_sources_toggle": true,
+      "failure_clears_stale_results": true,
+      "historic_source_visible_and_warned": true,
+      "revoked_reselected_warned": true,
+      "new_draft_valid": true,
+      "agent_origin_and_revision_history_visible": true,
+      "original_generation_input_visible": true,
+      "packaged_backend_and_ui": true
+    },
+    "flatpak_smoke": {
+      "local_ui_and_api": true,
+      "ui_asset_hash_checked": true,
+      "lyrics_source_hash_checked": true,
+      "port_closed_on_exit": true
+    }
+  },
+  "sha256": {
+    "lyrics_py": "dc930ca965fcbad0f36e3e88cb4be95dd2b8dc379c88279710b77a37220f62c2",
+    "web_js": "24d8c5a90e20ff403f1f4578df651f4791f0906df4873ed4c656c752cd000fc1",
+    "deb": "dd5ab524e1b35510ca0989fb3b9525fb104b1485b468d3172bb134b0ba56cf81",
+    "flatpak": "52f9c7794ce2312b23fd7c023ba7d76095a6e751af972fd3b9e1087dcbd288ba"
+  }
+}

@@ -6,6 +6,7 @@ const { mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const assert = require('node:assert/strict')
+const { randomUUID } = require('node:crypto')
 
 async function main() {
   const index = process.argv.indexOf('--chromium')
@@ -47,9 +48,21 @@ async function main() {
     await lyrics.getByText('K této zprávě zatím nejsou uložené žádné texty.').waitFor()
     const original = await request('/api/v1/lyrics', 'POST', { ...source(first), title: 'Dva zdroje', body: 'Sloka', additional_sources: [source(second)] })
     const agentLyric = await request('/__synthetic_test__/agent-lyric/' + encodeURIComponent(second.id), 'POST')
+    const prompt = (await request('/api/v1/prompts'))[0]
+    const generated = await request('/api/v1/lyric-generations', 'POST', { request_key: randomUUID(), ...source(second),
+      additional_sources: [source(first)], prompt_id: prompt.id, prompt_revision_id: prompt.current.id,
+      title: 'Píseň s původním zadáním', endpoint: 'http://127.0.0.1:11434', model: 'fake-model', style: 'původní styl', output_limit: 100, timeout_seconds: 10 })
+    assert.equal(generated.status, 'completed')
+    await request('/api/v1/prompts/' + prompt.id + '/revisions', 'POST', { expected_revision_id: prompt.current.id, instruction: 'Nové jiné zadání.' })
     const manual = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Ručně napsat text' }) })
     await manual.getByRole('button', { name: 'Obnovit', exact: true }).click()
     await lyrics.getByText('Dva zdroje', { exact: true }).waitFor()
+    const aiCard = lyrics.locator('li').filter({ has: page.getByText('Píseň s původním zadáním', { exact: true }) }).first()
+    await aiCard.getByText('Původ návrhu').click()
+    await aiCard.getByRole('button', { name: 'Zobrazit původní zadání' }).click()
+    await aiCard.getByText('Napis fiktivni sloku.', { exact: false }).waitFor()
+    await aiCard.getByText('původní styl', { exact: false }).waitFor()
+    assert.equal(await aiCard.getByText('Nové jiné zadání.', { exact: false }).count(), 0)
     const agentCard = lyrics.locator('li').filter({ has: page.getByText('Text z agentního API', { exact: true }) }).first()
     await agentCard.getByText('Návrh · agentní API · verze 2').waitFor()
     await agentCard.getByRole('button', { name: 'Historie textu' }).click()
@@ -83,7 +96,7 @@ async function main() {
     await manual.getByRole('button', { name: 'Obnovit', exact: true }).click()
     await lyrics.getByText('Některý zdroj se změnil, není vybraný nebo byl po vytvoření návrhu odmítnut či odložen.', { exact: false }).first().waitFor()
     await lyrics.getByText('Dva zdroje', { exact: true }).waitFor()
-    console.log(JSON.stringify({ ok: true, synthetic_only: true, empty_and_related_source: true, all_sources_toggle: true, failure_clears_stale_results: true, historic_source_visible_and_warned: true, revoked_reselected_warned:true, new_draft_valid:true, agent_origin_and_revision_history_visible:true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
+    console.log(JSON.stringify({ ok: true, synthetic_only: true, empty_and_related_source: true, all_sources_toggle: true, failure_clears_stale_results: true, historic_source_visible_and_warned: true, revoked_reselected_warned:true, new_draft_valid:true, agent_origin_and_revision_history_visible:true, original_generation_input_visible:true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

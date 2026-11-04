@@ -13,7 +13,7 @@ type Source = {
   url: string | null; feed_title: string; feed_url: string; confirmed_current: boolean; inferred: boolean; captured_at: string
 }
 type Lyric = { id: string; origin: 'manual' | 'local_ai' | 'cloud_ai' | 'plugin' | 'agent'; created_at: string; current: Revision; sources_current: boolean; sources: Source[]; generation: null | {
-  provider: 'local' | 'openai' | 'anthropic' | 'plugin'; prompt_name: string; prompt_sequence: number; model_requested: string; model_returned: string | null; input_tokens: number | null; output_tokens: number | null
+  provider: 'local' | 'openai' | 'anthropic' | 'plugin'; prompt_revision_id: string; prompt_name: string; prompt_sequence: number; model_requested: string; model_returned: string | null; input_tokens: number | null; output_tokens: number | null
   plugin_id: string | null; plugin_version: string | null; plugin_manifest_sha256: string | null; plugin_entrypoint_sha256: string | null
 }; source: Source }
 const headers = { 'Content-Type': 'application/json' }
@@ -60,6 +60,33 @@ function LyricHistory({ lyric }: { lyric: Lyric }) {
   }, [open, lyric.id, lyric.current.id])
   return <div className="article-history"><button className="subtle-button enabled-button" type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt historii textu' : 'Historie textu'}</button>
     {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(item => <li key={item.id}><strong>Verze {item.sequence} · {item.status === 'approved' ? 'Schváleno' : 'Návrh'} · {item.title}</strong>{item.editor === 'agent' && ' · přes agentní API'} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('cs-CZ')}</time><p className="prompt-instruction">{item.body}</p></li>)}</ol>)}
+  </div>
+}
+
+function GenerationInput({ lyric }: { lyric: Lyric }) {
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState<{system_instruction: string; source_message: string; output_limit: number; timeout_seconds: number} | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open || !lyric.generation) return
+    const controller = new AbortController()
+    setValue(null); setError('')
+    apiRequest(`/api/v1/lyrics/${encodeURIComponent(lyric.id)}/generation-input`, { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.json()).then((data: unknown) => {
+        if (!data || typeof data !== 'object') throw new Error('Uložené zadání nelze ověřit.')
+        const item = data as Record<string, unknown>
+        if (item.prompt_revision_id !== lyric.generation?.prompt_revision_id || typeof item.system_instruction !== 'string' || typeof item.source_message !== 'string' || !Number.isInteger(item.output_limit) || !Number.isInteger(item.timeout_seconds)) throw new Error('Uložené zadání nelze ověřit.')
+        if (!controller.signal.aborted) setValue(item as typeof value)
+      }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Zadání nelze načíst.') })
+    return () => controller.abort()
+  }, [open, lyric.id, lyric.generation?.prompt_revision_id])
+  return <div className="article-history"><button className="subtle-button enabled-button" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Skrýt původní zadání' : 'Zobrazit původní zadání'}</button>
+    {open && (error ? <p role="alert" className="error-message">{error}</p> : !value ? <p role="status">Načítání zadání…</p> : <div>
+      <p>Takto aplikace připravila vstup při vzniku návrhu. Pozdější úpravy promptu nebo zdrojů jej nemění. Poskytovatel nebo plugin mohl vstup dále zpracovat.</p>
+      <h4>Pokyny</h4><pre className="prompt-instruction">{value.system_instruction}</pre>
+      <h4>Předané podklady a styl</h4><pre className="prompt-instruction">{value.source_message}</pre>
+      <p>Limit výstupu: {value.output_limit} tokenů · časový limit: {value.timeout_seconds} s.</p>
+    </div>)}
   </div>
 }
 
@@ -175,7 +202,7 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
         <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · {lyric.origin === 'agent' ? 'agentní API' : lyric.origin === 'manual' ? 'ručně' : lyric.origin === 'plugin' ? 'plugin' : lyric.origin === 'cloud_ai' ? 'cloudová AI' : 'místní AI'} · verze {lyric.current.sequence}{lyric.current.editor === 'agent' && lyric.origin !== 'agent' ? ' · úprava agentním API' : ''}</span></div>
         {!lyric.sources_current && <p className="error-message">Některý zdroj se změnil, není vybraný nebo byl po vytvoření návrhu odmítnut či odložen. Ani opětovný výběr starý návrh neobnoví; pro další použití vytvořte nový návrh z aktuálně potvrzených zpráv.</p>}
         {lyric.sources.map(source => <details key={source.article_revision_id}><summary>Zdroj: {source.feed_title} · {source.title}{!source.confirmed_current && ' · neaktuální'}</summary><p>Znění zprávy {source.revision_sequence} · zachyceno <time dateTime={source.captured_at}>{new Date(source.captured_at).toLocaleString('cs-CZ')}</time>{source.inferred && ' · záznam vytvořený při migraci'}</p>{source.summary && <p>{source.summary}</p>}{safeUrl(source.url) && <a href={safeUrl(source.url)!} target="_blank" rel="noopener noreferrer">Otevřít původní článek</a>}</details>)}
-        {lyric.generation && <details><summary>Původ návrhu</summary><p>Poskytovatel: {lyric.generation.provider === 'plugin' ? `plugin ${lyric.generation.plugin_id} · verze ${lyric.generation.plugin_version}` : lyric.generation.provider === 'local' ? 'místní služba' : lyric.generation.provider === 'openai' ? 'OpenAI' : 'Anthropic'}. Prompt: {lyric.generation.prompt_name}, verze {lyric.generation.prompt_sequence}. Model: {lyric.generation.model_returned || lyric.generation.model_requested}.</p>{lyric.generation.provider === 'plugin' && <p>Otisk manifestu: {lyric.generation.plugin_manifest_sha256}<br />Otisk kódu: {lyric.generation.plugin_entrypoint_sha256}</p>}<p>Vstupní tokeny: {lyric.generation.input_tokens ?? 'nezjištěno'} · výstupní tokeny: {lyric.generation.output_tokens ?? 'nezjištěno'}.</p><p>Výstup je třeba redakčně zkontrolovat.</p></details>}
+        {lyric.generation && <details><summary>Původ návrhu</summary><p>Poskytovatel: {lyric.generation.provider === 'plugin' ? `plugin ${lyric.generation.plugin_id} · verze ${lyric.generation.plugin_version}` : lyric.generation.provider === 'local' ? 'místní služba' : lyric.generation.provider === 'openai' ? 'OpenAI' : 'Anthropic'}. Prompt: {lyric.generation.prompt_name}, verze {lyric.generation.prompt_sequence}. Model: {lyric.generation.model_returned || lyric.generation.model_requested}.</p>{lyric.generation.provider === 'plugin' && <p>Otisk manifestu: {lyric.generation.plugin_manifest_sha256}<br />Otisk kódu: {lyric.generation.plugin_entrypoint_sha256}</p>}<p>Vstupní tokeny: {lyric.generation.input_tokens ?? 'nezjištěno'} · výstupní tokeny: {lyric.generation.output_tokens ?? 'nezjištěno'}.</p><GenerationInput lyric={lyric} /><p>Výstup je třeba redakčně zkontrolovat.</p></details>}
         {editing === lyric.id ? <form className="edit-feed prompt-edit" onSubmit={event => void save(event, lyric)}><label htmlFor={`lyric-edit-title-${lyric.id}`}>Název textu</label><input id={`lyric-edit-title-${lyric.id}`} required maxLength={200} value={editTitle} onChange={event => setEditTitle(event.target.value)} /><label htmlFor={`lyric-edit-body-${lyric.id}`}>Text písně</label><textarea id={`lyric-edit-body-${lyric.id}`} rows={8} required maxLength={20000} value={editBody} onChange={event => setEditBody(event.target.value)} /><p>Změna schváleného textu vytvoří nový návrh.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit změny</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setEditing(null)}>Zrušit</button></div></form> : <><p className="prompt-instruction">{lyric.current.body}</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setEditing(lyric.id); setEditTitle(lyric.current.title); setEditBody(lyric.current.body); setExpected(lyric.current.id) }}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy || !lyric.sources_current || lyric.current.status === 'approved'} onClick={() => void approve(lyric)}>Schválit text</button>{lyric.current.status === "approved" && lyric.sources_current && <button className="subtle-button enabled-button" type="button" disabled={busy || editing !== null} aria-label={"Vytvořit hudbu z textu " + lyric.current.title} onClick={() => onCreateMusic({ documentId: lyric.id, revisionId: lyric.current.id })}>Vytvořit hudbu</button>}<button className="subtle-button enabled-button" type="button" disabled={busy || editing !== null} aria-label={"Zobrazit skladby k textu " + lyric.current.title} onClick={() => onCreateMusic({ documentId: lyric.id, revisionId: lyric.current.id, intent: 'browse' })}>Zobrazit skladby</button></div></>}
         <LyricComparison lyric={lyric} draft={editing === lyric.id ? editBody : null} />
         <LyricHistory lyric={lyric} />

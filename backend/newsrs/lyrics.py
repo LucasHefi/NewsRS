@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import exists, or_, select, text
 from sqlalchemy.orm import Session
@@ -85,6 +85,14 @@ class GenerationProvenance(BaseModel):
     plugin_version: str | None = None
     plugin_manifest_sha256: str | None = None
     plugin_entrypoint_sha256: str | None = None
+
+
+class GenerationInputView(BaseModel):
+    prompt_revision_id: str
+    system_instruction: str
+    source_message: str
+    output_limit: int
+    timeout_seconds: int
 
 
 class LyricView(BaseModel):
@@ -223,6 +231,20 @@ def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
 def get_lyric(document_id: str, session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN"))
     return _view(session, _document(session, document_id))
+
+
+@router.get("/{document_id}/generation-input", response_model=GenerationInputView)
+def generation_input(document_id: str, response: Response, session: Session = Depends(session_for_request)):
+    """Return the captured input on demand; manual texts have no generation."""
+    response.headers['Cache-Control'] = 'private, no-store'
+    session.execute(text("BEGIN"))
+    _document(session, document_id)
+    generation = session.scalar(select(LyricGeneration).where(LyricGeneration.document_id == document_id))
+    if generation is None:
+        raise HTTPException(404, 'Pro tento text není uložené zadání generování.', headers={'Cache-Control': 'private, no-store'})
+    return GenerationInputView(prompt_revision_id=generation.prompt_revision_id,
+        system_instruction=generation.system_instruction, source_message=generation.source_message,
+        output_limit=generation.output_limit, timeout_seconds=generation.timeout_seconds)
 
 
 @router.post("", response_model=LyricView, status_code=201)

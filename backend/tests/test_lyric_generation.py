@@ -474,3 +474,46 @@ def test_previous_schema_backup_preserves_single_source(setup_generation, monkey
     with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
         assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (latest,)
         assert db.execute('PRAGMA foreign_key_check').fetchall() == []
+
+
+def test_original_generation_input_survives_later_edits_and_backup(setup_generation, monkeypatch, tmp_path):
+    client, payload, database, article, prompt = setup_generation
+    extra = _additional_article(client, monkeypatch)
+    payload['additional_sources'] = [{'article_id':extra['id'], 'article_revision_id':extra['current_revision_id']}]
+    seen = []
+    class Provider:
+        async def generate(self, request):
+            seen.append(request)
+            return ProviderResult('Původní sloka', 'model')
+    monkeypatch.setattr('newsrs.lyric_generation.make_provider', lambda _: Provider())
+    result = client.post('/api/v1/lyric-generations', json=payload).json()
+    assert result['status'] == 'completed'
+    url = f"/api/v1/lyrics/{result['document_id']}/generation-input"
+    first = client.get(url)
+    assert first.status_code == 200 and first.headers['cache-control'] == 'private, no-store'
+    record = first.json()
+    assert record == {'prompt_revision_id':prompt['current']['id'], 'system_instruction':seen[0].input.system_instruction,
+                      'source_message':seen[0].input.source_message, 'output_limit':100, 'timeout_seconds':10}
+    assert json.loads(record['source_message'])['dalsi_neduveryhodne_zpravy'][0]['titulek'] == 'Druha zprava'
+    assert client.post(f"/api/v1/prompts/{prompt['id']}/revisions", json={'expected_revision_id':prompt['current']['id'],
+        'instruction':'Nové instrukce'}).status_code == 200
+    lyric = client.get(f"/api/v1/lyrics/{result['document_id']}").json()
+    assert client.post(f"/api/v1/lyrics/{lyric['id']}/revisions",json={'expected_revision_id':lyric['current']['id'],
+        'title':'Upravený text','body':'Nová sloka'}).status_code == 200
+    assert client.get(url).json() == record
+    manual=client.post('/api/v1/lyrics',json={'article_id':article['id'], 'article_revision_id':article['current_revision_id'],
+        'title':'Ruční text', 'body':'Sloka'}).json()
+    missing=client.get(f"/api/v1/lyrics/{manual['id']}/generation-input")
+    assert missing.status_code == 404 and missing.headers['cache-control'] == 'private, no-store'
+    assert client.get(f'/api/v1/lyrics/{uuid4()}/generation-input').status_code == 404
+    engine=create_sqlite_engine(database)
+    with Session(engine) as session:
+        current=session.get(Article, article['id']);current.summary='Pozdější změna';snapshot(session,current);session.commit()
+    engine.dispose()
+    assert not client.get(f"/api/v1/lyrics/{lyric['id']}").json()['sources_current']
+    assert client.get(url).json() == record
+    from newsrs.backup_bundle import create_backup, restore_backup
+    archive=tmp_path/'original-input-backup.zip'; create_backup(tmp_path,archive)
+    restored=tmp_path/'input-restored'; restore_backup(archive,restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert client.get(url).json() == record
