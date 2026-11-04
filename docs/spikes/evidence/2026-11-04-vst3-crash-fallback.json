@@ -51,7 +51,24 @@
       "fallback_alert_shown": true
     },
     "real_effect": "LSP Compressor Stereo: pause only owned pidfd; default stopped, opt-in resumed dry, old session inactive and new listener failed closed",
-    "long_delay": "After opt-in fallback, removing current entry cleared delayed dry samples; another approved track resumed. Changing plugin before reset stopped even under opt-in."
+    "long_delay": "After opt-in fallback, removing current entry cleared delayed dry samples; another approved track resumed. Changing plugin before reset stopped even under opt-in.",
+    "recompiled_fixture_realtime_smoke": {
+      "ok": true,
+      "fixture_source_sha256": "6ee6d919a459c55cdcc86d577bef59ca0bdbbb166b28ebd8a15d3e0def08d994",
+      "fixture_binary_sha256": "5924fcc85b88632f591aaf7932ba44ec7d4b41e2f8528bc7bc451d6e4f972be9",
+      "synthetic_realtime_only_accepted": true,
+      "synthetic_offline_rejected": true,
+      "synthetic_latency_preserved": true,
+      "changed_latency_rejected": true,
+      "excessive_latency_rejected": true,
+      "isolation_negative_control_pass": true,
+      "stalled_owned_lsp_process": {
+        "block_timeout_seconds": 0.07,
+        "error_return_seconds": 0.0704,
+        "owned_processes_exited": true,
+        "no_partial_block_returned": true
+      }
+    }
   },
   "obs73_synthetic": {
     "crash": {
@@ -836,5 +853,72 @@
     "Reported latency is trusted for alignment; already encoded or buffered audio cannot be recalled.",
     "A change in level or an audible interruption remains possible.",
     "After fallback a fresh connection requires stopping and restarting the bridge."
-  ]
+  ],
+  "windows_server_2025": {
+    "url": "https://github.com/LucasHefi/NewsRS/actions/runs/41874233379",
+    "status": "completed",
+    "conclusion": "success",
+    "tested_commit": "4f57945765777c226067fedb26d639f5651ea317",
+    "synthetic": {
+      "ok": true,
+      "platform": "win32",
+      "fixture_classes": 3,
+      "frames": 1536,
+      "channels": 2,
+      "latency_samples": 513,
+      "exact_delayed_output": true,
+      "invalid_class_rejected": true,
+      "changed_latency_rejected": true,
+      "excessive_latency_rejected": true,
+      "realtime_mode_verified": true,
+      "realtime_offline_rejected": true,
+      "realtime_changed_latency_rejected": true,
+      "realtime_excessive_latency_rejected": true
+    },
+    "distrho_3_band_eq": {
+      "ok": true,
+      "name": "3 Band EQ",
+      "vendor": "DISTRHO",
+      "version": "1.0.0",
+      "class_id": "445046206173636C5145334400000000",
+      "frames": 4096,
+      "channels": 2,
+      "latency_samples": 0,
+      "output_rms": [
+        0.1413370456373342,
+        0.14148399975413936
+      ],
+      "finite_bounded_output": true,
+      "parameter_count": 9,
+      "configured_baseline_latency_samples": 0,
+      "repeated_default_matches": true,
+      "adjusted_parameter": {
+        "id": 3,
+        "title": "Low",
+        "value": 0.0,
+        "previous_value": 0.5,
+        "difference_rms": [
+          0.05509585130120765,
+          0.03858345650973636
+        ],
+        "adjusted_latency_samples": 0
+      },
+      "realtime_configured_output_finite": true,
+      "realtime_parameter_difference_rms": [
+        0.05509585130120765,
+        0.03858345650973636
+      ],
+      "realtime_latency_samples": 0,
+      "realtime_changed_latency_samples": 0,
+      "unknown_parameter_rejected": true
+    },
+    "not_tested": [
+      "Python NewsRS bridge",
+      "dry fallback",
+      "NewsRS application",
+      "OBS",
+      "Windows 11",
+      "Windows isolation"
+    ]
+  }
 }
