@@ -25,6 +25,18 @@ function rulesProblem(reason: unknown, fallback: string) {
   return reason instanceof Error ? reason.message : fallback
 }
 
+/** Aborting must also release callers waiting on a browser play promise. */
+function playUntilAborted(audio: HTMLAudioElement, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => { cleanup(); reject(new DOMException('Přehrávání bylo ukončeno.', 'AbortError')) }
+    const cleanup = () => signal.removeEventListener('abort', abort)
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) { abort(); return }
+    try { void audio.play().then(() => { cleanup(); resolve() }, error => { cleanup(); reject(error) }) }
+    catch (error) { cleanup(); reject(error) }
+  })
+}
+
 export function usePlaylistPlayback(): PlaylistPlayer {
   const audioRef = useRef<HTMLAudioElement>(null)
   const generation = useRef(0)
@@ -40,6 +52,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   const rulesRequest = useRef<AbortController | null>(null)
   const rulesBusyRef = useRef(false)
   const [phase, setPhase] = useState<Phase>('idle')
+  const phaseRef = useRef<Phase>('idle')
   const [current, setCurrent] = useState<Entry | null>(null)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState<number | null>(null)
@@ -51,6 +64,11 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   const [error, setError] = useState('')
   const [rulesBusy, setRulesBusy] = useState(true)
   const [rulesError, setRulesError] = useState('')
+
+  function transition(next: Phase) {
+    phaseRef.current = next
+    setPhase(next)
+  }
 
   function checkedRules(value: unknown): SavedRules {
     if (!value || typeof value !== 'object') throw new Error('Pravidla nelze ověřit.')
@@ -118,7 +136,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     const audio = audioRef.current
     if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load() }
     release.current?.(); release.current = null
-    setCurrent(null); setTime(0); setDuration(null); setPhase('idle')
+    setCurrent(null); setTime(0); setDuration(null); transition('idle')
     setMessage(failure ? '' : text); setError(failure ? text : '')
   }
   useEffect(() => () => {
@@ -143,6 +161,16 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     return () => window.clearInterval(timer)
   }, [phase, current?.id])
 
+  useEffect(() => {
+    if (phase !== 'starting') return
+    const token = generation.current
+    const timer = window.setTimeout(() => {
+      if (generation.current === token && phaseRef.current === 'starting')
+        finish('Příprava přehrávání trvá příliš dlouho. Přehrávání se zastavilo; zkontrolujte skladbu a spojení.', true)
+    }, 20000)
+    return () => window.clearTimeout(timer)
+  }, [phase])
+
   async function playlist(): Promise<Entry[]> {
     const response = await apiRequest('/api/v1/playlist', { cache: 'no-store', signal: controller.current?.signal })
     const result: unknown = await response.json()
@@ -162,15 +190,17 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     active.current = entry; setCurrent(entry); setTime(0); setDuration(null); setError(''); setMessage('')
     audio.src = path
     try {
-      await audio.play()
+      const signal = controller.current?.signal
+      if (!signal) throw new Error('Přehrávání bylo ukončeno.')
+      await playUntilAborted(audio, signal)
       if (generation.current !== token) return 'cancelled' as const
-      if (audio.paused) { setPhase('paused'); setMessage('Přehrávání je pozastavené.'); return 'paused' as const }
-      setPhase('playing'); serverLease.current?.reportPlaying(entry.id)
+      if (audio.paused) { transition('paused'); setMessage('Přehrávání je pozastavené.'); return 'paused' as const }
+      transition('playing'); serverLease.current?.reportPlaying(entry.id)
       return 'playing' as const
     } catch (err) {
       if (generation.current !== token) return 'cancelled' as const
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
-        setPhase('paused'); setMessage('Pro spuštění použijte tlačítko Přehrát.')
+        transition('paused'); setMessage('Pro spuštění použijte tlačítko Přehrát.')
         return 'paused' as const
       } else {
         throw new Error('Zvukový soubor se nepodařilo přehrát.')
@@ -192,10 +222,10 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     const token = ++generation.current
     requesting.current = true
     controller.current = new AbortController()
-    setError(''); setMessage(''); setPhase('starting')
+    setError(''); setMessage(''); transition('starting')
     void navigator.locks.request(LOCK_NAME, { ifAvailable: true }, async lock => {
       if (generation.current !== token) return
-      if (!lock) { requesting.current = false; controller.current = null; setPhase('idle'); setError('Playlist se již přehrává v jiné kartě tohoto prohlížeče.'); return }
+      if (!lock) { requesting.current = false; controller.current = null; transition('idle'); setError('Playlist se již přehrává v jiné kartě tohoto prohlížeče.'); return }
       let unlock!: () => void
       const held = new Promise<void>(resolve => { unlock = resolve })
       release.current = unlock
@@ -216,32 +246,34 @@ export function usePlaylistPlayback(): PlaylistPlayer {
       } catch (err) {
         if (generation.current === token) finish(err instanceof TypeError ? 'Spojení s aplikací selhalo; přehrávání se zastavilo.' : err instanceof Error ? err.message : 'Přehrávání nelze spustit.', true)
       } finally {
-        if (generation.current === token) { release.current = null; setPhase('idle') }
+        if (generation.current === token) { release.current = null; transition('idle') }
       }
     }).catch(() => { if (generation.current === token) finish('Přehrávač nelze bezpečně spustit.', true) })
   }
   function toggle() {
     const audio = audioRef.current
     if (!audio || !active.current || resuming.current) return
-    if (!audio.paused) { serverLease.current?.reportPlaying(null); audio.pause(); setPhase('paused') }
+    if (!audio.paused) { serverLease.current?.reportPlaying(null); audio.pause(); transition('paused') }
     else {
       const token = generation.current
       const entryId = active.current.id
-      resuming.current = true; setPhase('starting'); setError(''); setMessage('Ověřuji skladbu před pokračováním…')
+      resuming.current = true; transition('starting'); setError(''); setMessage('Ověřuji skladbu před pokračováním…')
       void (async () => {
         try {
           const response = await fetch(`/api/v1/playlist/entries/${encodeURIComponent(entryId)}/audio`, { method: 'HEAD', cache: 'no-store', signal: controller.current?.signal })
           if (generation.current !== token || active.current?.id !== entryId) return
           if (response.status === 404 || response.status === 409) { finish('Skladba, její text nebo zdroj již nejsou schválené či dostupné, případně byla odebrána z playlistu. Přehrávání se zastavilo.', true); return }
           if (!response.ok) throw new Error('Skladbu nelze ověřit; přehrávání se zastavilo.')
-          await audio.play()
+          const signal = controller.current?.signal
+          if (!signal) throw new Error('Přehrávání bylo ukončeno.')
+          await playUntilAborted(audio, signal)
           if (generation.current === token && active.current?.id === entryId) {
-            if (audio.paused) { setPhase('paused'); setMessage('Přehrávání je pozastavené.') }
-            else { setPhase('playing'); setMessage(''); serverLease.current?.reportPlaying(entryId) }
+            if (audio.paused) { transition('paused'); setMessage('Přehrávání je pozastavené.') }
+            else { transition('playing'); setMessage(''); serverLease.current?.reportPlaying(entryId) }
           }
         } catch (error) {
           if (generation.current !== token || active.current?.id !== entryId) return
-          if (error instanceof DOMException && error.name === 'NotAllowedError') { setPhase('paused'); setMessage('Pro spuštění použijte tlačítko Přehrát.') }
+          if (error instanceof DOMException && error.name === 'NotAllowedError') { transition('paused'); setMessage('Pro spuštění použijte tlačítko Přehrát.') }
           else finish(error instanceof Error && error.message.startsWith('Skladbu nelze ověřit') ? error.message : 'Skladbu se nepodařilo ověřit nebo přehrát; přehrávání se zastavilo.', true)
         } finally {
           if (generation.current === token) resuming.current = false
@@ -255,7 +287,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     const token = generation.current
     const previous = active.current.id
     serverLease.current?.reportPlaying(null)
-    audioRef.current?.pause(); setPhase('starting'); setError(''); setMessage('')
+    audioRef.current?.pause(); transition('starting'); setError(''); setMessage('')
     try {
       const entries = await playlist()
       if (generation.current !== token) return
@@ -279,7 +311,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   function paused() {
     const audio = audioRef.current
     if (audio?.paused && active.current && !advancing.current && !resuming.current) {
-      serverLease.current?.reportPlaying(null); setPhase('paused')
+      serverLease.current?.reportPlaying(null); transition('paused')
     }
   }
   function failed() { if (active.current) finish('Zvukový soubor se nepodařilo načíst. Zkontrolujte skladbu a její zdroj.', true) }

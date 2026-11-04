@@ -68,12 +68,15 @@ def main():
     parser.add_argument('--track-search-browser', action='store_true')
     parser.add_argument('--playlist-search-browser', action='store_true')
     parser.add_argument('--overview-player-browser', action='store_true')
+    parser.add_argument('--playback-start-timeout-browser', action='store_true')
     parser.add_argument('--expect-ace-unavailable', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
+    if args.playback_start_timeout_browser and not args.overview_player_browser:
+        parser.error('Playback timeout test requires the overview player fixture.')
     if (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser) and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Browser test requires an absolute Chromium executable.')
     if args.track_search_browser and (args.music_queue_browser or not args.expected_tracks_sha256 or not args.expected_ui_sha256):
@@ -286,6 +289,7 @@ esac
         track_search_browser = None
         playlist_search_browser = None
         overview_player_browser = None
+        playback_start_timeout_browser = None
         command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
                    '--share=network', '--nodevice=all', f'--filesystem={root}:rw',
                    f'--env=NEWSRS_DATA_DIR={app_data}', f'--env=TEST_DIR={root}',
@@ -454,6 +458,16 @@ esac
                 overview_player_browser = json.loads(browser.stdout)
                 if overview_player_browser.get('ok') is not True or overview_player_browser.get('packaged_flatpak') is not True:
                     raise RuntimeError('Disposable overview player browser returned an invalid result.')
+                if args.playback_start_timeout_browser:
+                    browser = subprocess.run(['node', str(ROOT / 'tools/probes/playlist_start_timeout_browser.cjs'),
+                        '--run-disposable-browser', '--chromium', str(args.chromium),
+                        '--external-synthetic-origin', url, '--expected-track-id', synthetic_job],
+                        capture_output=True, text=True, env=browser_env, timeout=110)
+                    if browser.returncode:
+                        raise RuntimeError('Disposable playback timeout browser failed: ' + browser.stderr[-2500:])
+                    playback_start_timeout_browser = json.loads(browser.stdout)
+                    if playback_start_timeout_browser.get('ok') is not True or playback_start_timeout_browser.get('packaged_flatpak') is not True:
+                        raise RuntimeError('Disposable playback timeout browser returned an invalid result.')
             (root / 'stop').touch()
             _, stderr = process.communicate(timeout=45)
             assert process.returncode == 0, stderr
@@ -477,6 +491,7 @@ esac
                           'music_queue_browser': queue_browser, 'track_search_browser': track_search_browser,
                           'playlist_search_browser': playlist_search_browser,
                           'overview_player_browser': overview_player_browser,
+                          'playback_start_timeout_browser': playback_start_timeout_browser,
                           'lyric_source_filter_checked': args.check_lyric_source_filter,
                           'lyrics_source_hash_checked': bool(args.expected_lyrics_sha256),
                           'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
