@@ -1,0 +1,58 @@
+{
+  "date": "2026-11-04",
+  "scope": "Synthetic manual export of existing unregistered final WAV and partial WAV",
+  "backend_sha256": "a94586943988de80252d25255aca0fbad7229440ca1219196e4ba3f3ee7ece08",
+  "ui_sha256": "e7d06a780e37b60a2c2fafe268377ae8f9a99ebeec57d286864c2528c8633642",
+  "targeted_backend_tests": {
+    "passed": 78,
+    "scope": "recovery, queue, YuE worker, local access; before storage-failure test was added"
+  },
+  "final_recovery_suite": {
+    "passed": 12,
+    "scope": "recovery including storage-failure test"
+  },
+  "browser": {
+    "source": {
+      "ok": true,
+      "synthetic_data": true,
+      "final_downloaded": true,
+      "complete_downloaded": true,
+      "incomplete_rejected": true,
+      "job_unchanged": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": false
+    },
+    "extracted_deb": {
+      "ok": true,
+      "synthetic_data": true,
+      "final_downloaded": true,
+      "complete_downloaded": true,
+      "incomplete_rejected": true,
+      "job_unchanged": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": true
+    },
+    "disposable_flatpak": {
+      "ok": true,
+      "synthetic_data": true,
+      "final_downloaded": true,
+      "complete_downloaded": true,
+      "incomplete_rejected": true,
+      "job_unchanged": true,
+      "packaged_flatpak": true,
+      "packaged_backend_and_ui": true
+    }
+  },
+  "package_sha256": {
+    "local_deb": "c183f70ef926c6d43b839040c7a4f1325ccc4b74048378c3b20ad7aec09c968a",
+    "local_flatpak": "e526663020d56aac5cde590f6ca8a3711291110f9a320ff95ea2c7cc2b160d8c"
+  },
+  "flatpak_packaged_backend_and_ui_hash_verified": true,
+  "not_established": [
+    "real GPU crash during file writing",
+    "audio provenance or quality",
+    "actual operating system installation",
+    "Windows",
+    "live stream"
+  ]
+}

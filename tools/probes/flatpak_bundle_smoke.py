@@ -70,6 +70,7 @@ def main():
     parser.add_argument('--playlist-search-browser', action='store_true')
     parser.add_argument('--overview-player-browser', action='store_true')
     parser.add_argument('--partial-recovery-browser', action='store_true')
+    parser.add_argument('--partial-recovery-final', action='store_true')
     parser.add_argument('--playback-start-timeout-browser', action='store_true')
     parser.add_argument('--expect-ace-unavailable', action='store_true')
     parser.add_argument('--chromium', type=Path)
@@ -89,6 +90,8 @@ def main():
         parser.error('Overview player requires its own fixture and expected backend, UI and CSS hashes.')
     if args.partial_recovery_browser and (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or not args.expected_orphan_recovery_sha256 or not args.expected_ui_sha256):
         parser.error('Partial recovery requires its own fixture and expected backend and UI hashes.')
+    if args.partial_recovery_final and not args.partial_recovery_browser:
+        parser.error('Final recovery requires the partial recovery browser fixture.')
     if args.check_lyric_source_filter and (not args.overview_player_browser or not args.expected_lyrics_sha256):
         parser.error('Lyric source filter requires the overview fixture and expected lyric source hash.')
     if args.expect_ace_unavailable and not args.music_queue_browser:
@@ -297,7 +300,7 @@ esac
         elif args.partial_recovery_browser:
             app_data.mkdir(mode=0o700)
             seed = subprocess.run([sys.executable, str(ROOT / 'tools/probes/partial_recovery_server.py'),
-                                   '--seed-only', str(app_data)], capture_output=True, text=True, timeout=60, check=True)
+                                   '--seed-only', str(app_data), *(['--with-final'] if args.partial_recovery_final else [])], capture_output=True, text=True, timeout=60, check=True)
             fixture = json.loads(seed.stdout)
             synthetic_job = fixture['job_id']
             if not re.fullmatch(r'[a-f0-9-]{36}', synthetic_job) or not re.fullmatch(r'[a-f0-9]{64}', fixture['expected_sha256']):
@@ -469,7 +472,8 @@ esac
                                'NODE_PATH': os.environ.get('NODE_PATH', '')}
                 browser = subprocess.run(['node', str(ROOT / 'tools/probes/partial_recovery_browser.cjs'),
                     '--run-disposable-browser', '--chromium', str(args.chromium), '--flatpak-fixture',
-                    '--url', url, '--job-id', synthetic_job, '--expected-sha256', fixture['expected_sha256']],
+                    '--url', url, '--job-id', synthetic_job, '--expected-sha256', fixture['expected_sha256'],
+                    *(['--with-final'] if args.partial_recovery_final else [])],
                     capture_output=True, text=True, env=browser_env, timeout=120)
                 if browser.returncode:
                     raise RuntimeError('Disposable partial recovery browser failed: ' + browser.stderr[-2500:])

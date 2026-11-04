@@ -57,8 +57,8 @@ def test_expired_worker_partial_can_be_reviewed_without_retry(tmp_path, monkeypa
         engine.dispose()
 
 
-def test_partial_export_slots_remain_held_until_stream_finishes(tmp_path, monkeypatch):
-    from newsrs.orphan_results import download_partial
+def test_recovery_export_slots_remain_held_until_stream_finishes(tmp_path, monkeypatch):
+    from newsrs.orphan_results import download_partial, download_unregistered
     _database, engine, queue, spec, _client, *_ = fixture_queue(tmp_path, monkeypatch)
     client = TestClient(app, base_url='http://127.0.0.1:18765', client=('127.0.0.1', 1234))
     responses = []
@@ -66,11 +66,12 @@ def test_partial_export_slots_remain_held_until_stream_finishes(tmp_path, monkey
         job, lease = make_job(queue, spec, 'partial-stream-limit')
         final = write_wav(tmp_path, job.id)
         final.rename(final.with_name(f'.{job.id}.{lease.token}.partial'))
+        write_wav(tmp_path, job.id)
         queue.fail(job.id, lease.token, 'worker_error')
         item = client.get(f'/api/v1/music/recovery/unregistered/{job.id}/partials').json()['items'][0]
         request = Request({'type': 'http', 'client': ('127.0.0.1', 1234), 'headers': []})
         with Session(engine) as session:
-            responses.append(download_partial(job.id, item['id'], request, session))
+            responses.append(download_unregistered(job.id, request, session))
             responses.append(download_partial(job.id, item['id'], request, session))
             with pytest.raises(HTTPException) as exc:
                 download_partial(job.id, item['id'], request, session)
@@ -285,14 +286,56 @@ def test_partial_download_streams_verified_copy_even_if_source_changes_later(tmp
         path.rename(partial); original = partial.read_bytes(); queue.fail(job.id, lease.token, 'worker_error')
         url = f'/api/v1/music/recovery/unregistered/{job.id}/partials'
         ident = client.get(url).json()['items'][0]['id']
-        real_response = recovery._PartialFdResponse
+        real_response = recovery._RecoveryFdResponse
         def change_source_then_respond(*args, **kwargs):
             with partial.open('r+b') as output:
                 output.seek(-1, 2); output.write(b'\x01')
             return real_response(*args, **kwargs)
-        monkeypatch.setattr(recovery, '_PartialFdResponse', change_source_then_respond)
+        monkeypatch.setattr(recovery, '_RecoveryFdResponse', change_source_then_respond)
         result = client.get(url + '/' + ident + '/download')
         assert result.status_code == 200 and result.content == original
         assert partial.read_bytes() != original
+    finally:
+        engine.dispose()
+
+
+def test_final_download_streams_verified_copy_even_if_source_changes_later(tmp_path, monkeypatch):
+    import newsrs.orphan_results as recovery
+    _database, engine, queue, spec, _client, *_ = fixture_queue(tmp_path, monkeypatch)
+    client = TestClient(app, base_url='http://127.0.0.1:18765', client=('127.0.0.1', 1234))
+    try:
+        job, lease = make_job(queue, spec, 'final-snapshot')
+        path = write_wav(tmp_path, job.id); original = path.read_bytes()
+        queue.fail(job.id, lease.token, 'worker_error')
+        real_response = recovery._RecoveryFdResponse
+        def change_source_then_respond(*args, **kwargs):
+            with path.open('r+b') as output:
+                output.seek(-1, 2); output.write(b'\x01')
+            return real_response(*args, **kwargs)
+        monkeypatch.setattr(recovery, '_RecoveryFdResponse', change_source_then_respond)
+        result = client.get(f'/api/v1/music/recovery/unregistered/{job.id}/download')
+        assert result.status_code == 200 and result.content == original
+        assert result.headers['etag'] == f'"{hashlib.sha256(original).hexdigest()}"'
+        assert path.read_bytes() != original and queue.get(job.id).status == 'failed'
+    finally:
+        engine.dispose()
+
+
+def test_final_export_reports_temporary_storage_failure_without_changing_source(tmp_path, monkeypatch):
+    import newsrs.orphan_results as recovery
+    _database, engine, queue, spec, _client, *_ = fixture_queue(tmp_path, monkeypatch)
+    client = TestClient(app, base_url='http://127.0.0.1:18765', client=('127.0.0.1', 1234))
+    try:
+        job, lease = make_job(queue, spec, 'final-no-temp-space')
+        path = write_wav(tmp_path, job.id); original = path.read_bytes()
+        queue.fail(job.id, lease.token, 'worker_error')
+        original_temporary_file = recovery.tempfile.TemporaryFile
+        def fail(*_args, **_kwargs): raise OSError('temporary storage unavailable')
+        monkeypatch.setattr(recovery.tempfile, 'TemporaryFile', fail)
+        url = f'/api/v1/music/recovery/unregistered/{job.id}/download'
+        for _ in range(3): assert client.get(url).status_code == 409
+        assert path.read_bytes() == original and queue.get(job.id).status == 'failed'
+        monkeypatch.setattr(recovery.tempfile, 'TemporaryFile', original_temporary_file)
+        assert client.get(url).content == original
     finally:
         engine.dispose()

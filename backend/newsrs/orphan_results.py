@@ -30,7 +30,7 @@ MAX_PARTIAL_EXPORT_BYTES = 128 * 1024 * 1024
 _verify_slots = BoundedSemaphore(2)
 
 
-class _PartialFdResponse(FdResponse):
+class _RecoveryFdResponse(FdResponse):
     async def __call__(self, scope, receive, send):
         try:
             await super().__call__(scope, receive, send)
@@ -209,7 +209,7 @@ def download_partial(job_id: str, candidate_id: str, request: Request, session: 
                        'Content-Disposition': f'attachment; filename="newsrs-neovereno-{job_id}.wav"',
                        'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
                        'Content-Security-Policy': "default-src 'none'; sandbox", 'ETag': f'"{digest.hexdigest()}"'}
-            result = _PartialFdResponse(output_fd, 0, after.st_size, status_code=200, headers=headers)
+            result = _RecoveryFdResponse(output_fd, 0, after.st_size, status_code=200, headers=headers)
             output_fd = None
             transferred = True
             return result
@@ -269,7 +269,8 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
         raise HTTPException(403, 'Výsledek lze stáhnout pouze místně.')
     if not _verify_slots.acquire(blocking=False):
         raise HTTPException(429, 'Probíhá již kontrola dvou souborů.')
-    fd = None
+    fd = output_fd = None
+    transferred = False
     try:
         session.execute(text('BEGIN'))
         _candidate(session, job_id)
@@ -294,12 +295,14 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
             raise HTTPException(409, 'Soubor není úplný WAV v podporovaném formátu.') from None
         os.lseek(fd, 0, os.SEEK_SET)
         digest = sha256(); remaining = before.st_size
-        while remaining:
-            block = os.read(fd, min(1024 * 1024, remaining))
-            if not block:
-                raise HTTPException(409, 'Soubor je neúplný.')
-            digest.update(block)
-            remaining -= len(block)
+        with tempfile.TemporaryFile(mode='w+b') as copy:
+            while remaining:
+                block = os.read(fd, min(1024 * 1024, remaining))
+                if not block:
+                    raise HTTPException(409, 'Soubor je neúplný.')
+                copy.write(block); digest.update(block); remaining -= len(block)
+            copy.flush()
+            output_fd = os.dup(copy.fileno())
         after = os.fstat(fd)
         signature = lambda s: (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink)
         if signature(before) != signature(after) or not _safe_file(after) or metadata['bytes'] != after.st_size:
@@ -320,12 +323,16 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
                    'Content-Disposition': f'attachment; filename="newsrs-neovereno-{job_id}.wav"',
                    'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
                    'Content-Security-Policy': "default-src 'none'; sandbox", 'ETag': f'"{digest.hexdigest()}"'}
-        response = FdResponse(fd, 0, after.st_size, status_code=200, headers=headers)
-        fd = None
+        response = _RecoveryFdResponse(output_fd, 0, after.st_size, status_code=200, headers=headers)
+        output_fd = None
+        transferred = True
         return response
     except OSError:
         raise HTTPException(409, 'Soubor se nepodařilo bezpečně přečíst.') from None
     finally:
         if fd is not None:
             os.close(fd)
-        _verify_slots.release()
+        if output_fd is not None:
+            os.close(output_fd)
+        if not transferred:
+            _verify_slots.release()

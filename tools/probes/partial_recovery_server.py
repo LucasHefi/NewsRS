@@ -12,7 +12,7 @@ import wave
 root = Path(__file__).resolve().parents[2]
 backend = Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT', str(root / 'backend'))).resolve(strict=True)
 web = Path(os.environ.get('NEWSRS_TEST_WEB_ROOT', str(root / 'frontend/dist'))).resolve(strict=True)
-if len(sys.argv) != 3 or sys.argv[1] not in ('--disposable-test-data', '--seed-only'): raise SystemExit('Expected disposable test data')
+if len(sys.argv) not in (3, 4) or sys.argv[1] not in ('--disposable-test-data', '--seed-only') or (len(sys.argv) == 4 and sys.argv[3] != '--with-final'): raise SystemExit('Expected disposable test data')
 seed = sys.argv[1] == '--seed-only'
 data = Path(sys.argv[2]).resolve(strict=True)
 valid = (data.parent.name.startswith('newsrs-flatpak-bundle-') and data.name == 'newsrs-data') if seed else data.name.startswith('newsrs-partial-recovery-')
@@ -34,6 +34,8 @@ try:
         audio.setparams((2,2,48000,0,'NONE','not compressed')); audio.writeframes(bytes(48000 * 4))
     complete.chmod(0o600)
     incomplete = folder / f'.{job.id}.{uuid4()}.partial'; incomplete.write_bytes(complete.read_bytes()[:-1]); incomplete.chmod(0o600)
+    if '--with-final' in sys.argv:
+        final = folder / f'{job.id}.wav'; final.write_bytes(complete.read_bytes()); final.chmod(0o600)
     queue.fail(job.id, lease.token, 'worker_error')
     evidence = {'job_id':job.id, 'expected_sha256':hashlib.sha256(complete.read_bytes()).hexdigest()}
     if seed:
