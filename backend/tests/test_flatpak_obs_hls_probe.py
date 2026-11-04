@@ -55,7 +55,7 @@ def test_generated_audio_guards_reject_wrong_identity_before_process(probe, tmp_
             '--run-synthetic-recording', '--generated-audio', str(source)]
     for suffix in ([], ['--expected-audio-sha256', '0' * 64],
                    ['--expected-audio-sha256', hashlib.sha256(source.read_bytes()).hexdigest()],
-                   ['--expected-audio-sha256', '0' * 64, '--live-audio']):
+                   ['--expected-audio-sha256', '0' * 64, '--live-audio', '--repeat']):
         monkeypatch.setattr(sys, 'argv', base + suffix)
         with pytest.raises(SystemExit) as error:
             probe.main()
@@ -90,6 +90,8 @@ def test_generated_reference_is_bounded_pcm_and_downsampled(probe, tmp_path, mon
     monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
         '--run-synthetic-recording', '--generated-audio', str(source), '--expected-audio-sha256', hashlib.sha256(source.read_bytes()).hexdigest()])
     assert probe.arguments().generated_audio == source.resolve()
+    monkeypatch.setattr(sys, 'argv', sys.argv + ['--live-audio'])
+    assert probe.arguments().live_audio is True
     decoded = probe.decode_reference(source)
     assert len(decoded) == 80000 * 2 and set(decoded) == {0}
     raw = source.read_bytes(); source.write_bytes(raw[:-4])

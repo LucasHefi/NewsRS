@@ -223,3 +223,11 @@ Zkouška nepoužila uživatelský profil OBS, fyzické zvukové zařízení ani 
 Rozbalený DEB `20261104.12` obsahoval shodný zdroj mostu a prošel základním převodem syntetického stereo zvuku, koordinací i uvolněním oprávnění; opětovné navázání se v DEB zvlášť netestovalo a balík se systémově neinstaloval. Výsledek je přiložen ve stejné evidenci.
 
 Po změně prošlo 81 souvisejících testů, dva byly přeskočeny; další samostatný test ověřil, že příkaz přeskočení ze starého připojení nelze použít pro novou instanci stejné položky. Deset testů ověřovací sondy prošlo zvlášť.
+
+## 2026-11-04 — vygenerované ukázky v průběžném zvukovém toku do izolovaného OBS
+
+Dříve vytvořené 45sekundové zkušební ukázky YuE2 a ACE-Step byly postupně zkopírovány do samostatných dočasných playlistů. Zabalený Flatpak `.47` každou z nich přehrával průběžným lokálním tokem AAC/MPEG-TS do odděleného OBS 33.0.1, které pořídilo záznam. Během záznamu most hlásil odesílání právě ověřené položky playlistu. Porovnání obálek našlo korelaci **0,9248** u YuE2 a **0,9920** u ACE-Step na překryvu 7,5 s. Nesouvisející kontrolní průběhy vyšly 0,2612 / 0,2301 a nebyly označeny jako shoda. Nejde o bitovou shodu ani poslech či posouzení kvality.
+
+Zápis do kopie předané aplikaci pro čtení byl ve Flatpaku výslovně odmítnut. Síť obsahovala pouze vlastní loopback, OBS použilo oddělený profil a virtuální displej; negativní kontrola přístupu k hostitelské síti prošla a OBS v obou případech skončilo s kódem 0. Po skončení záznamu byl odvolán zdroj a následný požadavek na HLS segment se odmítl. Tato kontrola nedokazuje okamžité zastavení již přednačteného průběžného audia. Prošlo 126 cílených testů sond a izolace a dalších 28 testů průběžného toku a změn playlistu. [Strojová evidence](evidence/2026-11-04-generated-live-flatpak-obs.json).
+
+V tomto běhu se negenerovalo ani neměřilo GPU; informace o úlohách v testovací databázi byly syntetické a zvuk vznikl dříve. Ověřena nebyla celá délka skladby, běžné spuštění OBS Flatpaku, skutečný stream, uživatelský profil, audio zařízení, účty platforem, Windows ani dlouhodobý provoz. Úkoly NEWSRS-005, 023 a 024 zůstávají OPEN.

@@ -219,8 +219,8 @@ def arguments():
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
     if args.generated_audio:
-        if any((args.control_audio, args.live_audio, args.repeat, args.skip, args.manual_skip, args.reconnect, args.edit, args.visual)):
-            parser.error('Generated audio uses the dedicated HLS experiment without other scenarios.')
+        if any((args.control_audio, args.repeat, args.skip, args.manual_skip, args.reconnect, args.edit, args.visual)):
+            parser.error('Generated audio uses a dedicated HLS or continuous-audio experiment without other scenarios.')
         source=args.generated_audio.resolve(strict=True)
         if (not source.is_relative_to((ROOT/'data/spikes').resolve()) or not stat.S_ISREG(source.stat().st_mode)
                 or source.stat().st_size > 20*1024*1024 or not re.fullmatch('[a-f0-9]{64}',args.expected_audio_sha256)
@@ -294,7 +294,10 @@ def inner(args):
                          "   with wave.open(str(artifact),'rb') as generated: generated_frames=generated.getnframes()\n" + insertion + "\n"
                          f"   if hashlib.sha256(raw).hexdigest()!={args.expected_audio_sha256!r}:raise RuntimeError('Generated reference hash mismatch')")
             runner=runner.replace(insertion,replacement,1).replace("'frames':288000,", "'frames':generated_frames,",1)
-            runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','reference_read_only_confirmed':True,'port':port,",1)
+            ready_extra="'phase':'ready','reference_read_only_confirmed':True,"
+            if args.live_audio:
+                ready_extra += "'live_entry':check(client.get('/api/v1/playlist'))['entries'][0]['id'],"
+            runner=runner.replace("'phase':'ready','port':port,", ready_extra+"'port':port,",1)
         if args.visual:
             anchor="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
             setup="""   import struct,zlib
@@ -423,6 +426,17 @@ def inner(args):
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
+                    if args.generated_audio:
+                        live_entry=ready.get('live_entry')
+                        if not re.fullmatch(r'[a-f0-9-]{36}',str(live_entry)):raise RuntimeError('Invalid synthetic playlist entry.')
+                        anchor='   await asyncio.sleep(8)'
+                        replacement=("   await asyncio.sleep(5)\n   import urllib.request\n"
+                            "   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n"
+                            f"   if live_status.get('phase')!='sending' or live_status.get('entry_id')!={live_entry!r}:raise RuntimeError('Expected generated track is not being sent')\n"
+                            "   await asyncio.sleep(3)")
+                        if anchor not in experiment or "'generated_audio_similarity':comparison" not in experiment:
+                            raise RuntimeError('Generated live status fixture mismatch.')
+                        experiment=experiment.replace(anchor,replacement,1).replace("'generated_audio_similarity':comparison", "'live_status':live_status,'generated_audio_similarity':comparison",1)
                 if args.reconnect:
                     second=ready.get('reconnect_second')
                     if not re.fullmatch('[0-9a-f-]{36}',str(second)):raise RuntimeError('Reconnect fixture missing')
