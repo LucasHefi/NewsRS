@@ -235,6 +235,9 @@ def test_tone_diagnostic_distinguishes_silence_and_phase_inversion(probe):
     long_experiment = probe.add_tone_diagnostic(probe.add_vst_recording_check(probe.OBS_EXPERIMENT, negative_control=True), long_tone=True)
     compile(long_experiment, '<long synthetic tone diagnostic>', 'exec')
     assert 'direct_elapsed>=29' in long_experiment
+    observed = probe.add_transport_diagnostic(probe.add_vst_recording_check(probe.OBS_EXPERIMENT, negative_control=True))
+    compile(observed, '<observed transport diagnostic>', 'exec')
+    assert 'record_confirmed_ns=time.monotonic_ns()' in observed and 'obs_tone=tone_continuity(values)' in observed
 
 
 def test_vst_product_requires_dedicated_synthetic_live_scenario(probe, tmp_path, monkeypatch):
@@ -256,6 +259,10 @@ def test_vst_product_requires_dedicated_synthetic_live_scenario(probe, tmp_path,
         probe.main()
     assert error.value.code == 2
     monkeypatch.setattr(sys, 'argv', base + ['--live-audio', '--repeat', '--vst2-control', '--tone-long'])
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+    monkeypatch.setattr(sys, 'argv', base + ['--live-audio', '--repeat', '--observe-transport'])
     with pytest.raises(SystemExit) as error:
         probe.main()
     assert error.value.code == 2

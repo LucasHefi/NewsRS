@@ -26,6 +26,7 @@ import wave
 
 import flatpak_hls_smoke as hls
 import audio_similarity
+import ts_timing_observer
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -386,6 +387,23 @@ def add_tone_diagnostic(experiment, long_tone=False):
         result_anchor,"'direct_elapsed_seconds':round(direct_elapsed,3),'direct_tone':direct_tone,'obs_tone':obs_tone,"+result_anchor,1)
 
 
+def add_transport_diagnostic(experiment):
+    start="   await call('StartRecord');await asyncio.sleep(1)"
+    check="  if not good:raise RuntimeError('stereo tones missing from recording')"
+    output="'matching_stereo_windows':good,"
+    if start not in experiment or check not in experiment or output not in experiment:
+        raise RuntimeError('Transport diagnostic fixture mismatch.')
+    timed="""   import time
+   record_request_ns=time.monotonic_ns()
+   await call('StartRecord')
+   record_confirmed_ns=time.monotonic_ns()
+   record_time_namespace=os.readlink('/proc/self/ns/time')
+   await asyncio.sleep(1)"""
+    analyze=textwrap.indent(inspect.getsource(tone_continuity),'  ')+"  obs_tone=tone_continuity(values)\n"
+    return experiment.replace(start,timed,1).replace(check,check+'\n'+analyze,1).replace(
+        output,"'record_request_ns':record_request_ns,'record_confirmed_ns':record_confirmed_ns,'record_time_namespace':record_time_namespace,'obs_tone':obs_tone,"+output,1)
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -422,6 +440,7 @@ def arguments():
     parser.add_argument('--vst2-control', action='store_true', help='Keep the VST2 filter disabled in all three measurement intervals.')
     parser.add_argument('--vst2-diagnostic', action='store_true', help='Compare direct live audio and OBS recordings with 50 ms tone measurements.')
     parser.add_argument('--tone-long', action='store_true', help='Use a 30-second synthetic tone to avoid track boundaries during capture.')
+    parser.add_argument('--observe-transport', action='store_true', help='Relay synthetic audio to OBS and inspect its timing and timestamps.')
     parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
     parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
     parser.add_argument('--full-track', action='store_true', help='Follow a generated live track through completion and compare its full duration.')
@@ -455,8 +474,10 @@ def arguments():
         parser.error('VST2 control requires the VST2 product test.')
     if args.vst2_diagnostic and not (args.vst2_control and args.vst2_product):
         parser.error('VST2 diagnostic requires the disabled-filter product control.')
-    if args.tone_long and not args.vst2_diagnostic:
-        parser.error('Long tone requires the VST2 diagnostic.')
+    if args.observe_transport and not (args.vst2_control and args.vst2_product and not args.vst2_diagnostic):
+        parser.error('Transport observation requires the disabled-filter control without direct capture.')
+    if args.tone_long and not (args.vst2_diagnostic or args.observe_transport):
+        parser.error('Long tone requires a VST2 diagnostic or transport observation.')
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
     if args.full_track and not (args.generated_audio and args.live_audio):
@@ -699,7 +720,7 @@ def inner(args):
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
         if fixture:common.append('--filesystem='+str(fixture)+':ro')
         command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
-        process=None;recovery_listener=None
+        process=None;recovery_listener=None;transport_relay=None
         with tempfile.TemporaryFile(mode='w+t') as errors:
             try:
                 process=subprocess.Popen(command,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errors,text=True,start_new_session=True,bufsize=1)
@@ -717,6 +738,8 @@ def inner(args):
                         raise RuntimeError('Skip setup failed.')
                 if args.visual_recovery or args.vst2_product:
                     recovery_listener=socket.socket();recovery_listener.bind(('127.0.0.1',0));recovery_listener.listen(1);recovery_listener.settimeout(60)
+                if args.observe_transport:
+                    transport_relay=ts_timing_observer.LoopbackRelay(port,root/'observed-synthetic.ts');transport_relay.start()
                 experiment=generated_audio_experiment(OBS_EXPERIMENT,reference_pcm,args.full_track) if reference_pcm is not None else OBS_EXPERIMENT
                 if args.vst2_product:
                     allowed="'SetRecordDirectory','GetRecordDirectory','StartRecord'"
@@ -737,6 +760,7 @@ def inner(args):
                     experiment=experiment.replace(allowed,"'SetRecordDirectory','GetRecordDirectory','CreateSourceFilter','GetSourceFilter','StartRecord'",1).replace(anchor,setup+anchor,1)
                     experiment=add_vst_recording_check(experiment,negative_control=args.vst2_control)
                     if args.vst2_diagnostic:experiment=add_tone_diagnostic(experiment,long_tone=args.tone_long)
+                    if args.observe_transport:experiment=add_transport_diagnostic(experiment)
                     experiment='NEWSRS_PACKAGED_VST_MARKER=True\n'+experiment.replace('run(),timeout=35','run(),timeout=85',1)
                 if args.visual:
                     visual_port=ready.get('visual_port'); visual_scene=ready.get('visual_scene')
@@ -783,6 +807,10 @@ def inner(args):
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
+                    if args.observe_transport:
+                        address="f'http://127.0.0.1:{port}/live/audio.ts'"
+                        if address not in experiment:raise RuntimeError('Transport source fixture mismatch.')
+                        experiment=experiment.replace(address,repr(f'http://127.0.0.1:{transport_relay.port}/live/audio.ts'),1)
                     if args.generated_audio:
                         live_entry=ready.get('live_entry')
                         if not re.fullmatch(r'[a-f0-9-]{36}',str(live_entry)):raise RuntimeError('Invalid synthetic playlist entry.')
@@ -1002,6 +1030,24 @@ def inner(args):
                 if (obs.get('pass') is not True or obs.get('private_network_verified') is not True or
                     obs.get('host_test_listener_reachable') is not True or trial.get('audio_test_ok') is not True or
                     trial.get('recording_inactive_confirmed') is not True or trial.get('stream_inactive') is not True):raise RuntimeError('OBS evidence incomplete.')
+                transport_report=None
+                if transport_relay:
+                    transport_relay.finish()
+                    if (trial.get('record_time_namespace')!=os.readlink('/proc/self/ns/time') or
+                        type(trial.get('record_request_ns')) is not int or type(trial.get('record_confirmed_ns')) is not int or
+                        not 0<=trial['record_confirmed_ns']-trial['record_request_ns']<5_000_000_000):
+                        raise RuntimeError('Recording clock cannot be aligned safely.')
+                    command=['flatpak','run','--user','--branch=prototype',*common,'--filesystem='+str(root)+':ro',
+                             '--command=ffprobe',hls.APP,'-v','error','-select_streams','a:0','-show_packets',
+                             '-show_entries','packet=pts_time,duration_time,pos','-of','json',str(transport_relay.capture)]
+                    analyzed=subprocess.run(command,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,check=True)
+                    if len(analyzed.stdout)>4*1024*1024:raise RuntimeError('Unexpected probe output size.')
+                    packets=json.loads(analyzed.stdout).get('packets')
+                    if not isinstance(packets,list):raise RuntimeError('Packet timing unavailable.')
+                    transport_report=ts_timing_observer.summarize_packets(packets,transport_relay.chunks,trial['record_confirmed_ns'])
+                    transport_report.update({'record_confirmation_delay_ms':round((trial['record_confirmed_ns']-trial['record_request_ns'])/1e6,3),
+                                             'recording_clock_namespace_matches':True,'relay_forwarded_bytes':transport_relay.sent_bytes,
+                                             'ffprobe_source':'packaged Flatpak runtime'})
                 process.stdin.write('revoke\n');process.stdin.flush()
                 revoked=hls.read_event(process)
                 if revoked!={'phase':'revoked','check':'not_ready','segment_status':409}:raise RuntimeError('Revocation failed.')
@@ -1017,6 +1063,7 @@ def inner(args):
                     'vst2_control_test':args.vst2_control,
                     'vst2_diagnostic_test':args.vst2_diagnostic,
                     'tone_long_test':args.tone_long,
+                    'transport_observation':transport_report,
                     'vst2_product_toggles':vst_result if args.vst2_product else None,
                     'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
                     'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
@@ -1032,6 +1079,7 @@ def inner(args):
                 raise
             finally:
                 if recovery_listener:recovery_listener.close()
+                if transport_relay:transport_relay.close()
                 hls.stop(process)
     return 0
 
@@ -1058,6 +1106,7 @@ def main():
         if args.vst2_control:command.append('--vst2-control')
         if args.vst2_diagnostic:command.append('--vst2-diagnostic')
         if args.tone_long:command.append('--tone-long')
+        if args.observe_transport:command.append('--observe-transport')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode

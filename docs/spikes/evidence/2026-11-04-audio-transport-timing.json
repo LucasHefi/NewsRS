@@ -1,0 +1,1576 @@
+{
+  "date": "2026-11-04",
+  "description": "A bounded loopback-only relay observes synthetic live AAC/MPEG-TS while forwarding it to isolated OBS. FFprobe inspects the same successfully written stream prefix; audio from the OBS recording is analyzed separately.",
+  "sha256_final": {
+    "tools/probes/ts_timing_observer.py": "d704c577ddd1deb05a13e614cb11c550a60845da31e947a40b2840bc70aaa3f3",
+    "tools/probes/flatpak_obs_hls_smoke.py": "d1e79b5265fdb38447837c2ea11bca946c7190564c95ea00374a97945babeaec",
+    "tools/probes/obs_runtime_isolation.py": "3f1b315f343bb466c1cbb40ffcdde1c04126ea079f1be055a44b0bca3fbdd679",
+    "backend/tests/test_ts_timing_observer.py": "1ebfe6449458a6e731338db098458061a77387084ddd186081666b8b500cf570",
+    "backend/tests/test_flatpak_obs_hls_probe.py": "b4f695a458bf3b0ff8e14a89ff39edb84a61e10de046586b114e9268978618e5",
+    "backend/newsrs/sandbox_live_audio.py": "475af45012b89cf2374ac5b5ec5e19cc774d0407191b6a80987c6e12a07e629c",
+    "data/build/newsrs-prototype_20261104.57_x86_64.flatpak": "8633e6f716ca368b0418801e21b125edda360170340ef8e9572c0baebe2dce4c"
+  },
+  "method": {
+    "sample_rate_hz": 48000,
+    "tone_hz": {
+      "left": 440,
+      "right": 660
+    },
+    "tone_window_seconds": 0.05,
+    "low_rms_threshold": "less than 50% of channel median RMS",
+    "low_tone_threshold": "less than 50% of channel median frequency magnitude",
+    "pts_discontinuity_threshold_ms": 2,
+    "relay_gap_reporting_threshold_ms": 100,
+    "source_input_chunk_ms": 100,
+    "timestamp_alignment": "relay monotonic receive times referenced to OBS websocket StartRecord confirmation in same time namespace; this is approximate, not a calibrated OBS playout clock",
+    "packet_position_mapping": "FFprobe packet positions are mapped to the relay read chunk containing the position, not proof of full packet arrival or OBS consumption"
+  },
+  "negative_isolation_control": {
+    "intentional_leak_visible": true,
+    "isolation_pass": false,
+    "negative_control_pass": true
+  },
+  "modified_plugin_negative_control": {
+    "vst_mounts_valid": false,
+    "negative_control_pass": true
+  },
+  "final_six_second_repeated_tone": [
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "obs_decoded_seconds": 20.928,
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [
+              {
+                "ratio": 0.275,
+                "seconds": 7.5
+              },
+              {
+                "ratio": 0.456,
+                "seconds": 9.3
+              },
+              {
+                "ratio": 0.263,
+                "seconds": 9.35
+              }
+            ],
+            "minimum_rms_ratio": 0.512,
+            "minimum_tone_ratio": 0.263,
+            "phase_changes": [
+              {
+                "degrees": 139.4,
+                "seconds": 13.25
+              },
+              {
+                "degrees": 138.6,
+                "seconds": 15.7
+              }
+            ],
+            "rms_baseline": 17366.87,
+            "tone_baseline": 12279.75
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [
+              {
+                "ratio": 0.449,
+                "seconds": 9.3
+              },
+              {
+                "ratio": 0.264,
+                "seconds": 9.35
+              }
+            ],
+            "minimum_rms_ratio": 0.514,
+            "minimum_tone_ratio": 0.264,
+            "phase_changes": [
+              {
+                "degrees": 28.8,
+                "seconds": 13.25
+              },
+              {
+                "degrees": 29.0,
+                "seconds": 15.7
+              }
+            ],
+            "rms_baseline": 17367.87,
+            "tone_baseline": 12280.83
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            38,
+            39
+          ]
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12288.81,
+            0.38,
+            0.54,
+            12289.43
+          ],
+          [
+            12276.06,
+            0.09,
+            0.06,
+            12273.4
+          ],
+          [
+            12278.13,
+            0.14,
+            0.17,
+            12285.0
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "transport_observation": {
+        "packets_seen": 931,
+        "packets_with_time": 931,
+        "packets_unusable": 0,
+        "packets_with_arrival": 931,
+        "packets_without_arrival": 0,
+        "pts_first_seconds": 0.0,
+        "pts_last_seconds": 19.84,
+        "pts_discontinuities_over_2ms": [],
+        "relay_gaps_at_least_100ms": [
+          {
+            "start_record_seconds": 2.12,
+            "observed_record_seconds": 2.249,
+            "gap_ms": 129.661,
+            "byte_position": 26696,
+            "pts_before_seconds": 0.874667,
+            "pts_after_seconds": 0.896
+          },
+          {
+            "start_record_seconds": 5.458,
+            "observed_record_seconds": 5.562,
+            "gap_ms": 103.727,
+            "byte_position": 127652,
+            "pts_before_seconds": 4.202667,
+            "pts_after_seconds": 4.224
+          },
+          {
+            "start_record_seconds": 6.558,
+            "observed_record_seconds": 6.707,
+            "gap_ms": 148.932,
+            "byte_position": 161116,
+            "pts_before_seconds": 5.312,
+            "pts_after_seconds": 5.333333
+          },
+          {
+            "start_record_seconds": 7.118,
+            "observed_record_seconds": 7.284,
+            "gap_ms": 166.015,
+            "byte_position": 179352,
+            "pts_before_seconds": 5.909333,
+            "pts_after_seconds": 5.930667
+          },
+          {
+            "start_record_seconds": 9.326,
+            "observed_record_seconds": 9.434,
+            "gap_ms": 108.507,
+            "byte_position": 241392,
+            "pts_before_seconds": 7.957333,
+            "pts_after_seconds": 7.978667
+          },
+          {
+            "start_record_seconds": 11.485,
+            "observed_record_seconds": 11.619,
+            "gap_ms": 134.081,
+            "byte_position": 308696,
+            "pts_before_seconds": 10.176,
+            "pts_after_seconds": 10.197333
+          },
+          {
+            "start_record_seconds": 13.226,
+            "observed_record_seconds": 13.352,
+            "gap_ms": 126.299,
+            "byte_position": 360584,
+            "pts_before_seconds": 11.882667,
+            "pts_after_seconds": 11.904
+          },
+          {
+            "start_record_seconds": 14.293,
+            "observed_record_seconds": 14.394,
+            "gap_ms": 101.104,
+            "byte_position": 391792,
+            "pts_before_seconds": 12.906667,
+            "pts_after_seconds": 12.928
+          },
+          {
+            "start_record_seconds": 15.353,
+            "observed_record_seconds": 15.487,
+            "gap_ms": 133.417,
+            "byte_position": 425256,
+            "pts_before_seconds": 14.016,
+            "pts_after_seconds": 14.037333
+          },
+          {
+            "start_record_seconds": 15.753,
+            "observed_record_seconds": 15.855,
+            "gap_ms": 101.579,
+            "byte_position": 435596,
+            "pts_before_seconds": 14.357333,
+            "pts_after_seconds": 14.378667
+          },
+          {
+            "start_record_seconds": 19.253,
+            "observed_record_seconds": 19.431,
+            "gap_ms": 177.835,
+            "byte_position": 541628,
+            "pts_before_seconds": 17.856,
+            "pts_after_seconds": 17.877333
+          }
+        ],
+        "relative_arrival_offset_min_ms": -29.847,
+        "relative_arrival_offset_max_ms": 329.442,
+        "captured_bytes": 601976,
+        "relay_chunk_count": 676,
+        "record_confirmation_delay_ms": 0.174,
+        "recording_clock_namespace_matches": true,
+        "relay_forwarded_bytes": 601976,
+        "ffprobe_source": "packaged Flatpak runtime"
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    },
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "obs_decoded_seconds": 20.928,
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [
+              {
+                "ratio": 0.444,
+                "seconds": 7.35
+              },
+              {
+                "ratio": 0.433,
+                "seconds": 7.5
+              },
+              {
+                "ratio": 0.381,
+                "seconds": 9.35
+              },
+              {
+                "ratio": 0.318,
+                "seconds": 13.4
+              },
+              {
+                "ratio": 0.441,
+                "seconds": 18.7
+              }
+            ],
+            "minimum_rms_ratio": 0.562,
+            "minimum_tone_ratio": 0.318,
+            "phase_changes": [],
+            "rms_baseline": 17368.16,
+            "tone_baseline": 12280.84
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [
+              {
+                "ratio": 0.393,
+                "seconds": 9.35
+              },
+              {
+                "ratio": 0.319,
+                "seconds": 13.4
+              }
+            ],
+            "minimum_rms_ratio": 0.565,
+            "minimum_tone_ratio": 0.319,
+            "phase_changes": [
+              {
+                "degrees": 24.9,
+                "seconds": 7.35
+              },
+              {
+                "degrees": 25.7,
+                "seconds": 7.55
+              },
+              {
+                "degrees": 24.5,
+                "seconds": 18.75
+              }
+            ],
+            "rms_baseline": 17367.99,
+            "tone_baseline": 12280.97
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            37
+          ]
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12292.96,
+            0.34,
+            0.48,
+            12290.24
+          ],
+          [
+            12268.45,
+            0.16,
+            0.07,
+            12271.64
+          ],
+          [
+            12281.25,
+            0.15,
+            0.06,
+            12287.58
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "transport_observation": {
+        "packets_seen": 920,
+        "packets_with_time": 920,
+        "packets_unusable": 0,
+        "packets_with_arrival": 920,
+        "packets_without_arrival": 0,
+        "pts_first_seconds": 0.0,
+        "pts_last_seconds": 19.605333,
+        "pts_discontinuities_over_2ms": [],
+        "relay_gaps_at_least_100ms": [
+          {
+            "start_record_seconds": 2.116,
+            "observed_record_seconds": 2.248,
+            "gap_ms": 131.831,
+            "byte_position": 26696,
+            "pts_before_seconds": 0.874667,
+            "pts_after_seconds": 0.896
+          },
+          {
+            "start_record_seconds": 6.554,
+            "observed_record_seconds": 6.699,
+            "gap_ms": 144.618,
+            "byte_position": 161116,
+            "pts_before_seconds": 5.312,
+            "pts_after_seconds": 5.333333
+          },
+          {
+            "start_record_seconds": 7.115,
+            "observed_record_seconds": 7.285,
+            "gap_ms": 170.129,
+            "byte_position": 179352,
+            "pts_before_seconds": 5.909333,
+            "pts_after_seconds": 5.930667
+          },
+          {
+            "start_record_seconds": 9.327,
+            "observed_record_seconds": 9.437,
+            "gap_ms": 110.616,
+            "byte_position": 241392,
+            "pts_before_seconds": 7.957333,
+            "pts_after_seconds": 7.978667
+          },
+          {
+            "start_record_seconds": 11.486,
+            "observed_record_seconds": 11.62,
+            "gap_ms": 134.469,
+            "byte_position": 308696,
+            "pts_before_seconds": 10.176,
+            "pts_after_seconds": 10.197333
+          },
+          {
+            "start_record_seconds": 13.226,
+            "observed_record_seconds": 13.36,
+            "gap_ms": 134.245,
+            "byte_position": 360584,
+            "pts_before_seconds": 11.882667,
+            "pts_after_seconds": 11.904
+          },
+          {
+            "start_record_seconds": 14.301,
+            "observed_record_seconds": 14.404,
+            "gap_ms": 103.246,
+            "byte_position": 391792,
+            "pts_before_seconds": 12.906667,
+            "pts_after_seconds": 12.928
+          },
+          {
+            "start_record_seconds": 15.361,
+            "observed_record_seconds": 15.492,
+            "gap_ms": 131.121,
+            "byte_position": 425256,
+            "pts_before_seconds": 14.016,
+            "pts_after_seconds": 14.037333
+          },
+          {
+            "start_record_seconds": 19.261,
+            "observed_record_seconds": 19.436,
+            "gap_ms": 175.083,
+            "byte_position": 541628,
+            "pts_before_seconds": 17.856,
+            "pts_after_seconds": 17.877333
+          }
+        ],
+        "relative_arrival_offset_min_ms": -31.257,
+        "relative_arrival_offset_max_ms": 337.736,
+        "captured_bytes": 594644,
+        "relay_chunk_count": 672,
+        "record_confirmation_delay_ms": 0.197,
+        "recording_clock_namespace_matches": true,
+        "relay_forwarded_bytes": 594644,
+        "ffprobe_source": "packaged Flatpak runtime"
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    }
+  ],
+  "final_thirty_second_tone": [
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "obs_decoded_seconds": 20.928,
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.876,
+            "minimum_tone_ratio": 0.773,
+            "phase_changes": [
+              {
+                "degrees": 139.0,
+                "seconds": 9.95
+              }
+            ],
+            "rms_baseline": 17365.62,
+            "tone_baseline": 12279.1
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.884,
+            "minimum_tone_ratio": 0.788,
+            "phase_changes": [
+              {
+                "degrees": 29.5,
+                "seconds": 9.95
+              }
+            ],
+            "rms_baseline": 17367.17,
+            "tone_baseline": 12280.44
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          []
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12289.61,
+            0.45,
+            0.7,
+            12290.76
+          ],
+          [
+            12267.93,
+            0.08,
+            0.08,
+            12273.08
+          ],
+          [
+            12283.26,
+            0.1,
+            0.03,
+            12287.92
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "transport_observation": {
+        "packets_seen": 933,
+        "packets_with_time": 933,
+        "packets_unusable": 0,
+        "packets_with_arrival": 933,
+        "packets_without_arrival": 0,
+        "pts_first_seconds": 0.0,
+        "pts_last_seconds": 19.882667,
+        "pts_discontinuities_over_2ms": [],
+        "relay_gaps_at_least_100ms": [
+          {
+            "start_record_seconds": 2.149,
+            "observed_record_seconds": 2.28,
+            "gap_ms": 130.657,
+            "byte_position": 26696,
+            "pts_before_seconds": 0.874667,
+            "pts_after_seconds": 0.896
+          },
+          {
+            "start_record_seconds": 5.487,
+            "observed_record_seconds": 5.597,
+            "gap_ms": 110.333,
+            "byte_position": 127652,
+            "pts_before_seconds": 4.202667,
+            "pts_after_seconds": 4.224
+          },
+          {
+            "start_record_seconds": 6.587,
+            "observed_record_seconds": 6.726,
+            "gap_ms": 139.537,
+            "byte_position": 161116,
+            "pts_before_seconds": 5.312,
+            "pts_after_seconds": 5.333333
+          },
+          {
+            "start_record_seconds": 9.847,
+            "observed_record_seconds": 9.98,
+            "gap_ms": 133.242,
+            "byte_position": 259628,
+            "pts_before_seconds": 8.554667,
+            "pts_after_seconds": 8.576
+          },
+          {
+            "start_record_seconds": 13.046,
+            "observed_record_seconds": 13.148,
+            "gap_ms": 101.685,
+            "byte_position": 357952,
+            "pts_before_seconds": 11.797333,
+            "pts_after_seconds": 11.818667
+          },
+          {
+            "start_record_seconds": 13.149,
+            "observed_record_seconds": 13.282,
+            "gap_ms": 132.688,
+            "byte_position": 360584,
+            "pts_before_seconds": 11.882667,
+            "pts_after_seconds": 11.904
+          },
+          {
+            "start_record_seconds": 14.246,
+            "observed_record_seconds": 14.38,
+            "gap_ms": 133.427,
+            "byte_position": 394048,
+            "pts_before_seconds": 12.992,
+            "pts_after_seconds": 13.013333
+          },
+          {
+            "start_record_seconds": 15.346,
+            "observed_record_seconds": 15.482,
+            "gap_ms": 135.941,
+            "byte_position": 427888,
+            "pts_before_seconds": 14.101333,
+            "pts_after_seconds": 14.122667
+          },
+          {
+            "start_record_seconds": 17.587,
+            "observed_record_seconds": 17.713,
+            "gap_ms": 125.737,
+            "byte_position": 495192,
+            "pts_before_seconds": 16.32,
+            "pts_after_seconds": 16.341333
+          }
+        ],
+        "relative_arrival_offset_min_ms": -36.453,
+        "relative_arrival_offset_max_ms": 158.009,
+        "captured_bytes": 603104,
+        "relay_chunk_count": 679,
+        "record_confirmation_delay_ms": 0.217,
+        "recording_clock_namespace_matches": true,
+        "relay_forwarded_bytes": 603104,
+        "ffprobe_source": "packaged Flatpak runtime"
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    },
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "obs_decoded_seconds": 20.928,
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.813,
+            "minimum_tone_ratio": 0.663,
+            "phase_changes": [
+              {
+                "degrees": 140.4,
+                "seconds": 9.95
+              }
+            ],
+            "rms_baseline": 17367.01,
+            "tone_baseline": 12280.23
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.822,
+            "minimum_tone_ratio": 0.671,
+            "phase_changes": [
+              {
+                "degrees": 28.7,
+                "seconds": 9.95
+              }
+            ],
+            "rms_baseline": 17367.55,
+            "tone_baseline": 12280.69
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          []
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12295.05,
+            0.43,
+            0.71,
+            12285.31
+          ],
+          [
+            12267.19,
+            0.3,
+            0.07,
+            12270.11
+          ],
+          [
+            12281.52,
+            0.1,
+            0.04,
+            12287.34
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "transport_observation": {
+        "packets_seen": 933,
+        "packets_with_time": 933,
+        "packets_unusable": 0,
+        "packets_with_arrival": 933,
+        "packets_without_arrival": 0,
+        "pts_first_seconds": 0.0,
+        "pts_last_seconds": 19.882667,
+        "pts_discontinuities_over_2ms": [],
+        "relay_gaps_at_least_100ms": [
+          {
+            "start_record_seconds": 2.141,
+            "observed_record_seconds": 2.271,
+            "gap_ms": 130.42,
+            "byte_position": 26696,
+            "pts_before_seconds": 0.874667,
+            "pts_after_seconds": 0.896
+          },
+          {
+            "start_record_seconds": 5.478,
+            "observed_record_seconds": 5.583,
+            "gap_ms": 104.873,
+            "byte_position": 127652,
+            "pts_before_seconds": 4.202667,
+            "pts_after_seconds": 4.224
+          },
+          {
+            "start_record_seconds": 6.579,
+            "observed_record_seconds": 6.727,
+            "gap_ms": 148.201,
+            "byte_position": 161116,
+            "pts_before_seconds": 5.312,
+            "pts_after_seconds": 5.333333
+          },
+          {
+            "start_record_seconds": 9.839,
+            "observed_record_seconds": 9.97,
+            "gap_ms": 131.766,
+            "byte_position": 259628,
+            "pts_before_seconds": 8.554667,
+            "pts_after_seconds": 8.576
+          },
+          {
+            "start_record_seconds": 15.338,
+            "observed_record_seconds": 15.471,
+            "gap_ms": 133.015,
+            "byte_position": 427888,
+            "pts_before_seconds": 14.101333,
+            "pts_after_seconds": 14.122667
+          },
+          {
+            "start_record_seconds": 17.579,
+            "observed_record_seconds": 17.694,
+            "gap_ms": 114.783,
+            "byte_position": 495192,
+            "pts_before_seconds": 16.32,
+            "pts_after_seconds": 16.341333
+          }
+        ],
+        "relative_arrival_offset_min_ms": -35.947,
+        "relative_arrival_offset_max_ms": 157.788,
+        "captured_bytes": 603104,
+        "relay_chunk_count": 677,
+        "record_confirmation_delay_ms": 0.19,
+        "recording_clock_namespace_matches": true,
+        "relay_forwarded_bytes": 603104,
+        "ffprobe_source": "packaged Flatpak runtime"
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    }
+  ],
+  "earlier_trimmed_capture_before_pts_position_mapping": {
+    "six_second_repeated_tone": [
+      {
+        "safety": {
+          "ok": true,
+          "private_loopback_only": true,
+          "host_guard_unreachable": true,
+          "actual_obs_started": true,
+          "obs_separate_sandbox": true,
+          "newsrs_packaged_flatpak": true,
+          "synthetic_data": true,
+          "repeat_test": true,
+          "vst2_product_test": true,
+          "vst2_control_test": true,
+          "source_revocation_refused": true,
+          "listener_closed": true,
+          "obs_exited_cleanly": true
+        },
+        "user_installation_changed": false,
+        "obs_version": "33.0.1",
+        "websocket_version": "5.7.6",
+        "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+        "filter_states": [
+          false,
+          false,
+          false
+        ],
+        "obs_decoded_seconds": 20.928,
+        "obs_tone": {
+          "channels": {
+            "left": {
+              "low_rms_windows": [
+                {
+                  "ratio": 0.207,
+                  "seconds": 9.35
+                }
+              ],
+              "low_tone_windows": [
+                {
+                  "ratio": 0.307,
+                  "seconds": 7.5
+                },
+                {
+                  "ratio": 0.043,
+                  "seconds": 9.35
+                },
+                {
+                  "ratio": 0.275,
+                  "seconds": 13.25
+                }
+              ],
+              "minimum_rms_ratio": 0.207,
+              "minimum_tone_ratio": 0.043,
+              "phase_changes": [
+                {
+                  "degrees": 139.7,
+                  "seconds": 7.35
+                },
+                {
+                  "degrees": 139.2,
+                  "seconds": 15.7
+                },
+                {
+                  "degrees": 138.4,
+                  "seconds": 18.6
+                }
+              ],
+              "rms_baseline": 17366.75,
+              "tone_baseline": 12280.01
+            },
+            "right": {
+              "low_rms_windows": [
+                {
+                  "ratio": 0.205,
+                  "seconds": 9.35
+                }
+              ],
+              "low_tone_windows": [
+                {
+                  "ratio": 0.042,
+                  "seconds": 9.35
+                }
+              ],
+              "minimum_rms_ratio": 0.205,
+              "minimum_tone_ratio": 0.042,
+              "phase_changes": [
+                {
+                  "degrees": 28.9,
+                  "seconds": 7.35
+                },
+                {
+                  "degrees": 28.3,
+                  "seconds": 15.7
+                },
+                {
+                  "degrees": 29.4,
+                  "seconds": 18.6
+                }
+              ],
+              "rms_baseline": 17368.95,
+              "tone_baseline": 12281.56
+            }
+          },
+          "from_seconds": 4.0,
+          "until_seconds": 18.9,
+          "window_seconds": 0.05
+        },
+        "vst_control": {
+          "low_level_windows": [
+            [],
+            [],
+            [
+              37,
+              38
+            ]
+          ],
+          "matched": false,
+          "median_magnitudes": [
+            [
+              12292.8,
+              0.33,
+              0.52,
+              12290.08
+            ],
+            [
+              12276.66,
+              0.07,
+              0.06,
+              12273.92
+            ],
+            [
+              12282.78,
+              0.15,
+              0.18,
+              12286.76
+            ]
+          ],
+          "stable_without_effect": true
+        },
+        "transport_observation": {
+          "packets_seen": 930,
+          "packets_with_time": 930,
+          "packets_unusable": 0,
+          "packets_with_arrival": 930,
+          "packets_without_arrival": 0,
+          "pts_first_seconds": 0.0,
+          "pts_last_seconds": 19.818667,
+          "pts_discontinuities_over_2ms": [],
+          "relay_gaps_at_least_100ms": [
+            {
+              "start_record_seconds": 2.117,
+              "observed_record_seconds": 2.248,
+              "gap_ms": 131.141,
+              "byte_position": 26696
+            },
+            {
+              "start_record_seconds": 5.455,
+              "observed_record_seconds": 5.559,
+              "gap_ms": 103.906,
+              "byte_position": 127652
+            },
+            {
+              "start_record_seconds": 6.555,
+              "observed_record_seconds": 6.703,
+              "gap_ms": 147.406,
+              "byte_position": 161116
+            },
+            {
+              "start_record_seconds": 7.116,
+              "observed_record_seconds": 7.287,
+              "gap_ms": 171.836,
+              "byte_position": 179352
+            },
+            {
+              "start_record_seconds": 9.329,
+              "observed_record_seconds": 9.45,
+              "gap_ms": 120.384,
+              "byte_position": 241392
+            },
+            {
+              "start_record_seconds": 11.488,
+              "observed_record_seconds": 11.623,
+              "gap_ms": 134.69,
+              "byte_position": 308696
+            },
+            {
+              "start_record_seconds": 13.227,
+              "observed_record_seconds": 13.363,
+              "gap_ms": 135.379,
+              "byte_position": 360584
+            },
+            {
+              "start_record_seconds": 14.304,
+              "observed_record_seconds": 14.41,
+              "gap_ms": 105.655,
+              "byte_position": 391792
+            },
+            {
+              "start_record_seconds": 15.364,
+              "observed_record_seconds": 15.501,
+              "gap_ms": 137.378,
+              "byte_position": 425256
+            },
+            {
+              "start_record_seconds": 19.264,
+              "observed_record_seconds": 19.45,
+              "gap_ms": 185.95,
+              "byte_position": 541628
+            }
+          ],
+          "relative_arrival_offset_min_ms": -29.65,
+          "relative_arrival_offset_max_ms": 350.921,
+          "captured_bytes": 601036,
+          "relay_chunk_count": 672,
+          "record_confirmation_delay_ms": 0.177,
+          "recording_clock_namespace_matches": true,
+          "relay_forwarded_bytes": 601036,
+          "ffprobe_source": "packaged Flatpak runtime"
+        },
+        "recording_stopped": true,
+        "recording_inactive_confirmed": true,
+        "stream_inactive": true
+      },
+      {
+        "safety": {
+          "ok": true,
+          "private_loopback_only": true,
+          "host_guard_unreachable": true,
+          "actual_obs_started": true,
+          "obs_separate_sandbox": true,
+          "newsrs_packaged_flatpak": true,
+          "synthetic_data": true,
+          "repeat_test": true,
+          "vst2_product_test": true,
+          "vst2_control_test": true,
+          "source_revocation_refused": true,
+          "listener_closed": true,
+          "obs_exited_cleanly": true
+        },
+        "user_installation_changed": false,
+        "obs_version": "33.0.1",
+        "websocket_version": "5.7.6",
+        "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+        "filter_states": [
+          false,
+          false,
+          false
+        ],
+        "obs_decoded_seconds": 20.928,
+        "obs_tone": {
+          "channels": {
+            "left": {
+              "low_rms_windows": [
+                {
+                  "ratio": 0.001,
+                  "seconds": 9.35
+                }
+              ],
+              "low_tone_windows": [
+                {
+                  "ratio": 0.413,
+                  "seconds": 7.35
+                },
+                {
+                  "ratio": 0.292,
+                  "seconds": 8.05
+                },
+                {
+                  "ratio": 0.0,
+                  "seconds": 9.35
+                },
+                {
+                  "ratio": 0.208,
+                  "seconds": 13.25
+                }
+              ],
+              "minimum_rms_ratio": 0.001,
+              "minimum_tone_ratio": 0.0,
+              "phase_changes": [
+                {
+                  "degrees": 139.4,
+                  "seconds": 15.7
+                }
+              ],
+              "rms_baseline": 17366.85,
+              "tone_baseline": 12280.11
+            },
+            "right": {
+              "low_rms_windows": [
+                {
+                  "ratio": 0.002,
+                  "seconds": 9.35
+                }
+              ],
+              "low_tone_windows": [
+                {
+                  "ratio": 0.001,
+                  "seconds": 9.35
+                }
+              ],
+              "minimum_rms_ratio": 0.002,
+              "minimum_tone_ratio": 0.001,
+              "phase_changes": [
+                {
+                  "degrees": 24.3,
+                  "seconds": 7.35
+                },
+                {
+                  "degrees": 28.7,
+                  "seconds": 15.7
+                }
+              ],
+              "rms_baseline": 17368.1,
+              "tone_baseline": 12280.93
+            }
+          },
+          "from_seconds": 4.0,
+          "until_seconds": 18.9,
+          "window_seconds": 0.05
+        },
+        "vst_control": {
+          "low_level_windows": [
+            [],
+            [],
+            [
+              38
+            ]
+          ],
+          "matched": false,
+          "median_magnitudes": [
+            [
+              12292.51,
+              0.5,
+              0.51,
+              12290.78
+            ],
+            [
+              12277.23,
+              0.15,
+              0.07,
+              12274.06
+            ],
+            [
+              12281.78,
+              0.1,
+              0.04,
+              12287.06
+            ]
+          ],
+          "stable_without_effect": true
+        },
+        "transport_observation": {
+          "packets_seen": 933,
+          "packets_with_time": 933,
+          "packets_unusable": 0,
+          "packets_with_arrival": 933,
+          "packets_without_arrival": 0,
+          "pts_first_seconds": 0.0,
+          "pts_last_seconds": 19.882667,
+          "pts_discontinuities_over_2ms": [],
+          "relay_gaps_at_least_100ms": [
+            {
+              "start_record_seconds": 2.123,
+              "observed_record_seconds": 2.254,
+              "gap_ms": 131.71,
+              "byte_position": 26696
+            },
+            {
+              "start_record_seconds": 6.562,
+              "observed_record_seconds": 6.697,
+              "gap_ms": 135.539,
+              "byte_position": 161116
+            },
+            {
+              "start_record_seconds": 7.121,
+              "observed_record_seconds": 7.287,
+              "gap_ms": 165.723,
+              "byte_position": 179352
+            },
+            {
+              "start_record_seconds": 9.328,
+              "observed_record_seconds": 9.447,
+              "gap_ms": 119.139,
+              "byte_position": 241392
+            },
+            {
+              "start_record_seconds": 11.487,
+              "observed_record_seconds": 11.619,
+              "gap_ms": 131.793,
+              "byte_position": 308696
+            },
+            {
+              "start_record_seconds": 13.227,
+              "observed_record_seconds": 13.37,
+              "gap_ms": 143.308,
+              "byte_position": 360584
+            },
+            {
+              "start_record_seconds": 14.311,
+              "observed_record_seconds": 14.415,
+              "gap_ms": 104.805,
+              "byte_position": 391792
+            },
+            {
+              "start_record_seconds": 15.371,
+              "observed_record_seconds": 15.504,
+              "gap_ms": 133.534,
+              "byte_position": 425256
+            },
+            {
+              "start_record_seconds": 19.271,
+              "observed_record_seconds": 19.455,
+              "gap_ms": 184.51,
+              "byte_position": 541628
+            }
+          ],
+          "relative_arrival_offset_min_ms": -28.845,
+          "relative_arrival_offset_max_ms": 353.033,
+          "captured_bytes": 603104,
+          "relay_chunk_count": 675,
+          "record_confirmation_delay_ms": 0.275,
+          "recording_clock_namespace_matches": true,
+          "relay_forwarded_bytes": 603104,
+          "ffprobe_source": "packaged Flatpak runtime"
+        },
+        "recording_stopped": true,
+        "recording_inactive_confirmed": true,
+        "stream_inactive": true
+      }
+    ],
+    "thirty_second_tone": [
+      {
+        "safety": {
+          "ok": true,
+          "private_loopback_only": true,
+          "host_guard_unreachable": true,
+          "actual_obs_started": true,
+          "obs_separate_sandbox": true,
+          "newsrs_packaged_flatpak": true,
+          "synthetic_data": true,
+          "repeat_test": true,
+          "vst2_product_test": true,
+          "vst2_control_test": true,
+          "source_revocation_refused": true,
+          "listener_closed": true,
+          "obs_exited_cleanly": true
+        },
+        "user_installation_changed": false,
+        "obs_version": "33.0.1",
+        "websocket_version": "5.7.6",
+        "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+        "filter_states": [
+          false,
+          false,
+          false
+        ],
+        "obs_decoded_seconds": 20.928,
+        "obs_tone": {
+          "channels": {
+            "left": {
+              "low_rms_windows": [],
+              "low_tone_windows": [],
+              "minimum_rms_ratio": 0.986,
+              "minimum_tone_ratio": 0.986,
+              "phase_changes": [],
+              "rms_baseline": 17366.39,
+              "tone_baseline": 12279.55
+            },
+            "right": {
+              "low_rms_windows": [],
+              "low_tone_windows": [],
+              "minimum_rms_ratio": 0.982,
+              "minimum_tone_ratio": 0.982,
+              "phase_changes": [],
+              "rms_baseline": 17368.09,
+              "tone_baseline": 12280.86
+            }
+          },
+          "from_seconds": 4.0,
+          "until_seconds": 18.9,
+          "window_seconds": 0.05
+        },
+        "vst_control": {
+          "low_level_windows": [
+            [],
+            [],
+            []
+          ],
+          "matched": false,
+          "median_magnitudes": [
+            [
+              12292.76,
+              0.42,
+              0.62,
+              12282.87
+            ],
+            [
+              12268.87,
+              0.11,
+              0.04,
+              12274.12
+            ],
+            [
+              12282.66,
+              0.1,
+              0.03,
+              12287.1
+            ]
+          ],
+          "stable_without_effect": true
+        },
+        "transport_observation": {
+          "packets_seen": 933,
+          "packets_with_time": 933,
+          "packets_unusable": 0,
+          "packets_with_arrival": 933,
+          "packets_without_arrival": 0,
+          "pts_first_seconds": 0.0,
+          "pts_last_seconds": 19.882667,
+          "pts_discontinuities_over_2ms": [],
+          "relay_gaps_at_least_100ms": [
+            {
+              "start_record_seconds": 2.14,
+              "observed_record_seconds": 2.275,
+              "gap_ms": 134.93,
+              "byte_position": 26696
+            },
+            {
+              "start_record_seconds": 6.577,
+              "observed_record_seconds": 6.727,
+              "gap_ms": 150.089,
+              "byte_position": 161116
+            },
+            {
+              "start_record_seconds": 9.837,
+              "observed_record_seconds": 9.969,
+              "gap_ms": 132.103,
+              "byte_position": 259628
+            },
+            {
+              "start_record_seconds": 15.336,
+              "observed_record_seconds": 15.487,
+              "gap_ms": 150.945,
+              "byte_position": 427888
+            },
+            {
+              "start_record_seconds": 17.576,
+              "observed_record_seconds": 17.69,
+              "gap_ms": 113.756,
+              "byte_position": 495192
+            }
+          ],
+          "relative_arrival_offset_min_ms": -33.284,
+          "relative_arrival_offset_max_ms": 160.226,
+          "captured_bytes": 603104,
+          "relay_chunk_count": 682,
+          "record_confirmation_delay_ms": 0.226,
+          "recording_clock_namespace_matches": true,
+          "relay_forwarded_bytes": 603104,
+          "ffprobe_source": "packaged Flatpak runtime"
+        },
+        "recording_stopped": true,
+        "recording_inactive_confirmed": true,
+        "stream_inactive": true
+      },
+      {
+        "safety": {
+          "ok": true,
+          "private_loopback_only": true,
+          "host_guard_unreachable": true,
+          "actual_obs_started": true,
+          "obs_separate_sandbox": true,
+          "newsrs_packaged_flatpak": true,
+          "synthetic_data": true,
+          "repeat_test": true,
+          "vst2_product_test": true,
+          "vst2_control_test": true,
+          "source_revocation_refused": true,
+          "listener_closed": true,
+          "obs_exited_cleanly": true
+        },
+        "user_installation_changed": false,
+        "obs_version": "33.0.1",
+        "websocket_version": "5.7.6",
+        "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+        "filter_states": [
+          false,
+          false,
+          false
+        ],
+        "obs_decoded_seconds": 20.928,
+        "obs_tone": {
+          "channels": {
+            "left": {
+              "low_rms_windows": [],
+              "low_tone_windows": [],
+              "minimum_rms_ratio": 0.864,
+              "minimum_tone_ratio": 0.748,
+              "phase_changes": [
+                {
+                  "degrees": 139.7,
+                  "seconds": 9.95
+                }
+              ],
+              "rms_baseline": 17367.82,
+              "tone_baseline": 12280.56
+            },
+            "right": {
+              "low_rms_windows": [],
+              "low_tone_windows": [],
+              "minimum_rms_ratio": 0.871,
+              "minimum_tone_ratio": 0.754,
+              "phase_changes": [
+                {
+                  "degrees": 29.6,
+                  "seconds": 9.95
+                }
+              ],
+              "rms_baseline": 17368.1,
+              "tone_baseline": 12280.75
+            }
+          },
+          "from_seconds": 4.0,
+          "until_seconds": 18.9,
+          "window_seconds": 0.05
+        },
+        "vst_control": {
+          "low_level_windows": [
+            [],
+            [],
+            []
+          ],
+          "matched": false,
+          "median_magnitudes": [
+            [
+              12294.88,
+              0.48,
+              0.61,
+              12287.2
+            ],
+            [
+              12267.21,
+              0.2,
+              0.09,
+              12271.53
+            ],
+            [
+              12281.67,
+              0.11,
+              0.04,
+              12288.51
+            ]
+          ],
+          "stable_without_effect": true
+        },
+        "transport_observation": {
+          "packets_seen": 933,
+          "packets_with_time": 933,
+          "packets_unusable": 0,
+          "packets_with_arrival": 933,
+          "packets_without_arrival": 0,
+          "pts_first_seconds": 0.0,
+          "pts_last_seconds": 19.882667,
+          "pts_discontinuities_over_2ms": [],
+          "relay_gaps_at_least_100ms": [
+            {
+              "start_record_seconds": 2.135,
+              "observed_record_seconds": 2.266,
+              "gap_ms": 130.779,
+              "byte_position": 26696
+            },
+            {
+              "start_record_seconds": 5.472,
+              "observed_record_seconds": 5.574,
+              "gap_ms": 102.23,
+              "byte_position": 127652
+            },
+            {
+              "start_record_seconds": 6.572,
+              "observed_record_seconds": 6.716,
+              "gap_ms": 144.746,
+              "byte_position": 161116
+            },
+            {
+              "start_record_seconds": 9.832,
+              "observed_record_seconds": 9.965,
+              "gap_ms": 133.42,
+              "byte_position": 259628
+            },
+            {
+              "start_record_seconds": 15.331,
+              "observed_record_seconds": 15.463,
+              "gap_ms": 132.223,
+              "byte_position": 427888
+            },
+            {
+              "start_record_seconds": 17.572,
+              "observed_record_seconds": 17.685,
+              "gap_ms": 113.773,
+              "byte_position": 495192
+            }
+          ],
+          "relative_arrival_offset_min_ms": -35.999,
+          "relative_arrival_offset_max_ms": 158.302,
+          "captured_bytes": 603104,
+          "relay_chunk_count": 678,
+          "record_confirmation_delay_ms": 0.19,
+          "recording_clock_namespace_matches": true,
+          "relay_forwarded_bytes": 603104,
+          "ffprobe_source": "packaged Flatpak runtime"
+        },
+        "recording_stopped": true,
+        "recording_inactive_confirmed": true,
+        "stream_inactive": true
+      }
+    ],
+    "provenance_note": "The relay, OBS and RMS measurements used the same behavior; the subsequent change added nearest packet-PTS reporting after capture. Exact earlier source hash was not retained."
+  },
+  "initial_exploratory_capture": "Excluded from the final comparisons because its final 940 upstream bytes were not confirmed written to the downstream socket; the observer now trims unconfirmed tail bytes.",
+  "automated_tests": {
+    "passed": 148,
+    "command": "pytest -q backend/tests/test_ts_timing_observer.py backend/tests/test_flatpak_obs_hls_probe.py backend/tests/test_obs_runtime_isolation_guard.py backend/tests/test_probe_audio_similarity.py backend/tests/test_obs_vst.py"
+  },
+  "limits": [
+    "Relay sendall confirms bytes written to the local socket, not when OBS consumed or played them; partial final writes are excluded conservatively.",
+    "Relay reads, disk capture, downstream backpressure and scheduling can perturb the timing. Source itself sends PCM to the encoder in 100 ms chunks, so a 100 ms observed inter-read interval is not automatically a fault.",
+    "PTS analysis uses audio packets FFprobe reports, checks adjacent reported PTS plus duration to a 2 ms tolerance, and does not prove PCR, sample contents, wall-clock delivery, continuity counters, or viewer playback.",
+    "OBS start confirmation and decoded recording sample time are not calibrated against buffering and encoder latency; apparent temporal overlap is approximate and does not establish causation.",
+    "Short and long cases differ in input duration and repeat behavior; a similar delivery gap also appeared in the long case, so the cause remains unproven.",
+    "Only synthetic 440/660 Hz stereo, one verified but disabled VST2 plugin, software-rendered isolated OBS and a local recording were used. No real listening, physical audio, GPU, public stream, actual account, normal install, Windows 11, or long-duration test."
+  ]
+}
