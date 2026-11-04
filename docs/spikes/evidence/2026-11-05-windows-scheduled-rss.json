@@ -1,0 +1,22 @@
+{
+  "date": "2026-11-05",
+  "scope": "GitHub-hosted Windows Server 2025 x64, disposable data and Chrome profile, actual public RSS, not Windows 11, VST3, GPU, installer or stream. Due time forced only in the disposable database; browser visibility event simulated.",
+  "initial": {
+    "run": "https://github.com/LucasHefi/NewsRS/actions/runs/41933021996",
+    "commit": "b4f28cf2e8f4ddab3af24ff9590c9ab706592476",
+    "conclusion": "failure",
+    "checks_completed": true,
+    "failure": "test SQLite connection was not closed before temporary directory cleanup (Windows sharing violation)"
+  },
+  "repeated": {
+    "run": "https://github.com/LucasHefi/NewsRS/actions/runs/41933364139",
+    "commit": "a04aacdefca84363d57f35888ae480c1626fae40",
+    "conclusion": "success",
+    "scheduled_public_rss_refreshed": true,
+    "browser_scheduled_notice": true,
+    "bulk_selection_preserved_then_cleared_on_reload": true,
+    "public_rss_article_count": 20,
+    "source_and_selection_survived_restart": true,
+    "test_directory_cleanup_succeeded": true
+  }
+}
