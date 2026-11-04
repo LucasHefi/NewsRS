@@ -76,7 +76,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
     ? `${window.location.origin}/api/v1/playlist/local.m3u` : null
   return <>
     <div className="page-heading"><p className="eyebrow">HUDEBNÍ VÝBĚR</p><h1>Playlist</h1><p>Sestavte a přehrajte pořadí schválených skladeb. Začátek lze vybrat přímo v seznamu, když je přehrávač zastavený.</p></div>
-    <section className="panel player-panel" aria-label="Přehrávač playlistu"><PlaybackControls player={player} /></section>
+    <section className="panel player-panel solo-player" aria-label="Přehrávač playlistu"><PlaybackControls player={player} /></section>
     <section className="panel articles-panel"><div className="panel-heading"><h2>Experimentální místní adresa playlistu</h2></div><div className="article-content">
       {localAddress && <><p>Adresu lze vyzkoušet v místním přehrávači podporujícím M3U. Přehrávač si při načtení vezme aktuální pořadí; pozdější změny je třeba načíst znovu. Před každým stažením skladby aplikace znovu kontroluje její schválení a soubor.</p>
       <p>Externí přehrávání je nezávislé na přehrávači NewsRS; nepouštějte je současně. Adresa používá místní API bez přihlášení, proto ji používejte jen na tomto počítači. Funkce zatím nebyla ověřena v OBS ani ve Flatpaku.</p></>}
