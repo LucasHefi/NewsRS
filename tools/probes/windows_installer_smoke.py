@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Exercise only a just-built installer on a disposable hosted Windows runner."""
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+from windows_ui_smoke import BASE, Browser, app_ready, request, stop, wait_for
+
+
+def main():
+    if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 2):
+        raise SystemExit('Run only on a disposable GitHub-hosted Windows runner.')
+    runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    installer = Path(sys.argv[1]).resolve(strict=True)
+    if not installer.is_relative_to(runner) or installer.name != 'NewsRS-prototype-setup.exe':
+        raise SystemExit('Expected the newly built test installer below RUNNER_TEMP.')
+    installer_hash = hashlib.sha256(installer.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix='newsrs-windows-installer-', dir=runner) as temporary:
+        root = Path(temporary).resolve(); installed = root / 'installed'; data = root / 'Data česká'
+        env = os.environ.copy(); env.update({'NEWSRS_DATA_DIR': str(data), 'PYTHONUTF8':'1'})
+        subprocess.run([str(installer), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/DIR='+str(installed)],
+                       env=env, stdin=subprocess.DEVNULL, check=True, timeout=180)
+        python = installed / 'runtime' / 'python.exe'; launcher = installed / 'launch.py'; shortcut = installed / 'NewsRS.cmd'
+        if not all(path.is_file() for path in (python, launcher, shortcut, installed/'app'/'web'/'index.html')):
+            raise RuntimeError('Installed files missing.')
+        with closing(socket.socket()) as listener: listener.bind(('127.0.0.1', 18765))
+        process = browser = None
+        try:
+            with (root/'application.log').open('wb') as log:
+                process = subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                wait_for(lambda: app_ready(process), timeout=60)
+                browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
+                browser.element('aside[aria-label="Hlavní navigace"]')
+                browser.click('aside nav li:nth-child(2) button')
+                browser.fill('#feed-title','Fiktivní zdroj')
+                browser.fill('#feed-url','https://example.org/newsrs-test.xml')
+                browser.click('form.feed-form button[type="submit"]')
+                feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
+                if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
+                browser.close();browser=None;stop(process,tree=True);process=None
+                if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Fresh database was not created.')
+                process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                wait_for(lambda: app_ready(process),timeout=60)
+                if json.loads(request(BASE+'/api/v1/feeds')[1])[0]['id']!=feeds[0]['id']:
+                    raise RuntimeError('Feed did not survive restart.')
+                stop(process,tree=True);process=None
+            with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
+                before=database.execute('SELECT version_num FROM alembic_version').fetchone()[0]
+                database.execute("UPDATE alembic_version SET version_num='unsupported-test-schema'");database.commit()
+            refusal=subprocess.run([str(python),str(launcher)],env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=30)
+            if refusal.returncode==0:raise RuntimeError('Existing unsupported schema was silently accepted.')
+            with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
+                if database.execute('SELECT version_num FROM alembic_version').fetchone()[0]!='unsupported-test-schema':
+                    raise RuntimeError('Existing database was silently migrated.')
+                database.execute('UPDATE alembic_version SET version_num=?',(before,));database.commit()
+            uninstaller=installed/'unins000.exe'
+            if not uninstaller.is_file():raise RuntimeError('Uninstaller missing.')
+            subprocess.run([str(uninstaller),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],env=env,
+                           stdin=subprocess.DEVNULL,check=True,timeout=120)
+            if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Uninstall removed user data.')
+            with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
+                if database.execute('SELECT COUNT(*) FROM feeds').fetchone()[0]!=1:raise RuntimeError('Uninstall changed user data.')
+            print(json.dumps({'ok':True,'installer_sha256':installer_hash,'fresh_database':True,'browser_saved_feed':True,
+                'restart_preserved_feed':True,'unsupported_schema_not_migrated':True,'uninstall_preserved_data':True,
+                'network_rss_used':False,'windows_11_tested':False}),flush=True)
+        finally:
+            if browser:browser.close()
+            if process:stop(process,tree=True)
+
+
+if __name__=='__main__':main()
