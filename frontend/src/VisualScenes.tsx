@@ -157,7 +157,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
 
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ImagePlus size={20} aria-hidden /><h2>Obrázky, videa a návrhy scén</h2></div></div>
     <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Vytvoření scény ve skutečném OBS bylo ověřeno pouze v izolovaném testovacím prostředí. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
-      <p>PNG, JPEG, WebP, MP4 a WebM do 1 GiB. Prohlížeč nemusí podporovat všechny kodeky; video se v náhledu přehrává bez zvuku. Při chybě souboru se zobrazí náhradní obrazovka.</p>
+      <p>PNG, JPEG, WebP, MP4 a WebM do 1 GiB. Prohlížeč nemusí podporovat všechny kodeky; video se v náhledu přehrává bez zvuku. Při chybě nebo načítání delším než 15 sekund se zobrazí náhradní obrazovka. Pokud je médium stále na řadě, aplikace ho po 30 sekundách zkusí znovu načíst.</p>
       {error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}{busy && <p role="status">Pracuji s médii…</p>}
     </div>
     <form className="feed-form" onSubmit={event => void upload(event)}>

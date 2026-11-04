@@ -1,0 +1,53 @@
+{
+  "date": "2026-11-04",
+  "browser_test": {
+    "ok": true,
+    "synthetic_data": true,
+    "image_recovers_after_404": true,
+    "video_recovers_and_plays_after_404": true,
+    "stalled_image_times_out_and_recovers": true,
+    "healthy_video_not_restarted_after_31_seconds": true,
+    "retry_cancelled_when_slide_changes": true,
+    "image_recovers_through_visual_bridge": true,
+    "visual_bridge_stopped": true,
+    "scene_duration_seconds": 600,
+    "imageRequests": 2,
+    "videoRequests": 2,
+    "hungRequests": 2,
+    "shortRequests": 1,
+    "bridgeRequests": 2,
+    "bridgeStatuses": [
+      404,
+      200
+    ],
+    "visualBundleRequests": 1,
+    "browser_version": "156.0.8078.4"
+  },
+  "sha256": {
+    "frontend/src/SceneSlideshow.tsx": "7c52b7a945b8d390a14d9945136e5c1f60c09fc5587140b0f4ab96ce00b005db",
+    "frontend/src/VisualScenes.tsx": "8dbe3f915b87e258b4f8808aa6925c6031f939b36c0e49158fe054a050a3637a",
+    "frontend/visual-dist/visual.js": "1c8bb303c7a4d3c845a3b63c8304c7c8269c0d30a115d3479cd2cfffae912b81",
+    "tools/probes/visual_slideshow_recovery_browser.cjs": "d2a4ff27e6e0fbbdd882b286054229ca2709d41dcddb469800b127a6b5b8672d",
+    "tools/probes/visual_text_layers_server.py": "2febd5b8689e5518eb9ce669aa07c25f86e6ccf45c4dc29f1a7f45eff4274cc7",
+    "backend/newsrs/sandbox_visual_bridge.py": "82b6625cda96625f9e1b8c5a30caa1982ae8792b1b57acf833880d3fa85e5381",
+    "frontend/dist/assets/index-BS0sfGaH.js": "a3492ba57f49cb0eed1a4562723d47a315020d5dfa47d63d8c2b347e1dcbb52e"
+  },
+  "builds": {
+    "frontend": "passed",
+    "visual_output": "passed"
+  },
+  "backend_tests": {
+    "passed": 36,
+    "skipped": 2,
+    "skip_reason": "explicit Linux Flatpak tests not enabled",
+    "command": "pytest -q backend/tests/test_visual_media.py backend/tests/test_visual_overlays.py backend/tests/test_sandbox_visual_bridge.py"
+  },
+  "earlier_failure": "Initial browser fixture generation failed because the selected FFmpeg lacked the rawvideo demuxer; an explicitly synthetic VP8 fixture replaced it. A later bridge test exposed rejection of a second query parameter; the application was corrected to use the single numeric cycle parameter and the full test then passed.",
+  "limits": [
+    "404 and stalled requests were injected by the browser test against disposable synthetic data, not by removing user files.",
+    "Image recovery was checked through the real local visual bridge with its separately built frontend; video recovery was checked in the normal web output.",
+    "Playback continuity check establishes no new video request and no replacement of the video element during 31 seconds, not smooth rendering or audio quality.",
+    "Initial load only; an already loaded image removed from disk or playback frozen after it starts is not detected by this change.",
+    "No packaged application, actual OBS, public stream, physical audio, user media or Windows tested. Browser timers may be delayed."
+  ]
+}

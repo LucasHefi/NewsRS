@@ -6,13 +6,26 @@ export type SceneTransition = 'cut' | 'fade'
 function Frame({ item, cycle, output, transition }: { item: SceneItem; cycle: number; output: boolean; transition: SceneTransition }) {
   const [failed, setFailed] = useState(false)
   const [ready, setReady] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const video = useRef<HTMLVideoElement>(null)
-  const url = `/api/v1/visual/assets/${encodeURIComponent(item.asset_id)}/content?cycle=${cycle}`
+  // The restricted visual bridge permits only a numeric cycle parameter.
+  // A slide can retry at most 20 times during its maximum 600-second duration.
+  const url = `/api/v1/visual/assets/${encodeURIComponent(item.asset_id)}/content?cycle=${cycle * 100 + attempt}`
   useEffect(() => {
     let current = true
-    if (item.media_type.startsWith('video/') && video.current) void video.current.play().catch(() => { if (current) setFailed(true) })
+    if (!failed && item.media_type.startsWith('video/') && video.current) void video.current.play().catch(() => { if (current) setFailed(true) })
     return () => { current = false }
-  }, [item.media_type])
+  }, [item.media_type, failed, attempt])
+  useEffect(() => {
+    if (ready || failed) return
+    const timer = window.setTimeout(() => setFailed(true), 15000)
+    return () => window.clearTimeout(timer)
+  }, [ready, failed, attempt])
+  useEffect(() => {
+    if (!failed) return
+    const timer = window.setTimeout(() => { setReady(false); setAttempt(value => value + 1); setFailed(false) }, 30000)
+    return () => window.clearTimeout(timer)
+  }, [failed])
   const fadeClass = transition !== 'fade' || failed ? '' : ready ? ' scene-slide-fade' : ' scene-slide-pending'
   return <div className={`scene-slide${fadeClass}`}>
     {failed ? <div className={output ? 'scene-output-fallback' : 'visual-fallback'} role="status">Médium není k dispozici nebo jej prohlížeč nepodporuje.</div>
@@ -33,5 +46,5 @@ export function SceneSlideshow({ items, transition, output = false }: { items: S
     return () => window.clearTimeout(timer)
   }, [cycle, item])
   if (!item) return <div className={output ? 'scene-output-fallback' : 'visual-fallback'} role="status">Scéna neobsahuje žádné médium.</div>
-  return <Frame key={cycle} item={item} cycle={cycle} output={output} transition={transition} />
+  return <Frame key={`${cycle}-${item.asset_id}-${item.media_type}`} item={item} cycle={cycle} output={output} transition={transition} />
 }
