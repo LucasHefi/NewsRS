@@ -19,3 +19,11 @@ Referenční návrh schválený uživatelem 2. listopadu 2026: [screenshot Přeh
 - Ověřit implementaci proti referenci při 1920 × 1080 i v menším okně a při zvětšení rozhraní; doložit snímky a zkontrolovat reálná data, stavy, čitelnost a průchod klávesnicí. Výkon a přístupnost hodnotit podle existujících NFR a úkolu NEWSRS-040.
 
 Kanonický tracker a milníky jsou v Obsidianu: `Projects/NEWSRS-NewsRS/Project.md`, `Backlog.md` a jednotlivé TaskNotes. Stávající funkční požadavky, světlejší motiv a podmínky schválení obsahu tímto návrhem nezanikají.
+
+## Dílčí ověření souhrnu 4. listopadu 2026
+
+Karty Průběhu tvorby zobrazují souhrn aktuálně vybraných verzí zpráv, textů s poslední revizí ve stavu schváleno, záznamů dokončených skladeb a položek playlistu. Jde o nezávislé počty celé knihovny, nikoliv o průchod jedné zprávy řetězcem. U textů se započítává stav poslední revize i tehdy, když se později změní zdroj; samotný počet skladeb či položek nezaručuje dostupný soubor ani schválení. Platnost zdrojů a souborů se nadále kontroluje při použití. Stav OBS vychází z poslední kontroly; bez ní je neznámý. Při výpadku načítání počty zmizí a zobrazí se nedostupnost.
+
+V izolovaném prohlížeči na fiktivních datech a se simulovanými metrikami prošlo zobrazení počtů, výpadek a obnovení služby, rozložení na 1920 × 1080 a 390 px a dosavadní kontroly přehrávače. [Velké okno](verification/2026-11-04-prehled-workflow-1920.png) · [malé okno](verification/2026-11-04-prehled-workflow-390.png). Smyslové posouzení, úplné kontextové určení dalšího kroku, Windows a integrovaná QA zůstávají otevřené.
+
+Stejná prohlížečová zkouška prošla i nad backendem a rozhraním rozbaleného DEB `data/build/newsrs-prototype_20261104.46_amd64.deb` a v dočasně nainstalovaném Flatpaku `data/build/newsrs-prototype_20261104.46_x86_64.flatpak`. Oba balíky jsou místní prototypy, nikoli vydání ani systémová instalace. Prošlo 34 souvisejících backendových testů. [Strojová evidence](../spikes/evidence/2026-11-04-workflow-overview.json).

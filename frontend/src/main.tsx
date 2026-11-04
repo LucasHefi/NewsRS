@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AudioLines, BarChart3, Box, ChevronRight, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
+import { AudioLines, BarChart3, Box, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { apiRequest as feedRequest } from './api'
 import { PromptPanel } from './PromptPanel'
 import { MusicPanel } from './MusicPanel'
@@ -12,7 +12,7 @@ import { HardwareStatus } from './HardwareStatus'
 import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
-import { OverviewGeneration, OverviewPlaylist } from './OverviewStatus'
+import { OverviewGeneration, OverviewPlaylist, OverviewWorkflow } from './OverviewStatus'
 import { AlertCenter } from './AlertCenter'
 import { FeedConflicts } from './FeedConflicts'
 import { FeedSelectionRule } from './FeedSelectionRule'
@@ -33,14 +33,6 @@ const navigation: { label: string; icon: Icon }[] = [
   { label: 'Playlist', icon: Music2 }, { label: 'Stream', icon: Radio },
   { label: 'Modely', icon: Box }, { label: 'Statistiky', icon: BarChart3 },
   { label: 'Nastavení', icon: Settings },
-]
-
-const stages: { label: string; icon: Icon; description: string }[] = [
-  { label: 'Zpráva', icon: Rss, description: 'Ruční výběr dostupný' },
-  { label: 'Text', icon: FileText, description: 'Ruční texty a návrhy pomocí AI' },
-  { label: 'Píseň', icon: Music2, description: 'Místní YuE2 a poslech návrhů' },
-  { label: 'Playlist', icon: ListMusic, description: 'Ruční pořadí a přehrávání' },
-  { label: 'Stream', icon: Radio, description: 'Návrhy kvality · experimentální stav OBS' },
 ]
 
 function readTheme(): 'dark' | 'light' {
@@ -377,13 +369,7 @@ function App() {
       <div className="page-heading"><div><p className="eyebrow">VAŠE ZPRÁVY V HUDBĚ</p><h1>Přehled</h1><p>Od vybrané zprávy až k živému vysílání.</p></div></div>
       <div className="dashboard">
         <div className="primary-column">
-          <section aria-labelledby="workflow-title">
-            <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p>Jednotlivé kroky zpřístupníme postupně.</p></div></div>
-            <div className="workflow">{stages.map(({ label, icon: StageIcon, description }, index) => <div className="stage-wrap" key={label}>
-              <div className={`stage ${index === 0 ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" className="stage-action" onClick={() => navigate(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : index === 3 ? 'playlist' : 'stream')}>{index === 0 ? 'Spravovat zdroje' : index === 1 ? 'Spravovat texty' : index === 2 ? 'Spravovat hudbu' : index === 3 ? 'Spravovat playlist' : 'Navrhnout kvalitu'}</button></div>
-              {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}
-            </div>)}</div>
-          </section>
+          <OverviewWorkflow obsActive={obsSnapshot?.active ?? null} open={index => navigate(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : index === 3 ? 'playlist' : 'stream')} />
           <div className="content-grid">
             <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button enabled-button" onClick={() => navigate('sources')}>+ Přidat zdroj</button></div>
               <div className="article-content"><ArticleList version={0} selectedOnly onCreateText={openText} /></div>

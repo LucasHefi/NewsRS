@@ -12,6 +12,7 @@ from newsrs.refresh import router as refresh_router
 from newsrs.selection_rules import router as selection_rules_router
 from newsrs.feed_conflicts import router as feed_conflicts_router
 from newsrs.articles import router as articles_router
+from newsrs.workflow_status import router as workflow_status_router
 from newsrs.opml_api import router as opml_router
 from newsrs.feed_scheduler import start_scheduler
 from newsrs.prompts import router as prompts_router
@@ -75,6 +76,7 @@ app.include_router(selection_rules_router)
 app.include_router(refresh_router)
 app.include_router(feed_conflicts_router)
 app.include_router(articles_router)
+app.include_router(workflow_status_router)
 app.include_router(opml_router)
 app.include_router(prompts_router)
 app.include_router(prompt_transfer_router)
