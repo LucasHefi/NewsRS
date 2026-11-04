@@ -230,6 +230,7 @@ def main():
                         help='Sample GPU memory only for the test-owned engine process.')
     parser.add_argument('--long-run', action='store_true',
                         help='Use a longer synthetic task for concurrent integration measurements.')
+    parser.add_argument('--prevent-early-end', action='store_true', help='Exercise the experimental semantic minimum.')
     parser.add_argument('--verify-gpu-telemetry', action='store_true',
                         help='Verify fresh host GPU readings in the packaged Flatpak before, during and after the watcher.')
     parser.add_argument('--verify-gpu-ui', action='store_true', help='Also check packaged UI with a local browser.')
@@ -381,6 +382,8 @@ esac
                            'lyric_revision_id': lyric['current']['id'], 'style': 'Czech language, melodic pop',
                            'duration_seconds': 45 if args.long_run else 10,
                            'steps': 64 if args.long_run else 8, 'seed': 42}
+                if args.prevent_early_end:
+                    request['prevent_early_end'] = True
                 if args.model != 'yue2-3b-q8_0':
                     request['model'] = args.model
                 created = subprocess.run([*base, ENQUEUE, json.dumps(request, ensure_ascii=False)], env=flatpak_env,
@@ -661,11 +664,14 @@ esac
                         raise RuntimeError('Výsledek mezi prostředími nesouhlasí.')
                     if job['model'] != args.model:
                         raise RuntimeError('Výsledná úloha nemá zvolenou variantu modelu.')
+                    if args.prevent_early_end and (job.get('prevent_early_end') is not True or abs(metadata['frames'] / metadata['sample_rate'] - request['duration_seconds']) > .1):
+                        raise RuntimeError('Volba nebo délka výsledné skladby nesouhlasí.')
                     if args.measure_own_gpu_memory and (not observed_vulkan or not any(v > 0 for v in gpu_memory)):
                         raise RuntimeError('Nepodařilo se doložit Vulkan0 a paměť vlastního GPU procesu.')
                     if args.verify_gpu_telemetry and telemetry_during is None:
                         raise RuntimeError('Čerstvé GPU měření během vlastního enginu nebylo zachyceno.')
                     summary = {'ok': True, 'bundle_sha256': args.bundle_sha256, 'deb_sha256': args.deb_sha256,
+                               'prevent_early_end': args.prevent_early_end,
                                'flatpak_queued': True, 'host_worker_separate': True, 'companion_started_from_deb': True,
                                'model': args.model, 'variant_downloaded_in_disposable_data': args.download_variant_to_test_data,
                                'engine_reported_vulkan0': observed_vulkan,

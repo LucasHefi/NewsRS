@@ -45,6 +45,7 @@ def main():
     parser.add_argument('--check-vst3-tail', action='store_true')
     parser.add_argument('--check-access-history', action='store_true')
     parser.add_argument('--check-alert-thresholds', action='store_true')
+    parser.add_argument('--check-yue-duration', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -55,6 +56,8 @@ def main():
         parser.error('Access-history check requires the 0040 to 0041 upgrade.')
     if args.check_alert_thresholds and (args.old_schema != '0041_access_events' or args.new_schema != '0042_alert_thresholds'):
         parser.error('Alert-threshold check requires the 0041 to 0042 upgrade.')
+    if args.check_yue_duration and (args.old_schema != '0042_alert_thresholds' or args.new_schema != '0043_yue_duration'):
+        parser.error('YuE2-duration check requires the 0042 to 0043 upgrade.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
         parser.error('Autofill check requires the 0029 to 0030 upgrade.')
     if args.check_vst3_derivations and (args.old_schema != '0030_playlist_autofill' or args.new_schema != '0031_vst3_derivations'):
@@ -194,6 +197,9 @@ esac
                     if args.check_alert_thresholds:
                         assert db.execute('SELECT revision,disk_warning_mib FROM alert_thresholds').fetchone() == (1, 2048)
                         assert db.execute('SELECT count(*) FROM access_events').fetchone() == (1,)
+                    if args.check_yue_duration:
+                        column = {row[1]: row for row in db.execute('PRAGMA table_info(generation_jobs)')}['prevent_early_end']
+                        assert column[3:5] == (1, '0')
                     if args.check_vst3_derivations:
                         assert db.execute('SELECT count(*) FROM vst3_derivations').fetchone() == (0,)
                     if args.check_vst3_publications:
@@ -265,6 +271,7 @@ esac
                              'old_backup_available': True, 'backup_listed_and_downloaded': True,
                              'empty_access_history_checked': args.check_access_history,
                              'alert_thresholds_checked': args.check_alert_thresholds,
+                             'yue_duration_checked': args.check_yue_duration,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
                              'vst3_derivations_checked': args.check_vst3_derivations,
                              'vst3_publications_checked': args.check_vst3_publications,

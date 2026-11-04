@@ -45,6 +45,7 @@ class JobSpec:
     style: str = ""
     steps: int = 8
     retry_of_job_id: str | None = None
+    prevent_early_end: bool = False
 
     def __post_init__(self):
         if (not isinstance(self.lyric_revision_id, str) or not 1 <= len(self.lyric_revision_id) <= 36
@@ -56,6 +57,8 @@ class JobSpec:
                 or not isinstance(self.style, str) or len(self.style) > 500
                 or any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in self.style)
                 or type(self.steps) is not int or not 1 <= self.steps <= 64
+                or type(self.prevent_early_end) is not bool
+                or (self.prevent_early_end and self.engine != 'yue2')
                 or (self.engine == "yue2" and not 5 <= self.duration_seconds <= 120)):
             raise ValueError("Neplatné parametry úlohy.")
         if self.retry_of_job_id is not None:
@@ -74,6 +77,8 @@ class JobSpec:
             values.update(style=self.style, steps=self.steps)
         if self.retry_of_job_id is not None:
             values["retry_of_job_id"] = self.retry_of_job_id
+        if self.prevent_early_end:
+            values['prevent_early_end'] = True
         return sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -86,6 +91,7 @@ class JobSnapshot:
     model: str
     style: str
     steps: int
+    prevent_early_end: bool
     duration_seconds: int
     seed: int
     status: str
@@ -106,7 +112,9 @@ class Lease:
 
 
 def _snapshot(job: GenerationJob) -> JobSnapshot:
-    return JobSnapshot(**{name: getattr(job, name) for name in JobSnapshot.__dataclass_fields__})
+    values = {name: getattr(job, name) for name in JobSnapshot.__dataclass_fields__}
+    if values['engine'] == 'yue2_len': values['engine'] = 'yue2'
+    return JobSnapshot(**values)
 
 
 def _event(session: Session, job: GenerationJob, event: str, now: datetime) -> None:
@@ -153,8 +161,9 @@ class JobQueue:
                 parent = session.get(GenerationJob, spec.retry_of_job_id)
                 if parent is None or parent.status not in {"interrupted", "failed"}:
                     raise JobConflict("Opakovat lze pouze přerušenou nebo neúspěšnou úlohu.")
-                if any((getattr(parent, name) != getattr(spec, name)) for name in
-                       ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "steps")):
+                parent_values = _snapshot(parent)
+                if any((getattr(parent_values, name) != getattr(spec, name)) for name in
+                       ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "steps", "prevent_early_end")):
                     raise JobConflict("Zadání opakování neodpovídá původní úloze.")
                 if session.scalar(select(GenerationJob.id).where(GenerationJob.retry_of_job_id == parent.id)) is not None:
                     raise JobConflict("Tato úloha už má opakování; najdete jej ve frontě.")
@@ -169,8 +178,8 @@ class JobQueue:
                 raise JobConflict("Text nebo jeho zdroj již není aktuálně schválený.")
             now = self.clock()
             job = GenerationJob(idempotency_key=key, request_hash=fingerprint,
-                lyric_revision_id=lyric.id, retry_of_job_id=spec.retry_of_job_id, engine=spec.engine, model=spec.model,
-                style=spec.style, steps=spec.steps,
+                lyric_revision_id=lyric.id, retry_of_job_id=spec.retry_of_job_id, engine='yue2_len' if spec.prevent_early_end else spec.engine, model=spec.model,
+                style=spec.style, steps=spec.steps, prevent_early_end=spec.prevent_early_end,
                 duration_seconds=spec.duration_seconds, seed=spec.seed, status="queued", attempt=0,
                 max_attempts=spec.max_attempts, created_at=now, updated_at=now)
             session.add(job); session.flush(); _event(session, job, "queued", now)
@@ -190,7 +199,7 @@ class JobQueue:
             while True:
                 query = select(GenerationJob).where(GenerationJob.status == "queued")
                 if engine is not None:
-                    query = query.where(GenerationJob.engine == engine)
+                    query = query.where(GenerationJob.engine.in_(['yue2', 'yue2_len']) if engine == 'yue2' else GenerationJob.engine == engine)
                 if model is not None:
                     query = query.where(GenerationJob.model == model)
                 job = session.scalar(query.order_by(GenerationJob.created_at, GenerationJob.id).limit(1))

@@ -152,6 +152,7 @@ def test_restore_and_upgrade_from_previous_schema(prepared, tmp_path):
     _, _, original, _, _, _, _ = prepared
     database=tmp_path/'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

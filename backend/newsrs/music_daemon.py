@@ -36,7 +36,7 @@ def main() -> int:
             queue.recover_expired()
             with Session(engine) as session:
                 model = session.scalar(select(GenerationJob.model).where(GenerationJob.status == 'queued',
-                    GenerationJob.engine == 'yue2', GenerationJob.model.in_(MODEL_IDS))
+                    GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS))
                     .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
             if model is None:
                 return 0

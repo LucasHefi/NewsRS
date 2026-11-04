@@ -87,6 +87,9 @@ def test_active_download_worker_or_matching_queue_prevents_removal(prepared):
     job, _ = queue.enqueue(str(uuid4()), replace(spec, engine='yue2', model=MODEL, duration_seconds=10))
     assert remove(client, token).status_code == 409 and target.exists()
     queue.cancel(job.id)
+    experiment, _ = queue.enqueue(str(uuid4()), replace(spec, engine='yue2', model=MODEL, duration_seconds=10, prevent_early_end=True))
+    assert remove(client, token).status_code == 409 and target.exists()
+    queue.cancel(experiment.id)
     assert remove(client, token).status_code == 200
 
 

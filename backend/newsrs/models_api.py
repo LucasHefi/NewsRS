@@ -231,7 +231,7 @@ def remove_model(data: RemoveModel, request: Request, response: Response, sessio
             with quiet_music(default_database_path().parent):
                 session.execute(text('BEGIN IMMEDIATE'))
                 pending = session.scalar(select(GenerationJob.id).where(
-                    GenerationJob.engine == 'yue2', GenerationJob.model == data.model,
+                    GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model == data.model,
                     GenerationJob.status.in_(['queued', 'running', 'cancel_requested'])).limit(1))
                 if pending:
                     raise HTTPException(409, 'Tuto variantu používá čekající nebo běžící úloha. Nejprve ji dokončete nebo zrušte.')

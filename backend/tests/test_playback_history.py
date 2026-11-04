@@ -82,6 +82,7 @@ def test_history_backup_and_legacy_0028_upgrade(tmp_path, monkeypatch):
         assert db.execute('SELECT count(*) FROM playlist_playback_lease').fetchone() == (0,)
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
         db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')

@@ -147,7 +147,7 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
         # incremental use. Keep headroom rather than evicting other workloads.
         if _gpu_free_mib() < 4500:
             return RunOutcome(queue.fail(job.id, lease.token, "low_memory").status, job.id, True)
-        request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps)
+        request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps, prevent_early_end=job.prevent_early_end)
         running = (start_verified(files, request, staging, worker_lock_fd=worker_lock_fd) if worker_lock_fd is not None
                    else start_verified(files, request, staging))
         next_beat = time.monotonic()

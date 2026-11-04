@@ -36,6 +36,7 @@ class MusicRequest(BaseModel):
     duration_seconds: int = Field(default=45, ge=5, le=120)
     steps: int = Field(default=32, ge=1, le=64)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
+    prevent_early_end: bool = False
     model: Literal['yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k'] = 'yue2-3b-q8_0'
 
     @field_validator("request_key", "lyric_document_id", "lyric_revision_id")
@@ -68,6 +69,7 @@ class MusicJobView(BaseModel):
     duration_seconds: int
     actual_duration_seconds: float | None
     steps: int
+    prevent_early_end: bool
     progress: float | None
     progress_stage: Literal['nar_steps'] | None = None
     failure_code: str | None
@@ -88,11 +90,11 @@ def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None)
     lyric = session.get(LyricRevision, job.lyric_revision_id)
     artifact = session.get(MusicArtifact, job.result_id) if job.status == 'succeeded' and job.result_id else None
     actual_duration = artifact.frames / artifact.sample_rate if artifact and artifact.job_id == job.id and artifact.sample_rate > 0 else None
-    return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title, engine=job.engine,
+    return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title, engine='yue2' if job.engine == 'yue2_len' else job.engine,
         retry_of_job_id=job.retry_of_job_id, retry_job_id=retry_job_id,
-        status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps,
+        status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps, prevent_early_end=job.prevent_early_end,
         actual_duration_seconds=actual_duration, progress=job.progress,
-        progress_stage='nar_steps' if job.engine == 'yue2' and job.status in ('running', 'cancel_requested') and job.progress is not None else None,
+        progress_stage='nar_steps' if job.engine in ('yue2', 'yue2_len') and job.status in ('running', 'cancel_requested') and job.progress is not None else None,
         failure_code=job.failure_code, result_id=job.result_id)
 
 
@@ -154,7 +156,7 @@ def next_job(response: Response, session: Session = Depends(session_for_request)
     """The oldest locally supported queued job; the worker rechecks at claim time."""
     response.headers['Cache-Control'] = 'no-store'
     job = session.scalar(select(GenerationJob).where(GenerationJob.status == 'queued',
-        GenerationJob.engine == 'yue2', GenerationJob.model.in_(MODEL_IDS))
+        GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS))
         .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
     return {'job': _view(session, job) if job is not None else None}
 
@@ -166,7 +168,7 @@ def active_jobs(session: Session = Depends(session_for_request)):
         .where(GenerationJob.status.in_(["running", "cancel_requested"]))
         .order_by(GenerationJob.created_at, GenerationJob.id).limit(20)))
     waiting = session.scalar(select(func.count()).select_from(GenerationJob).where(GenerationJob.status == "queued"))
-    return {"active": [{**_view(session, job).model_dump(), "engine": job.engine} for job in active], "waiting": waiting}
+    return {"active": [_view(session, job).model_dump() for job in active], "waiting": waiting}
 
 
 @router.get("/jobs/by-request/{request_key}", response_model=MusicJobView)
@@ -190,7 +192,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     if document is None or lyric is None or lyric.document_id != document.id:
         raise HTTPException(status_code=409, detail="Text nebyl nalezen nebo se změnil.")
     spec = JobSpec(data.lyric_revision_id, "yue2", data.model, data.duration_seconds,
-                   data.seed, style=data.style, steps=data.steps, retry_of_job_id=retry_of_job_id)
+                   data.seed, style=data.style, steps=data.steps, retry_of_job_id=retry_of_job_id, prevent_early_end=data.prevent_early_end)
     existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
     if existing:
         if existing.request_hash != spec.fingerprint():
@@ -243,7 +245,7 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
     parent = session.get(GenerationJob, job_id)
     if parent is None:
         raise HTTPException(404, "Úloha nebyla nalezena.")
-    if parent.status not in {"interrupted", "failed"} or parent.engine != "yue2" or parent.model not in MODEL_IDS:
+    if parent.status not in {"interrupted", "failed"} or parent.engine not in {"yue2", "yue2_len"} or parent.model not in MODEL_IDS:
         raise HTTPException(409, "Opakovat lze pouze přerušenou nebo neúspěšnou podporovanou úlohu.")
     lyric = session.get(LyricRevision, parent.lyric_revision_id)
     if lyric is None:
@@ -255,7 +257,7 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
     try:
         request = MusicRequest(request_key=data.request_key, lyric_document_id=lyric.document_id,
                                lyric_revision_id=lyric.id, style=parent.style, duration_seconds=parent.duration_seconds,
-                               steps=parent.steps, seed=parent.seed, model=parent.model)
+                               steps=parent.steps, seed=parent.seed, model=parent.model, prevent_early_end=parent.prevent_early_end)
     except ValidationError:
         raise HTTPException(409, "Původní zadání už není podporované.") from None
     return _create_job(request, session, retry_of_job_id=parent.id)
@@ -266,7 +268,7 @@ def start_worker(session: Session = Depends(session_for_request)):
     if worker_mode() == 'external':
         raise HTTPException(409, 'Je nastaven externí pracovní proces. Spusťte jeho službu na hostiteli.')
     next_model = session.scalar(select(GenerationJob.model).where(GenerationJob.status == 'queued',
-        GenerationJob.engine == 'yue2', GenerationJob.model.in_(MODEL_IDS)).order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+        GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model.in_(MODEL_IDS)).order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
     runtime = selected_runtime() if next_model == 'yue2-3b-q8_0' else selected_runtime(next_model) if next_model else None
     has_work = session.scalar(select(GenerationJob.id).where(GenerationJob.status == "queued").limit(1))
     if has_work is None:

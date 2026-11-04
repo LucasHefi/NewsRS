@@ -1,0 +1,169 @@
+{
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "gpu": "NVIDIA GeForce RTX 3070 8 GiB",
+    "driver": "595.99.02",
+    "python": "3.14.4",
+    "browser": "Chrome for Testing 156.0.8078.4"
+  },
+  "standalone_comparison": {
+    "ok": true,
+    "model": "YuE2-3B Q8_0",
+    "engine_sha256": "595c96ce2806f11dfd91ac4dd86e0078bf8806b4e5d0f5553acca9eea5f3c5f6",
+    "model_sha256": "41121ce97786d7795a325bcf123ca196956c03bb252c9e75384cfc1f2fc19e6b",
+    "vae_sha256": "93e49dfb1970e89ad64cacb17cf13b5d05f6bb30ef7ed3adae3050bcb728638a",
+    "requested_seconds": 45,
+    "steps": 8,
+    "seed": 42,
+    "synthetic_input": true,
+    "request_difference": "semantic_sampling.min_tokens=1125 in second case only",
+    "results": [
+      {
+        "mode": "default",
+        "seconds": 36.078667,
+        "frames": 1731776,
+        "sample_rate": 48000,
+        "channels": 2,
+        "sha256": "c3a56ee69f2c1e5b6d9a8fe1c1767093ff4a5df75179088f40490a5562773be1",
+        "elapsed_seconds": 31.98,
+        "semantic_diagnostics": [
+          "[AR] Semantic song 0: 59 tokens",
+          "[AR] Semantic song 0: end token at step 902",
+          "[AR] Semantic song 0: 902 tokens"
+        ],
+        "duration_budget": [
+          "[AR] Frame budget clamped to 1125 by the requested duration (45.0 s)"
+        ]
+      },
+      {
+        "mode": "minimum_1125",
+        "seconds": 44.998667,
+        "frames": 2159936,
+        "sample_rate": 48000,
+        "channels": 2,
+        "sha256": "a4daeb6ce01f89986e94fd8cf0b58855246b55bfe2789e70095af5aebf2ba578",
+        "elapsed_seconds": 34.02,
+        "semantic_diagnostics": [
+          "[AR] Semantic song 0: 59 tokens",
+          "[AR] Semantic song 0: 1125 tokens (truncated)"
+        ],
+        "duration_budget": [
+          "[AR] Frame budget clamped to 1125 by the requested duration (45.0 s)"
+        ]
+      }
+    ],
+    "quality_or_intelligibility_assessed": false,
+    "obs_stream_windows_or_production_tested": false
+  },
+  "old_worker_compatibility": {
+    "ok": true,
+    "old_deb_sha256": "10985b72ec9818e66ee91c0435b68b79b861e23f9db2527886d5eab6f7bdad93",
+    "old_worker_skips_new_mode": true,
+    "old_worker_claims_ordinary_job": true,
+    "current_worker_claims_new_mode": true,
+    "synthetic_database": true,
+    "no_gpu_or_obs_started": true
+  },
+  "source_browser": {
+    "ok": true,
+    "synthetic_api": true,
+    "default_off": true,
+    "warning_visible": true,
+    "explicit_true_sent": true,
+    "job_option_visible": true,
+    "no_gpu_task": true
+  },
+  "unpacked_deb_browser": {
+    "ok": true,
+    "synthetic_api": true,
+    "default_off": true,
+    "warning_visible": true,
+    "explicit_true_sent": true,
+    "job_option_visible": true,
+    "no_gpu_task": true
+  },
+  "flatpak_and_external_worker_gpu": {
+    "ok": true,
+    "bundle_sha256": "6aef4a376a276a5758b6fd0a3ff93a1736b3cc9b2d04fd349f4820d3b473ac8a",
+    "deb_sha256": "9e036dc1acc03d01b1d2366b813349a9c346ca2d81805b4df17adee8f532eec6",
+    "prevent_early_end": true,
+    "flatpak_queued": true,
+    "host_worker_separate": true,
+    "companion_started_from_deb": true,
+    "model": "yue2-3b-q8_0",
+    "variant_downloaded_in_disposable_data": false,
+    "engine_reported_vulkan0": true,
+    "owned_gpu_memory_reported_mb_samples": [],
+    "saw_working": true,
+    "audio_sha256": "7c1f608c525452047aa4ca835f08ca40c1802f823ec135ed48a6af3d77897a62",
+    "audio_bytes": 8639788,
+    "elapsed_seconds": 71.39,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width": 2,
+    "frames": 2159936,
+    "companion_stopped": true
+  },
+  "packaged_upgrade": {
+    "old_deb_sha256": "10985b72ec9818e66ee91c0435b68b79b861e23f9db2527886d5eab6f7bdad93",
+    "new_deb_sha256": "9e036dc1acc03d01b1d2366b813349a9c346ca2d81805b4df17adee8f532eec6",
+    "flatpak_sha256": "6aef4a376a276a5758b6fd0a3ff93a1736b3cc9b2d04fd349f4820d3b473ac8a",
+    "results": {
+      "deb": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": false,
+        "yue_duration_checked": true,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      },
+      "flatpak": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": false,
+        "yue_duration_checked": true,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      }
+    },
+    "fake_dialogs_and_browser": true,
+    "system_installation": false
+  },
+  "frontend_js_sha256": "076545dec9e8d498c65c9c2b1cb6ec2393a7837101c384fe0f77f28e575eb6d6",
+  "targeted_tests_passed": [
+    36,
+    5,
+    16
+  ],
+  "limitations": [
+    "The two comparison samples use one synthetic lyric, seed, model and machine; no general quality or duration guarantee.",
+    "The first comparison used a temporary request-file modification before implementation; packaged Flatpak exercised the implemented option through the real queue.",
+    "Browser responses for music queue were simulated; GPU test used the packaged API and worker without browser control.",
+    "Old-worker test used previous DEB against disposable new-schema data; no GPU.",
+    "No OBS, broadcast, physical audio, system installation, Windows 11 or real model-license acknowledgment was tested."
+  ],
+  "full_regression_note": "Began before final additional model-removal assertion, verified separately.",
+  "full_backend_tests": {
+    "passed": 1067,
+    "skipped": 8,
+    "seconds": 334.38
+  }
+}

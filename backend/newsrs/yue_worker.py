@@ -50,6 +50,7 @@ class YueRequest:
     seed: int = 42
     steps: int = 8
     max_sequence: int = 4096
+    prevent_early_end: bool = False
 
     def __post_init__(self):
         if (not isinstance(self.lyrics, str) or not self.lyrics.strip() or len(self.lyrics) > 20000
@@ -60,6 +61,8 @@ class YueRequest:
                 or type(self.steps) is not int or not 1 <= self.steps <= 64
                 or type(self.max_sequence) is not int or not 1024 <= self.max_sequence <= 8192):
             raise ValueError("Neplatné parametry hudební úlohy.")
+        if type(self.prevent_early_end) is not bool:
+            raise ValueError("Neplatná volba délky hudební úlohy.")
 
 
 def _hash_fd(fd: int) -> str:
@@ -124,6 +127,9 @@ def verified_files(runtime: YueRuntime):
 def _write_request(work: Path, request: YueRequest) -> None:
     data = {"style": request.style, "lyrics": request.lyrics, "cot": "off", "duration": request.duration_seconds,
             "lm_seed": request.seed, "seed": request.seed, "steps": request.steps, "output_format": "wav16"}
+    if request.prevent_early_end:
+        # The pinned YuE2 runtime uses one semantic frame per 40 ms.
+        data['semantic_sampling'] = {'min_tokens': request.duration_seconds * 25}
     path = work / "request.json"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:

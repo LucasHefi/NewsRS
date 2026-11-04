@@ -76,6 +76,8 @@ try:
         request = {'request_key':str(uuid4()), 'lyric_document_id':lyric['id'],
                    'lyric_revision_id':lyric['current']['id'], 'style':'Czech language, melodic pop',
                    'duration_seconds':45 if long_run else 10, 'steps':64 if long_run else 8, 'seed':42}
+        if os.environ.get('NEWSRS_PROBE_PREVENT_EARLY_END') == '1':
+            request['prevent_early_end'] = True
         start = time.monotonic()
         with patch.object(music_api, 'launch_worker', observed_launch):
             job = expect(client.post('/api/v1/music/jobs', json=request))
@@ -104,6 +106,8 @@ try:
             raise RuntimeError('Worker did not stop after completion') from None
         if exit_code != 0 or not saw_running or status['lyric_revision_id'] != lyric['current']['id']:
             raise RuntimeError('Worker status or lyric provenance did not match')
+        if request.get('prevent_early_end') and status.get('prevent_early_end') is not True:
+            raise RuntimeError('Length option was not preserved in the job')
         track = next(x for x in expect(client.get('/api/v1/tracks')) if x['id'] == job['job_id'])
         if track['status'] != 'draft' or not track['file_present'] or not track['source_current']:
             raise RuntimeError('Generated track is not an available current draft')
@@ -117,6 +121,8 @@ try:
         with wave.open(str(artifact), 'rb') as wav:
             details = {'frames':wav.getnframes(), 'sample_rate':wav.getframerate(),
                        'channels':wav.getnchannels(), 'sample_width':wav.getsampwidth()}
+        if request.get('prevent_early_end') and abs(details['frames'] / details['sample_rate'] - request['duration_seconds']) > .1:
+            raise RuntimeError('Observed audio length did not reach this test target')
         if os.environ.get('NEWSRS_PROBE_EXPECT_NAR_PROGRESS') == '1' and not observed_steps:
             raise RuntimeError('No NAR progress observed during the job')
         if observed_steps and (observed_steps != sorted(observed_steps) or any(not 1 <= step <= request['steps'] for step in observed_steps)):
@@ -125,6 +131,7 @@ try:
               'observed_nar_steps':observed_steps,
               'worker_exit':exit_code, 'job_status':status['status'], 'track_status':track['status'],
               'requested_duration_seconds':request['duration_seconds'], 'requested_steps':request['steps'],
+              'prevent_early_end':request.get('prevent_early_end', False),
               'lyric_provenance_matches':True, 'api_audio_matches_file':True, 'sha256':digest,
               'audio_bytes':len(audio.content), 'elapsed_seconds':round(time.monotonic()-start,2), **details}), flush=True)
 finally:
@@ -151,6 +158,7 @@ def main() -> int:
     parser.add_argument('--run-synthetic-gpu', action='store_true')
     parser.add_argument('--long-run', action='store_true', help='Use a 45-second, 64-step synthetic job.')
     parser.add_argument('--expect-nar-progress', action='store_true', help='Require observed NAR steps while running.')
+    parser.add_argument('--prevent-early-end', action='store_true', help='Exercise the experimental semantic minimum.')
     parser.add_argument('--package', type=Path, required=True)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--engine-dir', type=Path, required=True)
@@ -185,6 +193,8 @@ def main() -> int:
             env['NEWSRS_PROBE_LONG_RUN'] = '1'
         if args.expect_nar_progress:
             env['NEWSRS_PROBE_EXPECT_NAR_PROGRESS'] = '1'
+        if args.prevent_early_end:
+            env['NEWSRS_PROBE_PREVENT_EARLY_END'] = '1'
         subprocess.run([str(launcher), 'init'], env=env, stdin=subprocess.DEVNULL, check=True, stdout=subprocess.DEVNULL)
         # The runner owns and cleans up any worker it starts; no network server
         # is needed because the packaged API is driven through TestClient.

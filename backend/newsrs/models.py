@@ -317,6 +317,7 @@ class GenerationJob(Base):
     model: Mapped[str] = mapped_column(String(200), nullable=False)
     style: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")
     steps: Mapped[int] = mapped_column(Integer, nullable=False, default=8, server_default="8")
+    prevent_early_end: Mapped[bool] = mapped_column(Boolean, CheckConstraint('prevent_early_end IN (0,1)'), nullable=False, default=False, server_default=text('0'))
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     seed: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False)

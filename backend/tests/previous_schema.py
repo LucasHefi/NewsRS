@@ -2,6 +2,7 @@
 
 
 def remove_feed_assignment_schema(database):
+    database.execute('ALTER TABLE generation_jobs DROP COLUMN prevent_early_end')
     database.execute('DROP TABLE alert_thresholds')
     database.execute('DROP TABLE access_events')
     database.execute('DROP TABLE playlist_agent_events')
