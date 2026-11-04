@@ -63,16 +63,19 @@ def main():
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
     parser.add_argument('--music-queue-browser', action='store_true')
     parser.add_argument('--track-search-browser', action='store_true')
+    parser.add_argument('--playlist-search-browser', action='store_true')
     parser.add_argument('--expect-ace-unavailable', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
-    if (args.music_queue_browser or args.track_search_browser) and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
+    if (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser) and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Browser test requires an absolute Chromium executable.')
     if args.track_search_browser and (args.music_queue_browser or not args.expected_tracks_sha256 or not args.expected_ui_sha256):
         parser.error('Track search requires its own fixture and expected backend and UI hashes.')
+    if args.playlist_search_browser and (args.music_queue_browser or args.track_search_browser or not args.expected_tracks_sha256 or not args.expected_ui_sha256):
+        parser.error('Playlist search requires its own fixture and expected backend and UI hashes.')
     if args.expect_ace_unavailable and not args.music_queue_browser:
         parser.error('ACE-Step UI check requires --music-queue-browser.')
     if args.check_visual_asset_delete and not args.expected_visual_media_sha256:
@@ -251,8 +254,16 @@ esac
             synthetic_job = json.loads(seed.stdout)['job_id']
             if not re.fullmatch(r'[a-f0-9-]{36}', synthetic_job):
                 raise RuntimeError('Invalid synthetic track identifier.')
+        elif args.playlist_search_browser:
+            app_data.mkdir(mode=0o700)
+            seed = subprocess.run([sys.executable, str(ROOT / 'tools/probes/playlist_search_server.py'),
+                                   '--seed-only', str(app_data)], capture_output=True, text=True, timeout=180, check=True)
+            synthetic_job = json.loads(seed.stdout)['track_id']
+            if not re.fullmatch(r'[a-f0-9-]{36}', synthetic_job):
+                raise RuntimeError('Invalid synthetic track identifier.')
         queue_browser = None
         track_search_browser = None
+        playlist_search_browser = None
         command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
                    '--share=network', '--nodevice=all', f'--filesystem={root}:rw',
                    f'--env=NEWSRS_DATA_DIR={app_data}', f'--env=TEST_DIR={root}',
@@ -389,6 +400,18 @@ esac
                 track_search_browser = json.loads(browser.stdout)
                 if track_search_browser.get('ok') is not True or track_search_browser.get('packaged_flatpak') is not True:
                     raise RuntimeError('Disposable track search browser returned an invalid result.')
+            if args.playlist_search_browser:
+                browser_env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
+                               'NODE_PATH': os.environ.get('NODE_PATH', '')}
+                browser = subprocess.run(['node', str(ROOT / 'tools/probes/playlist_search_browser.cjs'),
+                    '--run-disposable-browser', '--chromium', str(args.chromium),
+                    '--external-synthetic-origin', url, '--expected-track-id', synthetic_job],
+                    capture_output=True, text=True, env=browser_env, timeout=120)
+                if browser.returncode:
+                    raise RuntimeError('Disposable playlist search browser failed: ' + browser.stderr[-2500:])
+                playlist_search_browser = json.loads(browser.stdout)
+                if playlist_search_browser.get('ok') is not True or playlist_search_browser.get('packaged_flatpak') is not True:
+                    raise RuntimeError('Disposable playlist search browser returned an invalid result.')
             (root / 'stop').touch()
             _, stderr = process.communicate(timeout=45)
             assert process.returncode == 0, stderr
@@ -410,6 +433,7 @@ esac
                     process.wait(timeout=10)
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
                           'music_queue_browser': queue_browser, 'track_search_browser': track_search_browser,
+                          'playlist_search_browser': playlist_search_browser,
                           'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
                           'visual_asset_delete_checked': args.check_visual_asset_delete,
                           'synthetic_model_removal_checked': args.check_model_removal,
@@ -443,7 +467,9 @@ esac
                           'studio_directories_read_only': True, 'obs_and_other_studio_files_hidden': True,
                           'external_worker_mode': True, 'external_worker_running': False,
                           'foreign_origin_refused': True, 'port_closed_on_exit': True,
-                          'fake_dialogs_and_browser': True, 'actual_obs_started': False}, indent=2))
+                          'fake_dialogs_and_default_browser_launcher': True,
+                          'explicit_real_browser_tested': bool(queue_browser or track_search_browser or playlist_search_browser),
+                          'actual_obs_started': False}, indent=2))
 
 
 if __name__ == '__main__':
