@@ -19,6 +19,28 @@ def default_data_dir() -> Path:
     return Path.home() / '.var/app' / APP_ID / 'data/newsrs'
 
 
+def choose_default_data_dir(root: Path) -> Path | None:
+    """Never guess the running app's dataset from a next-launch selection."""
+    from newsrs.dataset_selection import MARKER
+    if not os.path.lexists(root / MARKER):
+        return root
+    if not dialog('question', 'Po výběru obnovených dat zvolte složku, kterou právě používá NewsRS.\n\n'
+                  'Její úplná cesta je v Nastavení u zálohy a obnovy. '
+                  'Složka pro příští spuštění může být jiná než právě používaná.\n\n'
+                  'Chcete vybrat složku pro hudební proces?', ok_label='Vybrat složku'):
+        return None
+    result = subprocess.run(['zenity', '--file-selection', '--directory',
+                             '--title=NewsRS – složka používaných dat', f'--filename={root}/'],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, check=False)
+    if result.returncode == 1:
+        return None
+    value = result.stdout.rstrip('\n')
+    if result.returncode or not value or '\n' in value or '\r' in value:
+        raise LocalUIError('Složku pro hudební proces nelze vybrat.')
+    return Path(value)
+
+
 def stop(process: subprocess.Popen) -> None:
     if process.poll() is not None:
         process.wait()
@@ -80,7 +102,8 @@ def main() -> int:
                         help='Jiná existující soukromá datová složka NewsRS.')
     args = parser.parse_args()
     try:
-        return run(args.data_dir if args.data_dir is not None else default_data_dir())
+        root = args.data_dir if args.data_dir is not None else choose_default_data_dir(default_data_dir())
+        return 0 if root is None else run(root)
     except (LocalUIError, OSError, ValueError) as exc:
         try:
             dialog('error', f'Hudební proces nelze spustit: {exc}')

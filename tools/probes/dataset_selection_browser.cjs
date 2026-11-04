@@ -85,6 +85,7 @@ async function main() {
       await visit(tab, url)
     }
     let panel = await openSettings(page), other = await openSettings(second)
+    assert.equal(await panel.locator('.dataset-path').textContent(), join(dir, 'data'))
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Settings overflow at 390 px')
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -125,6 +126,7 @@ async function main() {
 
     url = await start(); await visit(page, url); panel = await openSettings(page)
     await panel.getByText('Právě používaná data: Obnovená složka', { exact: false }).waitFor()
+    assert.equal(await panel.locator('.dataset-path').textContent(), join(dir, 'data', 'restores', fixture.restore_id))
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.restored_feed_count)
     await choose(page, panel, 'Při dalším spuštění použít původní data')
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.restored_feed_count)
@@ -143,7 +145,7 @@ async function main() {
     assert.equal(final.active, ''); assert.equal(final.next, '')
     console.log(JSON.stringify({ ok: true, disposable_data: true, launcher_restarts: true, old_data_preserved: true,
       cancellation_unchanged: true, pending_change_cancelled: true, lost_response_rechecked: true, multiple_windows_fenced: true, common_lock: true, explicit_recovery_to_original: true,
-      narrow_settings_no_overflow: true, network_change_retries: networkChangeRetries, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT, packaged_flatpak: flatpak }))
+      active_directory_displayed: true, narrow_settings_no_overflow: true, network_change_retries: networkChangeRetries, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT, packaged_flatpak: flatpak }))
   } finally {
     if (browser) await browser.close()
     if (processHandle) {

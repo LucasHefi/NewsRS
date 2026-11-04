@@ -1,0 +1,97 @@
+{
+  "date": "2026-11-04",
+  "scope": "Show the active data directory and explicitly select it for the Flatpak host music launcher",
+  "sha256": {
+    "backend/newsrs/dataset_selection.py": "9b5fc9113218415d1b2642c314a140216804219a3b6cae2a80e291a58ccb79ee",
+    "backend/newsrs/flatpak_worker_launcher.py": "90114c9af78f995cebe2fafe32d84d5ed4a974cd7ab89e52fcc44ef8bedb54cc",
+    "backend/newsrs/desktop_launcher.py": "88cf07ea7dab635a5cf1928de030b5a71713e283e6e5dc655b713462c2a58a42",
+    "backend/newsrs/backup_api.py": "376f340041ea8b6a54f795b233d0a063dd4531d71e26f06a9236b2713fee3a40",
+    "backend/tests/test_dataset_selection.py": "67a7588c28fcf88cb015a10acc07183092ac8f0c427184d075bb5e7c6e7ca0c9",
+    "backend/tests/test_flatpak_worker_launcher.py": "6b30ae4846f7cbc607faa9bb2541cdd00f43bd44d319b05fa3906f82a2ae89af",
+    "backend/tests/test_local_access.py": "63be08936e5d5ee26e55cd3d7ab131613466509d4c8adc5fc4817ec52bb0ca1f",
+    "frontend/src/SettingsPanel.tsx": "6f5324d94c03227689074070f3c3ac76298d33ef2867ab1d6bd0edefea1996c2",
+    "frontend/src/styles.css": "ec6472ca7fb9fcb45bcabcbb53dceb36d99acb7150324164de914e3b91c94a4e",
+    "tools/probes/dataset_selection_browser.cjs": "6646fc6946c31eb49ef72444c1661ad107eaf04a52c966965a33489482c32d19",
+    "tools/probes/dataset_selection_fixture.py": "e0ed692cda6660d4c03210e0ca26e380c8aa86995038997a1a45580e4ef6d24d",
+    "tools/probes/flatpak_dataset_selection.py": "681c0fcbdb3a945eb0acf51f286e1ce6b085f882e061964d7085e66f2a68db3d",
+    "frontend/dist/assets/index-ecYGgg6j.js": "92daa80706882da5290beb0a6bf16670f2a04eb9576a849e3684c7e5627c9ae7",
+    "data/build/newsrs-prototype_20261104.53_amd64.deb": "14357777e868276a2eb1c737ab54cb5bb2a9a41949e1ef2946fb29739e97bbea",
+    "data/build/newsrs-prototype_20261104.53_x86_64.flatpak": "95f84b60be1add3064ae369fd941495184a3d377f4e4c0c146997d08e337f480"
+  },
+  "automated_tests": {
+    "full_regression_before_followup": {
+      "commit": "7055017",
+      "result": "1137 passed, 8 skipped"
+    },
+    "targeted_after_followup": "64 passed",
+    "packaged_deb_host_launcher": "4 passed with packaged launcher hash verified",
+    "scope": "Synthetic data; simulated desktop confirmation and directory picker."
+  },
+  "browser_runs": {
+    "source": {
+      "ok": true,
+      "disposable_data": true,
+      "launcher_restarts": true,
+      "old_data_preserved": true,
+      "cancellation_unchanged": true,
+      "pending_change_cancelled": true,
+      "lost_response_rechecked": true,
+      "multiple_windows_fenced": true,
+      "common_lock": true,
+      "explicit_recovery_to_original": true,
+      "active_directory_displayed": true,
+      "narrow_settings_no_overflow": true,
+      "network_change_retries": 0,
+      "packaged_backend_and_ui": false,
+      "packaged_flatpak": false
+    },
+    "deb": {
+      "ok": true,
+      "disposable_data": true,
+      "launcher_restarts": true,
+      "old_data_preserved": true,
+      "cancellation_unchanged": true,
+      "pending_change_cancelled": true,
+      "lost_response_rechecked": true,
+      "multiple_windows_fenced": true,
+      "common_lock": true,
+      "explicit_recovery_to_original": true,
+      "active_directory_displayed": true,
+      "narrow_settings_no_overflow": true,
+      "network_change_retries": 0,
+      "packaged_backend_and_ui": true,
+      "packaged_flatpak": false
+    },
+    "flatpak": {
+      "bundle_sha256": "95f84b60be1add3064ae369fd941495184a3d377f4e4c0c146997d08e337f480",
+      "disposable_installation": true,
+      "system_installation": false,
+      "synthetic_data_only": true,
+      "application_data_explicitly_mounted": true,
+      "host_network_shared_for_loopback": true,
+      "browser": {
+        "ok": true,
+        "disposable_data": true,
+        "launcher_restarts": true,
+        "old_data_preserved": true,
+        "cancellation_unchanged": true,
+        "pending_change_cancelled": true,
+        "lost_response_rechecked": true,
+        "multiple_windows_fenced": true,
+        "common_lock": true,
+        "explicit_recovery_to_original": true,
+        "active_directory_displayed": true,
+        "narrow_settings_no_overflow": true,
+        "network_change_retries": 0,
+        "packaged_backend_and_ui": true,
+        "packaged_flatpak": true
+      }
+    }
+  },
+  "limitations": [
+    "The user must select the folder displayed by the running application; the launcher does not independently confirm that the choice matches.",
+    "Already running external workers are not stopped by selecting a dataset.",
+    "Flatpak used a temporary per-user installation, explicit fixture mount and host network for loopback; DEB was extracted rather than installed.",
+    "No actual GPU, physical audio, real screen reader, user data, Windows, power-loss or independent security-audit test."
+  ]
+}

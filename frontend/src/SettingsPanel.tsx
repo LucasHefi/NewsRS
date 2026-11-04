@@ -106,14 +106,15 @@ function LocalSession() {
 type Backup = { id: string; size: number; modified: number }
 type BackupList = { backups: Backup[]; restores: { id: string; directory: string; modified: number }[]; status: { state: string; backup_id: string | null; error: string | null; running: boolean } }
 type RestoreResult = { directory: string; artifacts: number; visual_assets: number; music_jobs_interrupted: number; lyric_requests_interrupted: number }
-type DatasetState = { supported: boolean; active: string | null; next: string | null; revision: string | null }
+type DatasetState = { supported: boolean; active: string | null; next: string | null; revision: string | null; active_directory: string | null }
 
 function validDatasetState(value: unknown): value is DatasetState {
   if (!value || typeof value !== 'object') return false
   const state = value as DatasetState
   return typeof state.supported === 'boolean' && (state.active === null || typeof state.active === 'string') &&
     (state.next === null || typeof state.next === 'string') && (state.revision === null || typeof state.revision === 'string') &&
-    (!state.supported || (state.active !== null && state.next !== null))
+    (state.active_directory === null || typeof state.active_directory === 'string') &&
+    (!state.supported || (state.active !== null && state.next !== null && !!state.active_directory))
 }
 
 function datasetName(relative: string | null) {
@@ -166,6 +167,7 @@ function DatasetSelection({ restores, disabled }: { restores: BackupList['restor
     {error && <><p role="alert" className="error-message">{error}</p><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit stav výběru</button></>}
     {state && !state.supported && <p>Výběr dat pro další spuštění není v tomto způsobu spuštění dostupný. Obnovenou složku lze spustit samostatně.</p>}
     {state?.supported && <><p>Právě používaná data: <strong>{datasetName(state.active)}</strong>.</p>
+      <p>Složka právě používaných dat: <code className="dataset-path">{state.active_directory}</code>. Při spuštění hudebního procesu pro Flatpak po změně dat vyberte tuto složku.</p>
       {state.active !== state.next && <p role="status">Při dalším spuštění: <strong>{datasetName(state.next)}</strong>. Nejprve ukončete NewsRS a hudební procesy.</p>}
       {state.active !== state.next && <button type="button" className="subtle-button enabled-button" disabled={disabled || busy || loading} onClick={() => void choose('current')}>Zrušit připravenou změnu</button>}
       {state.active !== '' && <button type="button" className="subtle-button enabled-button" disabled={disabled || busy || loading} onClick={() => void choose('original')}>Při dalším spuštění použít původní data</button>}

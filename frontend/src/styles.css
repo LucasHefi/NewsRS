@@ -183,6 +183,7 @@ h3 { font-size: 14px; margin: 0; }
 .schedule-label select { color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
 .feed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .feed-conflicts { margin: 10px 0; overflow-wrap: anywhere; }
+.dataset-path { overflow-wrap: anywhere; }
 .feed-conflicts .article-list p { display: block; overflow: visible; white-space: pre-wrap; }
 .feed-conflicts button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
 .articles-panel { margin-top: 18px; }

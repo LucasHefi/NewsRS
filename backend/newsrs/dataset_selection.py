@@ -176,7 +176,7 @@ def configure_launcher():
 
 def selection_state():
     if os.environ.get('NEWSRS_DATASET_SWITCH_LAUNCHER') != '1':
-        return {'supported': False, 'active': None, 'next': None, 'revision': None}
+        return {'supported': False, 'active': None, 'next': None, 'revision': None, 'active_directory': None}
     base = _base()
     active = default_database_path().parent.absolute()
     try:
@@ -186,7 +186,7 @@ def selection_state():
             raise DatasetSelectionError('Aktivní datová složka není platná.')
         with _locked(base) as parent:
             state = _read(parent)
-        return {'supported': True, 'active': active_relative, 'next': state['relative'], 'revision': state['revision']}
+        return {'supported': True, 'active': active_relative, 'next': state['relative'], 'revision': state['revision'], 'active_directory': str(active)}
     except (OSError, ValueError) as error:
         raise DatasetSelectionError('Výběr dat nelze načíst.') from error
 
@@ -224,6 +224,6 @@ def select_dataset(target, expected_revision):
             _verify_dataset(base, relative)
             state = {'relative': relative, 'revision': str(uuid4())}
             _write(base, state)
-        return {'supported': True, 'active': active_relative, 'next': relative, 'revision': state['revision']}
+        return {'supported': True, 'active': active_relative, 'next': relative, 'revision': state['revision'], 'active_directory': str(active)}
     except (OSError, ValueError) as error:
         raise DatasetSelectionError('Výběr nelze potvrdit. Před dalším pokusem obnovte stav.') from error

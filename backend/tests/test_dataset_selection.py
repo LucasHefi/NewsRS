@@ -33,7 +33,7 @@ def test_switch_only_after_new_launch_and_return_to_original(restored, monkeypat
     root, identifier, client = restored
     initial = client.get('/api/v1/backups/selection')
     assert initial.status_code == 200 and initial.headers['cache-control'] == 'private, no-store'
-    assert initial.json() == {'supported': True, 'active': '', 'next': '', 'revision': None}
+    assert initial.json() == {'supported': True, 'active': '', 'next': '', 'revision': None, 'active_directory': str(root)}
     chosen = client.post('/api/v1/backups/selection', json={'target': identifier, 'expected_revision': None})
     assert chosen.status_code == 200
     assert chosen.json()['active'] == '' and chosen.json()['next'] == f'restores/{identifier}'
@@ -49,6 +49,7 @@ def test_switch_only_after_new_launch_and_return_to_original(restored, monkeypat
     assert len(client.get('/api/v1/feeds').json()) == 1
     active = selection_state()
     assert active['active'] == active['next'] == f'restores/{identifier}'
+    assert active['active_directory'] == str(root / 'restores' / identifier)
     back = client.post('/api/v1/backups/selection', json={'target': 'original', 'expected_revision': active['revision']})
     assert back.status_code == 200 and back.json()['active'] != back.json()['next']
     assert len(client.get('/api/v1/feeds').json()) == 1
