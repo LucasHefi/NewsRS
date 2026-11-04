@@ -45,10 +45,12 @@ from newsrs.vst3_parameter_schema import STATEMENTS as VST3_PARAMETER_SCHEMA
 from newsrs.vst3_tail_schema import STATEMENTS as VST3_TAIL_SCHEMA
 from newsrs.vst3_parameters import decode_parameters
 from newsrs.vst3_settings_schema import STATEMENTS as VST3_SETTINGS_SCHEMA, MAX_SETTINGS, MAX_PER_EFFECT, clean_name
+from newsrs.selection_rule_schema import STATEMENTS as SELECTION_SCHEMA, decode_terms
 
-SCHEMA = '0036_vst3_settings'
+SCHEMA = '0037_selection_rules'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
+VISUAL_SCHEMAS.add('0036_vst3_settings')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -85,6 +87,31 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 37:
+                bad_rule = db.execute('''SELECT 1 FROM feed_selection_rules r LEFT JOIN feeds f ON f.id=r.feed_id
+                    WHERE f.id IS NULL OR typeof(r.enabled)!='integer' OR r.enabled NOT IN (0,1)
+                    OR typeof(r.revision)!='integer' OR r.revision NOT BETWEEN 1 AND 2147483647
+                    OR (r.max_age_hours IS NOT NULL AND (typeof(r.max_age_hours)!='integer' OR r.max_age_hours NOT BETWEEN 1 AND 720)) LIMIT 1''').fetchone()
+                bad_event = db.execute('''SELECT 1 FROM article_auto_selections e
+                    LEFT JOIN article_decisions d ON d.id=e.decision_id
+                    LEFT JOIN article_revisions r ON r.id=d.revision_id AND r.article_id=d.article_id
+                    WHERE d.id IS NULL OR d.decision!='selected' OR r.id IS NULL
+                    OR typeof(e.rule_revision)!='integer' OR e.rule_revision NOT BETWEEN 1 AND 2147483647
+                    OR (e.max_age_hours IS NOT NULL AND (typeof(e.max_age_hours)!='integer' OR e.max_age_hours NOT BETWEEN 1 AND 720)) LIMIT 1''').fetchone()
+                if bad_rule or bad_event:
+                    raise BackupError('Pravidla automatického výběru nebo jejich historie nejsou platné.')
+                try:
+                    for raw, updated in db.execute('SELECT terms_json,updated_at FROM feed_selection_rules'):
+                        decode_terms(raw)
+                        moment = datetime.fromisoformat(updated.replace('Z', '+00:00'))
+                        if moment.tzinfo is None or moment.utcoffset() is None:
+                            raise ValueError()
+                    for raw, matched in db.execute('SELECT terms_json,matched_term FROM article_auto_selections'):
+                        terms = decode_terms(raw)
+                        if (terms and matched not in terms) or (not terms and matched is not None):
+                            raise ValueError()
+                except (ValueError, TypeError, AttributeError, OverflowError):
+                    raise BackupError('Pravidla automatického výběru nebo jejich historie nejsou platné.') from None
             if int(expected_schema[:4]) >= 36:
                 if db.execute('''SELECT 1 FROM vst3_parameter_settings WHERE typeof(id)!='text' OR length(id)!=36
                     OR typeof(name)!='text' OR length(name) NOT BETWEEN 1 AND 120
@@ -538,6 +565,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         for statement in VST3_TAIL_SCHEMA if version < 35 else ():
             db.execute(statement)
         for statement in VST3_SETTINGS_SCHEMA if version < 36 else ():
+            db.execute(statement)
+        for statement in SELECTION_SCHEMA if version < 37 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

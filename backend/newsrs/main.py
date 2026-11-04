@@ -9,6 +9,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from newsrs.feeds import router as feeds_router
 from newsrs.refresh import router as refresh_router
+from newsrs.selection_rules import router as selection_rules_router
 from newsrs.feed_conflicts import router as feed_conflicts_router
 from newsrs.articles import router as articles_router
 from newsrs.opml_api import router as opml_router
@@ -64,6 +65,7 @@ async def lifespan(_app):
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
 app.include_router(feeds_router)
+app.include_router(selection_rules_router)
 app.include_router(refresh_router)
 app.include_router(feed_conflicts_router)
 app.include_router(articles_router)

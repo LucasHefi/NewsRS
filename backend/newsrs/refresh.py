@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from newsrs.feeds import get_feed, session_for_request
 from newsrs.feed_conflicts import assigned_observation_keys, record_conflict, time_text
 from newsrs.article_revisions import ensure_current_revision
-from newsrs.models import Article, ArticleDecision, Feed, utc_now
+from newsrs.models import Article, ArticleDecision, Feed, FeedSelectionRule, utc_now
+from newsrs.selection_rules import select_new_article
 from newsrs.rss_fetch import FetchError, fetch_feed
 from newsrs.rss_parse import FeedParseError, parse_feed
 
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 
 class RefreshResult(BaseModel):
     added: int
+    auto_selected: int
     updated: int
     changed: int
     selections_stale: int
@@ -103,11 +105,12 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
         raise HTTPException(status_code=404, detail="Zdroj byl během načítání smazán.")
     if not feed.enabled or feed.url != url or feed.updated_at != version:
         raise HTTPException(status_code=409, detail="Zdroj se během načítání změnil. Zkuste to znovu.")
-    added = updated = conflicts = 0
+    added = updated = conflicts = auto_selected = 0
     new_ids: set[str] = set()
     changed_ids: set[str] = set()
     stale_ids: set[str] = set()
     refreshed_at = utc_now()
+    selection_rule = session.get(FeedSelectionRule, feed_id)
     observed_at = time_text(refreshed_at)
     existing_matches = []
     for entry in parsed:
@@ -155,6 +158,7 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
                 stale_ids.add(article.id)
         if not matches:
             new_ids.add(article.id)
+            auto_selected += int(select_new_article(session, selection_rule, article, current.id, refreshed_at))
     # Validators from a redirected host must not be sent to the original host.
     if conflicts:
         # A partial refresh must be fetched again even if the source has not
@@ -177,5 +181,5 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     if feed.enabled and feed.refresh_interval_minutes:
         feed.next_refresh_at = feed.last_fetched_at + timedelta(minutes=feed.refresh_interval_minutes)
     session.commit()
-    return RefreshResult(added=added, updated=updated, changed=len(changed_ids), selections_stale=len(stale_ids),
+    return RefreshResult(added=added, auto_selected=auto_selected, updated=updated, changed=len(changed_ids), selections_stale=len(stale_ids),
                          conflicts=conflicts, unchanged=response.status == 304)

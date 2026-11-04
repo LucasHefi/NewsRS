@@ -151,6 +151,8 @@ def test_restore_and_upgrade_from_previous_schema(prepared, tmp_path):
     _, _, original, _, _, _, _ = prepared
     database=tmp_path/'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE article_auto_selections')
+        db.execute('DROP TABLE feed_selection_rules')
         db.execute('DROP TABLE vst3_parameter_settings')
         db.execute('DROP TABLE visual_scene_text_layers')
         db.execute('DROP TABLE vst3_publications')

@@ -148,6 +148,8 @@ def test_backup_and_previous_database_upgrade_preserve_rule_and_events(tmp_path,
         assert db.execute('SELECT origin FROM playlist_events').fetchone() == ('approval',)
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE article_auto_selections')
+        db.execute('DROP TABLE feed_selection_rules')
         db.execute('DROP TABLE vst3_parameter_settings')
         db.execute('DROP TABLE visual_scene_text_layers')
         db.execute('DROP TABLE vst3_publications')

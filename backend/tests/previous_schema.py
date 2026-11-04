@@ -2,6 +2,8 @@
 
 
 def remove_feed_assignment_schema(database):
+    database.execute('DROP TABLE article_auto_selections')
+    database.execute('DROP TABLE feed_selection_rules')
     database.execute('DROP TABLE vst3_parameter_settings')
     database.execute('DROP TABLE visual_scene_text_layers')
     database.execute('DROP TABLE vst3_publications')

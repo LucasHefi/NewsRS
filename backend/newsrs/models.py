@@ -164,6 +164,25 @@ class ArticleDecision(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class FeedSelectionRule(Base):
+    __tablename__ = 'feed_selection_rules'
+    feed_id: Mapped[str] = mapped_column(ForeignKey('feeds.id', ondelete='CASCADE'), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    terms_json: Mapped[str] = mapped_column(Text, nullable=False)
+    max_age_hours: Mapped[int | None] = mapped_column(Integer)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class ArticleAutoSelection(Base):
+    __tablename__ = 'article_auto_selections'
+    decision_id: Mapped[str] = mapped_column(ForeignKey('article_decisions.id', ondelete='RESTRICT'), primary_key=True)
+    rule_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    terms_json: Mapped[str] = mapped_column(Text, nullable=False)
+    max_age_hours: Mapped[int | None] = mapped_column(Integer)
+    matched_term: Mapped[str | None] = mapped_column(String(80))
+
+
 class PromptTemplate(Base):
     __tablename__ = "prompt_templates"
     __table_args__ = (CheckConstraint("enabled IN (0, 1)", name="ck_prompt_templates_enabled"),)
