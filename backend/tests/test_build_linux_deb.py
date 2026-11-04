@@ -68,6 +68,18 @@ def test_launcher_does_not_initialize_for_unknown_command(builder, tmp_path):
     assert not (tmp_path / 'data').exists()
 
 
+@pytest.mark.parametrize('arguments', [['serve', '--web-dir', '/tmp'], ['serve', '--access-file'],
+                                       ['serve', '--access-file', '/tmp/access', '--web-dir', '/tmp']])
+def test_launcher_rejects_unexpected_serve_arguments(builder, tmp_path, arguments):
+    launcher = tmp_path / 'newsrs-prototype'
+    launcher.write_text(builder.LAUNCHER)
+    launcher.chmod(0o755)
+    result = subprocess.run([str(launcher), *arguments], capture_output=True, text=True, timeout=5,
+                            env={'NEWSRS_DATA_DIR': str(tmp_path / 'data'), 'PATH': '/usr/bin:/bin'})
+    assert result.returncode == 2 and 'Použití' in result.stderr
+    assert not (tmp_path / 'data').exists()
+
+
 @pytest.mark.parametrize('version', ['', '1.0.0', '0.0.0~prototype20261104.0',
     '0.0.0~prototype20261304.1', '0.0.0~prototype20261104.01',
     '0.0.0~prototype20261104.1\nDepends: malicious'])

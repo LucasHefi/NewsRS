@@ -43,11 +43,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='Spustit lokální API a sestavené rozhraní na 127.0.0.1:18765.')
     parser.add_argument('--web-dir', type=Path, default=default_web,
                         help='Složka sestaveného rozhraní; výchozí je frontend/dist v projektu.')
+    parser.add_argument('--access-file', type=Path,
+                        help='Volitelné heslo pro experimentální SSH přístup: soukromý soubor vytvořený local_access.')
     args = parser.parse_args()
     try:
         check_database(default_database_path())
         # Import only after the read-only preflight; no scheduler starts here.
         from newsrs.main import app
+        if args.access_file is not None:
+            from newsrs.local_access import AccessControl, load_access_file
+            app.state.access_control = AccessControl(*load_access_file(args.access_file))
+            app.state.access_origin = 'http://newsrs.localhost:18765'
         mount_web(app, args.web_dir)
     except (LocalUIError, OSError) as error:
         print(str(error), file=sys.stderr)
@@ -58,10 +64,10 @@ def main() -> int:
             from newsrs.app_lock import desktop_lock
             with desktop_lock(default_database_path()):
                 check_database(default_database_path())
-                uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info')
+                uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info', proxy_headers=False, access_log=False)
         else:
             # Other systems have not yet been given a verified desktop lock.
-            uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info')
+            uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info', proxy_headers=False, access_log=False)
     except (LocalUIError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 2

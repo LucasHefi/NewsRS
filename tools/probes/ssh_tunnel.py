@@ -24,9 +24,13 @@ from newsrs.ssh_tunnel import TunnelConfig, TunnelError, _healthy, open_tunnel
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-isolated-ssh', action='store_true')
+    parser.add_argument('--auth-browser', action='store_true')
+    parser.add_argument('--chromium')
     args = parser.parse_args()
     if not args.run_isolated_ssh:
         parser.error('Pass --run-isolated-ssh to start a disposable loopback server.')
+    if args.auth_browser and (not args.chromium or not Path(args.chromium).is_file()):
+        parser.error('The auth browser scenario requires an explicit Chromium executable.')
     try:
         import paramiko
     except ImportError:
@@ -44,9 +48,12 @@ def main():
         backend_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         backend_listener.bind(('127.0.0.1', 0)); backend_listener.listen(128)
         backend_port = backend_listener.getsockname()[1]
-        with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as reserve:
-            reserve.bind(('127.0.0.1', 0))
-            local_port = reserve.getsockname()[1]
+        if args.auth_browser:
+            local_port = 18765
+        else:
+            with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as reserve:
+                reserve.bind(('127.0.0.1', 0))
+                local_port = reserve.getsockname()[1]
         ssh_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         ssh_listener.bind(('127.0.0.1', 0)); ssh_listener.listen(16); ssh_listener.settimeout(.2)
         ssh_port = ssh_listener.getsockname()[1]
@@ -56,11 +63,15 @@ def main():
         bad_known.write_text(f'[127.0.0.1]:{ssh_port} {wrong_host.get_name()} {wrong_host.get_base64()}\n')
         env = {**os.environ, 'NEWSRS_DATA_DIR': str(data), 'PYTHONPATH': str(ROOT / 'backend')}
         python = str(ROOT / '.venv/bin/python')
+        access_path = data / 'access.json'
+        if args.auth_browser:
+            from newsrs.local_access import create_access_file
+            create_access_file(access_path, 'synteticke-heslo-2026-xyz')
         subprocess.run([python, '-m', 'newsrs.migrate'], env=env, stdout=subprocess.DEVNULL, check=True)
         server_script = root / 'server.py'
-        server_script.write_text('''import socket, sys, uvicorn\nfrom newsrs.main import app\nfrom newsrs.local_ui import mount_web\nfrom pathlib import Path\napp.state.desktop_origin = 'http://127.0.0.1:' + sys.argv[2]\nmount_web(app, Path(sys.argv[3]))\nsock = socket.socket(fileno=int(sys.argv[1]))\nuvicorn.Server(uvicorn.Config(app, log_level='warning', proxy_headers=False, access_log=False)).run(sockets=[sock])\n''')
+        server_script.write_text('''import socket, sys, uvicorn\nfrom newsrs.main import app\nfrom newsrs.local_ui import mount_web\nfrom pathlib import Path\napp.state.desktop_origin = 'http://127.0.0.1:' + sys.argv[2]\nif len(sys.argv)>4:\n from newsrs.local_access import AccessControl, load_access_file\n app.state.access_control = AccessControl(*load_access_file(Path(sys.argv[4])))\n app.state.access_origin = 'http://newsrs.localhost:18765'\nmount_web(app, Path(sys.argv[3]))\nsock = socket.socket(fileno=int(sys.argv[1]))\nuvicorn.Server(uvicorn.Config(app, log_level='warning', proxy_headers=False, access_log=False)).run(sockets=[sock])\n''')
         service = subprocess.Popen([python, str(server_script), str(backend_listener.fileno()), str(local_port),
-                                    str(ROOT / 'frontend/dist')], env=env, pass_fds=(backend_listener.fileno(),),
+                                    str(ROOT / 'frontend/dist'), *([str(access_path)] if args.auth_browser else [])], env=env, pass_fds=(backend_listener.fileno(),),
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         backend_listener.close()
         stop = threading.Event()
@@ -142,22 +153,32 @@ def main():
                 raise RuntimeError('Test service did not start')
             with open_tunnel(config, readiness_timeout=20):
                 base = f'http://127.0.0.1:{local_port}'
-                with opener.open(base + '/') as response:
-                    assert response.status == 200 and b'<html' in response.read().lower()
-                payload = json.dumps({'title': 'Fiktivni zdroj', 'url': 'https://example.org/rss'}).encode()
-                request = Request(base + '/api/v1/feeds', data=payload, method='POST',
-                                  headers={'Origin': base, 'Content-Type': 'application/json'})
-                with opener.open(request) as response:
-                    assert response.status == 201
-                with opener.open(base + '/api/v1/feeds') as response:
-                    assert len(json.load(response)) == 1
-                request = Request(base + '/api/v1/feeds', data=payload, method='POST',
-                                  headers={'Origin': 'https://attacker.example', 'Content-Type': 'application/json'})
-                try:
-                    opener.open(request)
-                    raise AssertionError('foreign origin was accepted')
-                except HTTPError as exc:
-                    assert exc.code == 403
+                if args.auth_browser:
+                    browser = subprocess.run(['node',str(ROOT / 'tools/probes/ssh_access_browser.cjs'),
+                                              '--run-synthetic-auth','--chromium',args.chromium],
+                                             capture_output=True,text=True,timeout=60)
+                    if browser.returncode:
+                        print(browser.stderr[-3000:], file=sys.stderr)
+                        raise RuntimeError('Synthetic browser authentication failed.')
+                    browser_result=json.loads(browser.stdout)
+                    assert browser_result.get('ok') is True
+                else:
+                    with opener.open(base + '/') as response:
+                        assert response.status == 200 and b'<html' in response.read().lower()
+                    payload = json.dumps({'title': 'Fiktivni zdroj', 'url': 'https://example.org/rss'}).encode()
+                    request = Request(base + '/api/v1/feeds', data=payload, method='POST',
+                                      headers={'Origin': base, 'Content-Type': 'application/json'})
+                    with opener.open(request) as response:
+                        assert response.status == 201
+                    with opener.open(base + '/api/v1/feeds') as response:
+                        assert len(json.load(response)) == 1
+                    request = Request(base + '/api/v1/feeds', data=payload, method='POST',
+                                      headers={'Origin': 'https://attacker.example', 'Content-Type': 'application/json'})
+                    try:
+                        opener.open(request)
+                        raise AssertionError('foreign origin was accepted')
+                    except HTTPError as exc:
+                        assert exc.code == 403
             # Unknown host key and wrong client key must not establish a tunnel.
             for identity, hosts in ((root / 'client', bad_known), (root / 'wrong-client', known)):
                 bad = TunnelConfig(host='127.0.0.1', user='newsrs-test', identity=identity, known_hosts=hosts,
@@ -206,6 +227,7 @@ def main():
                               'occupied_port_with_fake_health_rejected': True,
                               'health_redirect_rejected': True,
                               'backend_health_and_ui': True, 'article_source_mutation': True,
+                              'auth_browser':browser_result if args.auth_browser else None,
                               'foreign_origin_rejected': True, 'real_tailnet_or_user_credentials': False,
                               'system_configuration_changed': False}))
         finally:

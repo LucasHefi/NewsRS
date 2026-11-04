@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                           known_hosts=args.known_hosts, ssh_port=args.ssh_port)
     try:
         with open_tunnel(config) as process:
-            print('Spojení je navázáno. Otevřete http://127.0.0.1:18765/ na tomto počítači.', flush=True)
+            print('Spojení je navázáno. Pokud je zapnuté přihlášení NewsRS, otevřete http://newsrs.localhost:18765/; jinak http://127.0.0.1:18765/.', flush=True)
             print('Přístup sdílejí místní uživatelé tohoto počítače. Ukončete jej pomocí Ctrl+C a zavřete kartu.', flush=True)
             return process.wait()
     except TunnelError as exc:

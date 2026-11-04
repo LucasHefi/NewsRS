@@ -32,8 +32,11 @@ def test_current_removal_between_snapshot_and_audio_check_continues(tmp_path, mo
         ffmpeg = encoder
         stopping = threading.Event()
         phases = []
+        checkpoints = []
         def update_live(self, _token, phase, *_args, **_kw): self.phases.append(phase)
         def consume_skip(self, _token): return False
+        def checkpoint_live(self, _token, revision, entries, consumed, deferred, played_any, interrupted):
+            self.checkpoints.append((revision, tuple(entries), frozenset(consumed), interrupted))
 
     server = Server()
     class Writer:
@@ -68,6 +71,7 @@ def test_current_removal_between_snapshot_and_audio_check_continues(tmp_path, mo
         server.stopping.set(); thread.join(timeout=4)
         pytest.fail('live stream did not advance to the remaining item')
     assert state['removed'] and b'\2\0\2\0' in handler.wfile.chunks
+    assert any(revision == 2 and entries[0][0] == 'b' for revision, entries, _, _ in server.checkpoints)
     assert 'failed' not in server.phases
     if delete_during_first_head:
         assert b'\1\0\1\0' not in handler.wfile.chunks

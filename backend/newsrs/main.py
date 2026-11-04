@@ -64,7 +64,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "newsrs.localhost", "[::1]", "testserver"])
 app.include_router(feeds_router)
 app.include_router(selection_rules_router)
 app.include_router(refresh_router)
@@ -114,12 +114,27 @@ async def protect_browser_mutations(request, call_next):
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin")
         desktop_origin = getattr(request.app.state, 'desktop_origin', None)
-        allowed = ({desktop_origin} if desktop_origin else
+        access_origin = getattr(request.app.state, 'access_origin', None)
+        allowed = ({access_origin} if access_origin else {desktop_origin} if desktop_origin else
                    {"http://127.0.0.1:5173", "http://localhost:5173",
                     "http://127.0.0.1:18765", "http://localhost:18765"})
         if origin is not None and origin not in allowed:
             return JSONResponse(status_code=403, content={"detail": "Nepovolený původ požadavku"})
-    return await call_next(request)
+    access_control = getattr(request.app.state, 'access_control', None)
+    if access_control is not None:
+        from newsrs.local_access import handle_access
+        response = await handle_access(request, access_control)
+        if response is not None:
+            return response
+    elif request.url.path == '/auth/status' and request.method == 'GET':
+        return JSONResponse({'enabled':False}, headers={'Cache-Control':'no-store'})
+    response = await call_next(request)
+    if access_control is not None:
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['Referrer-Policy'] = 'same-origin'
+    return response
 
 
 @app.get("/api/v1/health")

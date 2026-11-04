@@ -34,12 +34,18 @@ LAUNCHER = '''#!/bin/sh
 set -eu
 command_name=${1:-}
 case "$command_name" in
-  init|serve|desktop|flatpak-worker|connect) shift ;;
-  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve | desktop | flatpak-worker | connect' >&2; exit 2 ;;
+  init|serve|desktop|flatpak-worker|connect|access-setup) shift ;;
+  *) printf '%s\\n' 'Použití: newsrs-prototype init | serve | desktop | flatpak-worker | connect | access-setup' >&2; exit 2 ;;
 esac
-if [ "$command_name" != flatpak-worker ] && [ "$command_name" != connect ] && [ "$#" -ne 0 ]; then
+if [ "$command_name" != flatpak-worker ] && [ "$command_name" != connect ] && [ "$command_name" != serve ] && [ "$command_name" != access-setup ] && [ "$#" -ne 0 ]; then
   printf '%s\\n' 'Tento prototyp nepřijímá další argumenty.' >&2
   exit 2
+fi
+if [ "$command_name" = serve ] && [ "$#" -ne 0 ]; then
+  if [ "$#" -ne 2 ] || [ "$1" != '--access-file' ]; then
+    printf '%s\\n' 'Použití: newsrs-prototype serve [--access-file /úplná/cesta]' >&2
+    exit 2
+  fi
 fi
 bin_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 prefix=$(dirname -- "$bin_dir")
@@ -58,7 +64,10 @@ fi
 if [ "$command_name" = connect ]; then
   exec /usr/bin/python3.14 -s -m newsrs.ssh_tunnel "$@"
 fi
-exec /usr/bin/python3.14 -s -m newsrs.local_ui --web-dir "$prefix/share/newsrs-prototype/web"
+if [ "$command_name" = access-setup ]; then
+  exec /usr/bin/python3.14 -s -m newsrs.local_access "$@"
+fi
+exec /usr/bin/python3.14 -s -m newsrs.local_ui --web-dir "$prefix/share/newsrs-prototype/web" "$@"
 '''
 DESKTOP_ENTRY = '''[Desktop Entry]
 Type=Application

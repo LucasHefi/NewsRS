@@ -4,6 +4,35 @@ import { Archive } from 'lucide-react'
 import { apiRequest } from './api'
 import { ProviderCredentials } from './ProviderCredentials'
 
+function LocalSession() {
+  const [enabled, setEnabled] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/auth/status', { cache: 'no-store', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(value => { if (value?.enabled === true) setEnabled(true) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+  async function logout() {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      await apiRequest('/auth/logout', { method:'POST' })
+      window.location.assign('/auth/login')
+    } catch {
+      setError('Odhlášení se nepodařilo potvrdit. Zkontrolujte spojení a zkuste to znovu.')
+      setBusy(false)
+    }
+  }
+  return enabled ? <section className="panel articles-panel"><div className="panel-heading"><h2>Přihlášení</h2></div>
+    <p>Přístup k této instanci je chráněn heslem. Po odhlášení bude nutné přihlásit se znovu.</p>
+    <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>
+    {error && <p role="alert" className="error-message">{error}</p>}</section> : null
+}
+
 type Backup = { id: string; size: number; modified: number }
 type BackupList = { backups: Backup[]; restores: { id: string; directory: string; modified: number }[]; status: { state: string; backup_id: string | null; error: string | null; running: boolean } }
 type RestoreResult = { directory: string; artifacts: number; visual_assets: number; music_jobs_interrupted: number; lyric_requests_interrupted: number }
@@ -59,6 +88,7 @@ export function SettingsPanel() {
   }
   return <>
     <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Spravujte přístup ke službám a zálohy dat.</p></div>
+    <LocalSession />
     <ProviderCredentials />
     <ActivityPanel />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div>

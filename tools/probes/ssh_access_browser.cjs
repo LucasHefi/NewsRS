@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// Disposable local-only browser test; the Python harness provides the SSH tunnel.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+
+async function main() {
+  const index = process.argv.indexOf('--chromium')
+  if (!process.argv.includes('--run-synthetic-auth') || index < 0 || !process.argv[index + 1]?.startsWith('/')) throw new Error('Explicit synthetic authorization and Chromium path required')
+  const browser = await chromium.launch({headless:true, executablePath:process.argv[index + 1], args:['--no-sandbox']})
+  try {
+    const context = await browser.newContext({viewport:{width:1280,height:800}})
+    const page = await context.newPage()
+    const base = 'http://newsrs.localhost:18765'
+    const unauth = await context.request.get(base + '/api/v1/feeds')
+    assert.equal(unauth.status(), 401)
+    assert.equal((await context.request.get('http://127.0.0.1:18765/api/v1/feeds')).status(), 403)
+    await page.goto(base + '/')
+    await page.getByRole('heading', {name:'Přihlášení do NewsRS'}).waitFor()
+    await page.getByLabel('Heslo').fill('nespravne-heslo')
+    const [badLogin] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/auth/login') && r.request().method() === 'POST'), page.getByRole('button', {name:'Přihlásit se'}).click()])
+    if (badLogin.status() !== 401) throw new Error(`wrong-password form status ${badLogin.status()}; origin=${badLogin.request().headers().origin}; body=${(await badLogin.text()).slice(0,300)}`)
+    await page.getByRole('alert').waitFor()
+    await page.getByLabel('Heslo').fill('synteticke-heslo-2026-xyz')
+    await page.getByRole('button', {name:'Přihlásit se'}).click()
+    await page.getByRole('button', {name:'Nastavení'}).waitFor()
+    const cookies = await context.cookies(base)
+    const session = cookies.find(c => c.name === '__Host-newsrs-session')
+    assert(session && session.secure && session.httpOnly && session.sameSite === 'Strict' && session.domain === 'newsrs.localhost')
+    assert(!(await page.evaluate(() => document.cookie)).includes('__Host-newsrs-session'))
+    assert(!(await context.cookies('http://127.0.0.1:18765')).some(c => c.name === '__Host-newsrs-session'))
+    const added = await page.evaluate(async () => {
+      const response = await fetch('/api/v1/feeds', {method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({title:'Fiktivní zdroj',url:'https://example.org/rss'})})
+      return response.status
+    })
+    assert.equal(added, 201)
+    const blocked = await context.request.post(base + '/api/v1/feeds', {
+      headers:{Origin:'https://attacker.example'}, data:{title:'Fiktivní zdroj',url:'https://example.org/rss'}
+    })
+    assert.equal(blocked.status(), 403)
+    await page.getByRole('button', {name:'Playlist', exact:true}).click()
+    await page.getByText('V režimu s přihlášením není adresa M3U pro externí přehrávač dostupná.').waitFor()
+    assert.equal(await page.locator('#local-playlist-url').count(), 0)
+    await page.getByRole('button', {name:'Nastavení'}).click()
+    await page.getByRole('button', {name:'Odhlásit se'}).click()
+    await page.getByRole('heading', {name:'Přihlášení do NewsRS'}).waitFor()
+    assert.equal((await context.request.get(base + '/api/v1/feeds')).status(), 401)
+    assert.equal((await context.cookies(base)).filter(c => c.name === '__Host-newsrs-session').length, 0)
+    await context.close()
+    process.stdout.write(JSON.stringify({ok:true, authenticated_browser:true, wrong_password_rejected:true,
+      unauthenticated_api_rejected:true, alternate_host_rejected:true, foreign_origin_rejected:true,
+      secure_http_only_host_cookie:true, other_host_cookie_absent:true, synthetic_feed_created:true,
+      protected_m3u_not_offered:true, logout_invalidated:true})+'\n')
+  } finally { await browser.close() }
+}
+main().catch(e => { console.error(e); process.exitCode = 1 })
