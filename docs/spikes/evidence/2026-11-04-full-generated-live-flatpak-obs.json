@@ -1,0 +1,275 @@
+{
+  "date": "2026-11-04",
+  "scope": "Near-complete prior synthetic YuE2 and ACE-Step WAVs through packaged Flatpak continuous audio into isolated OBS recordings.",
+  "source_hashes": {
+    "tools/probes/flatpak_obs_hls_smoke.py": "90c4c064d4bb3cd07c56a2f0432ecf925d302583c2c72e19e1aaee0a0075bb53",
+    "tools/probes/flatpak_hls_smoke.py": "da78b54c5b8b0b136a97339bf7ec37b7edfb9e842b50ffe7ea95ba4697adbcd5",
+    "tools/probes/obs_runtime_isolation.py": "3f1b315f343bb466c1cbb40ffcdde1c04126ea079f1be055a44b0bca3fbdd679",
+    "tools/probes/audio_similarity.py": "32ef9279814a7a56f5d1eeba75ecb283097ccd8a97502a4ea1e9e5fa89abff8c",
+    "backend/tests/test_flatpak_obs_hls_probe.py": "9131928aa864b81a4d1e71c44553a13d68509c82a483bea698859f2d4284e00c"
+  },
+  "flatpak": {
+    "path": "data/build/newsrs-prototype_20261104.47_x86_64.flatpak",
+    "sha256": "e06d7f8d4d1f703b33b5c324b88d9794f11c62868fa22c63f113b570dcf3aff4"
+  },
+  "reference_audio": {
+    "yue2": {
+      "path": "data/spikes/2026-11-02-yue2/long/song.wav",
+      "sha256": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+      "frames": 2159936,
+      "sample_rate": 48000,
+      "duration_seconds": 44.998667
+    },
+    "acestep": {
+      "path": "data/spikes/2026-11-02-acestep/output/run-1/5d8a5302-c26c-4488-2110-1f72cf058a2b.wav",
+      "sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+      "frames": 2160000,
+      "sample_rate": 48000,
+      "duration_seconds": 45.0
+    }
+  },
+  "yue2": {
+    "ok": true,
+    "bundle_sha256": "e06d7f8d4d1f703b33b5c324b88d9794f11c62868fa22c63f113b570dcf3aff4",
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "actual_obs_started": true,
+    "obs_separate_sandbox": true,
+    "newsrs_packaged_flatpak": true,
+    "synthetic_data": true,
+    "audio_mode": "live",
+    "repeat_test": false,
+    "skip_test": false,
+    "manual_skip_test": false,
+    "playlist_edit_test": false,
+    "reconnect_test": false,
+    "packaged_visual_test": false,
+    "generated_audio_reference_sha256": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+    "generated_audio_reference_read_only": true,
+    "full_track_test": true,
+    "user_installation_changed": false,
+    "runtime_choice_status": 200,
+    "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+    "segment_sha256": "543ed34e6bd59d6f08fab14dd5d83ce347e798728e1160dd699c31e86765e683",
+    "source_revocation_refused": true,
+    "listener_closed": true,
+    "obs_exited_cleanly": true,
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": true,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: false"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "integration": {
+          "audio_test_ok": true,
+          "decoded_frames": 2325504,
+          "final_live_status": {
+            "entry_id": null,
+            "last_skipped_entry_id": null,
+            "phase": "waiting",
+            "skipped": 0
+          },
+          "generated_audio_similarity": {
+            "capture_offset_seconds": 1.35,
+            "correlation": 0.949,
+            "matched": true,
+            "overlap_seconds": 44.95
+          },
+          "live_status": {
+            "entry_id": "0f7ca102-53c3-4879-ae07-03829b0347cc",
+            "last_skipped_entry_id": null,
+            "phase": "sending",
+            "skipped": 0
+          },
+          "ok": true,
+          "recording_inactive_confirmed": true,
+          "recording_stopped": true,
+          "stream_inactive": true,
+          "unrelated_control_similarity": {
+            "capture_offset_seconds": 0.4,
+            "correlation": 0.0636,
+            "matched": false,
+            "overlap_seconds": 44.95
+          }
+        },
+        "integration_exit_code": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "private_network_verified": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "visual_exists": true,
+      "visual_writable": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  },
+  "acestep": {
+    "ok": true,
+    "bundle_sha256": "e06d7f8d4d1f703b33b5c324b88d9794f11c62868fa22c63f113b570dcf3aff4",
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "actual_obs_started": true,
+    "obs_separate_sandbox": true,
+    "newsrs_packaged_flatpak": true,
+    "synthetic_data": true,
+    "audio_mode": "live",
+    "repeat_test": false,
+    "skip_test": false,
+    "manual_skip_test": false,
+    "playlist_edit_test": false,
+    "reconnect_test": false,
+    "packaged_visual_test": false,
+    "generated_audio_reference_sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+    "generated_audio_reference_read_only": true,
+    "full_track_test": true,
+    "user_installation_changed": false,
+    "runtime_choice_status": 200,
+    "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+    "segment_sha256": "016201c48f22994ea297bd7d7db4fab0a423a5b58f5fc76046331e6bd84facce",
+    "source_revocation_refused": true,
+    "listener_closed": true,
+    "obs_exited_cleanly": true,
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": true,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: false"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "integration": {
+          "audio_test_ok": true,
+          "decoded_frames": 2325504,
+          "final_live_status": {
+            "entry_id": null,
+            "last_skipped_entry_id": null,
+            "phase": "waiting",
+            "skipped": 0
+          },
+          "generated_audio_similarity": {
+            "capture_offset_seconds": 1.4,
+            "correlation": 0.9879,
+            "matched": true,
+            "overlap_seconds": 45.0
+          },
+          "live_status": {
+            "entry_id": "6d80137c-c59e-4b05-9bf5-e77065c3670a",
+            "last_skipped_entry_id": null,
+            "phase": "sending",
+            "skipped": 0
+          },
+          "ok": true,
+          "recording_inactive_confirmed": true,
+          "recording_stopped": true,
+          "stream_inactive": true,
+          "unrelated_control_similarity": {
+            "capture_offset_seconds": 1.25,
+            "correlation": 0.0437,
+            "matched": false,
+            "overlap_seconds": 45.0
+          }
+        },
+        "integration_exit_code": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "private_network_verified": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "visual_exists": true,
+      "visual_writable": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  },
+  "targeted_tests": "127 passed: Flatpak HLS and OBS probes, isolation guards and audio comparison including rejection of a short matching fragment",
+  "limitations": [
+    "Both WAVs were created in previous separate model runs; each was copied into a disposable playlist with synthetic job metadata. This test did not run inference or measure GPU use.",
+    "OBS ran from installed Flatpak files in a manually constructed sandbox with a disposable profile and isolated loopback-only network, not via normal flatpak run. The temporary Flatpak shared that private network and had only read access to the synthetic reference; write access was explicitly rejected.",
+    "Delayed energy-envelope correlation is not bitwise comparison, perception or content identification. The test requires at least the reference duration minus two 50 ms windows; overlap was 44.95 and 45.0 seconds respectively. A deterministic unrelated envelope was rejected.",
+    "The expected playlist entry was observed during playback and the bridge remained in waiting for two seconds after completion. HLS source revocation was checked after recording and does not prove immediate stopping of already-buffered continuous audio.",
+    "No actual streaming, platform account, physical audio device, ordinary OBS profile, Windows, clean installation or prolonged operation was tested."
+  ]
+}

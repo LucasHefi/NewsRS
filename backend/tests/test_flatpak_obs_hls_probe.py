@@ -1,5 +1,6 @@
 """The real-OBS probe must fail closed before its opt-in and isolation checks."""
 import importlib.util
+import ast
 import hashlib
 from pathlib import Path
 import sys
@@ -42,6 +43,15 @@ def test_inner_refuses_missing_or_same_network_before_process(probe, monkeypatch
         probe.inner(SimpleNamespace(guard_port=1234, parent_net=probe.os.stat('/proc/self/ns/net').st_ino))
 
 
+def test_full_track_requires_generated_live_mode_before_any_process(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(), '--run-synthetic-recording', '--full-track'])
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+
+
 def test_generated_audio_guards_reject_wrong_identity_before_process(probe, tmp_path, monkeypatch):
     bundle = tmp_path / 'bundle.flatpak'
     bundle.write_bytes(b'synthetic bundle')
@@ -77,6 +87,20 @@ def test_generated_audio_experiment_reuses_similarity_and_compiles(probe):
     assert 'Generated audio did not match OBS recording' in experiment
     assert 'Unrelated reference falsely matched' in experiment
     compile(experiment, '<synthetic OBS experiment>', 'exec')
+    full = probe.generated_audio_experiment(probe.OBS_EXPERIMENT, samples.tobytes(), full_track=True)
+    assert 'minimum = 198' in full
+    assert 'decoded_frames=len(pcm)//4' in full
+    compile(full, '<full-track OBS experiment>', 'exec')
+    # Exercise the exact injected comparator: a short surviving fragment must
+    # not satisfy the near-full-duration claim, even when it is a perfect match.
+    tree = ast.parse(full)
+    run = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == 'run')
+    functions = [node for node in ast.walk(run) if isinstance(node, ast.FunctionDef) and node.name in ('_envelope', 'similarity')]
+    namespace = {'array': array, 'math': __import__('math'), 'sys': sys}
+    exec(compile(ast.Module(body=functions, type_ignores=[]), '<audio comparison>', 'exec'), namespace)
+    reference = namespace['_envelope'](samples.tobytes())
+    assert namespace['similarity'](reference, samples.tobytes())['matched']
+    assert not namespace['similarity'](reference, samples.tobytes()[:-4000])['matched']
 
 
 def test_generated_reference_is_bounded_pcm_and_downsampled(probe, tmp_path, monkeypatch):
@@ -92,6 +116,8 @@ def test_generated_reference_is_bounded_pcm_and_downsampled(probe, tmp_path, mon
     assert probe.arguments().generated_audio == source.resolve()
     monkeypatch.setattr(sys, 'argv', sys.argv + ['--live-audio'])
     assert probe.arguments().live_audio is True
+    monkeypatch.setattr(sys, 'argv', sys.argv + ['--full-track'])
+    assert probe.arguments().full_track is True
     decoded = probe.decode_reference(source)
     assert len(decoded) == 80000 * 2 and set(decoded) == {0}
     raw = source.read_bytes(); source.write_bytes(raw[:-4])

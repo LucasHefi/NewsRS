@@ -113,6 +113,10 @@ if window_helper is None:
  window_helper=source[start:end]
 probe.SMOKE=probe.SMOKE.replace('import signal, subprocess, secrets, time\n','import signal, subprocess, secrets, time\n'+window_helper)
 probe.SMOKE=probe.SMOKE.replace('try:process.wait(timeout=4)','try:process.wait(timeout=15)')
+if 'NEWSRS_FULL_TRACK_MARKER' in program:
+ anchor='else 50,close_fds=True)'
+ if anchor not in probe.SMOKE:raise RuntimeError('Unexpected integration timeout guard')
+ probe.SMOKE=probe.SMOKE.replace(anchor,'else 90,close_fds=True)',1)
 probe.SMOKE=probe.SMOKE.replace('except subprocess.TimeoutExpired:process.kill();process.wait(timeout=3)',"""except subprocess.TimeoutExpired:
     out['shutdown_windows']=private_window_titles()
     threads=[]
@@ -135,7 +139,7 @@ raise SystemExit(probe.main())
 '''
 
 
-def generated_audio_experiment(experiment, reference_pcm):
+def generated_audio_experiment(experiment, reference_pcm, full_track=False):
     """Compare captured OBS audio against an envelope of the generated input."""
     envelope = audio_similarity._envelope(reference_pcm)
     if len(envelope) < 200 or len(envelope) > 1200:
@@ -145,6 +149,10 @@ def generated_audio_experiment(experiment, reference_pcm):
     if anchor not in comparison:
         raise RuntimeError('Audio comparison fixture changed.')
     comparison = comparison.replace(anchor, 'a, b = reference, _envelope(captured)', 1)
+    if full_track:
+        if 'minimum = 80' not in comparison:raise RuntimeError('Audio overlap guard changed.')
+        # Require the whole reference, except at most two 50 ms boundary windows.
+        comparison = comparison.replace('minimum = 80', f'minimum = {max(80, len(envelope) - 2)}', 1)
     code = ('  from array import array\n' +
             textwrap.indent(inspect.getsource(audio_similarity._envelope), '  ') +
             textwrap.indent(comparison, '  ') +
@@ -158,6 +166,8 @@ def generated_audio_experiment(experiment, reference_pcm):
     start = experiment.index('  windows=[]')
     end = experiment.index("  return {'ok':True", start)
     result = experiment[:start] + code + experiment[end:]
+    result = result.replace("  values=struct.unpack('<'+str(len(pcm)//2)+'h',pcm)", '  decoded_frames=len(pcm)//4', 1)
+    result = result.replace("'decoded_frames':len(values)//2", "'decoded_frames':decoded_frames", 1)
     old = "'matching_stereo_windows':good,'frequency_windows':windows"
     if old not in result:
         raise RuntimeError('OBS result fixture changed.')
@@ -196,6 +206,7 @@ def arguments():
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
     parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
+    parser.add_argument('--full-track', action='store_true', help='Follow a generated live track through completion and compare its full duration.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -218,6 +229,8 @@ def arguments():
         parser.error('Visual experiment requires live audio and excludes skip.')
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
+    if args.full_track and not (args.generated_audio and args.live_audio):
+        parser.error('Full-track test requires generated audio and continuous-audio mode.')
     if args.generated_audio:
         if any((args.control_audio, args.repeat, args.skip, args.manual_skip, args.reconnect, args.edit, args.visual)):
             parser.error('Generated audio uses a dedicated HLS or continuous-audio experiment without other scenarios.')
@@ -404,7 +417,7 @@ def inner(args):
                     skip_ready=hls.read_event(process)
                     if skip_ready.get('phase')!='skip_ready' or not re.fullmatch('[0-9a-f-]{36}',str(skip_ready.get('entry_id'))):
                         raise RuntimeError('Skip setup failed.')
-                experiment=generated_audio_experiment(OBS_EXPERIMENT,reference_pcm) if reference_pcm is not None else OBS_EXPERIMENT
+                experiment=generated_audio_experiment(OBS_EXPERIMENT,reference_pcm,args.full_track) if reference_pcm is not None else OBS_EXPERIMENT
                 if args.visual:
                     visual_port=ready.get('visual_port'); visual_scene=ready.get('visual_scene')
                     if type(visual_port) is not int or not 1<=visual_port<=65535 or not re.fullmatch('[0-9a-f-]{36}',str(visual_scene)):
@@ -432,11 +445,25 @@ def inner(args):
                         anchor='   await asyncio.sleep(8)'
                         replacement=("   await asyncio.sleep(5)\n   import urllib.request\n"
                             "   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n"
-                            f"   if live_status.get('phase')!='sending' or live_status.get('entry_id')!={live_entry!r}:raise RuntimeError('Expected generated track is not being sent')\n"
-                            "   await asyncio.sleep(3)")
+                            f"   if live_status.get('phase')!='sending' or live_status.get('entry_id')!={live_entry!r}:raise RuntimeError('Expected generated track is not being sent')\n")
+                        if args.full_track:
+                            replacement+=("   for _ in range(140):\n"
+                                "    await asyncio.sleep(.5)\n"
+                                "    with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: final_live_status=json.loads(response.read())\n"
+                                "    if final_live_status.get('phase')=='waiting' and final_live_status.get('entry_id') is None and final_live_status.get('skipped')==0:break\n"
+                                f"    if final_live_status.get('phase') not in ('sending','starting') or (final_live_status.get('phase')=='sending' and final_live_status.get('entry_id')!={live_entry!r}):raise RuntimeError('Unexpected live status before completion')\n"
+                                "   else:raise RuntimeError('Track did not complete in time')\n"
+                                "   await asyncio.sleep(2)\n"
+                                "   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: final_live_status=json.loads(response.read())\n"
+                                "   if final_live_status.get('phase')!='waiting' or final_live_status.get('entry_id') is not None or final_live_status.get('skipped')!=0:raise RuntimeError('Unexpected state after track completed')")
+                            experiment='NEWSRS_FULL_TRACK_MARKER=True\n'+experiment.replace('run(),timeout=35','run(),timeout=85',1)
+                        else:
+                            replacement+="   await asyncio.sleep(3)"
                         if anchor not in experiment or "'generated_audio_similarity':comparison" not in experiment:
                             raise RuntimeError('Generated live status fixture mismatch.')
                         experiment=experiment.replace(anchor,replacement,1).replace("'generated_audio_similarity':comparison", "'live_status':live_status,'generated_audio_similarity':comparison",1)
+                        if args.full_track:
+                            experiment=experiment.replace("'live_status':live_status,", "'live_status':live_status,'final_live_status':final_live_status,",1)
                 if args.reconnect:
                     second=ready.get('reconnect_second')
                     if not re.fullmatch('[0-9a-f-]{36}',str(second)):raise RuntimeError('Reconnect fixture missing')
@@ -566,6 +593,7 @@ def inner(args):
                     'packaged_visual_test':args.visual,
                     'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
                     'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
+                    'full_track_test':args.full_track,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
@@ -596,6 +624,7 @@ def main():
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
+        if args.full_track:command.append('--full-track')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
 
 if __name__=='__main__':
