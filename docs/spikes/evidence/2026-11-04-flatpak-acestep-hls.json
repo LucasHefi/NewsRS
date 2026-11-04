@@ -1,0 +1,65 @@
+{
+  "recorded_utc": "2026-11-04T07:08:17+00:00",
+  "environment": "Ubuntu 26.04.1, NVIDIA RTX 3070 8 GiB, driver 595.99.02; temporary application Flatpak .32 and extracted DEB .32",
+  "scope": "synthetic browser request -> external ACE-Step GPU worker -> approved playlist -> HLS bridge inside packaged Flatpak -> independently run encoding of same WAV in the Flatpak runtime -> revoke source",
+  "source_sha256": {
+    "tools/probes/flatpak_acestep_browser.py": "678253124739f9e288dcb4a56de0f794ab9003e0e195c08ae9fe7800a2920a4a",
+    "tools/probes/acestep_music_browser.cjs": "0946e522218f85dc9439de7f0a9e0813106e8a930343a8fd57e4ce6dfbe475c0",
+    "backend/tests/test_flatpak_acestep_obs_pipeline.py": "341a4c18512d3c1db795cb3016818003f05f6f45853f6f7e40bc8b9a48788f79",
+    "backend/newsrs/obs_hls_runtime.py": "587b593aaeef88c1e2044d0e036751a2234aba94c3c168c5d18c1aaa23006a71",
+    "backend/newsrs/ffmpeg_audio.py": "9de3b0a67f5a26bcadde7300af277f46c23b40112c574d138bdbcf6aec954d96",
+    "backend/newsrs/hls_supervisor.py": "39af43ae4feeec191c908aaecb986b6dc7ab5e1dd3ae954cef084b4beccb800c"
+  },
+  "result": {
+    "ok": true,
+    "model": "acestep-v15-turbo",
+    "job_id": "d6eb36af-a770-4848-8e26-811a2fefd043",
+    "ui_configured_and_verified": true,
+    "individual_model_confirmation": true,
+    "yue_confirmation_unchanged": true,
+    "worker_mode": "external",
+    "local_worker_started": false,
+    "approved_track_in_playlist": true,
+    "offline_audio": {
+      "frames": 480000,
+      "sample_rate": 48000,
+      "nonzero": true
+    },
+    "physical_audio_used": false,
+    "bundle_sha256": "bfa0db3e1ab48cef6479c91073f7f377629b3ded9e728d226e1c189cf7c01e69",
+    "deb_sha256": "5fe62dfba6c383cc5657d86c60654e5c6506853f49bfae8a4ff48662d58b61ab",
+    "disposable_installation": true,
+    "system_installed": false,
+    "synthetic_data": true,
+    "host_checkout_hidden_from_flatpak": true,
+    "watcher_required_for_settings": true,
+    "invalid_host_path_rejected": true,
+    "host_worker_separate": true,
+    "cuda_diffusion_marker_observed": true,
+    "watcher_stopped": true,
+    "long_data_path": true,
+    "requested_duration_seconds": 10,
+    "requested_steps": 8,
+    "user_license_acknowledgment": false,
+    "isolated_obs_local_only": null,
+    "packaged_flatpak_hls": {
+      "packaged_flatpak_hls": true,
+      "runtime_ffmpeg": "flatpak_runtime",
+      "source_audio_sha256": "26acf11f9097f0742f5c3aed16c9331694bf3bd3181947704f75f6328c79336f",
+      "segment_sha256": "613db5228e2c21d74892921b990dff7c0549163eb9261a9dcb21310732d410b0",
+      "segment_bytes": 304748,
+      "independent_encoding_matches": true,
+      "revoked_manifest_status": 409,
+      "revoked_segment_status": 409
+    },
+    "real_obs_or_stream": false
+  },
+  "targeted_tests": "54 passed: snapshot and HLS failure cleanup, owned-process guards, OBS probe guards, ACE-Step integration",
+  "limitations": [
+    "The Flatpak test frontend shared the host network for local loopback requests; the bridge was addressed only at 127.0.0.1. The model and GPU were not mounted in the application sandbox.",
+    "This test used a separate invocation of the same packaged FFmpeg and shared encoding arguments as its reference, not an independently implemented encoder. Byte equality establishes segment correspondence for this one synthetic WAV.",
+    "Rejection blocked new playlist and segment requests; audio already buffered or downloaded cannot be revoked. The playlist approval was checked before this synthetic rejection.",
+    "No OBS, live stream, physical audio, actual platform account, clean installation, Windows, or long-term operation was tested in this run.",
+    "Test data and model-card acknowledgement were synthetic and do not constitute user consent or rights assessment."
+  ]
+}

@@ -62,3 +62,37 @@ def test_mismatched_playlist_audio_is_rejected_before_obs(tmp_path,monkeypatch):
     monkeypatch.setitem(sys.modules,'rss_music_pipeline',SimpleNamespace(test_isolated_obs=lambda *_:pytest.fail('OBS was called')))
     with pytest.raises(RuntimeError,match='differs from generated artifact'):
         probe.test_generated_audio_in_isolated_obs(tmp_path,Client(),{'job_id':JOB})
+
+
+@pytest.mark.parametrize('bad_segment',[False,True])
+def test_packaged_hls_compares_audio_and_always_stops(tmp_path,monkeypatch,bad_segment):
+    (tmp_path/'music-artifacts').mkdir();(tmp_path/'music-artifacts'/f'{JOB}.wav').write_bytes(b'synthetic audio')
+    class Backend:
+        def get(self,path):
+            if path=='/api/v1/playlist':return SimpleNamespace(status_code=200,json=lambda:{'entries':[{'approved':True,'id':ENTRY,'artifact_id':JOB}]})
+            return SimpleNamespace(status_code=200,content=b'synthetic audio')
+    responses=[]
+    class Http:
+        def __enter__(self):return self
+        def __exit__(self,*_):return False
+        def post(self,url,**_):
+            responses.append(url)
+            if url.endswith('/start'):return SimpleNamespace(status_code=200,json=lambda:{'status':'running','port':12345})
+            if url.endswith('/stop'):return SimpleNamespace(status_code=200,json=lambda:{'status':'stopped'})
+            return SimpleNamespace(status_code=200)
+        def get(self,url):
+            revoked=any(url.endswith('/decision') for url in responses)
+            if revoked:return SimpleNamespace(status_code=409)
+            if url.endswith('index.m3u8'):
+                return SimpleNamespace(status_code=200,text=f'#EXTM3U\n/hls/1/0/{JOB}.ts\n')
+            return SimpleNamespace(status_code=200,content=b'wrong' if bad_segment else b'encoded')
+    monkeypatch.setattr(probe.httpx,'Client',lambda **_:Http())
+    monkeypatch.setattr(probe.subprocess,'run',lambda *args,**kwargs:SimpleNamespace(stdout=b'encoded'))
+    args=(tmp_path,Backend(),{'job_id':JOB},'http://127.0.0.1:9876',ENTRY,['flatpak'],{})
+    if bad_segment:
+        with pytest.raises(RuntimeError,match='differs from independent'):
+            probe.test_generated_audio_in_flatpak_hls(*args)
+    else:
+        result=probe.test_generated_audio_in_flatpak_hls(*args)
+        assert result['independent_encoding_matches'] and result['revoked_segment_status']==409
+    assert responses[-1].endswith('/api/v1/obs/hls-bridge/stop')

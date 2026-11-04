@@ -2,6 +2,7 @@
 """Disposable Flatpak UI -> host watcher -> ACE-Step GPU integration probe."""
 import argparse
 import hashlib
+import httpx
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,51 @@ def test_generated_audio_in_isolated_obs(data,client,result):
         return test_isolated_obs(root,reference,entry['artifact_id'],entry['id'],digest)
 
 
+def test_generated_audio_in_flatpak_hls(data,client,result,origin,article_id,base,env):
+    """Exercise the packaged bridge with this probe's approved GPU-generated WAV."""
+    if not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{1,5}',origin):raise RuntimeError('Unexpected test UI origin')
+    entry=approved_playlist_entry(data,client,result)
+    audio=client.get('/api/v1/playlist/entries/'+entry['id']+'/audio')
+    if audio.status_code!=200:raise RuntimeError('Approved playlist audio unavailable')
+    digest=hashlib.sha256(audio.content).hexdigest()
+    artifact=data/'music-artifacts'/(entry['artifact_id']+'.wav')
+    if hashlib.sha256(artifact.read_bytes()).hexdigest()!=digest:raise RuntimeError('Playlist audio differs from generated artifact')
+    code="""import subprocess,sys
+from newsrs.ffmpeg_audio import hls_encode_command
+result=subprocess.run(hls_encode_command('/usr/bin/ffmpeg',0),input=sys.stdin.buffer.read(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=60,check=True)
+sys.stdout.buffer.write(result.stdout)
+"""
+    reference=subprocess.run([*base,code],env=env,input=audio.content,stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE,timeout=90,check=True).stdout
+    with httpx.Client(trust_env=False,timeout=60) as http:
+        start=http.post(origin+'/api/v1/obs/hls-bridge/start',json={'allow_local_clients':True,'ffmpeg_source':'flatpak_runtime'})
+        if start.status_code!=200 or start.json().get('status')!='running':raise RuntimeError('Packaged Flatpak HLS bridge did not start')
+        try:
+            port=start.json().get('port')
+            if type(port) is not int or not 1<=port<=65535:raise RuntimeError('Invalid HLS port')
+            bridge=f'http://127.0.0.1:{port}'
+            manifest=http.get(bridge+'/hls/index.m3u8')
+            segments=[line for line in manifest.text.splitlines() if line.startswith('/hls/')]
+            if manifest.status_code!=200 or len(segments)!=1 or not re.fullmatch(r'/hls/[0-9]+/0/[0-9a-f-]{36}\.ts',segments[0]):
+                raise RuntimeError('Unexpected HLS manifest')
+            segment=http.get(bridge+segments[0])
+            if segment.status_code!=200 or not reference or segment.content!=reference:
+                raise RuntimeError('HLS audio differs from independent Flatpak runtime encoding')
+            revoke=http.post(origin+'/api/v1/articles/'+article_id+'/decision',json={'decision':'rejected'})
+            if revoke.status_code!=200:raise RuntimeError('Synthetic source rejection failed')
+            manifest_after=http.get(bridge+'/hls/index.m3u8');segment_after=http.get(bridge+segments[0])
+            if manifest_after.status_code!=409 or segment_after.status_code!=409:
+                raise RuntimeError('Revoked synthetic source still accessible')
+            return {'packaged_flatpak_hls':True,'runtime_ffmpeg':'flatpak_runtime',
+                    'source_audio_sha256':digest,'segment_sha256':hashlib.sha256(reference).hexdigest(),
+                    'segment_bytes':len(reference),'independent_encoding_matches':True,
+                    'revoked_manifest_status':manifest_after.status_code,'revoked_segment_status':segment_after.status_code}
+        finally:
+            stopped=http.post(origin+'/api/v1/obs/hls-bridge/stop')
+            if stopped.status_code!=200 or stopped.json().get('status')!='stopped':
+                raise RuntimeError('Packaged Flatpak HLS bridge did not stop cleanly')
+
+
 def main():
     signal.signal(signal.SIGTERM,terminate_with_cleanup)
     parser=argparse.ArgumentParser(description=__doc__)
@@ -81,9 +127,12 @@ def main():
     parser.add_argument('--upstream',type=Path,required=True);parser.add_argument('--chromium',type=Path,required=True)
     parser.add_argument('--long-run',action='store_true',help='Use a longer synthetic task for concurrent integration measurements.')
     parser.add_argument('--test-isolated-obs',action='store_true',help='Also use isolated OBS with a local-only receiver and synthetic data.')
+    parser.add_argument('--test-flatpak-hls',action='store_true',help='Exercise the packaged HLS bridge and reject its synthetic source.')
     args=parser.parse_args()
     if not args.run_synthetic_gpu or not args.upstream.is_absolute() or not args.chromium.is_absolute():
         parser.error('Explicit GPU flag and absolute upstream and Chromium paths required')
+    if args.test_isolated_obs and args.test_flatpak_hls:
+        parser.error('OBS and source-revocation checks require separate synthetic runs.')
     bundle=checked(args.bundle,args.bundle_sha256);deb=checked(args.deb,args.deb_sha256)
     real_home=Path.home()
     with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-ace-') as temporary:
@@ -184,6 +233,8 @@ esac
                     raise RuntimeError('Browser failed: '+browser_stderr[-1500:]+'\n'+detail)
                 result=json.loads(browser_stdout)
                 if not result.get('ok') or not saw_cuda:raise RuntimeError('CUDA or browser result not confirmed')
+                flatpak_hls=(test_generated_audio_in_flatpak_hls(data,client,result,settings['origin'],article['id'],base,env)
+                             if args.test_flatpak_hls else None)
                 ui.communicate(input='done\n',timeout=20)
                 if ui.returncode:raise RuntimeError('UI did not exit cleanly')
                 (root/'companion-stop').touch();worker.wait(timeout=35)
@@ -197,7 +248,7 @@ esac
                     host_worker_separate=True,cuda_diffusion_marker_observed=True,watcher_stopped=True,
                     long_data_path=True,requested_duration_seconds=45 if args.long_run else 10,
                     requested_steps=32 if args.long_run else 8,user_license_acknowledgment=False,
-                    isolated_obs_local_only=isolated_obs,real_obs_or_stream=bool(isolated_obs))
+                    isolated_obs_local_only=isolated_obs,packaged_flatpak_hls=flatpak_hls,real_obs_or_stream=bool(isolated_obs))
                 print(json.dumps(result,indent=2,ensure_ascii=False))
             finally:
                 if ui and ui.poll() is None:
