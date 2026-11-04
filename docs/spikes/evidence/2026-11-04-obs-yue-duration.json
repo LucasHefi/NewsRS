@@ -1,0 +1,91 @@
+{
+  "date": "2026-11-04",
+  "comparison_basis": "Same synthetic two-line Czech lyric, style, seed 42, YuE2 Q8, 45 seconds, 64 steps, 1080p30 moving synthetic scene, same prototype bundles; opt-in duration switch differs. Separate runs; elapsed times are not a controlled benchmark.",
+  "previous_observation": "docs/spikes/evidence/2026-11-04-obs-nvenc-1080p-yue.json",
+  "baseline": {
+    "prevent_early_end": false,
+    "audio_frames": 1710656,
+    "sample_rate": 48000,
+    "actual_seconds": 35.639,
+    "elapsed_seconds": 75.29,
+    "audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+    "overlap_samples": 48,
+    "obs_frame_counter_deltas": {
+      "outputSkippedFrames": 0,
+      "outputTotalFrames": 451,
+      "renderSkippedFrames": 0,
+      "renderTotalFrames": 451
+    }
+  },
+  "opt_in": {
+    "ok": true,
+    "prevent_early_end_requested_and_confirmed": true,
+    "audio_frames": 2159936,
+    "sample_rate": 48000,
+    "channels": 2,
+    "actual_seconds": 44.998667,
+    "elapsed_seconds": 81.26,
+    "audio_sha256": "7c1f608c525452047aa4ca835f08ca40c1802f823ec135ed48a6af3d77897a62",
+    "flatpak_queued": true,
+    "host_worker_separate": true,
+    "companion_started_from_deb": true,
+    "own_gpu_memory_max_bytes": 3260379136,
+    "nvenc_and_music_same_timestamp_samples": 48,
+    "sample_interval_seconds": 0.2,
+    "obs_video": {
+      "codec_name": "h264",
+      "height": 1080,
+      "nb_read_frames": "471",
+      "width": 1920
+    },
+    "obs_settings": {
+      "baseHeight": 1080,
+      "baseWidth": 1920,
+      "fpsDenominator": 1,
+      "fpsNumerator": 30,
+      "outputHeight": 1080,
+      "outputWidth": 1920
+    },
+    "obs_frame_counter_deltas": {
+      "outputSkippedFrames": 0,
+      "outputTotalFrames": 451,
+      "renderSkippedFrames": 0,
+      "renderTotalFrames": 451
+    },
+    "obs_motion_frame_changes": 18,
+    "obs_active_interval_seconds": 15.031,
+    "obs_audio": {
+      "codec": "aac",
+      "rms": 0.183023,
+      "sample_rate": 48000,
+      "samples": 749568,
+      "tone_to_control_ratio": 529710.25
+    },
+    "stream_active": false,
+    "obs_exited_cleanly": true,
+    "cuda_gl_interop_failed": true,
+    "isolation_pass": true,
+    "negative_control_pass": true
+  },
+  "inputs": {
+    "flatpak_sha256": "2b48e4806f39671b98f8b4f0e4641b6b15eb03cf424730fa031925e31ee544d4",
+    "deb_sha256": "83f8238f3d86a48117cb5fb6d3ceb5d39dcdc9106cfafad10b09cfc12dbab4dd",
+    "monitor_source_sha256": "7b2dccf09f3cf791fd579d23ba71d0681ff6acb8bb14075eee424eda2355ad2f",
+    "obs_probe_source_sha256": "2a2bd8afd60db8cbe5e3cc0e3dc672c4543ac47b047e332652c9c5e3a140a2fb",
+    "music_probe_source_sha256": "80a3be297bca0d80cb7fc038c33e4dd81df63f021ee849916167b3a59f3cb7ec",
+    "guard_test_source_sha256": "e871c2c723cbcd4e5312c8f9410a49dc1e78daa9a011650b9b0dcb78bdbfbbf2"
+  },
+  "validation": {
+    "targeted_tests": "45 passed",
+    "invalid_standalone_option": "rejected before GPU or OBS startup",
+    "generated_audio": "synthetic test data deleted after test, no listening or quality judgment"
+  },
+  "limitations": [
+    "No guarantee of exact length or a natural ending for other inputs.",
+    "Synthetically moving rectangle, simple OBS recording and tone; no actual program feed, platform stream, physical audio, user OBS profile or bitrate test.",
+    "OBS used software rendering and fallback encoder path after CUDA-GL interop failed.",
+    "Single seed and one run per mode; discrete GPU samples do not prove uninterrupted concurrency.",
+    "No long-duration or Windows test.",
+    "Rights and model-use terms for the intended production use remain unresolved."
+  ]
+}

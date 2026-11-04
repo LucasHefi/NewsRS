@@ -32,10 +32,14 @@ def main():
     parser.add_argument('--profile', choices=('360p30','1080p30'), default='360p30')
     parser.add_argument('--scene', choices=('static','motion'), default='static')
     parser.add_argument('--observe-seconds', type=int, choices=range(4,31), default=4)
+    parser.add_argument('--prevent-early-end', action='store_true',
+                        help='Exercise the explicit experimental YuE2 duration option.')
     args = parser.parse_args()
     width,height = (640,360) if args.profile == '360p30' else (1920,1080)
     if args.run_synthetic_concurrency and not all((args.bundle, args.bundle_sha256, args.deb, args.deb_sha256)):
         parser.error('Concurrency requires explicit bundle, DEB, and their SHA-256 digests.')
+    if args.prevent_early_end and not args.run_synthetic_concurrency:
+        parser.error('The duration option requires the concurrent music probe.')
     try:import pynvml
     except ImportError:parser.error('Optional pynvml test dependency is missing.')
     pynvml.nvmlInit()
@@ -50,9 +54,11 @@ def main():
             if args.run_synthetic_concurrency and free < 6_500 * 1024 * 1024:
                 raise RuntimeError('Not enough free GPU memory for the synthetic concurrency probe.')
             if args.run_synthetic_concurrency:
-                music = subprocess.Popen([str(ROOT/'.venv/bin/python'),str(MUSIC),'--run-synthetic-gpu','--long-run',
+                music_command = [str(ROOT/'.venv/bin/python'),str(MUSIC),'--run-synthetic-gpu','--long-run',
                     '--bundle',str(args.bundle),'--bundle-sha256',args.bundle_sha256,
-                    '--deb',str(args.deb),'--deb-sha256',args.deb_sha256],
+                    '--deb',str(args.deb),'--deb-sha256',args.deb_sha256]
+                if args.prevent_early_end:music_command.append('--prevent-early-end')
+                music = subprocess.Popen(music_command,
                     stdin=subprocess.DEVNULL,stdout=music_output,close_fds=True,
                     env={**os.environ,'PYTHONPATH':str(ROOT/'backend')})
                 deadline=time.monotonic()+150
@@ -103,7 +109,8 @@ def main():
                 'owned_music_gpu_bytes_sampled_max':max((s['bytes'] for s in memory),default=None),
                 'simultaneous_nvenc_and_music_gpu_memory_samples':len(shared_times),
                 'sample_interval_seconds':.2,'requested_profile':args.profile,'requested_scene':args.scene,
-                'requested_observation_seconds':args.observe_seconds,'music':music_result,
+                'requested_observation_seconds':args.observe_seconds,
+                'requested_prevent_early_end':args.prevent_early_end,'music':music_result,
                 'gpu_activity_inferred_from_process_existence':False,
                 'other_session_information_retained':False,'system_configuration_changed':False}
             print(json.dumps(result,indent=2))

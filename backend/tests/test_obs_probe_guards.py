@@ -13,6 +13,15 @@ import pytest
 PROBES = Path(__file__).resolve().parents[2] / 'tools' / 'probes'
 
 
+def test_obs_nvenc_rejects_duration_option_without_music(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES / 'obs_nvenc_monitor.py'),
+                             '--run-synthetic-nvenc', '--prevent-early-end'],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2
+    assert 'requires the concurrent music probe' in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_historical_obs_launchers_refuse_to_run(tmp_path):
     for script in ('obs_integration_smoke.py', 'obs_flatpak_smoke.py', 'obs_yue_concurrency.py'):
         result = subprocess.run([sys.executable, str(PROBES / script), str(tmp_path / 'not-used')],
