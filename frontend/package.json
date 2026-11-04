@@ -12,7 +12,8 @@
     "test:notifications": "node --experimental-transform-types tests/localNotifications.test.mjs",
     "test:playlist-rules": "node --experimental-transform-types tests/playlistRules.test.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "test:playback-lease": "node --experimental-transform-types tests/playbackLease.test.mjs"
+    "test:playback-lease": "node --experimental-transform-types tests/playbackLease.test.mjs",
+    "test:playback-watchdog": "node --experimental-transform-types tests/playbackWatchdog.test.mjs"
   },
   "dependencies": {
     "lucide-react": "1.66.0",

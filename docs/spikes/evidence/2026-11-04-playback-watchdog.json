@@ -1,0 +1,243 @@
+{
+  "date": "2026-11-04",
+  "source_browser": {
+    "ok": true,
+    "real_api_and_silent_audio": true,
+    "simulated_frozen_clock_stops_and_can_restart": true,
+    "workflow_counts_and_failure_recovery": true,
+    "empty_workflow_suggests_news": true,
+    "draft_suggests_text_review": true,
+    "playlist_suggests_review": true,
+    "unavailable_has_no_priority": true,
+    "article_lyrics_navigation": true,
+    "workflow_keyboard_focus_visible": true,
+    "workflow_news_action_navigation": true,
+    "priority_contrast_dark": {
+      "color": "rgb(8, 41, 35)",
+      "bg": "rgb(41, 229, 203)"
+    },
+    "priority_contrast_light": {
+      "color": "rgb(255, 255, 255)",
+      "bg": "rgb(0, 127, 113)"
+    },
+    "hardware_metrics_simulated": true,
+    "keyboard_and_rules_persisted": true,
+    "play_pause_resume_stop": true,
+    "next_previous_tested": true,
+    "icon_controls_named": true,
+    "small_screen_no_overflow": true,
+    "mobile_stream_metrics_single_column": true,
+    "workflow_fits_1920_640_390": true,
+    "css_zoom_200_controls_fit": true,
+    "overview_typography": {
+      "statusSize": 13,
+      "actionSize": 13,
+      "headingSize": 18,
+      "articleSize": 16,
+      "metricSize": 13,
+      "statusColor": "rgb(162, 173, 189)",
+      "stageBg": "rgb(25, 31, 41)",
+      "actionColor": "rgb(237, 242, 247)",
+      "actionBg": "rgb(34, 42, 54)"
+    },
+    "light_workflow_colors": {
+      "statusColor": "rgb(82, 98, 117)",
+      "stageBg": "rgb(255, 255, 255)",
+      "actionColor": "rgb(20, 35, 51)",
+      "actionBg": "rgb(238, 243, 245)"
+    },
+    "dark_colors": {
+      "color": "rgb(8, 41, 35)",
+      "bg": "rgb(41, 229, 203)"
+    },
+    "light_colors": {
+      "color": "rgb(255, 255, 255)",
+      "bg": "rgb(0, 127, 113)"
+    },
+    "failed_rules_visible_when_collapsed": true,
+    "packaged_flatpak": false,
+    "packaged_backend_and_ui": false
+  },
+  "deb_browser": {
+    "ok": true,
+    "real_api_and_silent_audio": true,
+    "simulated_frozen_clock_stops_and_can_restart": true,
+    "workflow_counts_and_failure_recovery": true,
+    "empty_workflow_suggests_news": true,
+    "draft_suggests_text_review": true,
+    "playlist_suggests_review": true,
+    "unavailable_has_no_priority": true,
+    "article_lyrics_navigation": true,
+    "workflow_keyboard_focus_visible": true,
+    "workflow_news_action_navigation": true,
+    "priority_contrast_dark": {
+      "color": "rgb(8, 41, 35)",
+      "bg": "rgb(41, 229, 203)"
+    },
+    "priority_contrast_light": {
+      "color": "rgb(255, 255, 255)",
+      "bg": "rgb(0, 127, 113)"
+    },
+    "hardware_metrics_simulated": true,
+    "keyboard_and_rules_persisted": true,
+    "play_pause_resume_stop": true,
+    "next_previous_tested": true,
+    "icon_controls_named": true,
+    "small_screen_no_overflow": true,
+    "mobile_stream_metrics_single_column": true,
+    "workflow_fits_1920_640_390": true,
+    "css_zoom_200_controls_fit": true,
+    "overview_typography": {
+      "statusSize": 13,
+      "actionSize": 13,
+      "headingSize": 18,
+      "articleSize": 16,
+      "metricSize": 13,
+      "statusColor": "rgb(162, 173, 189)",
+      "stageBg": "rgb(25, 31, 41)",
+      "actionColor": "rgb(237, 242, 247)",
+      "actionBg": "rgb(34, 42, 54)"
+    },
+    "light_workflow_colors": {
+      "statusColor": "rgb(82, 98, 117)",
+      "stageBg": "rgb(255, 255, 255)",
+      "actionColor": "rgb(20, 35, 51)",
+      "actionBg": "rgb(238, 243, 245)"
+    },
+    "dark_colors": {
+      "color": "rgb(8, 41, 35)",
+      "bg": "rgb(41, 229, 203)"
+    },
+    "light_colors": {
+      "color": "rgb(255, 255, 255)",
+      "bg": "rgb(0, 127, 113)"
+    },
+    "failed_rules_visible_when_collapsed": true,
+    "packaged_flatpak": false,
+    "packaged_backend_and_ui": true
+  },
+  "flatpak": {
+    "bundle_sha256": "d8789fbeeba6ab1550e565902f55c215cda4697a8a9d55a8ff82145ed3c6247d",
+    "disposable_user_installation": true,
+    "music_queue_browser": null,
+    "track_search_browser": null,
+    "playlist_search_browser": null,
+    "overview_player_browser": {
+      "ok": true,
+      "real_api_and_silent_audio": true,
+      "simulated_frozen_clock_stops_and_can_restart": true,
+      "workflow_counts_and_failure_recovery": true,
+      "empty_workflow_suggests_news": true,
+      "draft_suggests_text_review": true,
+      "playlist_suggests_review": true,
+      "unavailable_has_no_priority": true,
+      "article_lyrics_navigation": true,
+      "workflow_keyboard_focus_visible": true,
+      "workflow_news_action_navigation": true,
+      "priority_contrast_dark": {
+        "color": "rgb(8, 41, 35)",
+        "bg": "rgb(41, 229, 203)"
+      },
+      "priority_contrast_light": {
+        "color": "rgb(255, 255, 255)",
+        "bg": "rgb(0, 127, 113)"
+      },
+      "hardware_metrics_simulated": true,
+      "keyboard_and_rules_persisted": true,
+      "play_pause_resume_stop": true,
+      "next_previous_tested": true,
+      "icon_controls_named": true,
+      "small_screen_no_overflow": true,
+      "mobile_stream_metrics_single_column": true,
+      "workflow_fits_1920_640_390": true,
+      "css_zoom_200_controls_fit": true,
+      "overview_typography": {
+        "statusSize": 13,
+        "actionSize": 13,
+        "headingSize": 18,
+        "articleSize": 16,
+        "metricSize": 13,
+        "statusColor": "rgb(162, 173, 189)",
+        "stageBg": "rgb(25, 31, 41)",
+        "actionColor": "rgb(237, 242, 247)",
+        "actionBg": "rgb(34, 42, 54)"
+      },
+      "light_workflow_colors": {
+        "statusColor": "rgb(82, 98, 117)",
+        "stageBg": "rgb(255, 255, 255)",
+        "actionColor": "rgb(20, 35, 51)",
+        "actionBg": "rgb(238, 243, 245)"
+      },
+      "dark_colors": {
+        "color": "rgb(8, 41, 35)",
+        "bg": "rgb(41, 229, 203)"
+      },
+      "light_colors": {
+        "color": "rgb(255, 255, 255)",
+        "bg": "rgb(0, 127, 113)"
+      },
+      "failed_rules_visible_when_collapsed": true,
+      "packaged_flatpak": true,
+      "packaged_backend_and_ui": false
+    },
+    "lyric_source_filter_checked": false,
+    "lyrics_source_hash_checked": false,
+    "linux_metrics_checked": false,
+    "visual_asset_delete_checked": false,
+    "synthetic_model_removal_checked": false,
+    "visual_media_source_hash_checked": false,
+    "visual_bridge_and_shutdown_checked": false,
+    "visual_sources_hash_checked": false,
+    "vst3_library_sources_hash_checked": false,
+    "vst3_recovery_sources_hash_checked": false,
+    "model_sources_and_variant_api_checked": false,
+    "acestep_sources_hash_checked": false,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "ui_css_hash_checked": true,
+    "track_source_hash_checked": true,
+    "agent_source_hash_checked": false,
+    "agent_obs_source_hash_checked": false,
+    "obs_stream_control_source_hash_checked": false,
+    "hls_source_hash_checked": false,
+    "live_source_hash_checked": false,
+    "playback_bridge_hash_checked": false,
+    "supervisor_hash_checked": false,
+    "playback_lease_hash_checked": false,
+    "hls_runtime_hash_checked": false,
+    "obs_scene_hash_checked": false,
+    "obs_scene_control_hash_checked": false,
+    "mcp_source_hash_checked": false,
+    "vst3_unavailable_checked": false,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_default_browser_launcher": true,
+    "explicit_real_browser_tested": true,
+    "actual_obs_started": false
+  },
+  "targeted_frontend_suites": [
+    "playback-watchdog",
+    "playback-lease",
+    "playlist-rules"
+  ],
+  "source_sha256": {
+    "frontend/src/PlaylistPlayback.tsx": "44950281f709aa67bd2328f4579ff3d066997a1550625dc9d1afb0cac75832b2",
+    "frontend/src/playbackWatchdog.ts": "a006a697d4218d77dae953fee9d248dab4faa5fb79bca89ecbc96334157fc820",
+    "frontend/tests/playbackWatchdog.test.mjs": "69e97d4e916e005701f744423d2432c6900176531c7baf7927c3abb87a8aa48d",
+    "tools/probes/overview_player_browser.cjs": "0078c5a024901e76de6f313115f69e447302886043079422b86f358f8ded8d53"
+  },
+  "limitations": [
+    "Tests used a muted synthetic track and an artificially frozen time property, not an actual media or sound-device failure.",
+    "Hidden or throttled tabs and startup stalls are not covered; advancing media time does not prove audible audio.",
+    "No OBS, physical audio, real broadcast, Windows or system installation.",
+    "First source run observed the stop and restart but failed at an ambiguous stop-button locator; the corrected test passed."
+  ]
+}

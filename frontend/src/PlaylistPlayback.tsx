@@ -3,6 +3,7 @@ import { Headphones, Pause, Play, SkipBack, SkipForward, Square } from 'lucide-r
 import { apiRequest } from './api'
 import { chooseEntry, Unplayable } from './playlistRules'
 import { PlaybackLease } from './playbackLease'
+import { PlaybackWatchdog } from './playbackWatchdog'
 
 type Entry = { id: string; title: string; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type Playlist = { entries: Entry[] }
@@ -128,6 +129,19 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load() }
     release.current?.(); release.current = null
   }, [])
+
+  useEffect(() => {
+    if (phase !== 'playing' || !current) return
+    const watchdog = new PlaybackWatchdog()
+    const token = generation.current
+    const timer = window.setInterval(() => {
+      const audio = audioRef.current
+      if (generation.current !== token || active.current?.id !== current.id || !audio) return
+      if (watchdog.sample(performance.now(), audio.currentTime, document.visibilityState === 'visible', !audio.paused && !audio.ended))
+        finish('Čas přehrávání se delší dobu neposouval. Přehrávání se zastavilo; zkontrolujte skladbu a spojení.', true)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [phase, current?.id])
 
   async function playlist(): Promise<Entry[]> {
     const response = await apiRequest('/api/v1/playlist', { cache: 'no-store', signal: controller.current?.signal })
