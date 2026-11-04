@@ -3227,7 +3227,71 @@
     "skipped": 0
   },
   "windows_server": {
-    "status": "not yet run for this change"
+    "status": "completed",
+    "conclusion": "success",
+    "runner": "GitHub Actions windows-2025",
+    "head_sha": "35f977bb82c96b98b1e94a6e22f89e2f1603f64f",
+    "url": "https://github.com/LucasHefi/NewsRS/actions/runs/41856645718",
+    "started_utc": "2026-11-04T15:20:11Z",
+    "updated_utc": "2026-11-04T15:23:03Z",
+    "synthetic": {
+      "ok": true,
+      "platform": "win32",
+      "fixture_classes": 3,
+      "frames": 1536,
+      "channels": 2,
+      "latency_samples": 513,
+      "exact_delayed_output": true,
+      "invalid_class_rejected": true,
+      "changed_latency_rejected": true,
+      "excessive_latency_rejected": true,
+      "realtime_mode_verified": true,
+      "realtime_offline_rejected": true,
+      "realtime_changed_latency_rejected": true,
+      "realtime_excessive_latency_rejected": true
+    },
+    "third_party_effect": {
+      "ok": true,
+      "name": "3 Band EQ",
+      "vendor": "DISTRHO",
+      "version": "1.0.0",
+      "class_id": "445046206173636C5145334400000000",
+      "frames": 4096,
+      "channels": 2,
+      "latency_samples": 0,
+      "output_rms": [
+        0.1413370456373342,
+        0.14148399975413936
+      ],
+      "finite_bounded_output": true,
+      "parameter_count": 9,
+      "configured_baseline_latency_samples": 0,
+      "repeated_default_matches": true,
+      "adjusted_parameter": {
+        "id": 3,
+        "title": "Low",
+        "value": 0.0,
+        "previous_value": 0.5,
+        "difference_rms": [
+          0.05509585130120765,
+          0.03858345650973636
+        ],
+        "adjusted_latency_samples": 0
+      },
+      "realtime_configured_output_finite": true,
+      "realtime_parameter_difference_rms": [
+        0.05509585130120765,
+        0.03858345650973636
+      ],
+      "realtime_latency_samples": 0,
+      "realtime_changed_latency_samples": 0,
+      "unknown_parameter_rejected": true
+    },
+    "limits": [
+      "Native host and synthetic stereo through binary pipes; the host is not sandboxed on Windows.",
+      "The third-party 3 Band EQ VST3 was downloaded into the disposable runner and checked against pinned hashes.",
+      "No audio callback, realtime scheduling measurement, NewsRS application integration, OBS, sound device, Windows 11 or normal installation."
+    ]
   },
   "intermediate_failures": [
     "The initial stall experiment stopped only the outer process group; the isolated plugin continued in another session. The corrected probe used pidfds for its own descendants and verified their exit after timeout.",
