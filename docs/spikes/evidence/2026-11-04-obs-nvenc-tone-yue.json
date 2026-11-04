@@ -1,0 +1,266 @@
+{
+  "recorded_utc": "2026-11-04T02:26:07+00:00",
+  "gpu": "NVIDIA GeForce RTX 3070 8 GiB",
+  "driver": "595.99.02",
+  "obs": "33.0.1",
+  "model": "YuE2-3B Q8_0",
+  "engine_sha256": "595c96ce2806f11dfd91ac4dd86e0078bf8806b4e5d0f5553acca9eea5f3c5f6",
+  "isolation_probe_sha256": "bfa9fe2f949c29b6e1a15aeccc8601b74cf52bc5664b1b114fd30e4b9350abce",
+  "monitor_probe_sha256": "316f9c9446615e800e83810d393d9c0fa4b1210082937dbe3faeb5c772b517af",
+  "music_request": {
+    "duration_seconds": 45,
+    "steps": 64,
+    "seed": 42
+  },
+  "notes": [
+    "Only OBS synthetic 440 Hz tone is recorded, not the generated song.",
+    "OBS used software rendering and an NVENC recording in a separately guarded runtime.",
+    "Music GPU execution is outside the application Flatpak in its external host worker.",
+    "Process memory allocation and sampled NVENC sessions do not prove continuous GPU utilization.",
+    "The 45-second request resulted in a shorter file; no causal explanation is established by this test."
+  ],
+  "runs": [
+    {
+      "ok": true,
+      "isolation": {
+        "negative_control_pass": true,
+        "isolation_pass": true,
+        "gpu_devices": [
+          "nvidia0",
+          "nvidiactl",
+          "nvidia-uvm"
+        ],
+        "test": {
+          "cuda_gl_interop_failed": true,
+          "encoder_log": [
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+            "error: Failed to rename basic scene collection file:",
+            "filesystem error: cannot rename: No such file or directory [/work/home/.config/obs-studio/basic/scenes.json] [/work/home/.config/obs-studio/basic/scenes/Untitled.json]",
+            "warning: Failed to initialize module 'aja.so'",
+            "warning: Failed to initialize module 'aja-output-ui.so'",
+            "error: window manager does not support Extended Window Manager Hints (EWMH).",
+            "warning: [portals] Error retrieving D-Bus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "(process:3): GLib-GIO-CRITICAL **: 02:23:09.905: g_dbus_proxy_new_sync: assertion 'G_IS_DBUS_CONNECTION (connection)' failed",
+            "info: [obs-nvenc] NVENC version: 13.0 (compiled) / 13.0 (driver), CUDA driver version: 13.20, AV1 supported: false",
+            "info:     obs-nvenc.so",
+            "info: Available Encoders:",
+            "info:   Video Encoders:",
+            "info: \t- obs_nvenc_h264_tex (NVIDIA NVENC H.264)",
+            "info: \t- obs_nvenc_hevc_tex (NVIDIA NVENC HEVC)",
+            "info:   Audio Encoders:",
+            "warning: [rtmp-services plugin] Remote update of URL \"https://obsproject.com/obs2_update/rtmp-services/v5/package.json\" failed: Could not resolve host: obsproject.com",
+            "warning: run: Failed to fetch whatsnew file: Could not resolve host: obsproject.com",
+            "error: [obs-nvenc: 'simple_video_recording'] Failed to get a CUDA device for the current OpenGL context: CUDA_ERROR_OPERATING_SYSTEM: OS call failed or operation not supported on this OS",
+            "info: [obs-nvenc: 'simple_video_recording'] settings:",
+            "info: libfdk_aac encoder created",
+            "info: ==== Recording Start ===============================================",
+            "info: [ffmpeg muxer: 'simple_file_output'] Writing file '/work/home/synthetic-recordings/2026-11-04 02-23-10.mkv'...",
+            "info: [ffmpeg muxer: 'simple_file_output'] Output of file '/work/home/synthetic-recordings/2026-11-04 02-23-10.mkv' stopped",
+            "info: ==== Recording Stop ================================================",
+            "info: libfdk_aac encoder destroyed",
+            "error: No crash sentinel location set for crash handler",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_is_safe_mode_enabled with no callbacks!",
+            "info:      ┣obs_init_module(obs-nvenc.so): 330.353 ms",
+            "info:      ┃ ┗nvenc_check: 330.347 ms",
+            "info:      ┣encode(simple_aac_recording0): min=0.065 ms, median=0.136 ms, max=0.21 ms, 99th percentile=0.191 ms",
+            "info:      ┣encode(simple_video_recording): min=0.616 ms, median=0.95 ms, max=2.306 ms, 99th percentile=1.333 ms"
+          ],
+          "guard_rejected": false,
+          "launched": true,
+          "nvenc_session_initialized": true,
+          "obs_exit_code": 0,
+          "ok": true,
+          "recording": {
+            "active_initial_monotonic": 324860.553023534,
+            "active_later_monotonic": 324864.557882326,
+            "audio": {
+              "codec": "aac",
+              "rms": 0.183004,
+              "sample_rate": 48000,
+              "samples": 222208,
+              "tone_to_control_ratio": 392835.2
+            },
+            "obs_version": "33.0.1",
+            "recording_active": true,
+            "recording_bytes": 124410,
+            "recording_stopped": true,
+            "stream_active": false,
+            "video": {
+              "codec_name": "h264",
+              "height": 360,
+              "nb_read_frames": "141",
+              "width": 640
+            },
+            "video_settings": {
+              "baseHeight": 360,
+              "baseWidth": 640,
+              "fpsDenominator": 1,
+              "fpsNumerator": 30,
+              "outputHeight": 360,
+              "outputWidth": 640
+            }
+          }
+        },
+        "guest_exit_code": 0
+      },
+      "owned_nvenc_session_samples_during_recording": 14,
+      "owned_nvenc_codecs": [
+        0
+      ],
+      "owned_music_process_samples_during_recording": 14,
+      "owned_music_gpu_memory_samples_during_recording": 14,
+      "owned_music_gpu_bytes_sampled_max": 3260379136,
+      "simultaneous_nvenc_and_music_gpu_memory_samples": 14,
+      "sample_interval_seconds": 0.2,
+      "music": {
+        "ok": true,
+        "bundle_sha256": "7cfd47a7c9e5f1a926e3adb5aeae4a4e3de620168015520166e0ea5d876d94ea",
+        "deb_sha256": "8b1704f09f3a227bd9204e884c0d31fb214f245da830dbb793e931fd2b3f962f",
+        "flatpak_queued": true,
+        "host_worker_separate": true,
+        "companion_started_from_deb": true,
+        "model": "yue2-3b-q8_0",
+        "variant_downloaded_in_disposable_data": false,
+        "engine_reported_vulkan0": true,
+        "owned_gpu_memory_reported_mb_samples": [],
+        "saw_working": true,
+        "audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+        "audio_bytes": 6842668,
+        "elapsed_seconds": 66.82,
+        "channels": 2,
+        "sample_rate": 48000,
+        "sample_width": 2,
+        "frames": 1710656,
+        "companion_stopped": true
+      },
+      "gpu_activity_inferred_from_process_existence": false,
+      "other_session_information_retained": false,
+      "system_configuration_changed": false
+    },
+    {
+      "ok": true,
+      "isolation": {
+        "negative_control_pass": true,
+        "isolation_pass": true,
+        "gpu_devices": [
+          "nvidia0",
+          "nvidiactl",
+          "nvidia-uvm"
+        ],
+        "test": {
+          "cuda_gl_interop_failed": true,
+          "encoder_log": [
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+            "error: Failed to rename basic scene collection file:",
+            "filesystem error: cannot rename: No such file or directory [/work/home/.config/obs-studio/basic/scenes.json] [/work/home/.config/obs-studio/basic/scenes/Untitled.json]",
+            "warning: Failed to initialize module 'aja.so'",
+            "warning: Failed to initialize module 'aja-output-ui.so'",
+            "error: window manager does not support Extended Window Manager Hints (EWMH).",
+            "warning: [portals] Error retrieving D-Bus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+            "(process:3): GLib-GIO-CRITICAL **: 02:24:39.980: g_dbus_proxy_new_sync: assertion 'G_IS_DBUS_CONNECTION (connection)' failed",
+            "info: [obs-nvenc] NVENC version: 13.0 (compiled) / 13.0 (driver), CUDA driver version: 13.20, AV1 supported: false",
+            "info:     obs-nvenc.so",
+            "warning: [rtmp-services plugin] Remote update of URL \"https://obsproject.com/obs2_update/rtmp-services/v5/package.json\" failed: Could not resolve host: obsproject.com",
+            "info: Available Encoders:",
+            "info:   Video Encoders:",
+            "info: \t- obs_nvenc_h264_tex (NVIDIA NVENC H.264)",
+            "info: \t- obs_nvenc_hevc_tex (NVIDIA NVENC HEVC)",
+            "info:   Audio Encoders:",
+            "warning: run: Failed to fetch whatsnew file: Could not resolve host: obsproject.com",
+            "error: [obs-nvenc: 'simple_video_recording'] Failed to get a CUDA device for the current OpenGL context: CUDA_ERROR_OPERATING_SYSTEM: OS call failed or operation not supported on this OS",
+            "info: [obs-nvenc: 'simple_video_recording'] settings:",
+            "info: libfdk_aac encoder created",
+            "info: ==== Recording Start ===============================================",
+            "info: [ffmpeg muxer: 'simple_file_output'] Writing file '/work/home/synthetic-recordings/2026-11-04 02-24-40.mkv'...",
+            "info: [ffmpeg muxer: 'simple_file_output'] Output of file '/work/home/synthetic-recordings/2026-11-04 02-24-40.mkv' stopped",
+            "info: ==== Recording Stop ================================================",
+            "info: libfdk_aac encoder destroyed",
+            "error: No crash sentinel location set for crash handler",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+            "error: Tried to call obs_frontend_is_safe_mode_enabled with no callbacks!",
+            "info:      ┣obs_init_module(obs-nvenc.so): 370.676 ms",
+            "info:      ┃ ┗nvenc_check: 370.669 ms",
+            "info:      ┣encode(simple_aac_recording0): min=0.058 ms, median=0.13 ms, max=0.206 ms, 99th percentile=0.188 ms",
+            "info:      ┣encode(simple_video_recording): min=0.675 ms, median=0.965 ms, max=2.958 ms, 99th percentile=2.144 ms"
+          ],
+          "guard_rejected": false,
+          "launched": true,
+          "nvenc_session_initialized": true,
+          "obs_exit_code": 0,
+          "ok": true,
+          "recording": {
+            "active_initial_monotonic": 324950.850395951,
+            "active_later_monotonic": 324954.854781915,
+            "audio": {
+              "codec": "aac",
+              "rms": 0.183023,
+              "sample_rate": 48000,
+              "samples": 220160,
+              "tone_to_control_ratio": 877957.96
+            },
+            "obs_version": "33.0.1",
+            "recording_active": true,
+            "recording_bytes": 123272,
+            "recording_stopped": true,
+            "stream_active": false,
+            "video": {
+              "codec_name": "h264",
+              "height": 360,
+              "nb_read_frames": "140",
+              "width": 640
+            },
+            "video_settings": {
+              "baseHeight": 360,
+              "baseWidth": 640,
+              "fpsDenominator": 1,
+              "fpsNumerator": 30,
+              "outputHeight": 360,
+              "outputWidth": 640
+            }
+          }
+        },
+        "guest_exit_code": 0
+      },
+      "owned_nvenc_session_samples_during_recording": 13,
+      "owned_nvenc_codecs": [
+        0
+      ],
+      "owned_music_process_samples_during_recording": 13,
+      "owned_music_gpu_memory_samples_during_recording": 13,
+      "owned_music_gpu_bytes_sampled_max": 3260379136,
+      "simultaneous_nvenc_and_music_gpu_memory_samples": 13,
+      "sample_interval_seconds": 0.2,
+      "music": {
+        "ok": true,
+        "bundle_sha256": "7cfd47a7c9e5f1a926e3adb5aeae4a4e3de620168015520166e0ea5d876d94ea",
+        "deb_sha256": "8b1704f09f3a227bd9204e884c0d31fb214f245da830dbb793e931fd2b3f962f",
+        "flatpak_queued": true,
+        "host_worker_separate": true,
+        "companion_started_from_deb": true,
+        "model": "yue2-3b-q8_0",
+        "variant_downloaded_in_disposable_data": false,
+        "engine_reported_vulkan0": true,
+        "owned_gpu_memory_reported_mb_samples": [],
+        "saw_working": true,
+        "audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+        "audio_bytes": 6842668,
+        "elapsed_seconds": 66.08,
+        "channels": 2,
+        "sample_rate": 48000,
+        "sample_width": 2,
+        "frames": 1710656,
+        "companion_stopped": true
+      },
+      "gpu_activity_inferred_from_process_existence": false,
+      "other_session_information_retained": false,
+      "system_configuration_changed": false
+    }
+  ]
+}

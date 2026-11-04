@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 NVIDIA_RUNTIME = 'org.freedesktop.Platform.GL.nvidia-595-99-02/x86_64/1.4'
 DEVICES = ('nvidia0', 'nvidiactl', 'nvidia-uvm')
 GUEST = r'''
-import asyncio, base64, hashlib, json, os, secrets, signal, socket, stat, subprocess, sys, time
+import asyncio, base64, hashlib, json, math, os, secrets, signal, socket, stat, struct, subprocess, sys, time, wave
+from array import array
 from pathlib import Path
 valid=all(result.get(k)==v for k,v in EXPECTED.items())
 valid=valid and all(stat.S_ISCHR(Path('/dev/'+name).stat().st_mode) for name in ('nvidia0','nvidiactl','nvidia-uvm'))
@@ -94,6 +95,15 @@ async def observe():
   await call('CreateScene',{'sceneName':'NewsRS synthetic GPU scene'})
   await call('CreateInput',{'sceneName':'NewsRS synthetic GPU scene','inputName':'Synthetic color',
        'inputKind':color,'inputSettings':{'width':640,'height':360,'color':4278190335},'sceneItemEnabled':True})
+  if 'ffmpeg_source' not in kinds:raise RuntimeError('FFmpeg media source unavailable')
+  tone=Path('/work/home/synthetic-tone.wav')
+  with wave.open(str(tone),'wb') as wav:
+   wav.setnchannels(2);wav.setsampwidth(2);wav.setframerate(48000)
+   wav.writeframes(b''.join(struct.pack('<hh',int(6000*math.sin(2*math.pi*440*i/48000)),
+                           int(6000*math.sin(2*math.pi*440*i/48000))) for i in range(96000)))
+  await call('CreateInput',{'sceneName':'NewsRS synthetic GPU scene','inputName':'Synthetic 440 Hz tone',
+       'inputKind':'ffmpeg_source','inputSettings':{'is_local_file':True,'local_file':str(tone),
+       'looping':True,'restart_on_activate':True},'sceneItemEnabled':True})
   await call('SetCurrentProgramScene',{'sceneName':'NewsRS synthetic GPU scene'})
   for section,key,value in [('Output','Mode','Simple'),('SimpleOutput','RecQuality','Small'),
                             ('SimpleOutput','RecEncoder','nvenc'),('SimpleOutput','RecFormat2','mkv')]:
@@ -124,7 +134,28 @@ async def observe():
   media=json.loads(probe.stdout)['streams'][0]
   if media.get('codec_name')!='h264' or media.get('width')!=640 or media.get('height')!=360 or int(media.get('nb_read_frames','0'))<15:
    raise RuntimeError('Unexpected recorded video')
+  audio_probe=subprocess.run(['/usr/bin/ffprobe','-v','error','-select_streams','a:0',
+      '-show_entries','stream=codec_name,sample_rate,channels','-of','json',str(path)],capture_output=True,text=True,timeout=20,check=True)
+  streams=json.loads(audio_probe.stdout)['streams']
+  if len(streams)!=1 or streams[0].get('codec_name')!='aac':raise RuntimeError('Unexpected recorded audio format')
+  decoded=subprocess.run(['/usr/bin/ffmpeg','-v','error','-i',str(path),'-map','0:a:0','-ac','1','-ar','48000',
+      '-f','f32le','-'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
+  if len(decoded)<4*48000*3 or len(decoded)>4*48000*15 or len(decoded)%4:raise RuntimeError('Unexpected audio length')
+  samples=array('f');samples.frombytes(decoded)
+  if sys.byteorder!='little':samples.byteswap()
+  samples=samples[48000:96000]
+  rms=math.sqrt(sum(x*x for x in samples)/len(samples))
+  def magnitude(hz):
+   real=imag=0.0
+   for i,x in enumerate(samples):
+    phase=2*math.pi*hz*i/48000;real+=x*math.cos(phase);imag+=x*math.sin(phase)
+   return math.hypot(real,imag)/len(samples)
+  ratio=magnitude(440)/max(magnitude(660),1e-9)
+  if not math.isfinite(rms) or rms<0.02 or not math.isfinite(ratio) or ratio<10:
+   raise RuntimeError('Synthetic audio not confirmed')
   return {'obs_version':version['obsVersion'],'recording_active':True,'recording_stopped':True,
+          'audio':{'codec':streams[0]['codec_name'],'samples':len(decoded)//4,'sample_rate':48000,
+                   'rms':round(rms,6),'tone_to_control_ratio':round(ratio,2)},
           'stream_active':False,'video':media,'recording_bytes':path.stat().st_size,
           'video_settings':video,
           'active_initial_monotonic':first_time,'active_later_monotonic':last_time}
