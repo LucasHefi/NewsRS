@@ -49,6 +49,7 @@ def main():
     parser.add_argument('--check-agent-lyrics', action='store_true')
     parser.add_argument('--check-agent-jobs', action='store_true')
     parser.add_argument('--check-agent-tracks', action='store_true')
+    parser.add_argument('--check-obs-alerts', action='store_true')
     parser.add_argument('--alert-history-browser', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--check-yue-duration', action='store_true')
@@ -72,6 +73,8 @@ def main():
         parser.error('Agent-job check requires the 0045 to 0046 upgrade.')
     if args.check_agent_tracks and (args.old_schema != '0046_agent_job_events' or args.new_schema != '0047_agent_track_decisions'):
         parser.error('Agent-track check requires the 0046 to 0047 upgrade.')
+    if args.check_obs_alerts and (args.old_schema != '0047_agent_track_decisions' or args.new_schema != '0048_obs_alert_history'):
+        parser.error('OBS alert check requires the 0047 to 0048 upgrade.')
     if args.alert_history_browser and (not args.check_alert_history or args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Alert-history browser test requires the upgrade check and an absolute Chromium path.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
@@ -156,6 +159,8 @@ esac
                     assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='generation_job_agent_events'").fetchone() is None
                 if args.check_agent_tracks:
                     assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='track_agent_decisions'").fetchone() is None
+                if args.check_obs_alerts:
+                    assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='obs_alert_events'").fetchone() is None
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
                 if args.check_playlist_autofill:
@@ -254,6 +259,9 @@ esac
                         assert db.execute('SELECT count(*) FROM generation_job_agent_events').fetchone() == (0,)
                     if args.check_agent_tracks:
                         assert db.execute('SELECT count(*) FROM track_agent_decisions').fetchone() == (0,)
+                    if args.check_obs_alerts:
+                        assert db.execute('SELECT count(*) FROM obs_alert_events').fetchone() == (0,)
+                        assert db.execute('SELECT count(*) FROM obs_alert_monitor').fetchone() == (0,)
                     if args.check_yue_duration:
                         column = {row[1]: row for row in db.execute('PRAGMA table_info(generation_jobs)')}['prevent_early_end']
                         assert column[3:5] == (1, '0')
@@ -332,6 +340,7 @@ esac
                              'agent_lyric_provenance_schema_checked': args.check_agent_lyrics,
                              'agent_job_provenance_schema_checked': args.check_agent_jobs,
                              'agent_track_provenance_schema_checked': args.check_agent_tracks,
+                             'obs_alert_schema_checked': args.check_obs_alerts,
                              'alert_history_browser': alert_browser,
                              'yue_duration_checked': args.check_yue_duration,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,

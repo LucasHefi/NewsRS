@@ -1,0 +1,64 @@
+from datetime import datetime, timezone
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+from newsrs import obs_alert_history as monitor
+from newsrs.db import create_sqlite_engine
+from newsrs.main import app
+from newsrs.migrate import upgrade_database
+from newsrs.backup_bundle import create_backup, restore_backup
+
+
+def test_opt_in_transitions_and_stale_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR',str(tmp_path))
+    upgrade_database(tmp_path/'newsrs.sqlite3')
+    api=TestClient(app); url='/api/v1/obs-alert-history'
+    assert api.get(url).json()['state']=='disabled'
+    assert api.put(url+'/settings',json={'enabled':True,'expected_revision':0}).json()['revision']==1
+    assert api.put(url+'/settings',json={'enabled':False,'expected_revision':0}).status_code==409
+    async def snapshot():
+        return {'checked_at':datetime.now(timezone.utc).isoformat(),'active':True,'reconnecting':False}
+    monkeypatch.setattr(monitor,'get_broker_snapshot',snapshot)
+    observer=monitor.Observer(); assert observer.observe()
+    assert api.get(url).json()['state']=='active'
+    async def inactive():
+        return {'checked_at':datetime.now(timezone.utc).isoformat(),'active':False,'reconnecting':False}
+    monkeypatch.setattr(monitor,'get_broker_snapshot',inactive)
+    assert observer.observe() and api.get(url).json()['state']=='inactive_after_active'
+    assert api.put(url+'/settings',json={'enabled':False,'expected_revision':1}).json()['revision']==2
+    engine=create_sqlite_engine(tmp_path/'newsrs.sqlite3')
+    with Session(engine) as session:
+        assert not monitor._record(session,1,'active',monitor._stamp(monitor.now()),True)
+    engine.dispose()
+    assert api.get(url).json()['state']=='disabled'
+
+
+def test_unavailable_restoration_and_observer_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR',str(tmp_path));upgrade_database(tmp_path/'newsrs.sqlite3')
+    api=TestClient(app); url='/api/v1/obs-alert-history'
+    assert api.put(url+'/settings',json={'enabled':True,'expected_revision':0}).status_code==200
+    async def unavailable(): raise RuntimeError('private password')
+    monkeypatch.setattr(monitor,'get_broker_snapshot',unavailable)
+    observer=monitor.Observer();assert observer.observe()
+    page=api.get(url).json();assert page['state']=='unavailable' and page['last_success_at'] is None
+    assert 'private password' not in str(page)
+    async def active():return {'checked_at':datetime.now(timezone.utc).isoformat(),'active':True,'reconnecting':False}
+    monkeypatch.setattr(monitor,'get_broker_snapshot',active); assert observer.observe()
+    assert api.get(url).json()['state']=='active'
+    async def inactive():return {'checked_at':datetime.now(timezone.utc).isoformat(),'active':False,'reconnecting':False}
+    monkeypatch.setattr(monitor,'get_broker_snapshot',inactive)
+    assert monitor.Observer().observe() and api.get(url).json()['state']=='inactive'
+    archive=tmp_path/'history.zip';create_backup(tmp_path,archive)
+    restored=tmp_path/'restored';restore_backup(archive,restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR',str(restored))
+    result=api.get(url).json()
+    assert result['enabled'] and result['state']=='inactive' and len(result['events'])==4
+
+
+def test_stale_broker_result_does_not_claim_health(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR',str(tmp_path));upgrade_database(tmp_path/'newsrs.sqlite3')
+    api=TestClient(app);url='/api/v1/obs-alert-history'
+    assert api.put(url+'/settings',json={'enabled':True,'expected_revision':0}).status_code==200
+    async def stale():return {'checked_at':'2001-01-01T00:00:00+00:00','active':True,'reconnecting':False}
+    monkeypatch.setattr(monitor,'get_broker_snapshot',stale)
+    assert monitor.Observer().observe()
+    result=api.get(url).json();assert result['state']=='unavailable' and result['last_success_at'] is None

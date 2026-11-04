@@ -19,6 +19,35 @@ class Base(DeclarativeBase):
     pass
 
 
+class ObsAlertMonitor(Base):
+    __tablename__ = 'obs_alert_monitor'
+    __table_args__ = (
+        CheckConstraint('id=1'),
+        CheckConstraint("typeof(enabled)='integer' AND enabled IN (0,1)"),
+        CheckConstraint("typeof(revision)='integer' AND revision BETWEEN 1 AND 2147483647"),
+        CheckConstraint("state IN ('disabled','starting','active','inactive','inactive_after_active','reconnecting','unavailable')"),
+        CheckConstraint("(enabled=0 AND state='disabled') OR (enabled=1 AND state!='disabled')"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    last_attempt_at: Mapped[str | None] = mapped_column(Text)
+    last_success_at: Mapped[str | None] = mapped_column(Text)
+
+
+class ObsAlertEvent(Base):
+    __tablename__ = 'obs_alert_events'
+    __table_args__ = (
+        CheckConstraint('id BETWEEN 1 AND 9007199254740991'),
+        CheckConstraint("state IN ('disabled','starting','active','inactive','inactive_after_active','reconnecting','unavailable')"),
+        {'sqlite_autoincrement': True},
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class AlertObservationState(Base):
     __tablename__ = 'alert_observation_state'
     __table_args__ = (

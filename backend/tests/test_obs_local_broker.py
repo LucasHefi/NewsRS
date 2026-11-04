@@ -110,6 +110,22 @@ def test_app_can_read_configured_broker_without_receiving_credentials(broker, mo
         assert obs.requests == ['GetVersion', 'GetStreamStatus', 'GetSceneList', 'GetVideoSettings']
 
 
+def test_background_history_through_real_broker_with_simulated_obs(broker, tmp_path, monkeypatch):
+    from newsrs import obs_alert_history
+    from newsrs.migrate import upgrade_database
+    monkeypatch.setenv('NEWSRS_DATA_DIR',str(tmp_path)); upgrade_database(tmp_path/'newsrs.sqlite3')
+    with FakeObs() as obs:
+        process, path = broker(obs.port)
+        monkeypatch.setenv('NEWSRS_OBS_BROKER_SOCKET',str(path))
+        api=TestClient(app); url='/api/v1/obs-alert-history'
+        assert api.put(url+'/settings',json={'enabled':True,'expected_revision':0}).status_code==200
+        observer=obs_alert_history.Observer(); assert observer.observe()
+        page=api.get(url).json();assert page['state']=='active' and page['last_success_at']
+        assert 'Studio' not in str(page) and 'test-password' not in str(page)
+        process.send_signal(signal.SIGTERM); process.wait(timeout=5)
+        assert observer.observe() and api.get(url).json()['state']=='unavailable'
+
+
 def test_app_rejects_unconfigured_broker_and_malformed_response(tmp_path, monkeypatch):
     monkeypatch.delenv('NEWSRS_OBS_BROKER_SOCKET', raising=False)
     client = TestClient(app)

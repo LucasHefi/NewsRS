@@ -5,6 +5,7 @@ import { obsAlert } from './obsAlert'
 import type { ObsState } from './obsMonitor'
 import { compareAlertLevels, notificationText, type AlertLevels } from './localNotifications'
 import { AlertHistory } from './AlertHistory'
+import { ObsAlertHistory } from './ObsAlertHistory'
 
 type Issue = { key: 'disk' | 'feeds' | 'jobs' | 'gpu_temperature'; severity: 'critical' | 'warning'; count: number; available_bytes?: number; highest_celsius?: number }
 type Thresholds = { revision: number; disk_warning_mib: number; disk_critical_mib: number; gpu_warning_c: number; gpu_critical_c: number }
@@ -155,7 +156,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       {state === 'ready' && snapshot && <><h3>Prahy upozornění</h3><p className="alerts-meta">Volné místo pod {snapshot.thresholds.disk_warning_mib} MiB / kriticky pod {snapshot.thresholds.disk_critical_mib} MiB; teplota NVIDIA GPU od {snapshot.thresholds.gpu_warning_c} °C / kriticky od {snapshot.thresholds.gpu_critical_c} °C.</p>
         {editingThresholds ? <ThresholdForm initial={snapshot.thresholds} onSaved={() => { setEditingThresholds(false); setRefresh(value => value + 1) }} onClose={() => { setEditingThresholds(false); setRefresh(value => value + 1) }} /> : <button type="button" onClick={() => setEditingThresholds(true)}>Upravit prahy</button>}</>}
       <AlertHistory />
-      <p className="alerts-meta">OBS sledujeme jen po zapnutí kontroly ve Streamu; jeho stav se do této historie nezapisuje.</p>
+      <ObsAlertHistory />
     </section>}
   </div>
 }

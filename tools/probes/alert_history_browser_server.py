@@ -15,7 +15,7 @@ if not data.is_absolute() or not data.is_dir() or any(data.iterdir()):
 os.environ['NEWSRS_DATA_DIR'] = str(data)
 sys.path.insert(0,str(backend))
 import newsrs
-from newsrs import alert_history, alerts
+from newsrs import alert_history, alerts, obs_alert_history
 from newsrs.migrate import upgrade_database
 from newsrs.main import app
 from newsrs.local_ui import mount_web
@@ -27,6 +27,19 @@ alert_history.POLL_SECONDS = 0.3
 state = {'disk': 5*alerts.GIB}
 alerts.disk_available = lambda: state['disk']
 alerts.gpu_conditions = lambda *_: ('unknown', None, None)
+if os.environ.get('NEWSRS_TEST_OBS_ALERTS') == '1':
+    from datetime import datetime, timezone
+    obs_alert_history.POLL_SECONDS = .3
+    os.environ['NEWSRS_OBS_BROKER_SOCKET'] = '/tmp/synthetic-broker'
+    obs_state = {'active': True, 'fail': False}
+    async def simulated_obs():
+        if obs_state['fail']: raise RuntimeError('synthetic failure')
+        return {'active':obs_state['active'], 'reconnecting':False, 'checked_at':datetime.now(timezone.utc).isoformat()}
+    obs_alert_history.get_broker_snapshot = simulated_obs
+    @app.post('/test-only/obs/{level}')
+    def test_obs(level: str):
+        obs_state.update(active=level == 'active', fail=level == 'fail')
+        return {'ok':True}
 @app.post('/test-only/disk/{level}')
 def test_disk(level: str):
     if level not in ('low','normal'):
