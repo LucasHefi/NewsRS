@@ -188,7 +188,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
 
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
-    {live && <p>V průběžném toku se po změně pořadí další neodehrané skladby vybírají podle aktuálního playlistu. Odebrání právě zpracovávané skladby se projeví při další kontrole; zvuk načtený do OBS už nelze odvolat.</p>}
+    {live && <p>V průběžném toku se po změně pořadí další neodehrané skladby vybírají podle aktuálního playlistu. Po odpojení a opětovném připojení most zkusí přerušenou skladbu od začátku a pokračuje dosud neodehranými; po restartu mostu začíná od první. Kvůli vyrovnávací paměti nemusí navázání odpovídat poslednímu slyšenému zvuku; přehrávání jinými přehrávači se do postupu mostu nezapočítává. Odebrání právě zpracovávané skladby se projeví při další kontrole; zvuk načtený do OBS už nelze odvolat.</p>}
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>
     {live && status?.status === 'running' && <div><p role="status">{!liveCheck ? 'Načítám stav průběžného toku…' : liveCheck.state !== 'ready' ? 'Stav průběžného toku není dostupný.' :
       liveCheck.phase === 'idle' ? 'K průběžnému toku není připojen žádný posluchač.' :

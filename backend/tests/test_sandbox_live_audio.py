@@ -64,6 +64,123 @@ def make_live_sequence(tmp_path, client, first, entry):
         engine.dispose()
 
 
+def reconnect_live(port):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        candidate, response = open_live(port)
+        if response.status == 200:
+            return candidate, response
+        assert response.status == 503
+        candidate.close()
+        time.sleep(.1)
+    pytest.fail('live stream slot remained occupied after disconnect')
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+@pytest.mark.parametrize('coordinate', [False, True])
+def test_reconnect_replays_interrupted_track_but_not_completed_tracks(prepared, tmp_path, pcm_encoder, coordinate):
+    path, entry, _, first, client, env = prepared
+    _, ids = make_live_sequence(tmp_path, client, first, entry)
+    process, port = start_hls(path, env, pcm_encoder, coordinate=coordinate)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200
+        assert response.read(4 * 192000) == b'\1\0\1\0' * (4 * 48000)
+        assert response.read(400) == b'\2\0\2\0' * 100
+        response.close(); connection.close(); connection = None
+        # Ensure the prior handler has released its slot before editing the
+        # playlist. The interrupted occurrence should take precedence over
+        # the new order, but completed entries must remain consumed.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase'] == 'idle':
+                break
+            time.sleep(.1)
+        else:
+            pytest.fail('old listener did not disconnect')
+        assert client.put('/api/v1/playlist/order', json={'entry_ids':[ids[2], ids[1], ids[0]], 'expected_revision':5}).status_code == 200
+        connection, response = reconnect_live(port)
+        assert response.read(192000) == b'\2\0\2\0' * 48000
+        assert response.read(192000) == b'\3\0\3\0' * 48000
+        assert response.read(19200) == bytes(19200)
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_reconnect_skips_removed_interrupted_track_and_bridge_restart_resets_progress(prepared, tmp_path, pcm_encoder):
+    path, entry, _, first, client, env = prepared
+    _, ids = make_live_sequence(tmp_path, client, first, entry)
+    process, port = start_hls(path, env, pcm_encoder, coordinate=True)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.read(4 * 192000) == b'\1\0\1\0' * (4 * 48000)
+        assert response.read(400) == b'\2\0\2\0' * 100
+        response.close(); connection.close(); connection = None
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if json.loads(bridge_request(port, 'GET', '/live/status')[1])['phase'] == 'idle':
+                break
+            time.sleep(.1)
+        else:
+            pytest.fail('old listener did not disconnect')
+        assert client.post(f'/api/v1/playlist/entries/{ids[1]}/remove', json={'expected_revision':5}).status_code == 200
+        connection, response = reconnect_live(port)
+        assert response.read(192000) == b'\3\0\3\0' * 48000
+        assert response.read(19200) == bytes(19200)
+        response.close(); connection.close(); connection = None
+        stop_process(process); process = None
+        process, port = start_hls(path, env, pcm_encoder, coordinate=True)
+        connection, response = open_live(port)
+        assert response.status == 200
+        assert response.read(400) == b'\1\0\1\0' * 100
+    finally:
+        if connection is not None: connection.close()
+        if process is not None: stop_process(process)
+
+
+def test_live_resume_rejects_playlist_rollback_or_replaced_identity():
+    from newsrs.sandbox_hls_bridge import BridgeError, HlsServer
+    import threading
+    server = HlsServer.__new__(HlsServer)
+    server.live_lock = threading.Lock()
+    token = server.live_session = object()
+    entries = (('a', 10, 0, True), ('b', 20, 10, True))
+    server.live_checkpoint = (3, entries, frozenset({'a'}), frozenset(), True, 'b')
+    assert server.resume_live(token, (4, (entries[1], entries[0]))) == server.live_checkpoint
+    with pytest.raises(BridgeError) as rollback:
+        server.resume_live(token, (2, entries))
+    assert rollback.value.status == 409
+    with pytest.raises(BridgeError) as replaced:
+        server.resume_live(token, (4, (('a', 10, 0, True), ('b', 21, 10, True))))
+    assert replaced.value.status == 409
+
+
+def test_reconnected_occurrence_rejects_old_skip_command():
+    from newsrs.sandbox_hls_bridge import HlsServer
+    import threading
+    server = HlsServer.__new__(HlsServer)
+    server.live_lock = threading.Lock()
+    server.stopping = threading.Event()
+    server.live_done = threading.Event()
+    server.live_session = None
+    server.live_playback_id = None
+    server.live_skip_pending = False
+    token = server.begin_live()
+    server.update_live(token, 'sending', 'same-entry')
+    old = server.control_snapshot()['playback_id']
+    server.end_live(token)
+    token = server.begin_live()
+    server.update_live(token, 'sending', 'same-entry')
+    new = server.control_snapshot()['playback_id']
+    assert new != old
+    assert server.request_skip(old) == {'state': 'changed'}
+    assert server.request_skip(new) == {'state': 'accepted'}
+
+
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
 @pytest.mark.parametrize('coordinate', [False, True])
 def test_live_playlist_reorder_remove_and_add_without_replaying(prepared, tmp_path, pcm_encoder, coordinate):
@@ -200,7 +317,9 @@ def test_live_stream_waits_in_silence_and_plays_newly_approved_track(prepared, t
             candidate.close(); time.sleep(.1)
         else:
             pytest.fail('live stream slot remained occupied after disconnect')
-        assert restarted.read(400) == b'\1\0\1\0' * 100
+        # Both very short occurrences have already completed; reconnecting
+        # waits for new entries instead of replaying the first one.
+        assert restarted.read(400) == bytes(400)
     finally:
         if connection is not None: connection.close()
         stop_process(process)

@@ -139,6 +139,7 @@ def arguments():
     parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
     parser.add_argument('--manual-skip', action='store_true', help='Request skipping the playing synthetic track and record the next one.')
+    parser.add_argument('--reconnect', action='store_true', help='Reconnect the OBS source during the second synthetic track.')
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
@@ -155,6 +156,8 @@ def arguments():
         parser.error('Skip experiment requires live audio and excludes repeat.')
     if args.manual_skip and (not args.live_audio or args.repeat or args.skip or args.edit or args.visual):
         parser.error('Manual skip requires live audio without repeat, other skip, edit or visual.')
+    if args.reconnect and (not args.live_audio or args.repeat or args.skip or args.manual_skip or args.edit or args.visual or args.control_audio):
+        parser.error('Reconnect requires live audio without other scenarios.')
     if args.edit and (not args.live_audio or args.skip or args.repeat or args.visual):
         parser.error('Edit experiment requires live audio without repeat, skip or visual.')
     if args.visual and (not args.live_audio or args.control_audio or args.skip):
@@ -224,7 +227,7 @@ def inner(args):
             new="   check(client.put('/api/v1/playlist/rules',json={'repeat':True,'skip_invalid':False,'expected_revision':0}))\n"+old
             if old not in runner:raise RuntimeError('Repeat fixture mismatch.')
             runner=runner.replace(old,new,1)
-        if args.skip or args.manual_skip:
+        if args.skip or args.manual_skip or args.reconnect:
             old="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
             setup="""   job2,_=queue.enqueue('flatpak-live-skip-second',JobSpec(lyric['current']['id'],'yue2','synthetic',10,42))
    lease2=queue.claim();artifact2=folder/(job2.id+'.wav')
@@ -249,7 +252,7 @@ def inner(args):
             if anchor not in runner:raise RuntimeError('Skip coordination fixture mismatch.')
             if args.skip:
                 runner=runner.replace(anchor,before+anchor,1)
-            else:
+            elif args.manual_skip:
                 runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'manual_first':check(client.get('/api/v1/playlist'))['entries'][0]['id'],",1)
                 manual="""    if sys.stdin.readline().strip()!='manual_skip':raise RuntimeError('Invalid manual skip control')
     before=check(client.get('/api/v1/playlist'))
@@ -260,6 +263,8 @@ def inner(args):
     print(json.dumps({'phase':'manual_skipped','accepted':True,'playlist_unchanged':True}),flush=True)
 """
                 runner=runner.replace(anchor,manual+anchor,1)
+            else:
+                runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'reconnect_second':check(client.get('/api/v1/playlist'))['entries'][1]['id'],",1)
         if args.edit:
             old="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
             setup="""   for number,left,right in ((2,880,990),(3,660,440)):
@@ -327,6 +332,29 @@ def inner(args):
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
+                if args.reconnect:
+                    second=ready.get('reconnect_second')
+                    if not re.fullmatch('[0-9a-f-]{36}',str(second)):raise RuntimeError('Reconnect fixture missing')
+                    old='   await asyncio.sleep(8)'
+                    new="""   import urllib.request
+   async def phase(expected,entry=None):
+    for _ in range(200):
+     with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as reply: state=json.loads(reply.read())
+     if state.get('phase')==expected and (entry is None or state.get('entry_id')==entry):return
+     await asyncio.sleep(.1)
+    raise RuntimeError('Expected bridge phase not observed: '+expected)
+   await phase('sending',SECOND_ID)
+   await call('SetSceneItemEnabled',{'sceneName':scene,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':False})
+   await phase('idle')
+   await call('SetSceneItemEnabled',{'sceneName':scene,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
+   await phase('sending',SECOND_ID)
+   await asyncio.sleep(7)""".replace('SECOND_ID',repr(second))
+                    check="  if not good:raise RuntimeError('stereo tones missing from recording')"
+                    replacement="""  swapped=[i for i,(l440,l660,r440,r660) in enumerate(windows) if l660>300 and r440>300 and l660>4*l440 and r440>4*r660]
+  if not good or not swapped or min(swapped)<=min(good):raise RuntimeError('reconnected track tones missing or out of order')"""
+                    if old not in experiment or check not in experiment or "'matching_stereo_windows':good," not in experiment:
+                        raise RuntimeError('Reconnect OBS fixture mismatch.')
+                    experiment=experiment.replace(old,new,1).replace(check,replacement,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'following_swapped_windows':swapped,'resumed_second_track':True,",1).replace('run(),timeout=35','run(),timeout=60',1)
                 if args.manual_skip:
                     check="  if not good:raise RuntimeError('stereo tones missing from recording')"
                     replacement="""  swapped=[i for i,(l440,l660,r440,r660) in enumerate(windows) if l660>300 and r440>300 and l660>4*l440 and r440>4*r660]
@@ -429,7 +457,7 @@ def inner(args):
                 process.stdin.write('stop\n');process.stdin.flush()
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
-                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,
+                    'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,'reconnect_test':args.reconnect,
                     'packaged_visual_test':args.visual,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
@@ -457,6 +485,7 @@ def main():
         if args.repeat:command.append('--repeat')
         if args.skip:command.append('--skip')
         if args.manual_skip:command.append('--manual-skip')
+        if args.reconnect:command.append('--reconnect')
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode

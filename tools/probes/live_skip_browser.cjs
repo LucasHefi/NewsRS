@@ -50,6 +50,8 @@ async function main() {
     await panel.getByText('Scéna je uložená v aplikaci. Do OBS se nic nezapsalo.').waitFor()
     await panel.getByLabel('Připravit také vypnutý zvukový zdroj playlistu').check()
     await panel.getByLabel('Druh zvukového zdroje').selectOption('live')
+    await panel.getByText('Po odpojení a opětovném připojení most zkusí přerušenou skladbu od začátku', { exact:false }).waitFor()
+    await panel.getByText('přehrávání jinými přehrávači se do postupu mostu nezapočítává', { exact:false }).waitFor()
     const button = panel.getByRole('button', { name:'Přeskočit aktuální skladbu v průběžném toku' })
     await button.waitFor()
     await page.getByText('Posluchač je připojen; most zpracovává skladbu „Zkušební skladba“.').waitFor()
@@ -68,7 +70,7 @@ async function main() {
     await panel.getByText('Výsledek požadavku nelze potvrdit.', { exact:false }).waitFor()
     await page.waitForTimeout(250)
     assert.equal(calls, 3)
-    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true }))
+    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, reconnect_explained:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

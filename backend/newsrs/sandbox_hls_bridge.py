@@ -177,6 +177,9 @@ class HlsServer(BridgeServer):
         self.live_session = None
         self.live_playback_id = None
         self.live_skip_pending = False
+        # Session progress exists only for the lifetime of this bridge. It is
+        # deliberately separate from the playback lease and never persisted.
+        self.live_checkpoint = None
         self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
         self.stopping = threading.Event()
         self.live_done = threading.Event()
@@ -226,6 +229,20 @@ class HlsServer(BridgeServer):
                 count = self.live_status['skipped'] if skipped is None else skipped
                 last = self.live_status['last_skipped_entry_id'] if last_skipped_entry_id is None else last_skipped_entry_id
                 self.live_status = {'phase': phase, 'entry_id': entry_id, 'skipped': count, 'last_skipped_entry_id': last}
+
+    def checkpoint_live(self, token, revision, entries, consumed, deferred, played_any, interrupted):
+        with self.live_lock:
+            if self.live_session is token:
+                self.live_checkpoint = (revision, entries, frozenset(consumed), frozenset(deferred), played_any, interrupted)
+
+    def resume_live(self, token, initial):
+        with self.live_lock:
+            if self.live_session is not token:
+                raise BridgeError(503)
+            checkpoint = self.live_checkpoint
+            if checkpoint is not None and not live_playlist_compatible(checkpoint[0], checkpoint[1], initial):
+                raise BridgeError(409)
+            return checkpoint
 
     def end_live(self, token):
         with self.live_lock:
@@ -361,15 +378,19 @@ class HlsHandler(Handler):
                     initial_rules = live_rules(self.server)
                     if not initial_rules[1] and any(not row[3] for row in initial[1]):
                         raise BridgeError(409)
+                    checkpoint = self.server.resume_live(token, initial)
                     if self.server.playback_token is not None:
                         lease = PlaybackLease(self.server.socket_path, self.server.playback_token)
                         lease.acquire()
                     if self.server.stopping.is_set():
                         return self.error_response(503)
-                    return stream_live(self, initial, snapshot, audio, live_playlist_compatible, live_rules, token, BridgeError, lease)
+                    return stream_live(self, initial, snapshot, audio, live_playlist_compatible, live_rules, token, BridgeError, lease, checkpoint)
                 except LeaseProblem as error:
                     self.server.update_live(token, 'busy' if error.kind == 'busy' else 'failed')
                     return self.error_response(409 if error.kind == 'busy' else 502)
+                except BridgeError as error:
+                    self.server.update_live(token, 'failed')
+                    return self.error_response(error.status)
                 except Exception:
                     self.server.update_live(token, 'failed')
                     raise

@@ -209,3 +209,17 @@ Historie uchovává skutečnost použití agentního oprávnění, nikoli identi
 ### Původ změn playlistu
 
 Od migrace `0040_agent_playlist` se úspěšné změny playlistu přes zápisové agentní oprávnění zobrazují v Nastavení → Historie práce jako operace přes agentní API. Označení a změna se ukládají atomicky, nikoli však identita klienta nebo token. Odmítnuté požadavky a operace beze změny se do této historie nezapisují; původ starších změn se zpětně nedoplňuje. Další omezení popisuje `2026-11-03-historie-prace.md`.
+
+### 4. 11. 2026 — opětovné připojení průběžného toku
+
+Běžící zvukový most si nyní pouze v paměti uchovává průběh playlistu mezi připojeními posluchače. Přerušenou položku zkusí po novém připojení přehrát znovu od začátku a upřednostní ji i při změně pořadí. Dokončené položky v aktuálním průchodu znovu nezařazuje; jsou-li všechny dohrané a opakování vypnuté, čeká tichem na nové. Odstraněnou položku vynechá a další vybere z aktuálního playlistu. Při zapnutém opakování se po dohrání průchodu použije aktuální pořadí znovu. Při vypnutí či pádu mostu se průběh ztratí a nový most začíná od první položky; přehrávání jiných přehrávačů se do tohoto průběhu nezapočítává.
+
+Před novým přenosem se znovu načte a zkontroluje playlist, aktuální pravidla a oprávnění; podporované verze a identita položek musí souhlasit a návrat na starší verzi se odmítá. Zvuk se ověřuje znovu. Současný druhý posluchač je nadále odmítnut a u spravovaného mostu se před novým tokem znovu získává oprávnění přehrávání. Známá hranice platí i zde: most ví, co předal do převodu, nikoli co OBS či divák skutečně slyšeli. Vyrovnávací paměti a okamžik přerušení mohou způsobit opakování i vynechání části zvuku; nejde o přesné, bezvýpadkové ani trvalé navázání. Dříve zveřejněné popisy začátku od první skladby při *každém* připojení se touto změnou nahrazují; pro nový most platí nadále.
+
+Dvě samostatné zkoušky použily dočasně instalovaný Flatpak `20261104.12`, jeho skutečný průběžný tok AAC/MPEG-TS a skutečné OBS 33.0.1 v přísně izolovaném prostředí. Při druhé ze dvou syntetických stereo položek se zdroj v OBS vypnul, počkalo se na stav mostu bez posluchače a zdroj se znovu zapnul. Most znovu hlásil druhou položku; záznam v obou bězích obsahoval nejprve první a pak druhou dvojici frekvencí. OBS potvrdilo zastavení záznamu i neaktivní stream a skončilo kódem 0. Negativní kontrola izolace prošla před každým během. Prohlížečový test ověřil vysvětlení nového chování; používal simulovaný stav ovládání. Další testy pokrývají souběh s druhým přehrávačem, změnu pořadí, odstranění přerušené položky, odmítnutí staršího seznamu a začátek od první po restartu mostu. [Strojová evidence](evidence/2026-11-04-live-reconnect.json).
+
+Zkouška nepoužila uživatelský profil OBS, fyzické zvukové zařízení ani skutečný účet a neověřuje poslech, živý stream, běžnou instalaci, Windows, dlouhodobý provoz ani přesný okamžik slyšeného přerušení. NEWSRS-023, 024, 035 a 038 zůstávají otevřené.
+
+Rozbalený DEB `20261104.12` obsahoval shodný zdroj mostu a prošel základním převodem syntetického stereo zvuku, koordinací i uvolněním oprávnění; opětovné navázání se v DEB zvlášť netestovalo a balík se systémově neinstaloval. Výsledek je přiložen ve stejné evidenci.
+
+Po změně prošlo 81 souvisejících testů, dva byly přeskočeny; další samostatný test ověřil, že příkaz přeskočení ze starého připojení nelze použít pro novou instanci stejné položky. Deset testů ověřovací sondy prošlo zvlášť.

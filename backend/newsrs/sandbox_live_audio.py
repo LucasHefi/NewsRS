@@ -20,7 +20,7 @@ CHECK_SECONDS = 1.0
 MAX_SKIPPED_IDENTITIES = 1000
 
 
-def stream_live(handler, initial, snapshot, audio, compatible, live_rules, status_token, bridge_error, lease):
+def stream_live(handler, initial, snapshot, audio, compatible, live_rules, status_token, bridge_error, lease, checkpoint=None):
     server = handler.server
     command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
                '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
@@ -39,12 +39,21 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         skip_invalid = False
         skipped = set()
         retry_after = {}
-        consumed = set()
-        deferred = set()
-        played_any = False
+        consumed = set(checkpoint[2]) if checkpoint else set()
+        deferred = set(checkpoint[3]) if checkpoint else set()
+        played_any = checkpoint[4] if checkpoint else False
+        resume_pending = checkpoint[5] if checkpoint else None
         next_check = 0.0
         deadline = time.monotonic()
         phase = 'starting'
+
+        def save_checkpoint():
+            if not stop.is_set():
+                # Replay an interrupted track from its beginning; bytes given
+                # to the encoder do not prove what the listener has played.
+                interrupted = identity[0] if current is not None and identity is not None else resume_pending
+                replay = {interrupted} if interrupted is not None else set()
+                server.checkpoint_live(status_token, revision, entries, consumed - replay, deferred, played_any, interrupted)
 
         def refresh():
             nonlocal revision, entries, repeat, skip_invalid
@@ -61,6 +70,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             for identifier in list(retry_after):
                 if identifier not in active_ids:
                     del retry_after[identifier]
+            save_checkpoint()
 
         def current_row():
             return next((row for row in entries if identity is not None and row[0] == identity[0]), None)
@@ -89,6 +99,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             retry_after[identifier] = time.monotonic() + CHECK_SECONDS
             server.update_live(status_token, 'starting', skipped=len(skipped), last_skipped_entry_id=identifier)
             phase = 'starting'
+            save_checkpoint()
 
         def playable(row):
             return row[3] and retry_after.get(row[0], 0.0) <= time.monotonic()
@@ -104,6 +115,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                 # entry (including a repeat of the same entry) can begin.
                 server.update_live(status_token, 'starting')
             current = None; identity = None; phase = 'starting'
+            save_checkpoint()
 
         try:
             while not stop.is_set():
@@ -129,13 +141,18 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                         if repeat:
                             consumed.clear()
                         deferred.clear()
+                        save_checkpoint()
                         candidates = [row for row in entries if row[0] not in consumed]
                 else:
                     candidates = []
                 if current is None and candidates:
-                    row = candidates[0]
+                    row = next((row for row in candidates if row[0] == resume_pending), candidates[0])
+                    if resume_pending is not None and row[0] != resume_pending:
+                        resume_pending = None
+                        save_checkpoint()
                     identifier, frames, _, valid = row
                     if skip_invalid and not playable(row):
+                        resume_pending = None
                         mark_skipped(identifier)
                         continue
                     if not valid:
@@ -150,6 +167,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                             continue
                         if not skip_invalid:
                             raise
+                        resume_pending = None
                         mark_skipped(identifier)
                         continue
                     identity = (identifier, frames, etag, length)
@@ -164,12 +182,15 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                             continue
                         if not skip_invalid:
                             raise ValueError('audio changed')
+                        resume_pending = None
                         mark_skipped(identifier); identity = None; data = None
                         continue
                     current = wave.open(io.BytesIO(data), 'rb')
+                    resume_pending = None
                     data = None
                     consumed.add(identifier)
                     played_any = True
+                    save_checkpoint()
                     # A slow file read must not make later audio race ahead.
                     deadline = max(deadline, time.monotonic())
                 if lease is not None:
