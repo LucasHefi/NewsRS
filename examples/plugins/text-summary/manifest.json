@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "protocol_version": "1.0",
+  "plugin_id": "newsrs-text-summary",
+  "version": "1.0.0",
+  "kind": "text-provider",
+  "entrypoint": "provider.py",
+  "entrypoint_sha256": "0dc3c92d09585626de25a0fb0a6fc4b43fa9ca2a8207c77f0dfc7b60dcc3850a",
+  "capabilities": [
+    "text.generate"
+  ],
+  "permissions": [
+    "selected_text"
+  ]
+}

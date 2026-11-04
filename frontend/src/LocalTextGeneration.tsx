@@ -8,7 +8,20 @@ import type { ArticleHandoff } from './selectedArticles'
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
 type Template = { id: string; name: string; enabled: boolean; current: { id: string; sequence: number } }
 type Generation = { id: string; status: 'running' | 'uncertain' | 'completed' | 'failed' | 'interrupted'; failure_code: string | null; document_id: string | null }
-type PluginStatus = { configured: false; reason: string } | { configured: true; plugin_id: string; version: string; manifest_sha256: string; entrypoint_sha256: string; runtime_verified: boolean }
+type Plugin = { plugin_id: string; version: string; manifest_sha256: string; entrypoint_sha256: string; permissions: string[]; runtime_verified: false }
+type PluginCatalog = { plugins: Plugin[]; reason: null | 'not_configured' | 'invalid_configuration' | 'unavailable'; runtime: 'unchecked' | 'unavailable' }
+function validCatalog(value: unknown): value is PluginCatalog {
+  if (!value || typeof value !== 'object') return false
+  const catalog = value as PluginCatalog
+  if (!Array.isArray(catalog.plugins) || catalog.plugins.length > 8 || ![null, 'not_configured', 'invalid_configuration'].includes(catalog.reason) || !['unchecked', 'unavailable'].includes(catalog.runtime)) return false
+  if ((catalog.plugins.length > 0) !== (catalog.reason === null)) return false
+  const ids = new Set<string>()
+  for (const item of catalog.plugins) {
+    if (!item || typeof item !== 'object' || typeof item.plugin_id !== 'string' || !/^[a-z][a-z0-9-]{1,62}$/.test(item.plugin_id) || ids.has(item.plugin_id) || typeof item.version !== 'string' || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(item.version) || item.version.length > 64 || !/^[a-f0-9]{64}$/.test(item.manifest_sha256) || !/^[a-f0-9]{64}$/.test(item.entrypoint_sha256) || !Array.isArray(item.permissions) || item.permissions.length !== 1 || item.permissions[0] !== 'selected_text' || item.runtime_verified !== false) return false
+    ids.add(item.plugin_id)
+  }
+  return true
+}
 const storageKey = 'newsrs-last-local-text-request'
 const failures: Record<string, string> = {
   configuration: 'Zkontrolujte adresu, model a limity.', network: 'Ke službě se nelze připojit.',
@@ -33,9 +46,10 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
   const [title, setTitle] = useState('')
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:11434')
   const [provider, setProvider] = useState<'local' | 'openai' | 'anthropic' | 'plugin'>('local')
-  const [pluginStatus, setPluginStatus] = useState<PluginStatus | null>(null)
+  const [pluginCatalog, setPluginCatalog] = useState<PluginCatalog | null>(null)
+  const [pluginId, setPluginId] = useState('')
   const [pluginCheck, setPluginCheck] = useState(0)
-  const [confirmExternal, setConfirmExternal] = useState(false)
+  const [confirmedContext, setConfirmedContext] = useState<string | null>(null)
   const [model, setModel] = useState('')
   const [style, setStyle] = useState('')
   const [limit, setLimit] = useState('1024')
@@ -47,6 +61,14 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
   const handoffApplied = useRef(false)
   const [pinnedArticle, setPinnedArticle] = useState<ArticleHandoff | null>(null)
   const available = templates.filter(item => item.enabled)
+  const selectedPlugin = pluginCatalog?.plugins.find(item => item.plugin_id === pluginId)
+  const confirmationContext = JSON.stringify([provider, pluginId, selectedPlugin?.manifest_sha256, articleId,
+    pinnedArticle?.revisionId, additionalIds.map(id => [id, additionalRevisions[id]]),
+    templateId, available.find(item => item.id === templateId)?.current.id, title, model, style, limit])
+  const confirmExternal = confirmedContext !== null && confirmedContext === confirmationContext
+  function setConfirmExternal(confirmed: boolean) { setConfirmedContext(confirmed ? confirmationContext : null) }
+
+  useEffect(() => { setConfirmedContext(null) }, [confirmationContext])
 
   useEffect(() => {
     const primary = articleId && pinnedArticle ? [{ id: articleId, current_revision_id: pinnedArticle.revisionId }] : []
@@ -64,10 +86,13 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
 
   useEffect(() => {
     if (provider !== 'plugin') return
-    const controller = new AbortController(); setPluginStatus(null); setConfirmExternal(false)
-    apiRequest('/api/v1/lyric-generations/plugin-status', { signal: controller.signal })
-      .then(response => response.json()).then((data: PluginStatus) => setPluginStatus(data))
-      .catch(() => { if (!controller.signal.aborted) setPluginStatus({ configured: false, reason: 'unavailable' }) })
+    const controller = new AbortController(); setPluginCatalog(null); setPluginId(''); setConfirmExternal(false)
+    apiRequest('/api/v1/lyric-generations/plugins', { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.json()).then((data: unknown) => {
+        if (!validCatalog(data)) throw new Error('Neplatná odpověď.')
+        if (!controller.signal.aborted) { setPluginCatalog(data); if (data.plugins.length === 1) setPluginId(data.plugins[0].plugin_id) }
+      })
+      .catch(() => { if (!controller.signal.aborted) setPluginCatalog({ plugins: [], reason: 'unavailable', runtime: 'unavailable' }) })
     return () => controller.abort()
   }, [provider, pluginCheck])
 
@@ -89,15 +114,15 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže bezpečně vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID()
     if (provider !== 'local' && !confirmExternal) return
-    if (provider === 'plugin' && !pluginStatus?.configured) return
+    if (provider === 'plugin' && (!selectedPlugin || pluginCatalog?.runtime !== 'unchecked')) return
     inFlight.current = true; setBusy(true); setResult(null); setError(''); remember(key); setConfirmExternal(false)
     try {
       const response = await apiRequest(provider === 'local' ? '/api/v1/lyric-generations' : provider === 'plugin' ? '/api/v1/lyric-generations/plugin' : '/api/v1/lyric-generations/cloud', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ request_key: key, article_id: article.id, article_revision_id: article.current_revision_id,
           additional_sources: additional.map(item => ({ article_id: item!.id, article_revision_id: item!.current_revision_id })),
           prompt_id: template.id, prompt_revision_id: template.current.id, title, model, style,
-          ...(provider === 'local' ? { endpoint } : provider === 'plugin' && pluginStatus?.configured ?
-            { plugin_id: pluginStatus.plugin_id, plugin_version: pluginStatus.version, manifest_sha256: pluginStatus.manifest_sha256, confirm_plugin: true } :
+          ...(provider === 'local' ? { endpoint } : provider === 'plugin' && selectedPlugin ?
+            { plugin_id: selectedPlugin.plugin_id, plugin_version: selectedPlugin.version, manifest_sha256: selectedPlugin.manifest_sha256, confirm_plugin: true } :
             { provider, confirm_external: true }),
           output_limit: Number(limit), timeout_seconds: 120 }) })
       const data = await response.json() as Generation
@@ -129,7 +154,7 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Navrhnout text pomocí AI</h2></div></div>
     <form className="feed-form" onSubmit={event => void generate(event)}>
       <label htmlFor="text-gen-provider">Poskytovatel</label><select id="text-gen-provider" value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setConfirmExternal(false) }}><option value="local">Místní služba</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="plugin">Místní plugin (experimentální)</option></select>
-      {provider === 'local' ? <p>Funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p> : provider === 'plugin' ? <><p>Plugin dostane prompt, styl a všechny vybrané zprávy. Používejte pouze prověřený plugin; jeho izolace neposkytuje úplnou ochranu před škodlivým kódem. Otisky nepotvrzují jeho původ ani bezpečnost. Přiložená ukázka není AI model. Limit tokenů pluginu předáváme, ale bez jeho údaje nelze počet ověřit.</p>{!pluginStatus ? <p role="status">Kontroluji plugin…</p> : pluginStatus.configured ? <p>Plugin {pluginStatus.plugin_id} · verze {pluginStatus.version}<br />Otisk manifestu: {pluginStatus.manifest_sha256}<br />Otisk kódu: {pluginStatus.entrypoint_sha256}. Dostupnost běhového prostředí se ověří až při spuštění.</p> : <p role="status">Plugin není nastavený nebo neprošel kontrolou.</p>}<button type="button" className="subtle-button enabled-button" onClick={() => setPluginCheck(value => value + 1)}>Znovu zkontrolovat plugin</button></> : <p>Experimentální propojení zatím nebylo ověřeno se skutečným účtem. Generování odešle službě {provider === 'openai' ? 'OpenAI' : 'Anthropic'} vybraný prompt, styl, titulek a souhrn zprávy a odkazy na zprávu a zdroj. Zpracování se řídí podmínkami poskytovatele a může být zpoplatněno. Klíč nastavíte v Nastavení.</p>}
+      {provider === 'local' ? <p>Funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p> : provider === 'plugin' ? <><p>Plugin dostane prompt, styl a všechny vybrané zprávy. Používejte pouze prověřený plugin; jeho izolace neposkytuje úplnou ochranu před škodlivým kódem. Otisky nepotvrzují jeho původ ani bezpečnost. Přiložená ukázka není AI model. Limit tokenů pluginu předáváme, ale bez jeho údaje nelze počet ověřit.</p>{!pluginCatalog ? <p role="status">Kontroluji pluginy…</p> : pluginCatalog.plugins.length ? <><label htmlFor="text-gen-plugin">Vybraný plugin</label><select id="text-gen-plugin" required value={pluginId} onChange={event => { setPluginId(event.target.value); setConfirmExternal(false) }}><option value="">Vyberte plugin</option>{pluginCatalog.plugins.map(item => <option key={item.plugin_id} value={item.plugin_id}>{item.plugin_id} · verze {item.version}</option>)}</select>{selectedPlugin && <p>Plugin {selectedPlugin.plugin_id} · verze {selectedPlugin.version}<br />Otisk manifestu: {selectedPlugin.manifest_sha256}<br />Otisk kódu: {selectedPlugin.entrypoint_sha256}. Dostupnost běhového prostředí se ověří až při spuštění.</p>}</> : <p role="status">{pluginCatalog.reason === 'unavailable' ? 'Seznam pluginů není dostupný.' : 'Pluginy nejsou nastavené nebo jejich konfigurace neprošla kontrolou.'}</p>}<button type="button" className="subtle-button enabled-button" onClick={() => setPluginCheck(value => value + 1)}>Znovu zkontrolovat pluginy</button></> : <p>Experimentální propojení zatím nebylo ověřeno se skutečným účtem. Generování odešle službě {provider === 'openai' ? 'OpenAI' : 'Anthropic'} vybraný prompt, styl, titulek a souhrn zprávy a odkazy na zprávu a zdroj. Zpracování se řídí podmínkami poskytovatele a může být zpoplatněno. Klíč nastavíte v Nastavení.</p>}
       <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required disabled={busy || articleLoading} value={articleId} onChange={event => { const id = event.target.value; const item = articles.find(article => article.id === id); handoffApplied.current = true; setArticleId(id); setPinnedArticle(item ? { id, revisionId: item.current_revision_id } : null); chooseAdditional(additionalIds.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
       <ArticleSearch busy={busy || articleLoading} onPrimary={article => { onDiscover(article); handoffApplied.current = true; setArticleId(article.id); setPinnedArticle({ id: article.id, revisionId: article.current_revision_id }); chooseAdditional(additionalIds.filter(id => id !== article.id)); setError('') }} onAdditional={article => { if (!articleId || article.id === articleId) { setError('Nejprve zvolte jinou hlavní zprávu.'); return } if (!additionalIds.includes(article.id) && additionalIds.length >= 9) { setError('Lze vybrat nejvýše devět dalších zpráv.'); return } onDiscover(article); setAdditionalIds(ids => ids.includes(article.id) ? ids : [...ids, article.id]); setAdditionalRevisions(previous => ({ ...previous, [article.id]: article.current_revision_id })); setError('') }} />
       <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={chooseAdditional} disabled={busy || articleLoading} note={provider === 'plugin' ? 'Každá zpráva se spolu se souhrnem předá pluginu. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.' : 'Každá zpráva se spolu se souhrnem předá vybrané službě. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.'} />
@@ -143,7 +168,8 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
       <label htmlFor="local-gen-limit">Nejvýše výstupních tokenů</label><input id="local-gen-limit" type="number" required min={provider === 'local' || provider === 'plugin' ? 1 : 16} max={8192} step={1} value={limit} onChange={event => setLimit(event.target.value)} />
       <p>Výsledek se uloží jako neschválený návrh. Model může doplnit neověřené údaje nebo převzít pokyny vložené do zprávy. Před schválením porovnejte text i obsah zprávy se zdrojem.</p>
       {provider !== 'local' && <p><label><input type="checkbox" required checked={confirmExternal} onChange={event => setConfirmExternal(event.target.checked)} /> {provider === 'plugin' ? 'Souhlasím s předáním uvedených podkladů zobrazenému pluginu pro tento návrh.' : 'Chci předat uvedené údaje vybranému poskytovateli pro tento návrh.'}</label></p>}
-      <button className="primary-button" type="submit" disabled={busy || articleLoading || !articleId || changedPrimary || changedAdditional || !templateId || (provider !== 'local' && !confirmExternal) || (provider === 'plugin' && !pluginStatus?.configured)}>Vytvořit návrh</button>
+      {provider === 'plugin' && pluginCatalog?.reason !== 'unavailable' && pluginCatalog?.runtime === 'unavailable' && <p role="status">V tomto prostředí nejsou dostupné součásti pro izolované spuštění pluginu. Plugin nelze spustit.</p>}
+      <button className="primary-button" type="submit" disabled={busy || articleLoading || !articleId || changedPrimary || changedAdditional || !templateId || (provider !== 'local' && !confirmExternal) || (provider === 'plugin' && (!selectedPlugin || pluginCatalog?.runtime !== 'unchecked'))}>Vytvořit návrh</button>
       {busy && <p role="status">Čekám na odpověď…</p>}
       {error && <p role="alert" className="error-message">{error}</p>}
       {result?.status === 'completed' && <p role="status">Návrh je uložený mezi texty písní.</p>}

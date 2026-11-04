@@ -31,6 +31,13 @@ MAX_OUTPUT = 256 * 1024
 SHA256 = re.compile(r'[a-f0-9]{64}\Z', re.ASCII)
 
 
+def runtime_available():
+    """Cheap preflight only; successful isolation is checked when launching."""
+    return (sys.platform.startswith('linux') and fcntl is not None and hasattr(os, 'memfd_create')
+            and all(os.path.isfile(path) and os.access(path, os.X_OK)
+                    for path in ('/usr/bin/bwrap', '/usr/bin/prlimit', '/usr/bin/python3')))
+
+
 class Manifest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     manifest_version: int
@@ -210,11 +217,7 @@ class PluginTextProvider:
                 await process.wait()
 
 
-def configured_plugin():
-    """Inspect an operator-configured manifest without executing its code."""
-    raw = os.environ.get('NEWSRS_TEXT_PLUGIN_MANIFEST', '')
-    if not raw:
-        return None
+def _configured_at(raw: str):
     if len(raw) > 4096 or not os.path.isabs(raw):
         raise ValueError('invalid configured manifest')
     path = Path(raw)
@@ -227,6 +230,40 @@ def configured_plugin():
     provider = PluginTextProvider(path, digest, frozenset({'selected_text'}))
     manifest, _ = provider._load()
     return manifest, digest, provider
+
+
+def configured_plugin():
+    """Inspect the legacy single manifest without executing its code."""
+    raw = os.environ.get('NEWSRS_TEXT_PLUGIN_MANIFEST', '')
+    return _configured_at(raw) if raw else None
+
+
+def configured_plugins():
+    """Inspect at most eight operator-specified manifests, without execution.
+
+    A duplicate identity or an invalid entry invalidates the complete list:
+    otherwise the operator and user could disagree about which code is selected.
+    """
+    raw = os.environ.get('NEWSRS_TEXT_PLUGIN_MANIFESTS', '')
+    if len(raw) > 32768:
+        raise ValueError('invalid configured manifest list')
+    if raw:
+        try:
+            paths = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise ValueError('invalid configured manifest list') from None
+        if not isinstance(paths, list) or any(not isinstance(item, str) or not item for item in paths):
+            raise ValueError('invalid configured manifest list')
+    else:
+        paths = []
+    legacy = configured_plugin()
+    if len(paths) + int(legacy is not None) > 8:
+        raise ValueError('too many configured manifests')
+    items = ([legacy] if legacy is not None else []) + [_configured_at(path) for path in paths]
+    identifiers = [item[0].plugin_id for item in items]
+    if len(identifiers) != len(set(identifiers)):
+        raise ValueError('duplicate plugin identity')
+    return items
 
 
 def main():

@@ -43,3 +43,26 @@ Předaný JSON může obsahovat vlastní texty: neposílat je do příkazů či 
 Testy zkoušely skutečný oddělený příklad přes `execute_provider` i příkazový řádek, chybějící souhlas, nekompatibilní verzi, neznámá oprávnění, změnu hashe a symbolický odkaz či FIFO. V samostatném běhu plugin neviděl testovací soubor a proměnnou prostředí, nepřipojil se k vlastním testovacím TCP ani abstraktním unixovým soketům hostitele a nezapsal do pracovní složky; kladná kontrola ověřila dosažitelnost obou soketů z hostitele. Ověřeny byly nastavené limity adresního prostoru a deskriptorů, příliš velká a chybná odpověď, nesprávná identita a ukončení po časovém limitu. Celá backendová sada prošla: 292 testů, 3 vynechané. Jde o testy konkrétních cest, nikoli úplný bezpečnostní audit.
 
 Po propojení s aplikací prošly testy zamítnutí chybějícího souhlasu a změněné identity, idempotence, změny jednoho zdroje při běhu, neměnnosti původu v databázi, čtení přes oddělené místní API a obnovení nové i starší zálohy. V prohlížeči s oddělenou databází vytvořil příklad návrh z fiktivní zprávy až po potvrzení; uložený text zobrazil identitu, verzi a oba otisky. Sestavení rozhraní prošlo, celá backendová sada měla 296 úspěšných a 3 vynechané testy; doplněné pojistky byly ověřeny ještě samostatně. Žádný externí plugin ani skutečná síťová služba se v tomto testu nepoužily.
+
+## Více předem nastavených textových pluginů — 4. 11. 2026
+
+Provozovatel může vedle dosavadní proměnné `NEWSRS_TEXT_PLUGIN_MANIFEST` nastavit `NEWSRS_TEXT_PLUGIN_MANIFESTS` jako JSON pole nejvýše osmi absolutních cest k manifestům; součet obou nastavení je nejvýše osm. Například v prostředí pro zdrojovou aplikaci lze před jejím spuštěním nastavit:
+
+```sh
+NEWSRS_TEXT_PLUGIN_MANIFESTS='["/úplná/cesta/text-template/manifest.json", "/úplná/cesta/text-summary/manifest.json"]'
+export NEWSRS_TEXT_PLUGIN_MANIFESTS
+```
+
+Cesty je třeba nahradit vlastními dostupnými umístěními a po změně prostředí backend restartovat. Nastavení samo soubory nekopíruje, neinstaluje ani neověřuje jejich původ. Duplicitní identita, chybný záznam, nesouhlasící otisk nebo jiná neplatná položka znepřístupní celý seznam; nevybere se jiný plugin jako náhrada. API nevrací cesty a při čtení seznamu plugin nespouští. Před spuštěním návrhu backend načte konfiguraci znovu a ověří vybraný identifikátor, verzi a otisky manifestu i kódu. Dřívější proměnná a API pro jediný plugin zůstávají dostupné.
+
+Formulář při více možnostech vyžaduje výběr, ukazuje identitu a otisky a pro každý návrh vyžaduje souhlas s předáním vybranému pluginu. Po změně pluginu nebo podkladů souhlas přestává platit; totéž platí při změně podkladů pro cloudového poskytovatele. Výstup zůstává neschválený a uchovává původ konkrétního pluginu. Ukázky `examples/plugins/text-template` a `examples/plugins/text-summary` jsou jednoduché formátovače, nikoli AI modely. Identické otisky nedokazují původ ani bezpečnost, izolace není zárukou proti škodlivému kódu.
+
+Toto je výběr z provozovatelem předem nastavených souborů, nikoli instalátor, správce verzí či trvalých oprávnění, revokace běžícího pluginu nebo podpora síťových či hudebních pluginů. Cesty a konfigurace se nezahrnují do záloh; starší návrhy si svůj původ zachovávají. Seznam obsahuje jen předběžnou kontrolu přítomnosti potřebných nástrojů; samotné fungování izolace se ověřuje až při spuštění. Pokud součásti chybí, rozhraní spuštění nenabídne a API nový pokus odmítne před založením úlohy. NEWSRS-037 zůstává OPEN.
+
+Při přímém testu dočasného Flatpaku `.23` se oba příklady zobrazily v katalogu, ale jejich spuštění skončilo chybou konfigurace: v testovaném runtime chyběl `/usr/bin/bwrap`. Ověření proběhlo bez síťového přístupu, zařízení a session busu; nelze z něj vyvozovat stav každého desktopového prostředí. Následná verze `.24` tuto chybějící součást při předběžné kontrole označila a oba nové požadavky odmítla se stavem 409 před založením úlohy; nevznikl návrh. Prohlížečovou reakci na chybějící součást ověřuje oddělená simulace. Implementace bezpečného spuštění textového pluginu ve Flatpaku nadále chybí.
+
+Ve zdrojové aplikaci a podruhé z rozbaleného DEB `.24` prošly skutečným prohlížečem oba izolované ukázkové pluginy nad fiktivními zprávami, jejich odlišné výsledky a původ; změněný soubor byl při novém pokusu odmítnut. Ověřilo se vynulování souhlasu při změně pluginu a podkladů, včetně cloudové volby bez odeslání cloudového požadavku. Výběr jediné možnosti a nedostupný runtime byly v prohlížeči simulovány. Flatpak `.24` prošel základním spuštěním a kontrolou otisku rozhraní. Jde o dočasná data a neinstalované prototypy; ukázkové formátovače nejsou AI. [Evidence](evidence/2026-11-04-plugin-catalog.json).
+
+Samostatné testy ověřily také zachování původu obou návrhů po záloze a obnově a nepřítomnost nové úlohy při odmítnutí chybějícího prostředí.
+
+Úplná backendová regrese měla 1 071 úspěšných a 8 přeskočených testů. Byla zahájena před posledním doplněním kontrol obnovy původu a odmítnuté úlohy; závěrečná samostatná sada čtyř testů katalogu prošla.

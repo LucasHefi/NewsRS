@@ -176,6 +176,7 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     assert client.get('/api/v1/feeds').status_code == 401
     assert client.get('/api/v1/access-events').status_code == 401
     assert client.get('/api/v1/alert-thresholds').status_code == 401
+    assert client.get('/api/v1/lyric-generations/plugins').status_code == 401
     assert client.put('/api/v1/alert-thresholds', json={'revision':0, 'disk_warning_mib':1024, 'disk_critical_mib':256, 'gpu_warning_c':85, 'gpu_critical_c':95}).status_code == 401
     assert client.post('/api/v1/feeds', json={'title':'x','url':'https://example.org'}).status_code == 401
     assert client.get('/api/v1/health').status_code == 200

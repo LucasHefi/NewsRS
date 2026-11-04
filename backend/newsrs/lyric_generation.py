@@ -3,10 +3,11 @@ import asyncio
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
+import os
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, Lyri
                            LyricRevision, PromptRevision, PromptTemplate, utc_now)
 from newsrs.prompts import clean_text, current_revision
 from newsrs.source_selection import AdditionalSource, ensure_distinct_sources
-from newsrs.plugin_host import configured_plugin
+from newsrs.plugin_host import configured_plugin, configured_plugins, runtime_available
 
 router = APIRouter(prefix="/api/v1/lyric-generations", tags=["lyric-generations"])
 
@@ -142,7 +143,8 @@ def _fail(session: Session, generation_id: str, code: str) -> GenerationStatus:
 
 
 @router.get('/plugin-status')
-def plugin_status():
+def plugin_status(response: Response):
+    response.headers['Cache-Control'] = 'no-store'
     try:
         configured = configured_plugin()
         if configured is None:
@@ -153,6 +155,21 @@ def plugin_status():
                 'permissions': manifest.permissions, 'runtime_verified': False}
     except (OSError, ValueError, AttributeError, TypeError):
         return {'configured': False, 'reason': 'invalid_configuration'}
+
+
+@router.get('/plugins')
+def list_plugins(response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        items = configured_plugins()
+        return {'plugins': [{'plugin_id': m.plugin_id, 'version': m.version, 'manifest_sha256': digest,
+                             'entrypoint_sha256': m.entrypoint_sha256, 'permissions': m.permissions,
+                             'runtime_verified': False} for m, digest, _ in items],
+                'reason': None if items else 'not_configured',
+                'runtime': 'unchecked' if runtime_available() else 'unavailable'}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {'plugins': [], 'reason': 'invalid_configuration',
+                'runtime': 'unchecked' if runtime_available() else 'unavailable'}
 
 
 @router.get("/by-request/{request_key}", response_model=GenerationStatus)
@@ -203,7 +220,10 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
     plugin_config = None
     if provider_name == 'plugin':
         try:
-            plugin_config = configured_plugin()
+            if os.environ.get('NEWSRS_TEXT_PLUGIN_MANIFESTS', ''):
+                plugin_config = next((item for item in configured_plugins() if item[0].plugin_id == data.plugin_id), None)
+            else:
+                plugin_config = configured_plugin()
         except (OSError, ValueError, AttributeError, TypeError):
             plugin_config = None
         if plugin_config is None:
@@ -211,6 +231,8 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
         manifest, digest, _ = plugin_config
         if not isinstance(data, PluginGenerationInput) or (manifest.plugin_id, manifest.version, digest) != (data.plugin_id, data.plugin_version, data.manifest_sha256):
             raise HTTPException(status_code=409, detail='Plugin se změnil. Zkontrolujte jej a potvrďte znovu.')
+        if not runtime_available():
+            raise HTTPException(status_code=409, detail='V tomto prostředí nejsou dostupné součásti pro izolované spuštění pluginu.')
         endpoint = 'plugin://' + manifest.plugin_id
     article = session.get(Article, data.article_id)
     source = session.get(ArticleRevision, data.article_revision_id)

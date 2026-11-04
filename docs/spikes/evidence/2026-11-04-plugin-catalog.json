@@ -1,0 +1,150 @@
+{
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "python": "3.14.4",
+    "browser": "Chrome for Testing 156.0.8078.4"
+  },
+  "source_browser": {
+    "ok": true,
+    "synthetic_data": true,
+    "real_isolated_plugins": true,
+    "explicit_plugin_choice": true,
+    "single_plugin_auto_selected_with_simulated_catalog": true,
+    "missing_runtime_ui_simulated": true,
+    "consent_reset_on_choice_and_input": true,
+    "cloud_consent_reset_on_input": true,
+    "both_provenances_preserved": true,
+    "stale_plugin_rejected": true
+  },
+  "unpacked_deb_browser": {
+    "ok": true,
+    "synthetic_data": true,
+    "real_isolated_plugins": true,
+    "explicit_plugin_choice": true,
+    "single_plugin_auto_selected_with_simulated_catalog": true,
+    "missing_runtime_ui_simulated": true,
+    "consent_reset_on_choice_and_input": true,
+    "cloud_consent_reset_on_input": true,
+    "both_provenances_preserved": true,
+    "stale_plugin_rejected": true
+  },
+  "flatpak_previous_attempt": {
+    "catalog_count": 2,
+    "outcomes": [
+      {
+        "plugin_id": "newsrs-text-template",
+        "status": "failed",
+        "failure_code": "configuration"
+      },
+      {
+        "plugin_id": "newsrs-text-summary",
+        "status": "failed",
+        "failure_code": "configuration"
+      }
+    ],
+    "drafts": 0,
+    "bwrap_present": false,
+    "prlimit_present": true,
+    "bundle_sha256": "d51acf8b00a5586e1f96b5ea0d7bc810b5fa03611f61baadb0a52e5b8066f138",
+    "synthetic_data": true,
+    "disposable_installation": true,
+    "no_network": true,
+    "no_devices": true,
+    "system_installation": false
+  },
+  "flatpak_final_preflight": {
+    "catalog_count": 2,
+    "outcomes": [
+      {
+        "plugin_id": "newsrs-text-template",
+        "http_status": 409,
+        "status": "rejected",
+        "failure_code": "runtime_unavailable"
+      },
+      {
+        "plugin_id": "newsrs-text-summary",
+        "http_status": 409,
+        "status": "rejected",
+        "failure_code": "runtime_unavailable"
+      }
+    ],
+    "drafts": 0,
+    "generation_count": 0,
+    "runtime": "unavailable",
+    "bwrap_present": false,
+    "prlimit_present": true,
+    "bundle_sha256": "c238b32bce110a0cc1d2a6f676337d350e6784f9c8db0841ee4dc3532cc65206",
+    "synthetic_data": true,
+    "disposable_installation": true,
+    "no_network": true,
+    "no_devices": true,
+    "system_installation": false
+  },
+  "flatpak_start": {
+    "bundle_sha256": "c238b32bce110a0cc1d2a6f676337d350e6784f9c8db0841ee4dc3532cc65206",
+    "disposable_user_installation": true,
+    "music_queue_browser": null,
+    "linux_metrics_checked": false,
+    "visual_asset_delete_checked": false,
+    "synthetic_model_removal_checked": false,
+    "visual_media_source_hash_checked": false,
+    "visual_bridge_and_shutdown_checked": false,
+    "visual_sources_hash_checked": false,
+    "vst3_library_sources_hash_checked": false,
+    "vst3_recovery_sources_hash_checked": false,
+    "model_sources_and_variant_api_checked": false,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "ui_css_hash_checked": false,
+    "track_source_hash_checked": false,
+    "agent_source_hash_checked": false,
+    "agent_obs_source_hash_checked": false,
+    "obs_stream_control_source_hash_checked": false,
+    "hls_source_hash_checked": false,
+    "live_source_hash_checked": false,
+    "playback_bridge_hash_checked": false,
+    "supervisor_hash_checked": false,
+    "playback_lease_hash_checked": false,
+    "hls_runtime_hash_checked": false,
+    "obs_scene_hash_checked": false,
+    "obs_scene_control_hash_checked": false,
+    "mcp_source_hash_checked": false,
+    "vst3_unavailable_checked": false,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "packages": {
+    "deb_sha256": "ed09091d5b52af0c05d8c421341ae900c2fc99fee0417a2660c64c16394cea0d",
+    "flatpak_sha256": "c238b32bce110a0cc1d2a6f676337d350e6784f9c8db0841ee4dc3532cc65206",
+    "frontend_js_sha256": "91cf858b600e733dfda8e3b6d93baeb7cd71ea9e84382973ba03755dac1d4372"
+  },
+  "limits": [
+    "Example plugins are deterministic formatters, not AI models.",
+    "The DEB was unpacked; no system installation or external provider was used.",
+    "Flatpak child was explicitly network and device isolated with no session bus: missing bwrap was observed there; desktop Flatpak plugin execution was not demonstrated.",
+    "Missing-runtime UI was simulated in a browser separately from the Flatpak API.",
+    "Plugin paths, installation and grants are operator managed; no package manager, persistent grants, Windows or adversarial-code security audit was tested."
+  ],
+  "targeted_tests": {
+    "passed": 35,
+    "deselected": 16,
+    "extra_catalog_passed": 4,
+    "note": "The final catalog run separately verified that a rejected request creates no generation and that both provenance records survive backup/restore."
+  },
+  "full_backend_tests": {
+    "passed": 1071,
+    "skipped": 8,
+    "seconds": 333.88,
+    "note": "Started before the final separate provenance-backup and rejected-generation assertions."
+  }
+}
