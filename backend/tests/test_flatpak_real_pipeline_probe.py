@@ -2,6 +2,8 @@
 import importlib.util
 from pathlib import Path
 import sys
+import sqlite3
+from uuid import uuid4
 
 import pytest
 
@@ -36,3 +38,38 @@ def test_bad_package_hash_stops_before_process_launch(probe, monkeypatch, tmp_pa
     monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected process'))
     with pytest.raises(RuntimeError, match='hash mismatch'): probe.main()
     assert sorted(p.name for p in tmp_path.iterdir()) == ['package']
+
+
+def test_only_owned_canonical_artifact_can_be_handed_to_obs(probe, tmp_path):
+    job_id, entry_id = str(uuid4()), str(uuid4())
+    directory = tmp_path / 'music-artifacts'; directory.mkdir()
+    artifact = directory / (job_id + '.wav'); artifact.write_bytes(b'test audio')
+    path, job, entry, digest = probe.pipeline_artifact(tmp_path, {'job_id': job_id, 'playlist_entry_id': entry_id})
+    assert (path, job, entry) == (artifact, job_id, entry_id)
+    assert digest == __import__('hashlib').sha256(b'test audio').hexdigest()
+    with pytest.raises(RuntimeError, match='identity'):
+        probe.pipeline_artifact(tmp_path, {'job_id': '../outside', 'playlist_entry_id': entry_id})
+    artifact.unlink(); artifact.symlink_to(tmp_path / 'outside')
+    with pytest.raises(RuntimeError, match='artifact'):
+        probe.pipeline_artifact(tmp_path, {'job_id': job_id, 'playlist_entry_id': entry_id})
+
+
+def test_obs_handoff_uses_private_temporary_snapshot(probe, monkeypatch, tmp_path):
+    import rss_music_pipeline
+    source = tmp_path / 'data'; source.mkdir()
+    with sqlite3.connect(source / 'newsrs.sqlite3') as connection:
+        connection.execute('CREATE TABLE evidence(value TEXT)')
+        connection.execute("INSERT INTO evidence VALUES ('original')")
+    audio = source / 'music.wav'; audio.write_bytes(b'audio')
+    original = rss_music_pipeline.test_isolated_obs
+    def verify(root, artifact, job, entry, digest):
+        assert root.name.startswith('newsrs-rss-music-') and root != source
+        assert artifact.read_bytes() == b'audio'
+        with sqlite3.connect(root / 'newsrs.sqlite3') as connection:
+            assert connection.execute('SELECT value FROM evidence').fetchone() == ('original',)
+            connection.execute("UPDATE evidence SET value='copy'")
+        return {'ok': True}
+    monkeypatch.setattr(rss_music_pipeline, 'test_isolated_obs', verify)
+    assert original(source, audio, 'job', 'entry', 'digest') == {'ok': True}
+    with sqlite3.connect(source / 'newsrs.sqlite3') as connection:
+        assert connection.execute('SELECT value FROM evidence').fetchone() == ('original',)

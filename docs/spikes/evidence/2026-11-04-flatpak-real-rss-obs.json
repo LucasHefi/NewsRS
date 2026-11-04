@@ -1,0 +1,72 @@
+{
+  "recorded_utc": "2026-11-04T19:52:47.744000+00:00",
+  "description": "Actual public RSS -> test-selected article -> local Qwen -> test-approved lyric -> YuE2 GPU -> test-approved playlist -> read-only copied snapshot -> isolated OBS -> local-only RTMP receiver",
+  "probe_sha256": {
+    "tools/probes/flatpak_real_pipeline.py": "08907ef655f79afbf5b3e9a63d2e215c768d8a84aeaad332f0587ad3423cd427",
+    "tools/probes/flatpak_real_pipeline_browser.cjs": "b5c81f4952ed1f87ade5fbc85b272ee3d708090200083ad30a808f9921750ab5",
+    "tools/probes/rss_music_pipeline.py": "dd02b562eb753a582389196fd973ba094f3e667ec9f3439456eff8a7ba54e2ce",
+    "tools/probes/obs_runtime_isolation.py": "3f1b315f343bb466c1cbb40ffcdde1c04126ea079f1be055a44b0bca3fbdd679"
+  },
+  "result": {
+    "ok": true,
+    "bundle_sha256": "ddd901e769666ce44b6187efb88485cc11a72859b2838884c0efd4545cb0ba1b",
+    "deb_sha256": "4c4504d4ea99dad6a2796355e30f716ce688a320110e40d51d783c65b9f54c2c",
+    "flatpak_normal_launcher": true,
+    "disposable_installation": true,
+    "test_dialogs_and_browser_open_simulated": true,
+    "host_companion_from_deb": true,
+    "gpu_samples": 66,
+    "gpu_memory_max_mib": 3112,
+    "flatpak_and_companion_stopped": true,
+    "local_text_service_stopped": true,
+    "browser": {
+      "ok": true,
+      "public_rss_retrieved": true,
+      "rss_feed_url": "https://www.irozhlas.cz/rss/irozhlas",
+      "actual_local_text_model": "qwen2.5:7b-instruct",
+      "article_selected": true,
+      "source_and_prompt_revisions_matched": true,
+      "lyric_approved_in_test": true,
+      "track_approved_in_test": true,
+      "artifact_matches_playlist": true,
+      "job_id": "5aff71f8-315c-4e94-86a3-cd4e4e634857",
+      "playlist_entry_id": "9ca2e5a3-b93c-4cc7-9172-3cfd7998108c",
+      "playlist_audio_played_muted": true,
+      "actual_duration_seconds": 9.998666666666667,
+      "external_stream": false,
+      "license_acknowledgment_in_disposable_data_only": true,
+      "obs_started_by_browser": false
+    },
+    "isolated_obs": {
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "snapshot_read_only": true,
+      "source_audio_sha256": "f9a470a55c6c2ef1b78283f4b7df063910e6ed95fb558207c2f6e222aac46359",
+      "obs_version": "33.0.1",
+      "local_rtmp_stream_start": "observed",
+      "local_rtmp_stream_stop": "observed",
+      "received_frames": 167,
+      "received_audio": {
+        "capture_offset_seconds": 0.55,
+        "correlation": 0.99,
+        "matched": true,
+        "overlap_seconds": 9.95
+      },
+      "received_red_pixels": 2304,
+      "obs_exited": 0,
+      "managed_bridge_stopped": true
+    }
+  },
+  "limitations": [
+    "OBS used source-code bridge and an independent temporary snapshot, not the running Flatpak playback process.",
+    "The RTMP receiver was local inside a private network namespace; no public broadcast or real service accounts.",
+    "The audio comparison uses amplitude envelopes and is not a listening or content-quality assessment.",
+    "Article selection, content approvals and model terms acknowledgments were synthetic test actions in disposable data.",
+    "No user OBS profile, physical audio, Windows, ordinary system installation, or long-duration operation was tested."
+  ],
+  "earlier_attempts": [
+    "Initial setup mounted the wrong engine directory and stopped before model selection; corrected.",
+    "Next run reached a generated song but an outdated UI selector targeted a hidden option; corrected.",
+    "Following run reached OBS handoff but isolation guard rejected the temporary directory layout; corrected with an independent temporary database snapshot."
+  ]
+}

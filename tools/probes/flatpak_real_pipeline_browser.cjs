@@ -50,7 +50,7 @@ async function main() {
     stage='playlist'
     await page.getByRole('button',{name:'Přidat skladbu Zkušební UI píseň do playlistu'}).click()
     await page.getByRole('button',{name:'Playlist',exact:true}).click()
-    await page.getByText('Zkušební UI píseň',{exact:false}).first().waitFor()
+    await page.getByRole('button',{name:'Přehrát playlist od 1. skladby Zkušební UI píseň'}).waitFor()
     await page.getByRole('button',{name:'Přehrát playlist',exact:true}).click()
     await page.waitForFunction(()=>[...document.querySelectorAll('audio')].some(a=>!a.paused&&a.currentTime>.25),null,{timeout:30000})
     const snapshot=await page.evaluate(async()=>{
@@ -70,6 +70,7 @@ async function main() {
     console.log(JSON.stringify({ok:true,public_rss_retrieved:true,rss_feed_url:config.feed_url,
       actual_local_text_model:config.text_model,article_selected:true,source_and_prompt_revisions_matched:true,
       lyric_approved_in_test:true,track_approved_in_test:true,artifact_matches_playlist:true,
+      job_id:snapshot.jobs[0].job_id || snapshot.jobs[0].id,playlist_entry_id:snapshot.playlist.entries[0].id,
       playlist_audio_played_muted:true,actual_duration_seconds:snapshot.jobs[0].actual_duration_seconds,
       obs_started:false,external_stream:false,license_acknowledgment_in_disposable_data_only:true}))
   } catch(error) { console.error('Pipeline stage: '+stage);throw error }

@@ -55,6 +55,16 @@ def stop(process):
 
 def test_isolated_obs(root: Path, artifact: Path, job_id: str, entry_id: str, digest: str):
     """Copy only this probe's data into an independently checked OBS sandbox."""
+    if not root.name.startswith('newsrs-rss-music-'):
+        # The OBS guard accepts only a freshly created private temporary root.
+        # Other probe layouts first make a consistent copy into such a root.
+        with tempfile.TemporaryDirectory(prefix='newsrs-rss-music-') as temporary:
+            copied = Path(temporary)
+            with sqlite3.connect(root / 'newsrs.sqlite3') as source, sqlite3.connect(copied / 'newsrs.sqlite3') as target:
+                source.backup(target)
+            copied_audio = copied / 'audio.wav'
+            shutil.copyfile(artifact, copied_audio)
+            return test_isolated_obs(copied, copied_audio, job_id, entry_id, digest)
     probe = Path(__file__).resolve().with_name('obs_runtime_isolation.py')
     negative = subprocess.run([sys.executable, str(probe), '--negative-control'], stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True, timeout=30)
@@ -78,7 +88,8 @@ def test_isolated_obs(root: Path, artifact: Path, job_id: str, entry_id: str, di
             failure = smoke.get('integration_error') or smoke.get('integration') or []
         except (ValueError, IndexError):
             failure = []
-        raise RuntimeError('Isolated OBS probe failed: ' + str(failure)[:400])
+        raise RuntimeError('Isolated OBS probe failed: ' + str(failure)[:400] +
+                           '; exit=' + str(completed.returncode) + '; stderr=' + completed.stderr[-1200:])
     result = json.loads(completed.stdout.splitlines()[-1])
     integration = result.get('obs_smoke', {}).get('integration', {})
     stream = integration.get('product_stream', {})

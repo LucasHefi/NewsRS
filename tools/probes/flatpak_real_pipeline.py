@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from uuid import UUID
 
 import httpx
 from obs_deb_yue_concurrency import gpu_child
@@ -29,7 +30,8 @@ upgrade_database(default_database_path())
 with TestClient(app) as client:
  assert client.post('/api/v1/models/acknowledgment',json={'acknowledge':True}).status_code==200
  catalog=client.get('/api/v1/models').json()
- assert client.post('/api/v1/models/select',json={'source':'local_studio','expected_revision':catalog['preference_revision']}).status_code==200
+ selected=client.post('/api/v1/models/select',json={'source':'local_studio','expected_revision':catalog['preference_revision']})
+ if selected.status_code!=200: raise RuntimeError('Model selection failed: '+str(selected.status_code)+' '+selected.text[:300])
 '''
 
 
@@ -54,9 +56,27 @@ def interrupt(_signum, _frame):
     raise SystemExit('Test interrupted')
 
 
+def pipeline_artifact(data, result):
+    """Locate only the artifact created by this disposable browser run."""
+    job_id, entry_id = result.get('job_id'), result.get('playlist_entry_id')
+    try:
+        if not all(isinstance(value, str) and str(UUID(value)) == value for value in (job_id, entry_id)):
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise RuntimeError('Invalid test job or playlist identity') from None
+    directory = (data / 'music-artifacts').resolve(strict=True)
+    artifact = directory / (job_id + '.wav')
+    if artifact.is_symlink() or not artifact.is_file() or artifact.stat().st_size > 100 * 1024 * 1024:
+        raise RuntimeError('Invalid test artifact')
+    with artifact.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return artifact, job_id, entry_id, digest
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-public-rss-gpu',action='store_true')
+    parser.add_argument('--test-isolated-obs',action='store_true',help='Use a copied test playlist in isolated OBS with a local-only receiver.')
     parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--chromium',type=Path,required=True)
@@ -69,10 +89,11 @@ def main():
     if not chromium.is_file() or not (install/'bin/ollama').is_file() or not models.is_dir():
         parser.error('Required browser or local model files are missing.')
     sys.path.insert(0,str(ROOT/'backend'))
-    from newsrs.music_runtime import local_recording_studio_runtime
+    from newsrs.music_runtime import local_recording_studio_runtime, studio_engine_dir
     from newsrs.music_watch_status import observe
     runtime=local_recording_studio_runtime()
-    if runtime is None:raise RuntimeError('The required local YuE2 runtime is unavailable.')
+    studio_engine=studio_engine_dir()
+    if runtime is None or not (studio_engine/'yue-synth').is_file():raise RuntimeError('The required local YuE2 runtime is unavailable.')
     old_handler=signal.signal(signal.SIGTERM,interrupt)
     try:
       with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-real-ui-') as temporary:
@@ -100,11 +121,13 @@ esac
         for path in commands.iterdir():path.chmod(0o755)
         shared=['flatpak','run','--user','--branch=prototype','--sandbox','--no-session-bus',
                 '--share=network','--nodevice=all',f'--filesystem={root}:rw',
-                f'--filesystem={runtime.engine_dir}:ro',f'--filesystem={runtime.model.parent}:ro',
+                f'--filesystem={studio_engine}:ro',f'--filesystem={runtime.model.parent}:ro',
                 f'--env=HOME={Path.home()}',f'--env=NEWSRS_DATA_DIR={data}',
                 '--env=PYTHONDONTWRITEBYTECODE=1',f'--env=PATH={commands}:/app/bin:/usr/bin:/bin']
-        subprocess.run([*shared,'--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',APP_ID,'-c',SEED],
-                       env=env,capture_output=True,check=True,timeout=60)
+        seeded=subprocess.run([*shared,'--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',APP_ID,'-c',SEED],
+                              env=env,capture_output=True,text=True,timeout=60)
+        if seeded.returncode:
+            raise RuntimeError('Test setup failed: '+seeded.stderr[-2000:])
         with socket.socket() as reserve:
             reserve.bind(('127.0.0.1',0));port=reserve.getsockname()[1]
         model_url=f'http://127.0.0.1:{port}'
@@ -116,7 +139,7 @@ esac
           '--setenv','OLLAMA_MODELS','/models','--setenv','OLLAMA_NO_CLOUD','1','--setenv','CUDA_VISIBLE_DEVICES','-1',
           '/opt/ollama/bin/ollama','serve']
         llm=companion=application=browser=None
-        samples=[];complete=False;clean_app=clean_companion=clean_llm=False
+        samples=[];complete=False;clean_app=clean_companion=clean_llm=False;obs_result=None
         try:
             llm=subprocess.Popen(ollama_cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             for _ in range(200):
@@ -175,6 +198,10 @@ esac
                 if browser.returncode:raise RuntimeError('Browser test failed: '+errors.read()[-1500:])
                 result=json.load(output)
                 if not result.get('ok') or not samples:raise RuntimeError('Browser or owned GPU observation failed')
+                if args.test_isolated_obs:
+                    from rss_music_pipeline import test_isolated_obs
+                    artifact,job_id,entry_id,digest=pipeline_artifact(data,result)
+                    obs_result=test_isolated_obs(data,artifact,job_id,entry_id,digest)
                 complete=True
         finally:
             if browser is not None and browser.poll() is None:stop(browser)
@@ -191,7 +218,8 @@ esac
         print(json.dumps({'ok':True,'bundle_sha256':args.bundle_sha256,'deb_sha256':args.deb_sha256,
             'flatpak_normal_launcher':True,'disposable_installation':True,'test_dialogs_and_browser_open_simulated':True,
             'host_companion_from_deb':True,'gpu_samples':len(samples),'gpu_memory_max_mib':max(samples),
-            'flatpak_and_companion_stopped':True,'local_text_service_stopped':True,'browser':result},ensure_ascii=False))
+            'flatpak_and_companion_stopped':True,'local_text_service_stopped':True,'browser':result,
+            'isolated_obs':obs_result},ensure_ascii=False))
       return 0
     finally:
       signal.signal(signal.SIGTERM,old_handler)
