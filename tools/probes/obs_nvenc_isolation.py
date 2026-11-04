@@ -49,7 +49,7 @@ config.parent.mkdir(parents=True,mode=0o700)
 (Path(env['XDG_CONFIG_HOME'])/'obs-studio/global.ini').write_text('[General]\nBrowserHWAccel=false\n')
 output=Path('/work/home/synthetic-recordings');output.mkdir(mode=0o700)
 profile=Path(env['XDG_CONFIG_HOME'])/'obs-studio/basic/profiles/Untitled';profile.mkdir(parents=True,mode=0o700)
-(profile/'basic.ini').write_text('[General]\nName=Untitled\n[Video]\nBaseCX=640\nBaseCY=360\nOutputCX=640\nOutputCY=360\nFPSType=0\nFPSCommon=15\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=/work/home/synthetic-recordings\nRecQuality=Small\nRecEncoder=nvenc\nRecAudioEncoder=aac\nRecTracks=1\nRecFormat2=mkv\n')
+(profile/'basic.ini').write_text(f'[General]\nName=Untitled\n[Video]\nBaseCX={WIDTH}\nBaseCY={HEIGHT}\nOutputCX={WIDTH}\nOutputCY={HEIGHT}\nFPSType=0\nFPSCommon={FPS}\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=/work/home/synthetic-recordings\nRecQuality=Small\nRecEncoder=nvenc\nRecAudioEncoder=aac\nRecTracks=1\nRecFormat2=mkv\n')
 with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
  probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
 password=secrets.token_urlsafe(32)
@@ -88,14 +88,18 @@ async def observe():
   if (await call('GetRecordStatus'))['outputActive'] is not False:raise RuntimeError('Unexpected recording')
   version=await call('GetVersion')
   video=await call('GetVideoSettings')
-  if (video.get('outputWidth'),video.get('outputHeight'))!=(640,360):raise RuntimeError('Unexpected video settings')
+  if (video.get('outputWidth'),video.get('outputHeight'),video.get('fpsNumerator'),video.get('fpsDenominator'))!=(WIDTH,HEIGHT,FPS,1):raise RuntimeError('Unexpected video settings')
   kinds=(await call('GetInputKindList'))['inputKinds']
   color=next((k for k in ('color_source_v3','color_source_v2','color_source') if k in kinds),None)
   if color is None:raise RuntimeError('Color source unavailable')
   await call('CreateScene',{'sceneName':'NewsRS synthetic GPU scene'})
   await call('CreateInput',{'sceneName':'NewsRS synthetic GPU scene','inputName':'Synthetic color',
-       'inputKind':color,'inputSettings':{'width':640,'height':360,'color':4278190335},'sceneItemEnabled':True})
+       'inputKind':color,'inputSettings':{'width':WIDTH,'height':HEIGHT,'color':4278190335},'sceneItemEnabled':True})
   if 'ffmpeg_source' not in kinds:raise RuntimeError('FFmpeg media source unavailable')
+  if SCENE=='motion':
+   moving=await call('CreateInput',{'sceneName':'NewsRS synthetic GPU scene','inputName':'Synthetic moving box',
+        'inputKind':color,'inputSettings':{'width':WIDTH//3,'height':HEIGHT//3,'color':4294967295},'sceneItemEnabled':True})
+   moving_id=moving['sceneItemId']
   tone=Path('/work/home/synthetic-tone.wav')
   with wave.open(str(tone),'wb') as wav:
    wav.setnchannels(2);wav.setsampwidth(2);wav.setframerate(48000)
@@ -116,9 +120,16 @@ async def observe():
    await asyncio.sleep(1)
    first=await call('GetRecordStatus')
    first_time=time.monotonic()
-   await asyncio.sleep(4)
+   first_stats=await call('GetStats')
+   if SCENE=='motion':
+    for tick in range(DURATION*2):
+     await asyncio.sleep(.5)
+     await call('SetSceneItemTransform',{'sceneName':'NewsRS synthetic GPU scene','sceneItemId':moving_id,
+          'sceneItemTransform':{'positionX':(tick*(WIDTH//12))%(WIDTH-WIDTH//3),'positionY':HEIGHT//3}})
+   else:await asyncio.sleep(DURATION)
    last=await call('GetRecordStatus')
    last_time=time.monotonic()
+   last_stats=await call('GetStats')
    if first['outputActive'] is not True or last['outputActive'] is not True:raise RuntimeError('Recording did not stay active')
    if (await call('GetStreamStatus'))['outputActive'] is not False:raise RuntimeError('Unexpected stream')
   finally:
@@ -132,15 +143,25 @@ async def observe():
   probe=subprocess.run(['/usr/bin/ffprobe','-v','error','-count_frames','-select_streams','v:0',
       '-show_entries','stream=codec_name,width,height,nb_read_frames','-of','json',str(path)],capture_output=True,text=True,timeout=20,check=True)
   media=json.loads(probe.stdout)['streams'][0]
-  if media.get('codec_name')!='h264' or media.get('width')!=640 or media.get('height')!=360 or int(media.get('nb_read_frames','0'))<15:
+  if media.get('codec_name')!='h264' or media.get('width')!=WIDTH or media.get('height')!=HEIGHT or int(media.get('nb_read_frames','0'))<int(FPS*DURATION*.7):
    raise RuntimeError('Unexpected recorded video')
+  motion_changes=None
+  if SCENE=='motion':
+   decoded_video=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:v:0',
+       '-vf','fps=2,scale=32:18','-frames:v','20','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
+       stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=45,check=True).stdout
+   size=32*18*3
+   if len(decoded_video)%size:raise RuntimeError('Unexpected decoded video size')
+   frames=[decoded_video[i:i+size] for i in range(0,len(decoded_video),size)]
+   motion_changes=sum(sum(abs(a-b) for a,b in zip(left,right))/size>2 for left,right in zip(frames,frames[1:]))
+   if len(frames)<10 or motion_changes<3:raise RuntimeError('Synthetic motion not confirmed in OBS recording')
   audio_probe=subprocess.run(['/usr/bin/ffprobe','-v','error','-select_streams','a:0',
       '-show_entries','stream=codec_name,sample_rate,channels','-of','json',str(path)],capture_output=True,text=True,timeout=20,check=True)
   streams=json.loads(audio_probe.stdout)['streams']
   if len(streams)!=1 or streams[0].get('codec_name')!='aac':raise RuntimeError('Unexpected recorded audio format')
   decoded=subprocess.run(['/usr/bin/ffmpeg','-v','error','-i',str(path),'-map','0:a:0','-ac','1','-ar','48000',
       '-f','f32le','-'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
-  if len(decoded)<4*48000*3 or len(decoded)>4*48000*15 or len(decoded)%4:raise RuntimeError('Unexpected audio length')
+  if len(decoded)<4*48000*3 or len(decoded)>4*48000*(DURATION+12) or len(decoded)%4:raise RuntimeError('Unexpected audio length')
   samples=array('f');samples.frombytes(decoded)
   if sys.byteorder!='little':samples.byteswap()
   samples=samples[48000:96000]
@@ -153,11 +174,15 @@ async def observe():
   ratio=magnitude(440)/max(magnitude(660),1e-9)
   if not math.isfinite(rms) or rms<0.02 or not math.isfinite(ratio) or ratio<10:
    raise RuntimeError('Synthetic audio not confirmed')
+  counters={}
+  for key in ('outputSkippedFrames','outputTotalFrames','renderSkippedFrames','renderTotalFrames'):
+   a,b=first_stats.get(key),last_stats.get(key)
+   counters[key]=b-a if type(a)==int and type(b)==int and 0<=a<=b else None
   return {'obs_version':version['obsVersion'],'recording_active':True,'recording_stopped':True,
           'audio':{'codec':streams[0]['codec_name'],'samples':len(decoded)//4,'sample_rate':48000,
                    'rms':round(rms,6),'tone_to_control_ratio':round(ratio,2)},
           'stream_active':False,'video':media,'recording_bytes':path.stat().st_size,
-          'video_settings':video,
+          'video_settings':video,'scene':SCENE,'motion_frame_changes':motion_changes,'obs_frame_counter_deltas':counters,
           'active_initial_monotonic':first_time,'active_later_monotonic':last_time}
 log=Path('/work/home/obs-test.log');out={'launched':False,'guard_rejected':False,'ok':False}
 with log.open('wb') as logfile:
@@ -201,7 +226,11 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--negative-control', action='store_true')
     group.add_argument('--run-synthetic-nvenc', action='store_true')
+    parser.add_argument('--profile', choices=('360p30','1080p30'), default='360p30')
+    parser.add_argument('--scene', choices=('static','motion'), default='static')
+    parser.add_argument('--observe-seconds', type=int, choices=range(4,31), default=4)
     args = parser.parse_args()
+    width,height,fps = (640,360,30) if args.profile == '360p30' else (1920,1080,30)
     if args.run_synthetic_nvenc:
         control = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--negative-control'],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -251,7 +280,7 @@ def main():
                         '--setenv','LD_LIBRARY_PATH','/app/lib:/mesa/lib:/nvidia/lib:/usr/lib/x86_64-linux-gnu',
                         '--setenv','LIBGL_DRIVERS_PATH','/mesa/lib/dri','--setenv','LIBGL_ALWAYS_SOFTWARE','1',
                         '--setenv','__GLX_VENDOR_LIBRARY_NAME','mesa','--setenv','TEST_PORT',str(port),
-                        '--setenv','LANG','C.UTF-8','/usr/bin/python3','-I','-S','-c',CHECK+'\nEXPECTED='+repr(EXPECTED)+'\n'+GUEST]
+                        '--setenv','LANG','C.UTF-8','/usr/bin/python3','-I','-S','-c',CHECK+'\nEXPECTED='+repr(EXPECTED)+f'\nWIDTH={width}\nHEIGHT={height}\nFPS={fps}\nDURATION={args.observe_seconds}\nSCENE={args.scene!r}\n'+GUEST]
                 trial=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                                      text=True,timeout=95,check=False,close_fds=True)
                 lines=trial.stdout.splitlines()

@@ -29,7 +29,11 @@ def main():
     parser.add_argument('--bundle-sha256')
     parser.add_argument('--deb', type=Path)
     parser.add_argument('--deb-sha256')
+    parser.add_argument('--profile', choices=('360p30','1080p30'), default='360p30')
+    parser.add_argument('--scene', choices=('static','motion'), default='static')
+    parser.add_argument('--observe-seconds', type=int, choices=range(4,31), default=4)
     args = parser.parse_args()
+    width,height = (640,360) if args.profile == '360p30' else (1920,1080)
     if args.run_synthetic_concurrency and not all((args.bundle, args.bundle_sha256, args.deb, args.deb_sha256)):
         parser.error('Concurrency requires explicit bundle, DEB, and their SHA-256 digests.')
     try:import pynvml
@@ -56,7 +60,8 @@ def main():
                     if gpu_child(music.pid) is not None:break
                     time.sleep(.1)
                 else:raise RuntimeError('Own GPU worker did not start.')
-            obs=subprocess.Popen([sys.executable,str(OBS),'--run-synthetic-nvenc'],
+            obs=subprocess.Popen([sys.executable,str(OBS),'--run-synthetic-nvenc','--profile',args.profile,
+                                  '--scene',args.scene,'--observe-seconds',str(args.observe_seconds)],
                                  stdin=subprocess.DEVNULL,stdout=obs_output,close_fds=True)
             deadline=time.monotonic()+180
             while time.monotonic()<deadline and (obs.poll() is None or (music and music.poll() is None)):
@@ -74,7 +79,7 @@ def main():
                     table=processes()
                     owned={pid for pid,(_,name) in table.items() if name=='obs' and is_descendant(pid,obs.pid,table)}
                     for session in pynvml.nvmlDeviceGetEncoderSessions(gpu):
-                        if session.pid in owned and session.hResolution==640 and session.vResolution==360:
+                        if session.pid in owned and session.hResolution==width and session.vResolution==height:
                             samples.append({'time':now,'codec_type':int(session.codecType),
                                             'width':int(session.hResolution),'height':int(session.vResolution)})
                 time.sleep(.2)
@@ -97,7 +102,8 @@ def main():
                 'owned_music_gpu_memory_samples_during_recording':len(memory),
                 'owned_music_gpu_bytes_sampled_max':max((s['bytes'] for s in memory),default=None),
                 'simultaneous_nvenc_and_music_gpu_memory_samples':len(shared_times),
-                'sample_interval_seconds':.2,'music':music_result,
+                'sample_interval_seconds':.2,'requested_profile':args.profile,'requested_scene':args.scene,
+                'requested_observation_seconds':args.observe_seconds,'music':music_result,
                 'gpu_activity_inferred_from_process_existence':False,
                 'other_session_information_retained':False,'system_configuration_changed':False}
             print(json.dumps(result,indent=2))

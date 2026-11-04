@@ -1,0 +1,282 @@
+{
+  "date": "2026-11-04",
+  "host": "Ubuntu 26.04.1 x86_64, NVIDIA RTX 3070 8 GiB, driver 595.99.02",
+  "execution": "Disposably installed NewsRS Flatpak 20261104.73 and extracted DEB companion, private OBS 33.0.1 runtime, loopback-only network; synthetic test media and data, no system installation or public stream. OBS used Mesa software rendering and reported failed CUDA-GL interop; NVENC session monitored only for owned OBS process.",
+  "probe_source_sha256": {
+    "tools/probes/obs_nvenc_isolation.py": "2a2bd8afd60db8cbe5e3cc0e3dc672c4543ac47b047e332652c9c5e3a140a2fb",
+    "tools/probes/obs_nvenc_monitor.py": "57756a341df42afa84d0b9ec0c4ac77b536143edac165679629e055800fc6719",
+    "tools/probes/flatpak_bundle_gpu.py": "80a3be297bca0d80cb7fc038c33e4dd81df63f021ee849916167b3a59f3cb7ec"
+  },
+  "flatpak_sha256": "2b48e4806f39671b98f8b4f0e4641b6b15eb03cf424730fa031925e31ee544d4",
+  "deb_sha256": "83f8238f3d86a48117cb5fb6d3ceb5d39dcdc9106cfafad10b09cfc12dbab4dd",
+  "temporary_nvml_dependency": {
+    "package": "python3-pynvml 12.550.89-3, extracted without installation",
+    "deb_sha256": "9409f0a82384dddedf7ced3215e40449a58841fce6baaa8679308e0b16157ace"
+  },
+  "video_method": "OBS color source; motion mode moves one white rectangle every 0.5 s. Decoded output is sampled at 2 Hz and changed frames counted. Simple-mode NVENC recording, no streaming bitrate test.",
+  "runs": {
+    "static_alone": {
+      "ok": true,
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "gpu_devices": [
+        "nvidia0",
+        "nvidiactl",
+        "nvidia-uvm"
+      ],
+      "obs_version": "33.0.1",
+      "nvenc_initialized": true,
+      "cuda_gl_interop_failed": true,
+      "obs_exit_code": 0,
+      "stream_active": false,
+      "recording_stopped": true,
+      "scene": "static",
+      "video_settings": {
+        "baseHeight": 1080,
+        "baseWidth": 1920,
+        "fpsDenominator": 1,
+        "fpsNumerator": 30,
+        "outputHeight": 1080,
+        "outputWidth": 1920
+      },
+      "video": {
+        "codec_name": "h264",
+        "height": 1080,
+        "nb_read_frames": "471",
+        "width": 1920
+      },
+      "motion_frame_changes": null,
+      "frame_counter_deltas": {
+        "outputSkippedFrames": 0,
+        "outputTotalFrames": 450,
+        "renderSkippedFrames": 0,
+        "renderTotalFrames": 451
+      },
+      "measured_interval_seconds": 15.015,
+      "audio": {
+        "codec": "aac",
+        "rms": 0.183029,
+        "sample_rate": 48000,
+        "samples": 749568,
+        "tone_to_control_ratio": 551985.16
+      },
+      "owned_nvenc_session_samples": 59,
+      "sample_interval_seconds": 0.2
+    },
+    "static_with_yue": {
+      "ok": true,
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "gpu_devices": [
+        "nvidia0",
+        "nvidiactl",
+        "nvidia-uvm"
+      ],
+      "obs_version": "33.0.1",
+      "nvenc_initialized": true,
+      "cuda_gl_interop_failed": true,
+      "obs_exit_code": 0,
+      "stream_active": false,
+      "recording_stopped": true,
+      "scene": "static",
+      "video_settings": {
+        "baseHeight": 1080,
+        "baseWidth": 1920,
+        "fpsDenominator": 1,
+        "fpsNumerator": 30,
+        "outputHeight": 1080,
+        "outputWidth": 1920
+      },
+      "video": {
+        "codec_name": "h264",
+        "height": 1080,
+        "nb_read_frames": "469",
+        "width": 1920
+      },
+      "motion_frame_changes": null,
+      "frame_counter_deltas": {
+        "outputSkippedFrames": 0,
+        "outputTotalFrames": 450,
+        "renderSkippedFrames": 0,
+        "renderTotalFrames": 450
+      },
+      "measured_interval_seconds": 15.015,
+      "audio": {
+        "codec": "aac",
+        "rms": 0.183011,
+        "sample_rate": 48000,
+        "samples": 746496,
+        "tone_to_control_ratio": 678841.65
+      },
+      "owned_nvenc_session_samples": 48,
+      "sample_interval_seconds": 0.2,
+      "same_timestamp_nvenc_and_music_gpu_memory_samples": 48,
+      "max_observed_owned_music_gpu_bytes": 3260379136,
+      "music": {
+        "ok": true,
+        "bundle_sha256": "2b48e4806f39671b98f8b4f0e4641b6b15eb03cf424730fa031925e31ee544d4",
+        "deb_sha256": "83f8238f3d86a48117cb5fb6d3ceb5d39dcdc9106cfafad10b09cfc12dbab4dd",
+        "prevent_early_end": false,
+        "flatpak_queued": true,
+        "host_worker_separate": true,
+        "companion_started_from_deb": true,
+        "model": "yue2-3b-q8_0",
+        "variant_downloaded_in_disposable_data": false,
+        "engine_reported_vulkan0": true,
+        "owned_gpu_memory_reported_mb_samples": [],
+        "saw_working": true,
+        "audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+        "audio_bytes": 6842668,
+        "elapsed_seconds": 76.58,
+        "channels": 2,
+        "sample_rate": 48000,
+        "sample_width": 2,
+        "frames": 1710656,
+        "companion_stopped": true
+      },
+      "requested_music_seconds": 45,
+      "music_actual_seconds": 35.639,
+      "gpu_activity_inferred_from_process_existence": false
+    },
+    "motion_alone": {
+      "ok": true,
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "gpu_devices": [
+        "nvidia0",
+        "nvidiactl",
+        "nvidia-uvm"
+      ],
+      "obs_version": "33.0.1",
+      "nvenc_initialized": true,
+      "cuda_gl_interop_failed": true,
+      "obs_exit_code": 0,
+      "stream_active": false,
+      "recording_stopped": true,
+      "scene": "motion",
+      "video_settings": {
+        "baseHeight": 1080,
+        "baseWidth": 1920,
+        "fpsDenominator": 1,
+        "fpsNumerator": 30,
+        "outputHeight": 1080,
+        "outputWidth": 1920
+      },
+      "video": {
+        "codec_name": "h264",
+        "height": 1080,
+        "nb_read_frames": "471",
+        "width": 1920
+      },
+      "motion_frame_changes": 18,
+      "frame_counter_deltas": {
+        "outputSkippedFrames": 0,
+        "outputTotalFrames": 451,
+        "renderSkippedFrames": 0,
+        "renderTotalFrames": 451
+      },
+      "measured_interval_seconds": 15.028,
+      "audio": {
+        "codec": "aac",
+        "rms": 0.183029,
+        "sample_rate": 48000,
+        "samples": 749568,
+        "tone_to_control_ratio": 442131.14
+      },
+      "owned_nvenc_session_samples": 60,
+      "sample_interval_seconds": 0.2
+    },
+    "motion_with_yue": {
+      "ok": true,
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "gpu_devices": [
+        "nvidia0",
+        "nvidiactl",
+        "nvidia-uvm"
+      ],
+      "obs_version": "33.0.1",
+      "nvenc_initialized": true,
+      "cuda_gl_interop_failed": true,
+      "obs_exit_code": 0,
+      "stream_active": false,
+      "recording_stopped": true,
+      "scene": "motion",
+      "video_settings": {
+        "baseHeight": 1080,
+        "baseWidth": 1920,
+        "fpsDenominator": 1,
+        "fpsNumerator": 30,
+        "outputHeight": 1080,
+        "outputWidth": 1920
+      },
+      "video": {
+        "codec_name": "h264",
+        "height": 1080,
+        "nb_read_frames": "470",
+        "width": 1920
+      },
+      "motion_frame_changes": 18,
+      "frame_counter_deltas": {
+        "outputSkippedFrames": 0,
+        "outputTotalFrames": 451,
+        "renderSkippedFrames": 0,
+        "renderTotalFrames": 451
+      },
+      "measured_interval_seconds": 15.028,
+      "audio": {
+        "codec": "aac",
+        "rms": 0.183001,
+        "sample_rate": 48000,
+        "samples": 748544,
+        "tone_to_control_ratio": 269866.96
+      },
+      "owned_nvenc_session_samples": 48,
+      "sample_interval_seconds": 0.2,
+      "same_timestamp_nvenc_and_music_gpu_memory_samples": 48,
+      "max_observed_owned_music_gpu_bytes": 3260379136,
+      "music": {
+        "ok": true,
+        "bundle_sha256": "2b48e4806f39671b98f8b4f0e4641b6b15eb03cf424730fa031925e31ee544d4",
+        "deb_sha256": "83f8238f3d86a48117cb5fb6d3ceb5d39dcdc9106cfafad10b09cfc12dbab4dd",
+        "prevent_early_end": false,
+        "flatpak_queued": true,
+        "host_worker_separate": true,
+        "companion_started_from_deb": true,
+        "model": "yue2-3b-q8_0",
+        "variant_downloaded_in_disposable_data": false,
+        "engine_reported_vulkan0": true,
+        "owned_gpu_memory_reported_mb_samples": [],
+        "saw_working": true,
+        "audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+        "audio_bytes": 6842668,
+        "elapsed_seconds": 75.29,
+        "channels": 2,
+        "sample_rate": 48000,
+        "sample_width": 2,
+        "frames": 1710656,
+        "companion_stopped": true
+      },
+      "requested_music_seconds": 45,
+      "music_actual_seconds": 35.639,
+      "gpu_activity_inferred_from_process_existence": false
+    }
+  },
+  "default_360p30_check": {
+    "ok": true
+  },
+  "tests": {
+    "probe_guard_suite": "154 passed",
+    "initial_unprivileged_guard_attempt": "151 passed, 3 failed; environment denied local sockets / private display; rerun with required access passed",
+    "motion_setup_first_attempt": "Runtime FFmpeg lacks lavfi input, synthetic video creation failed before recording; replaced by isolated OBS color-source animation.",
+    "probe_version_note": "Static 1080p runs preceded the addition of motion mode; moving-scene runs and default 360p regression used the final probe sources."
+  },
+  "limitations": [
+    "No real program feed, user media, physical audio, external stream, accounts, bitrate validation, Windows or prolonged operation tested.",
+    "Simple synthetic motion and software rendering do not represent complex video composition or GPU-accelerated OBS graphics.",
+    "Frame counters and 2 Hz decoded-image checks do not guarantee continuous frame quality.",
+    "NVML samples are discrete; simultaneous samples do not prove continuous overlap.",
+    "YuE2 output is one prompt and seed, no listening or quality judgment; 45 s requested with early-end prevention disabled yielded approximately 35.6 s in both runs.",
+    "Test model permissions were acknowledged only for disposable test data; production rights remain unresolved."
+  ]
+}
