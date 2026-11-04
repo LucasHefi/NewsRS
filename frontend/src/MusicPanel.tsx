@@ -73,6 +73,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   const [nextJob, setNextJob] = useState<Job | null>(null)
   const [nextUnknown, setNextUnknown] = useState(false)
   const [tracksPage, setTracksPage] = useState(0)
+  const [onlyHandoff, setOnlyHandoff] = useState(Boolean(handoff))
   const [trackQueryInput, setTrackQueryInput] = useState('')
   const [trackStatusInput, setTrackStatusInput] = useState<TrackFilter>('')
   const [trackQuery, setTrackQuery] = useState('')
@@ -86,7 +87,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   const handoffApplied = useRef(false)
   const handoffDismissed = useRef(false)
   const pinnedLyric = useRef<MusicHandoff | null>(null)
-  const [handoffStatus, setHandoffStatus] = useState<'none' | 'loading' | 'ready' | 'changed' | 'unavailable'>(handoff ? 'loading' : 'none')
+  const [handoffStatus, setHandoffStatus] = useState<'none' | 'loading' | 'ready' | 'changed' | 'unavailable'>(handoff && handoff.intent !== 'browse' ? 'loading' : 'none')
   const pageSize = 20
 
   useEffect(() => {
@@ -105,7 +106,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     const requestedAt = performance.now()
     if (!quiet) setLoading(true)
     try {
-      const requestedHandoff = handoff && !handoffDismissed.current ? handoff : null
+      const requestedHandoff = handoff && handoff.intent !== 'browse' && !handoffDismissed.current ? handoff : null
       const handoffRequest: Promise<Lyric | null> = requestedHandoff
         ? fetch('/api/v1/lyrics/' + encodeURIComponent(requestedHandoff.documentId), { signal, cache: 'no-store' }).then(async response => {
           if (response.status === 404) return null
@@ -124,6 +125,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       const libraryParams = new URLSearchParams({ limit: String(pageSize + 1), offset: String(tracksPage * pageSize) })
       if (trackQuery) libraryParams.set('q', trackQuery)
       if (trackStatus) libraryParams.set('status', trackStatus)
+      if (onlyHandoff && handoff) libraryParams.set('lyric_document_id', handoff.documentId)
       const [responses, preferred, next] = await Promise.all([Promise.all([
         apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal }), apiRequest('/api/v1/music/runtime', { signal }),
         apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal }),
@@ -156,9 +158,13 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
         : invalidated && value === requestedHandoff?.documentId ? ''
         : visible.some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
       if (!quiet) setError('')
-    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.'); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && !handoffDismissed.current) setHandoffStatus('unavailable') } }
+    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.'); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && handoff.intent !== 'browse' && !handoffDismissed.current) setHandoffStatus('unavailable') } }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
-  }, [jobsPage, tracksPage, lyricsPage, handoff, onlyWaiting, trackQuery, trackStatus, trackSearchVersion])
+  }, [jobsPage, tracksPage, lyricsPage, handoff, onlyWaiting, trackQuery, trackStatus, trackSearchVersion, onlyHandoff])
+
+  useEffect(() => {
+    if (handoff?.intent === 'browse') document.getElementById('track-library')?.focus()
+  }, [handoff?.documentId, handoff?.revisionId, handoff?.intent])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -332,6 +338,11 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     setTrackQuery(query.trim()); setTrackStatus(status); setTrackSearchVersion(value => value + 1)
   }
 
+  function filterHandoff(value: boolean) {
+    loadSequence.current++
+    setTracks([]); setTrackLoadError(''); setLoading(true); setTracksPage(0); setOnlyHandoff(value)
+  }
+
   const approved = lyrics.filter(item => item.current.status === 'approved' && item.sources_current)
   const selectedModel = isAce ? runtime?.acestep : runtime?.variants?.find(item => item.model === model)
   const modelAcknowledged = isAce ? runtime?.acestep?.license_acknowledged : runtime?.license_acknowledged
@@ -349,7 +360,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
         {runtime?.worker_mode === 'external' && <><p role="status">{workerStatus(runtime.external_worker)}</p>{runtime.external_worker?.state === 'recent' && typeof runtime.external_worker.age_seconds === 'number' && Number.isFinite(runtime.external_worker.age_seconds) && runtime.external_worker.age_seconds >= 0 && runtime.external_worker.age_seconds <= 15 && <p>Při poslední kontrole byla zpráva stará {runtime.external_worker.age_seconds} s.</p>}</>}
         {monitorError && <p role="alert" className="error-message">{monitorError}</p>}
         {handoffStatus === 'loading' && <p role="status">Ověřuji vybraný text…</p>}
-        {handoffStatus === 'ready' && <p role="status">Schválený text byl předvyplněn. Před zařazením úlohy zkontrolujte nastavení a podmínky modelu.</p>}
+        {handoffStatus === 'ready' && <p role="status">Schválený text byl předvyplněn. Před zařazením úlohy zkontrolujte nastavení a podmínky modelu. <a className="source-text-link" href="#track-library">Zobrazit související skladby</a></p>}
         {handoffStatus === 'changed' && <p role="alert" className="error-message">Text nebo jeho zdroj se změnil či není schválený. Zkontrolujte text a vyberte aktuální verzi znovu.</p>}
         {handoffStatus === 'unavailable' && <p role="alert" className="error-message">Vybraný text se nepodařilo ověřit. Zkuste znovu načíst stav.</p>}
         <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => chooseLyric(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
@@ -381,8 +392,9 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     <Vst3Recovery onChanged={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
     <Vst3Snapshots />
     <Vst3Scan tracks={tracks.slice(0, pageSize)} onSaved={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div>
+    <section id="track-library" tabIndex={-1} className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div>
       <div className="article-content">
+        {handoff && <><label><input type="checkbox" checked={onlyHandoff} disabled={busy} onChange={event => filterHandoff(event.target.checked)} /> Jen skladby z předaného textu</label>{onlyHandoff && <p>Včetně skladeb ze starších znění a jejich upravených kopií. Aktuálnost se ověřuje u každé položky.</p>}</>}
         <form className="track-search" onSubmit={event => { event.preventDefault(); applyTrackSearch(trackQueryInput, trackStatusInput) }}>
           <div><label htmlFor="track-search">Název skladby, zprávy, zdroje nebo modelu</label>
             <input id="track-search" value={trackQueryInput} maxLength={200} disabled={busy || loading} onChange={event => setTrackQueryInput(event.target.value)} /></div>
@@ -391,11 +403,11 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
               <option value="">Všechny stavy</option><option value="draft">Návrhy</option><option value="approved">Schválené</option><option value="rejected">Zamítnuté</option>
             </select></div>
           <button type="submit" className="subtle-button enabled-button" disabled={busy || loading}>Hledat skladby</button>{' '}
-          <button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => { setTrackQueryInput(''); setTrackStatusInput(''); applyTrackSearch('', '') }}>Zrušit filtr</button>
+          <button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => { setTrackQueryInput(''); setTrackStatusInput(''); setOnlyHandoff(false); applyTrackSearch('', '') }}>Zrušit filtr</button>
         </form>
         {(trackQuery || trackStatus) && <p>Aktivní filtr: {trackQuery || 'všechny názvy'} · {trackStatus ? trackLabels[trackStatus] : 'všechny stavy'}.</p>}
         {playlistNotice && <p role="status">{playlistNotice}</p>}{playlistError && <p role="alert" className="error-message">{playlistError}</p>}
-        {loading ? <p role="status">Načítání…</p> : trackLoadError ? <p role="alert" className="error-message">{trackLoadError}</p> : !tracks.length ? <p>Na této stránce nejsou žádné odpovídající skladby.</p> : <ul className="article-list">{tracks.slice(0, pageSize).map(track => <TrackRow key={track.id} track={track} busy={busy} decide={decision => void decide(track, decision)} addToPlaylist={() => void addToPlaylist(track)} />)}</ul>}
+        {loading ? <p role="status">Načítání…</p> : trackLoadError ? <p role="alert" className="error-message">{trackLoadError}</p> : !tracks.length ? <p>{onlyHandoff && handoff && !trackQuery && !trackStatus && tracksPage === 0 ? 'K tomuto textu zatím nejsou uložené žádné skladby.' : 'Na této stránce nejsou žádné odpovídající skladby.'}</p> : <ul className="article-list">{tracks.slice(0, pageSize).map(track => <TrackRow key={track.id} track={track} busy={busy} decide={decision => void decide(track, decision)} addToPlaylist={() => void addToPlaylist(track)} />)}</ul>}
         <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracksPage === 0} onClick={() => setTracksPage(value => value - 1)}>Předchozí skladby</button><span>Strana {tracksPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracks.length <= pageSize} onClick={() => setTracksPage(value => value + 1)}>Další skladby</button></div>
         <p>Hledá se v celé knihovně. Při souběžných změnách se skladby mezi stránkami mohou přesunout.</p>
       </div>

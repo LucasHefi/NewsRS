@@ -1,1 +1,1 @@
-export type MusicHandoff = { documentId: string; revisionId: string }
+export type MusicHandoff = { documentId: string; revisionId: string; intent?: 'browse' }

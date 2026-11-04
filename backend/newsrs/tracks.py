@@ -149,6 +149,7 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
                 q: str | None = Query(default=None, max_length=200),
                 status: Literal['draft', 'approved', 'rejected'] | None = None,
                 artifact_id: str | None = Query(default=None, max_length=36),
+                lyric_document_id: str | None = Query(default=None, max_length=36),
                 session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'private, no-store'
     session.execute(text("BEGIN"))
@@ -171,6 +172,12 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
         if not _canonical(artifact_id):
             raise HTTPException(422, 'Identifikátor skladby není platný.')
         query = query.where(MusicArtifact.id == artifact_id)
+    if lyric_document_id is not None:
+        if not _canonical(lyric_document_id):
+            raise HTTPException(422, 'Identifikátor textu není platný.')
+        # Keep historical revisions and VST3 descendants discoverable; their
+        # current approval and source validity are reported separately below.
+        query = query.where(LyricDocument.id == lyric_document_id)
     rows = session.execute(query.order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
     result = []
     from newsrs.playlist import _valid_source

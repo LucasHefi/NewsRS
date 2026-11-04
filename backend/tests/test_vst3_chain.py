@@ -35,6 +35,9 @@ def test_four_stage_chain_approval_limit_provenance_and_backup(prepared, tmp_pat
         assert local.post('/api/v1/vst3/render', json=request).json()['artifact_id'] == source
         approve(setup, source)
     tracks = {t['id']: t for t in setup.get('/api/v1/tracks').json()}
+    document = setup.get('/api/v1/lyrics').json()[0]['id']
+    related = {t['id'] for t in setup.get('/api/v1/tracks', params={'lyric_document_id': document}).json()}
+    assert related == {original, *copies}
     last = tracks[copies[-1]]
     assert last['source_current'] and last['status'] == 'approved'
     assert [step['artifact_id'] for step in last['vst3_chain']] == copies
