@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-04",
+  "scope": "Synthetic article, lyrics and separate music worker; no real RSS, broadcasting, audio acceptance, or Windows. DEB was unpacked, not system installed.",
+  "source_code_sha256": {
+    "lyrics.py": "32fafb587e7ba059f6bbcf466096153c6640e3cd9ec123df90586366a069f1b6",
+    "lyric_generation.py": "44e5e572e7f4dbd3450359a6954b4c28360a8c259a15481503e735442d1b5167",
+    "web_js": "862c7be2a521216dc56effd9cacc5db6e44a9c9c69ad7370405c300d40b3f162"
+  },
+  "results": {
+    "source_browser": {
+      "ok": true,
+      "synthetic_only": true,
+      "empty_and_related_source": true,
+      "all_sources_toggle": true,
+      "failure_clears_stale_results": true,
+      "historic_source_visible_and_warned": true,
+      "revoked_reselected_warned": true,
+      "new_draft_valid": true,
+      "agent_origin_and_revision_history_visible": true,
+      "packaged_backend_and_ui": false
+    },
+    "deb_browser": {
+      "ok": true,
+      "synthetic_only": true,
+      "empty_and_related_source": true,
+      "all_sources_toggle": true,
+      "failure_clears_stale_results": true,
+      "historic_source_visible_and_warned": true,
+      "revoked_reselected_warned": true,
+      "new_draft_valid": true,
+      "agent_origin_and_revision_history_visible": true,
+      "packaged_backend_and_ui": true
+    },
+    "flatpak_gpu": {
+      "ok": true,
+      "bundle_sha256": "888498b178343de8f9cc731d22301fa380c5d4d2928dd557d963fee2d66386d5",
+      "deb_sha256": "1f3f5eddcc44c307d1fc88850d360d0f574f9c33b72b6a055608a57ab5d4b867",
+      "flatpak_queued": true,
+      "host_worker_separate": true,
+      "semantic_inference_on_vulkan_observed": true,
+      "source_rejected_while_owned_engine_alive": true,
+      "source_reselected": true,
+      "owned_engine_exited": true,
+      "seconds_from_rejection_to_exit": 0.53,
+      "job_status": "failed",
+      "failure_code": "source_changed",
+      "track_published": false,
+      "flatpak_verified_status": true,
+      "requested_duration_seconds": 45,
+      "requested_steps": 64,
+      "elapsed_seconds": 28.51,
+      "companion_stopped": true
+    }
+  },
+  "focused_backend_tests": {
+    "passed": 69,
+    "scope": "lyrics, AI generation, job queue, playlist, plugins and agent lyrics"
+  },
+  "full_backend_tests": {
+    "passed": 1311,
+    "skipped": 22,
+    "seconds": 398.82
+  }
+}

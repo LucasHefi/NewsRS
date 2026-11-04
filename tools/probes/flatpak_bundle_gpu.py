@@ -315,9 +315,13 @@ def main():
                         help='After crash recovery, explicitly retry with the real local GPU.')
     parser.add_argument('--reject-source-during-generation', action='store_true',
                         help='Reject only the synthetic source while the owned engine is running.')
+    parser.add_argument('--reselect-rejected-source', action='store_true',
+                        help='Immediately select the synthetic source again after rejecting it.')
     parser.add_argument('--cancel-during-generation', action='store_true',
                         help='Cancel the synthetic job through the packaged Flatpak API.')
     args = parser.parse_args()
+    if args.reselect_rejected_source and not args.reject_source_during_generation:
+        parser.error('Reselection requires --reject-source-during-generation.')
     if not args.run_synthetic_gpu:
         parser.error('Explicitní --run-synthetic-gpu je nutný pro spuštění modelu na GPU.')
     if (args.model != 'yue2-3b-q8_0') != args.download_variant_to_test_data:
@@ -609,6 +613,11 @@ esac
                                                        json={'decision': 'rejected'})
                                 if response.status_code != 200:
                                     raise RuntimeError('Zkušební zdroj nelze odmítnout.')
+                                if args.reselect_rejected_source:
+                                    response = client.post(f"/api/v1/articles/{article['id']}/decision",
+                                                           json={'decision': 'selected'})
+                                    if response.status_code != 200:
+                                        raise RuntimeError('Zkušební zdroj nelze znovu vybrat.')
                                 source_rejected = True
                                 if not select.select([pidfd], [], [], 30)[0]:
                                     raise RuntimeError('Engine se po odmítnutí zdroje včas neukončil.')
@@ -751,6 +760,7 @@ esac
                                'flatpak_queued': True, 'host_worker_separate': True,
                                'semantic_inference_on_vulkan_observed': True,
                                'source_rejected_while_owned_engine_alive': True,
+                               'source_reselected': args.reselect_rejected_source,
                                'owned_engine_exited': True, 'seconds_from_rejection_to_exit': source_stop_seconds,
                                'job_status': result['status'], 'failure_code': result['failure_code'],
                                'track_published': result['track_published'],

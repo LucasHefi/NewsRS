@@ -118,14 +118,27 @@ def _revision_view(session: Session, revision: LyricRevision) -> LyricRevisionVi
     return view.model_copy(update={'editor': 'agent' if session.get(LyricAgentRevision, revision.id) else 'unknown'})
 
 
-def _source_is_confirmed(session: Session, revision: ArticleRevision) -> bool:
+def _source_is_confirmed(session: Session, revision: ArticleRevision, selection_id: str | None = None) -> bool:
     if revision is None:
         return False
     current = latest_revision(session, revision.article_id)
     decision = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == revision.article_id)
                               .order_by(ArticleDecision.sequence.desc()).limit(1))
-    return bool(current and current.id == revision.id and decision and decision.decision == "selected"
-                and decision.revision_id == revision.id)
+    if not (current and current.id == revision.id and decision and decision.decision == "selected"
+            and decision.revision_id == revision.id):
+        return False
+    if selection_id is None:
+        return True
+    selected = session.get(ArticleDecision, selection_id)
+    if (selected is None or selected.article_id != revision.article_id or selected.revision_id != revision.id
+            or selected.decision != 'selected' or type(selected.sequence) is not int or selected.sequence < 1):
+        return False
+    # A later rejection/deferment revokes this provenance even if the same
+    # revision was selected again before the next poll. A selected→selected
+    # change (e.g. manual confirmation of an automatic decision) is harmless.
+    revoked = session.scalar(select(ArticleDecision.id).where(ArticleDecision.article_id == revision.article_id,
+        ArticleDecision.sequence > selected.sequence, ArticleDecision.decision != 'selected').limit(1))
+    return revoked is None
 
 
 def _selected_additional_sources(session: Session, inputs: list[AdditionalSource]):
@@ -144,10 +157,10 @@ def _selected_additional_sources(session: Session, inputs: list[AdditionalSource
 
 
 def _document_sources_confirmed(session: Session, document: LyricDocument) -> bool:
-    if not _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id)):
+    if not _source_is_confirmed(session, session.get(ArticleRevision, document.article_revision_id), document.selection_decision_id):
         return False
     extras = session.scalars(select(LyricDocumentSource).where(LyricDocumentSource.document_id == document.id))
-    return all(_source_is_confirmed(session, session.get(ArticleRevision, item.article_revision_id)) for item in extras)
+    return all(_source_is_confirmed(session, session.get(ArticleRevision, item.article_revision_id), item.selection_decision_id) for item in extras)
 
 
 def _view(session: Session, document: LyricDocument) -> LyricView:
@@ -171,7 +184,7 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
             selection_decision_id=document.selection_decision_id,
             revision_sequence=source.sequence, title=source.title, summary=source.summary, url=source.url,
             captured_at=source.captured_at, inferred=source.inferred, feed_title=document.source_title,
-            feed_url=document.source_url, confirmed_current=_source_is_confirmed(session, source))
+            feed_url=document.source_url, confirmed_current=_source_is_confirmed(session, source, document.selection_decision_id))
     sources = [primary]
     extras = session.scalars(select(LyricDocumentSource).where(LyricDocumentSource.document_id == document.id)
                              .order_by(LyricDocumentSource.position))
@@ -181,7 +194,7 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
             selection_decision_id=item.selection_decision_id, revision_sequence=revision.sequence,
             title=revision.title, summary=revision.summary, url=revision.url, captured_at=revision.captured_at,
             inferred=revision.inferred, feed_title=item.source_title, feed_url=item.source_url,
-            confirmed_current=_source_is_confirmed(session, revision)))
+            confirmed_current=_source_is_confirmed(session, revision, item.selection_decision_id)))
     return LyricView(id=document.id, origin=origin, created_at=document.created_at, generation=provenance,
         source=primary, sources=sources, sources_current=all(item.confirmed_current for item in sources),
         current=_revision_view(session, _current(session, document.id)))

@@ -255,7 +255,8 @@ def test_supervisor_reports_highest_nar_step_during_live_job(tmp_path, monkeypat
     assert done['progress'] == 1 and done['progress_stage'] is None
 
 
-def test_supervisor_does_not_publish_after_source_changes(tmp_path, monkeypatch):
+@pytest.mark.parametrize('reselect',[False,True])
+def test_supervisor_does_not_publish_after_source_changes(tmp_path, monkeypatch, reselect):
     import wave
     from pathlib import Path
     from newsrs.music_supervisor import run_one
@@ -277,6 +278,7 @@ def test_supervisor_does_not_publish_after_source_changes(tmp_path, monkeypatch)
         with wave.open(str(directory / "song.wav"), "wb") as out:
             out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b"\0" * 400)
         client.post(f"/api/v1/articles/{article['id']}/decision", json={"decision": "rejected"})
+        if reselect: client.post(f"/api/v1/articles/{article['id']}/decision", json={"decision": "selected"})
         return Completed()
     monkeypatch.setattr("newsrs.music_supervisor.start_verified", fake_start)
     outcome = run_one(queue, runtime, tmp_path)
@@ -285,7 +287,7 @@ def test_supervisor_does_not_publish_after_source_changes(tmp_path, monkeypatch)
     assert outcome.staging_retained
 
 
-@pytest.mark.parametrize("change", ["source", "lyric"])
+@pytest.mark.parametrize("change", ["source", "source_reselected", "lyric"])
 def test_supervisor_stops_running_process_after_input_changes(tmp_path, monkeypatch, change):
     from pathlib import Path
     from newsrs.music_supervisor import run_one
@@ -311,9 +313,11 @@ def test_supervisor_stops_running_process_after_input_changes(tmp_path, monkeypa
             stopped.append(queue.get(job.id).status)
 
     def fake_start(_files, _request, _directory):
-        if change == "source":
+        if change in ("source", "source_reselected"):
             assert client.post(f"/api/v1/articles/{article['id']}/decision",
                                json={"decision": "rejected"}).status_code == 200
+            if change == "source_reselected":
+                assert client.post(f"/api/v1/articles/{article['id']}/decision",json={"decision":"selected"}).status_code == 200
         else:
             assert client.post(f"/api/v1/lyrics/{lyric['id']}/revisions",
                                json={"expected_revision_id": lyric["current"]["id"],

@@ -303,7 +303,7 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
     source = session.get(ArticleRevision, generation.article_revision_id)
     extras = list(session.scalars(select(LyricGenerationSource).where(LyricGenerationSource.generation_id == generation.id)
                                   .order_by(LyricGenerationSource.position)))
-    if not _source_is_confirmed(session, source) or any(not _source_is_confirmed(session, session.get(ArticleRevision, item.article_revision_id)) for item in extras):
+    if not _source_is_confirmed(session, source, generation.selection_decision_id) or any(not _source_is_confirmed(session, session.get(ArticleRevision, item.article_revision_id), item.selection_decision_id) for item in extras):
         generation.status = "failed"; generation.failure_code = "source_changed"; generation.updated_at = utc_now()
         status = _status(generation); session.commit(); return status
     # The database's historical `local_ai` value means AI-generated for legacy

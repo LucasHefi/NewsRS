@@ -100,6 +100,59 @@ def test_manual_text_retains_all_sources_and_blocks_changed_extra(tmp_path, monk
     assert client.get(audio).status_code == 409
 
 
+@pytest.mark.parametrize('source_index,revocation',[(0,'rejected'),(0,'deferred'),(1,'rejected'),(1,'deferred')])
+def test_reselect_does_not_reactivate_existing_lyric_or_track(tmp_path, monkeypatch, source_index, revocation):
+    from newsrs.job_queue import JobQueue, JobSpec
+    from newsrs.db import create_sqlite_engine
+    from test_playlist import make_track
+    client,_,articles=_manual_multi_fixture(tmp_path,monkeypatch)
+    first,second=articles
+    payload={'article_id':first['id'],'article_revision_id':first['current_revision_id'],'title':'Text','body':'Sloka',
+             'additional_sources':[{'article_id':second['id'],'article_revision_id':second['current_revision_id']}]}
+    doc=client.post('/api/v1/lyrics',json=payload).json()
+    lyric=client.post(f"/api/v1/lyrics/{doc['id']}/approval",json={'expected_revision_id':doc['current']['id']}).json()
+    queue=JobQueue(create_sqlite_engine(tmp_path/'newsrs.sqlite3'))
+    track=make_track(tmp_path,queue,JobSpec(lyric['current']['id'],'yue2','model',10,42),'reselected-source')
+    assert client.post(f'/api/v1/tracks/{track}/decisions',json={'decision':'approved','expected_sequence':0}).status_code==201
+    playlist=client.post('/api/v1/playlist/entries',json={'artifact_id':track,'expected_revision':0}).json()
+    audio=f"/api/v1/playlist/entries/{playlist['entries'][0]['id']}/audio"
+    assert client.get(audio).status_code==200
+    source=articles[source_index]
+    assert client.post(f"/api/v1/articles/{source['id']}/decision",json={'decision':revocation}).status_code==200
+    assert client.post(f"/api/v1/articles/{source['id']}/decision",json={'decision':'selected'}).status_code==200
+    old=client.get('/api/v1/lyrics').json()[0]
+    assert not old['sources_current'] and not old['sources'][source_index]['confirmed_current']
+    assert not client.get('/api/v1/playlist').json()['entries'][0]['source_current'] and client.get(audio).status_code==409
+    new=client.post('/api/v1/lyrics',json=payload)
+    assert new.status_code==201 and new.json()['sources_current'] and new.json()['id']!=doc['id']
+    if source_index==1 and revocation=='deferred':
+        from newsrs.backup_bundle import create_backup,restore_backup
+        archive=tmp_path/'reselection.zip';create_backup(tmp_path,archive)
+        restored=tmp_path/'reselection-restored';restore_backup(archive,restored)
+        monkeypatch.setenv('NEWSRS_DATA_DIR',str(restored))
+        documents={item['id']:item for item in client.get('/api/v1/lyrics').json()}
+        assert not documents[doc['id']]['sources_current'] and documents[new.json()['id']]['sources_current']
+        assert client.get(audio).status_code==409
+
+
+def test_selection_reconfirmed_without_revocation_preserves_existing_lyric(tmp_path,monkeypatch):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.models import ArticleDecision
+    client,_,articles=_manual_multi_fixture(tmp_path,monkeypatch)
+    article=articles[0]
+    doc=client.post('/api/v1/lyrics',json={'article_id':article['id'],'article_revision_id':article['current_revision_id'],'title':'Text','body':'Sloka'}).json()
+    engine=create_sqlite_engine(tmp_path/'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            previous=session.get(ArticleDecision,doc['source']['selection_decision_id'])
+            session.add(ArticleDecision(article_id=previous.article_id,revision_id=previous.revision_id,sequence=previous.sequence+1,decision='selected'))
+            session.commit()
+        current=client.get('/api/v1/lyrics').json()[0]
+        assert current['sources_current'] and current['source']['confirmed_current']
+    finally:engine.dispose()
+
+
 def test_manual_text_rejects_invalid_extra_sources_atomically(tmp_path, monkeypatch):
     from uuid import uuid4
     client, _, articles = _manual_multi_fixture(tmp_path, monkeypatch)

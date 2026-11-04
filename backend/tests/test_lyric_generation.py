@@ -215,6 +215,31 @@ def test_output_too_long_for_the_editor_is_not_saved(setup_generation, monkeypat
     assert client.get("/api/v1/lyrics").json() == []
 
 
+@pytest.mark.parametrize('source_kind,revocation',[('primary','rejected'),('primary','deferred'),('additional','rejected'),('additional','deferred')])
+def test_revoked_then_reselected_source_during_generation_discards_result(setup_generation, monkeypatch, source_kind, revocation):
+    client,payload,_,article,_=setup_generation
+    source=article
+    if source_kind=='additional':
+        source=_additional_article(client,monkeypatch)
+        payload['additional_sources']=[{'article_id':source['id'],'article_revision_id':source['current_revision_id']}]
+    started,release=Event(),Event()
+    class Waiting:
+        async def generate(self, request):
+            started.set();await asyncio.to_thread(release.wait,10)
+            return ProviderResult('Zastaralý návrh','model')
+    monkeypatch.setattr('newsrs.lyric_generation.make_provider',lambda _:Waiting())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending=pool.submit(client.post,'/api/v1/lyric-generations',json=payload)
+        try:
+            assert started.wait(5)
+            assert client.post(f"/api/v1/articles/{source['id']}/decision",json={'decision':revocation}).status_code==200
+            assert client.post(f"/api/v1/articles/{source['id']}/decision",json={'decision':'selected'}).status_code==200
+        finally:release.set()
+        result=pending.result(timeout=10).json()
+    assert result['status']=='failed' and result['failure_code']=='source_changed'
+    assert client.get('/api/v1/lyrics').json()==[]
+
+
 def test_duplicate_during_running_generation_does_not_call_model_twice(setup_generation, monkeypatch):
     client, payload, *_ = setup_generation
     started, release = Event(), Event()
