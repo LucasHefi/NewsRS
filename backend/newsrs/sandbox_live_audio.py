@@ -68,6 +68,21 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         next_check = 0.0
         pacer = FeedPacer(time.monotonic())
         phase = 'starting'
+        used_effect_entries = {}
+        effect_reset_needed = False
+        reset_thread = None
+        reset_done = None
+        reset_error = None
+        reset_bypassed = False
+
+        def write_pcm(chunk):
+            view = memoryview(chunk)
+            while view and not stop.is_set():
+                written = os.write(process.stdin.fileno(), view)
+                if written <= 0:
+                    raise OSError('encoder input closed')
+                view = view[written:]
+            return pacer.after_write(len(chunk) // 4, time.monotonic())
 
         def save_checkpoint():
             if not stop.is_set():
@@ -78,7 +93,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                 server.checkpoint_live(status_token, revision, entries, consumed - replay, deferred, played_any, interrupted)
 
         def refresh():
-            nonlocal revision, entries, repeat, skip_invalid
+            nonlocal revision, entries, repeat, skip_invalid, effect_reset_needed
             repeat, skip_invalid = live_rules(server)
             candidate = snapshot(server, allow_empty=True, allow_invalid=True)
             if not compatible(revision, entries, candidate):
@@ -86,6 +101,14 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             revision, entries = candidate
             if not skip_invalid and any(not row[3] for row in entries):
                 raise ValueError('playlist contains invalid entries')
+            if effect is not None and used_effect_entries:
+                current_rows = {row[0]: row for row in entries}
+                if any(identifier not in current_rows or not current_rows[identifier][3]
+                       or current_rows[identifier][1] != frames
+                       for identifier, frames in used_effect_entries.items()):
+                    # An effect can retain a prior track beyond its advertised
+                    # latency. Reset its state before submitting further audio.
+                    effect_reset_needed = True
             active_ids = {row[0] for row in entries}
             consumed.intersection_update(active_ids)
             deferred.intersection_update(active_ids)
@@ -129,8 +152,10 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         def removed():
             return identity is not None and current_row() is None
 
-        def end_current():
-            nonlocal current, identity, phase
+        def end_current(*, invalidate=False):
+            nonlocal current, identity, phase, effect_reset_needed
+            if invalidate and effect is not None and identity is not None and identity[0] in used_effect_entries:
+                effect_reset_needed = True
             if current is not None:
                 current.close()
                 # Invalidate any command for this occurrence before the next
@@ -138,6 +163,26 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                 server.update_live(status_token, 'starting')
             current = None; identity = None; phase = 'starting'
             save_checkpoint()
+
+        def start_effect_reset():
+            nonlocal effect_reset_needed, reset_thread, reset_done, reset_error, reset_bypassed, phase
+            reset_bypassed = server.begin_effect_reset(status_token, effect.latency_frames, effect.clipped_samples)
+            phase = 'resetting'
+            used_effect_entries.clear()
+            effect_reset_needed = False
+            reset_done = threading.Event()
+            reset_error = []
+            def restart():
+                try:
+                    effect.end()
+                    if not stop.is_set():
+                        effect.begin()
+                except Exception:
+                    reset_error.append(True)
+                finally:
+                    reset_done.set()
+            reset_thread = threading.Thread(target=restart, name='newsrs-live-effect-reset', daemon=True)
+            reset_thread.start()
 
         try:
             if effect is not None:
@@ -151,17 +196,35 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     refresh()
                     next_check = time.monotonic() + CHECK_SECONDS
                     if removed():
-                        end_current()
+                        end_current(invalidate=True)
                     elif identity is not None and not check_audio():
                         # A concurrent removal can land after the snapshot but
                         # before HEAD. Recheck before classifying it as damage.
                         refresh()
                         if removed():
-                            end_current()
+                            end_current(invalidate=True)
                         elif not skip_invalid:
                             raise ValueError('audio changed')
                         else:
-                            mark_skipped(identity[0]); end_current()
+                            mark_skipped(identity[0]); end_current(invalidate=True)
+                if effect_reset_needed and reset_thread is None:
+                    start_effect_reset()
+                if reset_thread is not None:
+                    if not reset_done.is_set():
+                        if lease is not None:
+                            lease.report(None)
+                        delay = write_pcm(bytes(FRAMES * 4))
+                        if delay > 0:
+                            stop.wait(delay)
+                        continue
+                    reset_thread.join()
+                    reset_thread = None; reset_done = None
+                    if reset_error or not effect.active:
+                        raise ValueError('effect reset failed')
+                    mixer = LiveEffectMix(effect.latency_frames, bypassed=reset_bypassed)
+                    if not server.activate_live_effect(status_token, effect.latency_frames, bypassed=reset_bypassed):
+                        raise ValueError('live session stopped')
+                    phase = 'starting'
                 if current is None:
                     candidates = [row for row in entries if row[0] not in consumed and row[0] not in deferred]
                     if not candidates and entries and (repeat or (skip_invalid and not played_any)) and any(playable(row) for row in entries):
@@ -228,12 +291,15 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                             raise
                         refresh()
                         if removed():
-                            end_current(); next_check = 0.0
+                            end_current(invalidate=True); next_check = 0.0
                             continue
                         if not skip_invalid:
                             raise
-                        mark_skipped(identity[0]); end_current(); next_check = 0.0
+                        mark_skipped(identity[0]); end_current(invalidate=True); next_check = 0.0
                         continue
+                if effect_reset_needed and reset_thread is None:
+                    start_effect_reset()
+                    continue
                 if current is None:
                     waiting = 'waiting_invalid' if entries and skipped and not any(playable(row) for row in entries) else 'waiting'
                     if phase != waiting:
@@ -242,6 +308,8 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     chunk = bytes(FRAMES * 4)
                 else:
                     if server.consume_skip(status_token):
+                        if effect is not None:
+                            effect_reset_needed = True
                         end_current()
                         next_check = 0.0
                         continue
@@ -259,18 +327,14 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     raise ValueError('invalid audio frames')
                 if effect is not None:
                     wet = effect.process(chunk)
+                    if identity is not None:
+                        used_effect_entries[identity[0]] = identity[1]
                     bypassed = server.effect_target(status_token)
                     chunk, transition_complete = mixer.process(chunk, wet, bypassed)
                     server.update_live_effect(status_token, 'active', effect.latency_frames, effect.clipped_samples)
-                view = memoryview(chunk)
-                while view and not stop.is_set():
-                    written = os.write(process.stdin.fileno(), view)
-                    if written <= 0:
-                        raise OSError('encoder input closed')
-                    view = view[written:]
+                delay = write_pcm(chunk)
                 if effect is not None and not stop.is_set() and transition_complete:
                     server.finish_effect_transition(status_token, bypassed)
-                delay = pacer.after_write(len(chunk) // 4, time.monotonic())
                 if delay > 0:
                     stop.wait(delay)
         except Exception:
@@ -283,7 +347,10 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         finally:
             if current is not None:
                 current.close()
-            if effect is not None and effect.active:
+            if effect is not None and reset_thread is not None:
+                effect.abort()
+                reset_thread.join(timeout=1)
+            elif effect is not None and effect.active:
                 try:
                     effect.end()
                     server.update_live_effect(status_token, 'ready', effect.latency_frames, effect.clipped_samples)

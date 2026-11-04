@@ -6,9 +6,18 @@
 #include "pluginterfaces/base/ipluginbase.h"
 #include <array>
 #include <cstring>
+#ifdef NEWSRS_TEST_SLOW_SETUP_MS
+#include <chrono>
+#include <thread>
+#endif
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
+
+#ifndef NEWSRS_TEST_DELAY_FRAMES
+#define NEWSRS_TEST_DELAY_FRAMES 513
+#endif
+static_assert(NEWSRS_TEST_DELAY_FRAMES > 0 && NEWSRS_TEST_DELAY_FRAMES < 480000);
 
 static const TUID ids[] = {
  {'N','R','S','T','E','S','T','L','A','T','E','N','C','Y','0','1'},
@@ -18,7 +27,7 @@ static const TUID ids[] = {
 
 class Effect final : public IComponent, public IAudioProcessor {
  uint32 refs=1, position=0; int variant; bool changed=false;
- std::array<std::array<float,513>,2> delay{};
+ std::array<std::array<float,NEWSRS_TEST_DELAY_FRAMES>,2> delay{};
 public:
  explicit Effect(int v):variant(v) {}
  tresult PLUGIN_API queryInterface(const TUID iid,void** out) override {
@@ -49,8 +58,11 @@ public:
  }
  tresult PLUGIN_API getBusArrangement(BusDirection,int32 index,SpeakerArrangement& out) override { if(index!=0)return kInvalidArgument;out=SpeakerArr::kStereo;return kResultOk; }
  tresult PLUGIN_API canProcessSampleSize(int32 size) override { return size==kSample32 ? kResultOk:kResultFalse; }
- uint32 PLUGIN_API getLatencySamples() override { return variant==2 ? 480001 : variant==1 && changed ? 514:513; }
+ uint32 PLUGIN_API getLatencySamples() override { return variant==2 ? 480001 : variant==1 && changed ? NEWSRS_TEST_DELAY_FRAMES+1:NEWSRS_TEST_DELAY_FRAMES; }
  tresult PLUGIN_API setupProcessing(ProcessSetup& setup) override {
+#ifdef NEWSRS_TEST_SLOW_SETUP_MS
+  std::this_thread::sleep_for(std::chrono::milliseconds(NEWSRS_TEST_SLOW_SETUP_MS));
+#endif
 #ifdef NEWSRS_TEST_REALTIME_ONLY
   if(setup.processMode!=kRealtime)return kResultFalse;
 #endif
@@ -64,7 +76,7 @@ public:
   if(data.numInputs!=1 || data.numOutputs!=1 || data.numSamples<0 || data.numSamples>512 || !data.inputs || !data.outputs || data.inputs[0].numChannels!=2 || data.outputs[0].numChannels!=2)return kInvalidArgument;
   for(int32 i=0;i<data.numSamples;++i) {
    for(int channel=0;channel<2;++channel) { auto* in=data.inputs[0].channelBuffers32[channel];auto* out=data.outputs[0].channelBuffers32[channel];out[i]=delay[channel][position];delay[channel][position]=in[i]; }
-   position=(position+1)%513;
+   position=(position+1)%NEWSRS_TEST_DELAY_FRAMES;
   }
   changed=true;return kResultOk;
  }

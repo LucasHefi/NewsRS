@@ -11,12 +11,12 @@ class LiveEffectMix:
     The caller processes every block through the effect even while bypassed.
     A missing/invalid wet block must therefore still fail the stream closed.
     """
-    def __init__(self, latency_frames):
-        if type(latency_frames) is not int or not 0 <= latency_frames <= MAX_LATENCY_FRAMES:
+    def __init__(self, latency_frames, *, bypassed=False):
+        if type(latency_frames) is not int or not 0 <= latency_frames <= MAX_LATENCY_FRAMES or type(bypassed) is not bool:
             raise ValueError('invalid effect latency')
         self._delay = bytearray(latency_frames * 4)
         self._position = 0
-        self._wet = FADE_FRAMES
+        self._wet = 0 if bypassed else FADE_FRAMES
 
     def process(self, dry, wet, bypassed):
         if (not isinstance(dry, bytes) or not isinstance(wet, bytes) or not dry

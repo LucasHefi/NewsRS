@@ -5,11 +5,11 @@ import { LiveVst3Choice, type LiveVst3Choice as EffectChoice } from './LiveVst3C
 type Status = { status: 'running' | 'stopped'; port: number | null }
 type PlaylistCheck = { state: 'ready'; revision: number; entries: number } |
   { state: 'stopped' | 'changed' | 'not_ready' | 'unavailable' }
-type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'waiting_invalid' | 'busy' | 'failed'
+type LivePhase = 'idle' | 'starting' | 'resetting' | 'sending' | 'waiting' | 'waiting_invalid' | 'busy' | 'failed'
 type LiveCheck = { state: 'ready'; phase: LivePhase; entry_id: string | null; skipped: number; last_skipped_entry_id: string | null; title?: string; lastSkippedTitle?: string } |
   { state: 'stopped' | 'changed' | 'unavailable' }
 type LiveControl = { entry_id: string; playback_id: string; skip_pending: boolean }
-type EffectStatus = { state: 'disabled' | 'ready' | 'active' | 'failed'; latency_frames: number | null; clipped_samples: number } | { state: 'unavailable' | 'stopped' }
+type EffectStatus = { state: 'disabled' | 'ready' | 'resetting' | 'active' | 'failed'; latency_frames: number | null; clipped_samples: number } | { state: 'unavailable' | 'stopped' }
 type EffectControl = { state: 'active'; session_id: string; bypassed: boolean; pending: boolean } | { state: 'inactive' | 'unavailable' | 'stopped' }
 
 /** Explicitly start a local service; it is not started on page load. */
@@ -86,7 +86,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
         if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid status')
         const result = value as Record<string, unknown>
         if (result.state === 'ready') {
-          if (!['idle','starting','sending','waiting','waiting_invalid','busy','failed'].includes(String(result.phase)) ||
+          if (!['idle','starting','resetting','sending','waiting','waiting_invalid','busy','failed'].includes(String(result.phase)) ||
               !Number.isInteger(result.skipped) || Number(result.skipped) < 0 || Number(result.skipped) > 1000 ||
               (result.phase === 'sending' ? typeof result.entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.entry_id) : result.entry_id !== null) ||
               (Number(result.skipped) ? typeof result.last_skipped_entry_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.last_skipped_entry_id) : result.last_skipped_entry_id !== null)) throw new Error('invalid status')
@@ -149,7 +149,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
         if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid effect status')
         if (value.state === 'stopped' || value.state === 'unavailable') {
           if (!cancelled) setEffectStatus({ state: value.state })
-        } else if (['disabled', 'ready', 'active', 'failed'].includes(String(value.state)) && 'latency_frames' in value && 'clipped_samples' in value &&
+        } else if (['disabled', 'ready', 'resetting', 'active', 'failed'].includes(String(value.state)) && 'latency_frames' in value && 'clipped_samples' in value &&
             (value.latency_frames === null || Number.isInteger(value.latency_frames) && Number(value.latency_frames) >= 0 && Number(value.latency_frames) <= 480000) &&
             Number.isSafeInteger(value.clipped_samples) && Number(value.clipped_samples) >= 0) {
           if (!cancelled) setEffectStatus(value as EffectStatus)
@@ -259,6 +259,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
     {live && status?.status === 'running' && <div><p role="status">{!liveCheck ? 'Načítám stav průběžného toku…' : liveCheck.state !== 'ready' ? 'Stav průběžného toku není dostupný.' :
       liveCheck.phase === 'idle' ? 'K průběžnému toku není připojen žádný posluchač.' :
       liveCheck.phase === 'starting' ? 'Most připravuje průběžný tok.' :
+      liveCheck.phase === 'resetting' ? 'Most obnovuje VST3 efekt a dočasně posílá ticho.' :
       liveCheck.phase === 'waiting' ? 'Posluchač je připojen; most čeká na další skladbu a připravuje ticho.' :
       liveCheck.phase === 'waiting_invalid' ? 'Posluchač je připojen; žádnou dostupnou skladbu nelze přehrát, most připravuje ticho. Zkontrolujte playlist.' :
       liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
@@ -266,11 +267,12 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
       'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
       <p role="status">{!effectStatus ? 'Načítám stav VST3 efektu…' : effectStatus.state === 'disabled' ? 'Průběžný tok nemá zapnutý VST3 efekt.' :
         effectStatus.state === 'ready' ? 'VST3 efekt je vybrán; při připojení posluchače se znovu připraví.' :
+        effectStatus.state === 'resetting' ? 'VST3 efekt se znovu připravuje; jeho předchozí zvuková paměť se zahazuje.' :
         effectStatus.state === 'active' ? `VST3 efekt zpracovává zvuk. Nahlášené zpoždění: ${effectStatus.latency_frames} vzorků; omezené přebuzené vzorky: ${effectStatus.clipped_samples}.` :
         effectStatus.state === 'failed' ? 'VST3 efekt selhal. Tok byl zastaven; před dalším použitím ukončete most a zkontrolujte efekt.' : 'Stav VST3 efektu není dostupný.'}</p>
       {effectControl?.state === 'active' && <div><p role="status">{effectControl.pending ? 'Přepnutí účinku se zpracovává.' : effectControl.bypassed ? 'Přehrává se zvuk bez účinku VST3.' : 'Přehrává se zvuk s účinkem VST3.'}</p>
         <button type="button" className="subtle-button enabled-button" disabled={busy || effectControl.pending} onClick={() => void setBypassed(!effectControl.bypassed)}>{effectControl.bypassed ? 'Znovu zapnout účinek VST3' : 'Přehrát bez účinku VST3'}</button>
-        <p>Efekt zůstává spuštěný i při poslechu bez jeho účinku; jeho chyba tok zastaví. Přechod se krátce prolíná a přímý zvuk se zpožďuje podle údaje efektu. Zvuk připravený v efektu nebo přímé větvi může po odebrání skladby ještě doznít. Úrovně se mohou lišit; přepnutí zkontrolujte poslechem.</p></div>}
+        <p>Efekt zůstává spuštěný i při poslechu bez jeho účinku; jeho chyba tok zastaví. Přechod se krátce prolíná a přímý zvuk se zpožďuje podle údaje efektu. Po ručním přeskočení nebo při pokračování po odebrání či zneplatnění již zpracované skladby se efekt i přímá větev znovu připraví a most zatím posílá ticho. Do kontroly a ze zásobníků kodéru či OBS může již připravený zvuk ještě doznít. Úrovně se mohou lišit; přepnutí zkontrolujte poslechem.</p></div>}
       {effectNotice && <p role="status">{effectNotice}</p>}
       {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Automaticky přeskočené nedostupné skladby v tomto připojení: {liveCheck.skipped >= 1000 ? 'alespoň ' : ''}{liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
       <button type="button" className="subtle-button enabled-button" disabled={busy || !liveControl || liveControl.skip_pending} onClick={() => void skipCurrent()}>Přeskočit aktuální skladbu v průběžném toku</button>

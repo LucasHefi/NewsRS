@@ -114,7 +114,7 @@ def _inspect_live(port: int):
         if not isinstance(value, dict) or set(value) != {'phase', 'entry_id', 'skipped', 'last_skipped_entry_id'}:
             return {'state': 'unavailable'}
         phase, entry, skipped, last = value['phase'], value['entry_id'], value['skipped'], value['last_skipped_entry_id']
-        if phase not in ('idle', 'starting', 'sending', 'waiting', 'waiting_invalid', 'failed', 'busy') or type(skipped) is not int or not 0 <= skipped <= 1000:
+        if phase not in ('idle', 'starting', 'resetting', 'sending', 'waiting', 'waiting_invalid', 'failed', 'busy') or type(skipped) is not int or not 0 <= skipped <= 1000:
             return {'state': 'unavailable'}
         if phase == 'sending':
             if not isinstance(entry, str) or str(UUID(entry)) != entry:
@@ -389,7 +389,7 @@ class HlsManager:
                              and type(value['skip_pending']) is bool)
                 elif operation == 'effect':
                     valid = (isinstance(value, dict) and set(value) == {'state', 'latency_frames', 'clipped_samples'}
-                             and value['state'] in ('disabled', 'ready', 'active', 'failed')
+                             and value['state'] in ('disabled', 'ready', 'resetting', 'active', 'failed')
                              and (value['latency_frames'] is None or type(value['latency_frames']) is int
                                   and 0 <= value['latency_frames'] <= 480000)
                              and type(value['clipped_samples']) is int and 0 <= value['clipped_samples'] <= 2**63 - 1)

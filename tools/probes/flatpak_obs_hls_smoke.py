@@ -431,6 +431,7 @@ def arguments():
     parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
     parser.add_argument('--manual-skip', action='store_true', help='Request skipping the playing synthetic track and record the next one.')
+    parser.add_argument('--manual-skip-after', type=int, default=2, help='Seconds to wait before the synthetic manual skip (2–5).')
     parser.add_argument('--reconnect', action='store_true', help='Reconnect the OBS source during the second synthetic track.')
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
@@ -458,6 +459,8 @@ def arguments():
         parser.error('Skip experiment requires live audio and excludes repeat.')
     if args.manual_skip and (not args.live_audio or args.repeat or args.skip or args.edit or args.visual):
         parser.error('Manual skip requires live audio without repeat, other skip, edit or visual.')
+    if not 2 <= args.manual_skip_after <= 5 or (args.manual_skip_after != 2 and not args.manual_skip):
+        parser.error('Custom manual-skip timing requires --manual-skip and 2–5 seconds.')
     if args.reconnect and (not args.live_audio or args.repeat or args.skip or args.manual_skip or args.edit or args.visual or args.control_audio):
         parser.error('Reconnect requires live audio without other scenarios.')
     if args.edit and (not args.live_audio or args.skip or args.repeat or args.visual):
@@ -955,7 +958,7 @@ def inner(args):
                             with opener.open(f'http://127.0.0.1:{port}/live/status',timeout=3) as response:
                                 status=json.loads(response.read())
                             if status.get('phase')=='sending' and status.get('entry_id')==ready['manual_first']:
-                                time.sleep(2)
+                                time.sleep(args.manual_skip_after)
                                 process.stdin.write('manual_skip\n');process.stdin.flush()
                                 edit_result.append(hls.read_event(process,timeout=20));return
                             time.sleep(.1)
@@ -1097,6 +1100,7 @@ def main():
         if args.repeat:command.append('--repeat')
         if args.skip:command.append('--skip')
         if args.manual_skip:command.append('--manual-skip')
+        if args.manual_skip_after != 2:command.extend(['--manual-skip-after',str(args.manual_skip_after)])
         if args.reconnect:command.append('--reconnect')
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')

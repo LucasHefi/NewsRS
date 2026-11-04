@@ -24,7 +24,7 @@ async function main() {
     browser = await chromium.launch({ headless:true, executablePath:process.argv[index + 1], args:['--no-sandbox'] })
     const page = await browser.newPage({ viewport:{ width:1280, height:800 } })
     const identifier = '0123456789ABCDEF0123456789ABCDEF', signature = 'a'.repeat(64)
-    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false
+    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false
     const effectSession = 'b'.repeat(32)
     await page.route('**/api/v1/vst3/**', route => {
       const path = new URL(route.request().url()).pathname
@@ -35,8 +35,8 @@ async function main() {
     await page.route('**/api/v1/obs/hls-bridge**', route => {
       const path = new URL(route.request().url()).pathname
       if (path.endsWith('/start')) { startPayload = route.request().postDataJSON(); running = true; return route.fulfill({ json:{ status:'running', port:12345 } }) }
-      if (path.endsWith('/live-effect-status')) return route.fulfill({ json:{ state:'active', latency_frames:513, clipped_samples:12 } })
-      if (path.endsWith('/live-effect-control')) return route.fulfill({ json:{ state:'active', session_id:effectSession, bypassed, pending:false } })
+      if (path.endsWith('/live-effect-status')) return route.fulfill({ json:{ state:resetting ? 'resetting' : 'active', latency_frames:513, clipped_samples:12 } })
+      if (path.endsWith('/live-effect-control')) return route.fulfill({ json:resetting ? { state:'inactive' } : { state:'active', session_id:effectSession, bypassed, pending:false } })
       if (path.endsWith('/live-effect-bypass')) {
         bypassCalls++
         const body = route.request().postDataJSON()
@@ -45,7 +45,7 @@ async function main() {
         bypassed = body.bypassed
         return route.fulfill({ json:{ state:'accepted' } })
       }
-      if (path.endsWith('/live-status')) return route.fulfill({ json:{ state:'ready', phase:'waiting', entry_id:null, skipped:0, last_skipped_entry_id:null } })
+      if (path.endsWith('/live-status')) return route.fulfill({ json:{ state:'ready', phase:resetting ? 'resetting' : 'waiting', entry_id:null, skipped:0, last_skipped_entry_id:null } })
       if (path === '/api/v1/obs/hls-bridge') return route.fulfill({ json:running ? { status:'running', port:12345 } : { status:'stopped', port:null } })
       return route.continue()
     })
@@ -79,13 +79,17 @@ async function main() {
     assert.equal(bypassCalls, 1)
     await panel.getByRole('button', { name:'Znovu zapnout účinek VST3' }).click()
     assert.equal(bypassCalls, 2)
+    resetting = true
+    await panel.getByText('Most obnovuje VST3 efekt', { exact:false }).waitFor({ timeout:10000 })
+    await panel.getByText('VST3 efekt se znovu připravuje', { exact:false }).waitFor({ timeout:10000 })
+    resetting = false
     await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).waitFor({ timeout:10000 })
     loseReply = true
     await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).click()
     await panel.getByText('Výsledek nelze potvrdit.', { exact:false }).waitFor()
     await page.waitForTimeout(250)
     assert.equal(bypassCalls, 3)
-    console.log(JSON.stringify({ ok:true, actual_ui:true, simulated_effect_and_bridge:true, explicit_selection:true, parameter_forwarded:true, latency_and_clipping_shown:true, bypass_commands_bound_to_session:true, uncertain_result_not_retried:true }))
+    console.log(JSON.stringify({ ok:true, actual_ui:true, simulated_effect_and_bridge:true, explicit_selection:true, parameter_forwarded:true, latency_and_clipping_shown:true, reset_status_shown:true, bypass_commands_bound_to_session:true, uncertain_result_not_retried:true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

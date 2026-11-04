@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import select
 import signal
+import shutil
 import struct
+import threading
 import time
 import wave
 
@@ -208,7 +210,11 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
                     audio = struct.unpack('<' + 'h' * 9600, response.read(4800 * 4))
                     if sum(value * value for value in audio[::2]) > 100 * low: break
                 else: pytest.fail('bypassed audio did not reach listener')
-                state = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    state = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+                    if state.get('bypassed') and not state.get('pending'): break
+                    time.sleep(.01)
                 assert state == {'state':'active','session_id':session,'bypassed':True,'pending':False}
                 assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json=command).json() == {'state':'unchanged'}
                 assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={**command, 'bypassed':False}).json() == {'state':'accepted'}
@@ -256,3 +262,214 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
         low = sum(sample * sample for sample in blocks[0][channel::2])
         high = sum(sample * sample for sample in blocks[1][channel::2])
         assert 0 < low < high / 100
+
+
+@pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True), ('skip', True), ('previous_removed', False)])
+def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+    host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+    if not host or not plugin:
+        pytest.skip('optional two-second synthetic VST3 fixture not configured')
+    client, encoder, tmp_path = configured
+    original = client.get('/api/v1/playlist').json()['entries'][0]
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+        queue = JobQueue(engine)
+        first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+        second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+    finally:
+        engine.dispose()
+    assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+    entries = []
+    for revision, track in enumerate((first, second), start=2):
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+        assert response.status_code == 201
+        entries.append(response.json()['entries'][-1]['id'])
+    assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+    with stage_vst3(host, plugin) as snap: signature = snap['signature']
+    config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+              'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+    started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+    assert started.status_code == 200
+    connection = http.client.HTTPConnection('127.0.0.1', started.json()['port'], timeout=15)
+    observations = []; done = threading.Event(); reader = None
+    try:
+        connection.request('GET', '/live/audio.ts'); response = connection.getresponse()
+        assert response.status == 200
+        def read_audio():
+            try:
+                while not done.is_set():
+                    data = response.read(4800 * 4)
+                    if not data: break
+                    observations.append((time.monotonic(), set(struct.unpack('<' + 'h' * (len(data) // 2), data))))
+            except (OSError, ValueError):
+                pass
+        reader = threading.Thread(target=read_audio, daemon=True); reader.start()
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+            if control.get('state') == 'active' and any(1 in samples for _, samples in observations): break
+            time.sleep(.03)
+        else: pytest.fail('the first delayed track did not reach the listener')
+        old_session = control['session_id']
+        if bypassed:
+            assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={'session_id':old_session,'bypassed':True}).json() == {'state':'accepted'}
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+                if control.get('bypassed') and not control.get('pending'): break
+                time.sleep(.03)
+            else: pytest.fail('bypass was not applied')
+        if trigger == 'previous_removed':
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                live = client.get('/api/v1/obs/hls-bridge/live-status').json()
+                if live.get('phase') == 'sending' and live.get('entry_id') == entries[1]: break
+                time.sleep(.03)
+            else: pytest.fail('second track did not start')
+        if trigger in ('removed', 'previous_removed'):
+            assert client.post(f'/api/v1/playlist/entries/{entries[0]}/remove', json={'expected_revision':4}).status_code == 200
+        elif trigger == 'rejected':
+            assert client.post(f'/api/v1/tracks/{first}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
+        elif trigger == 'changed_file':
+            with (tmp_path / 'music-artifacts' / f'{first}.wav').open('r+b') as changed:
+                changed.seek(-1, 2); changed.write(b'\xff')
+        else:
+            playback = client.get('/api/v1/obs/hls-bridge/live-control').json()
+            assert playback.get('entry_id') == entries[0]
+            assert client.post('/api/v1/obs/hls-bridge/live-skip', json={'playback_id':playback['playback_id']}).json() == {'state':'accepted'}
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+            if control.get('state') != 'active' or control.get('session_id') != old_session:
+                reset_seen = time.monotonic(); break
+            time.sleep(.02)
+        else: pytest.fail('effect did not reset after invalidation or skip')
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+            if control.get('state') == 'active' and control.get('session_id') != old_session and any(2 in s for t, s in observations if t > reset_seen + 1): break
+            time.sleep(.03)
+        else: pytest.fail('fresh effect or following track did not resume')
+        assert control['bypassed'] is bypassed and not control['pending']
+        assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={'session_id':old_session,'bypassed':not bypassed}).json() == {'state':'changed'}
+        assert all(1 not in samples for stamp, samples in observations if stamp > reset_seen + 1)
+        assert client.get('/api/v1/obs/hls-bridge/live-status').json()['phase'] != 'failed'
+    finally:
+        done.set()
+        if connection.sock is not None:
+            try: connection.sock.shutdown(2)
+            except OSError: pass
+        connection.close()
+        if reader is not None: reader.join(timeout=3)
+        assert client.post('/api/v1/obs/hls-bridge/stop').status_code == 200
+
+
+def test_changed_effect_during_reset_stops_instead_of_bypassing(configured):
+    host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+    if not host or not plugin:
+        pytest.skip('optional two-second synthetic VST3 fixture not configured')
+    client, encoder, tmp_path = configured
+    initial = client.get('/api/v1/playlist').json()['entries'][0]
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, initial['artifact_id']).lyric_revision_id
+        track = constant_track(tmp_path, JobQueue(engine), lyric_id, 'changed-effect-reset', 1, seconds=8)
+    finally:
+        engine.dispose()
+    assert client.post(f"/api/v1/playlist/entries/{initial['id']}/remove", json={'expected_revision':1}).status_code == 200
+    assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+    assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
+    own_plugin = tmp_path / 'owned.vst3'; shutil.copytree(plugin, own_plugin)
+    # A VST3 bundle's binary has to match its directory basename.
+    binary = own_plugin / 'Contents/x86_64-linux/LongDelay.so'
+    binary.rename(binary.with_name('owned.so'))
+    own_host = tmp_path / 'host'; shutil.copyfile(host, own_host); own_host.chmod(0o700)
+    with stage_vst3(own_host, own_plugin) as snap: signature = snap['signature']
+    encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+    config = {'host_path':str(own_host), 'plugin_path':str(own_plugin),
+              'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature,'parameters':[],'confirmed':True}
+    started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+    assert started.status_code == 200
+    connection = http.client.HTTPConnection('127.0.0.1', started.json()['port'], timeout=15)
+    try:
+        connection.request('GET', '/live/audio.ts'); response = connection.getresponse()
+        assert response.status == 200 and len(response.read(4800 * 4)) == 4800 * 4
+        playback = client.get('/api/v1/obs/hls-bridge/live-control').json()
+        assert playback['state'] == 'playing'
+        (own_plugin / 'new-resource.txt').write_text('changed after initial confirmation')
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json={'playback_id':playback['playback_id']}).json() == {'state':'accepted'}
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            status = client.get('/api/v1/obs/hls-bridge/live-effect-status').json()
+            if status.get('state') == 'failed': break
+            time.sleep(.03)
+        assert status.get('state') == 'failed'
+        assert client.get('/api/v1/obs/hls-bridge/live-effect-control').json() == {'state':'inactive'}
+        assert client.get('/api/v1/obs/hls-bridge/live-status').json()['phase'] == 'failed'
+    finally:
+        connection.close()
+        assert client.post('/api/v1/obs/hls-bridge/stop').status_code == 200
+
+
+def test_stopping_bridge_during_slow_effect_reset_releases_owned_process_and_lease(configured):
+    host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_SLOW_DELAY_PLUGIN')
+    if not host or not plugin or not hasattr(os, 'pidfd_open'):
+        pytest.skip('optional slow synthetic VST3 fixture or pidfd unavailable')
+    client, encoder, tmp_path = configured
+    initial = client.get('/api/v1/playlist').json()['entries'][0]
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, initial['artifact_id']).lyric_revision_id
+        track = constant_track(tmp_path, JobQueue(engine), lyric_id, 'stop-slow-reset', 1, seconds=8)
+    finally:
+        engine.dispose()
+    assert client.post(f"/api/v1/playlist/entries/{initial['id']}/remove", json={'expected_revision':1}).status_code == 200
+    assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+    assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
+    encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+    with stage_vst3(host, plugin) as snap: signature = snap['signature']
+    config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+              'class_id':'4E5253544553544C4154454E43593031','snapshot_signature':signature,'parameters':[],'confirmed':True}
+    started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+    assert started.status_code == 200
+    connection = http.client.HTTPConnection('127.0.0.1', started.json()['port'], timeout=15)
+    handle = None
+    try:
+        connection.request('GET', '/live/audio.ts'); response = connection.getresponse()
+        assert response.status == 200 and len(response.read(4800 * 4)) == 4800 * 4
+        def effect_pids():
+            found = []
+            for pid in owned_descendants(manager._process.pid):
+                try: args = (Path('/proc') / str(pid) / 'cmdline').read_bytes().split(b'\0')
+                except OSError: continue
+                if args[0] == b'/work/vst3-host' and any(arg.startswith(b'--realtime=') for arg in args): found.append(pid)
+            return found
+        before = set(effect_pids()); assert len(before) == 1
+        playback = client.get('/api/v1/obs/hls-bridge/live-control').json()
+        assert client.post('/api/v1/obs/hls-bridge/live-skip', json={'playback_id':playback['playback_id']}).json() == {'state':'accepted'}
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            after = set(effect_pids()) - before
+            if len(after) == 1:
+                candidate = after.pop()
+                handle = os.pidfd_open(candidate)
+                assert candidate in owned_descendants(manager._process.pid)
+                break
+            time.sleep(.02)
+        else: pytest.fail('new effect did not reach its slow setup')
+        assert client.get('/api/v1/obs/hls-bridge/live-effect-status').json()['state'] == 'resetting'
+        assert response.read(5 * 4800 * 4) == bytes(5 * 4800 * 4)
+        assert client.get('/api/v1/obs/hls-bridge/live-effect-status').json()['state'] == 'resetting'
+        assert client.post('/api/v1/obs/hls-bridge/stop').json() == {'status':'stopped','port':None}
+        assert select.select([handle], [], [], 7)[0], 'new owned effect survived stopping the bridge'
+        assert client.get('/api/v1/playback/lease/current').json() == {'reported':None}
+    finally:
+        if handle is not None: os.close(handle)
+        connection.close()
+        assert client.post('/api/v1/obs/hls-bridge/stop').status_code == 200

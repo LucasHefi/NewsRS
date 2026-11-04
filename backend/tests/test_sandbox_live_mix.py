@@ -46,6 +46,14 @@ def test_switch_ramps_in_both_directions_without_changing_channel_order():
     assert values(first)[0][0] > 1000
 
 
+def test_new_instance_can_resume_bypassed_without_exposing_wet_output():
+    mixer = LiveEffectMix(0, bypassed=True)
+    dry = pcm([(1000, -500)] * 100)
+    wet = pcm([(3000, -1500)] * 100)
+    mixed, complete = mixer.process(dry, wet, True)
+    assert complete and mixed == dry
+
+
 @pytest.mark.parametrize('latency', [0, 1, 513, 1500])
 def test_matching_delayed_wet_and_dry_stay_exact_during_switches(latency):
     frames = [(n % 20000 - 10000, 10000 - n % 20000) for n in range(1600)]
@@ -91,3 +99,20 @@ def test_bypass_command_is_bound_to_one_active_effect_session():
     assert server.effect_control_snapshot()['session_id'] != first
     assert server.request_effect_bypass(first, False) == {'state':'changed'}
     assert server.effect_target(token) is False
+
+
+def test_effect_reset_preserves_an_accepted_switch_and_retires_old_session():
+    server = HlsServer.__new__(HlsServer)
+    server.live_lock = threading.Lock(); server.stopping = threading.Event()
+    server.live_done = threading.Event(); server.live_session = None
+    server.live_playback_id = None; server.live_skip_pending = False
+    token = server.begin_live()
+    assert server.activate_live_effect(token, 513)
+    old = server.effect_control_snapshot()['session_id']
+    assert server.request_effect_bypass(old, True) == {'state':'accepted'}
+    desired = server.begin_effect_reset(token, 513, 0)
+    assert desired is True and server.effect_control_snapshot() == {'state':'inactive'}
+    assert server.request_effect_bypass(old, False) == {'state':'changed'}
+    assert server.activate_live_effect(token, 513, bypassed=desired)
+    new = server.effect_control_snapshot()
+    assert new['session_id'] != old and new['bypassed'] is True and new['pending'] is False

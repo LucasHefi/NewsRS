@@ -34,7 +34,7 @@ def main():
     parser.add_argument('--host-sha256', required=True)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--plugin-sha256', required=True)
-    parser.add_argument('--mode', choices=('dry', 'effect', 'bypass'), required=True)
+    parser.add_argument('--mode', choices=('dry', 'effect', 'bypass', 'skip-reset', 'skip-reset-delay'), required=True)
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -42,9 +42,10 @@ def main():
     if not args.run_synthetic_obs:
         parser.error('Explicit --run-synthetic-obs is required.')
     args.bundle, args.host, args.plugin = (path.resolve(strict=True) for path in (args.bundle, args.host, args.plugin))
-    if args.plugin.name != 'lsp-plugins.vst3':
-        parser.error('This test expects the known LSP bundle.')
-    binary = args.plugin / 'Contents/x86_64-linux/lsp-plugins.so'
+    expected_name = 'LongDelay.vst3' if args.mode == 'skip-reset-delay' else 'lsp-plugins.vst3'
+    if args.plugin.name != expected_name:
+        parser.error('Unexpected test VST3 bundle.')
+    binary = args.plugin / 'Contents/x86_64-linux' / (args.plugin.stem + '.so')
     for path, expected in ((args.bundle, args.bundle_sha256), (args.host, args.host_sha256), (binary, args.plugin_sha256)):
         if not re.fullmatch('[0-9a-f]{64}', expected) or not path.is_file() or digest(path) != expected:
             parser.error('A test file does not match its SHA-256.')
@@ -69,15 +70,17 @@ def main():
         if runner.count(temp) != 1:
             raise RuntimeError('Unexpected data-directory fixture.')
         runner = runner.replace(temp, "tempfile.TemporaryDirectory(prefix='newsrs-flatpak-hls-data-',dir=os.environ['XDG_DATA_HOME'])", 1)
-        if args.mode in ('effect', 'bypass'):
+        if args.mode in ('effect', 'bypass', 'skip-reset', 'skip-reset-delay'):
             anchor = "   started=check(client.post('/api/v1/obs/hls-bridge/start',json={'allow_local_clients':True,'ffmpeg_source':selected_source}))"
             if runner.count(anchor) != 1:
                 raise RuntimeError('Unexpected bridge fixture.')
+            class_id = '4E5253544553544C4154454E43593031' if args.mode == 'skip-reset-delay' else '647370206B31732020202020756E7363'
+            parameters = [] if args.mode == 'skip-reset-delay' else [{'id':536350147,'value':.5}]
             setup = f"""   inputs=root/'vst3-inputs';inputs.mkdir(mode=0o700)
    host=inputs/'vst3-host';shutil.copyfile({str(source / 'vst3-host')!r},host);host.chmod(0o500)
-   plugin=inputs/'lsp-plugins.vst3';shutil.copytree({str(source / args.plugin.name)!r},plugin)
+   plugin=inputs/{args.plugin.name!r};shutil.copytree({str(source / args.plugin.name)!r},plugin)
    scanned=check(client.post('/api/v1/vst3/scan',json={{'host_path':str(host),'plugin_path':str(plugin),'confirmed':True}}))
-   config={{'host_path':str(host),'plugin_path':str(plugin),'class_id':'647370206B31732020202020756E7363','snapshot_signature':scanned['snapshot_signature'],'parameters':[{{'id':536350147,'value':.5}}],'confirmed':True}}
+   config={{'host_path':str(host),'plugin_path':str(plugin),'class_id':{class_id!r},'snapshot_signature':scanned['snapshot_signature'],'parameters':{parameters!r},'confirmed':True}}
    started=check(client.post('/api/v1/obs/hls-bridge/start',json={{'allow_local_clients':True,'ffmpeg_source':selected_source,'live_vst3':config}}))"""
             runner = runner.replace(anchor, setup, 1)
             revoke = "    if sys.stdin.readline().strip()!='revoke':raise RuntimeError('Invalid test control')"
@@ -117,6 +120,23 @@ def main():
             if (isinstance(command, list) and command[:3] == ['flatpak', 'run', '--user']
                     and smoke.hls.APP in command and '--command=python3' in command and '-c' in command):
                 command = list(command)
+                if args.mode in ('skip-reset', 'skip-reset-delay'):
+                    index = command.index('-c') + 1
+                    program = command[index]
+                    before = "    result=check(client.post('/api/v1/obs/hls-bridge/live-skip',json={'playback_id':current['playback_id']}))"
+                    after = "    print(json.dumps({'phase':'manual_skipped','accepted':True,'playlist_unchanged':True}),flush=True)"
+                    if program.count(before) != 1 or program.count(after) != 1:
+                        raise RuntimeError('Unexpected manual skip fixture.')
+                    program = program.replace(before, "    prior_effect=check(client.get('/api/v1/obs/hls-bridge/live-effect-control'))\n    if prior_effect.get('state')!='active':raise RuntimeError('No active VST3 session')\n" + before, 1)
+                    wait = """    import time
+    deadline=time.monotonic()+12
+    while time.monotonic()<deadline:
+     refreshed=check(client.get('/api/v1/obs/hls-bridge/live-effect-control'))
+     if refreshed.get('state')=='active' and refreshed.get('session_id')!=prior_effect['session_id']:break
+     time.sleep(.05)
+    else:raise RuntimeError('VST3 session did not reset after skip')
+"""
+                    command[index] = program.replace(after, wait + after, 1)
                 command[command.index('--no-session-bus')] = '--session-bus'
                 command.insert(command.index('--share=network'), '--filesystem=' + str(source) + ':ro')
                 command.insert(command.index('--share=network'), '--filesystem=' + kwargs['env']['XDG_DATA_HOME'] + ':rw')
@@ -166,7 +186,10 @@ def main():
             subprocess.run = run
         sys.argv = ['flatpak_obs_hls_smoke.py', '--inner', '--guard-port', str(args.guard_port),
                     '--parent-net', str(args.parent_net), '--bundle', str(args.bundle),
-                    '--expected-sha256', args.bundle_sha256, '--run-synthetic-recording', '--live-audio', '--repeat']
+                    '--expected-sha256', args.bundle_sha256, '--run-synthetic-recording', '--live-audio',
+                    '--manual-skip' if args.mode in ('skip-reset', 'skip-reset-delay') else '--repeat']
+        if args.mode == 'skip-reset-delay':
+            sys.argv.extend(['--manual-skip-after','4'])
         return smoke.inner(smoke.arguments())
 
 

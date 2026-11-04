@@ -214,13 +214,13 @@ class HlsServer(BridgeServer):
                     self.effect_session_id = None
                     self.effect_pending = None
 
-    def activate_live_effect(self, token, latency_frames):
+    def activate_live_effect(self, token, latency_frames, *, bypassed=False):
         with self.live_lock:
             if self.live_session is not token or self.stopping.is_set():
                 return False
             self.live_effect_status = {'state': 'active', 'latency_frames': latency_frames, 'clipped_samples': 0}
             self.effect_session_id = secrets.token_hex(16)
-            self.effect_bypassed = False
+            self.effect_bypassed = bypassed
             self.effect_pending = None
             return True
 
@@ -246,6 +246,21 @@ class HlsServer(BridgeServer):
             if self.live_session is not token or self.effect_session_id is None:
                 raise BridgeError(503)
             return self.effect_bypassed if self.effect_pending is None else self.effect_pending
+
+    def begin_effect_reset(self, token, latency_frames, clipped_samples):
+        """Atomically preserve any accepted switch while retiring its session."""
+        with self.live_lock:
+            if self.live_session is not token or self.effect_session_id is None or self.stopping.is_set():
+                raise BridgeError(503)
+            target = self.effect_bypassed if self.effect_pending is None else self.effect_pending
+            self.effect_session_id = None
+            self.effect_pending = None
+            self.live_playback_id = None
+            self.live_skip_pending = False
+            self.live_effect_status = {'state': 'resetting', 'latency_frames': latency_frames,
+                                       'clipped_samples': clipped_samples}
+            self.live_status = {**self.live_status, 'phase': 'resetting', 'entry_id': None}
+            return target
 
     def finish_effect_transition(self, token, bypassed):
         with self.live_lock:
