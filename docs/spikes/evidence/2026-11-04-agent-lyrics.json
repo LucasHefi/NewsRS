@@ -1,0 +1,139 @@
+{
+  "date": "2026-11-04",
+  "scope": "Locally scoped agent API and stdio MCP lyric creation, editing and revision history. Not a general authentication or audit system.",
+  "source_sha256": {
+    "backend/newsrs/agent_lyrics.py": "7afeb6d80fdd65c5bc82cc14255ae54bc6b2bc78b17b38cb5fef2a56dcfce697",
+    "backend/newsrs/agent_lyric_schema.py": "abb4523c275c80f8b21980873e001b028590228a383765fbdd10416b93473c4c",
+    "backend/newsrs/agent_audio_api.py": "9b73bf6a932419074caaf508c5ea3ff6c8a59cbe3bc8fc76c70e4920b9c53f69",
+    "backend/newsrs/lyrics.py": "0539a3399c29c75a184ecef4847c813c363307bdcdd18a58b9cf1e90d84a0e13",
+    "backend/newsrs/mcp_audio_server.py": "7c4bd19fc044ad05a1291ae771afb68d1d8ec8856d9316b76a393e4a6ff23ba8",
+    "backend/newsrs/models.py": "dc53d553cacdbc02efe2d2e8807d23e302eb5f7049cdec11cd88cb5fb3375e8e",
+    "backend/newsrs/backup_bundle.py": "770470a7e66a14e8517ea0c1c806b4fd0aafa1c8159d7b193bdbec5edc92fd80",
+    "backend/newsrs/migrations/versions/0045_agent_lyrics.py": "60ee46c9cac286e5c85cefc54b1bb4526487705325b9e9ac701a768be9bbf1ff",
+    "frontend/src/LyricsPanel.tsx": "f428926d49584ecd4db185833819266b3799cd6cb42fa7edfd72ec816d6c88be",
+    "backend/tests/test_agent_lyrics.py": "2714227f489d538a7fe78aa957769a289426a72050c2128f46c9738fb95a209e",
+    "backend/tests/test_mcp_audio_server.py": "9ac60d352c2e2c3bca132f7ad3ab69731e457ae1b04b863d6dcc94e2b18211bb",
+    "tools/probes/deb_agent_profiles_smoke.py": "96462d5c8221c8d93bbfa7f80deb8043ccf1bbdb0a56545371675f745ef09b00",
+    "tools/probes/flatpak_mcp_unix.py": "744942d5059279f45f03ad12f8a2c73cb88ea1d1aef7dea98fc969bb2d219b8d",
+    "tools/probes/article_picker_server.py": "b6203672e5cfe55e9178eaa01eaac341ee2c9f16d98d42fab19ae019d0a26b8d",
+    "tools/probes/article_lyrics_browser.cjs": "daed1393f7cdcedb9de34613f34b772c385700c6cd5561c25297a4066ac375e9",
+    "tools/probes/packaged_upgrade_smoke.py": "dff4386310d0747308112ed8f0a1a2d13503f5c64f7ce6016c20699a3323b38f"
+  },
+  "migration": "0045_agent_lyrics",
+  "packages": {
+    "flatpak_sha256": "84e8aa32ea6d623d7f5661763c21a6bd75c4110dcf88e9cf3f59cf479fa4f1b7",
+    "deb_sha256": "ada281054038b07c7c7a6c61732110802ccc758600409a4e82aa0ae52fc4d17f"
+  },
+  "validation": {
+    "full_backend": "1239 passed, 22 skipped",
+    "targeted_mcp_and_scope": "38 passed, 1 skipped before final additional focused test",
+    "targeted_agent_and_migration": "12 passed in 7.11s",
+    "separate_agent_tests": "4 passed in 1.92s",
+    "browser_source": {
+      "ok": true,
+      "synthetic_only": true,
+      "empty_and_related_source": true,
+      "all_sources_toggle": true,
+      "failure_clears_stale_results": true,
+      "historic_source_visible_and_warned": true,
+      "agent_origin_and_revision_history_visible": true,
+      "packaged_backend_and_ui": false
+    },
+    "browser_extracted_deb": {
+      "ok": true,
+      "synthetic_only": true,
+      "empty_and_related_source": true,
+      "all_sources_toggle": true,
+      "failure_clears_stale_results": true,
+      "historic_source_visible_and_warned": true,
+      "agent_origin_and_revision_history_visible": true,
+      "packaged_backend_and_ui": true
+    },
+    "extracted_deb_mcp_private_unix": {
+      "package_sha256": "ada281054038b07c7c7a6c61732110802ccc758600409a4e82aa0ae52fc4d17f",
+      "disposable_data": true,
+      "packaged_agent_and_mcp": true,
+      "profile_create_validate_update_and_conflict": true,
+      "simulated_obs_video": false,
+      "news_decision_and_stale_rejection": true,
+      "lyric_creation_edit_history_and_replay": true,
+      "private_unix_socket": true,
+      "obs_started": false,
+      "system_installation": false
+    },
+    "flatpak_mcp_private_unix": {
+      "bundle_sha256": "84e8aa32ea6d623d7f5661763c21a6bd75c4110dcf88e9cf3f59cf479fa4f1b7",
+      "packaged_agent_and_mcp": true,
+      "private_unix_socket": true,
+      "synthetic_feed_and_versioned_decision": true,
+      "lyric_creation_edit_history_and_replay": true,
+      "isolated_network": true,
+      "disposable_installation": true,
+      "system_installation": false,
+      "actual_obs_started": false
+    },
+    "packaged_upgrade_with_fake_dialogs": {
+      "old_deb_sha256": "ba201872b643e045b00e94ac64af38d42bcad46bfffced695d2bdbcbe7dd62a0",
+      "new_deb_sha256": "ada281054038b07c7c7a6c61732110802ccc758600409a4e82aa0ae52fc4d17f",
+      "flatpak_sha256": "84e8aa32ea6d623d7f5661763c21a6bd75c4110dcf88e9cf3f59cf479fa4f1b7",
+      "results": {
+        "deb": {
+          "decline_preserved_old_version": true,
+          "confirmed_upgrade": true,
+          "old_backup_available": true,
+          "backup_listed_and_downloaded": true,
+          "empty_access_history_checked": false,
+          "alert_thresholds_checked": false,
+          "alert_history_checked": false,
+          "agent_lyric_provenance_schema_checked": true,
+          "alert_history_browser": null,
+          "yue_duration_checked": false,
+          "synthetic_feed_preserved": true,
+          "playlist_rules_checked": false,
+          "vst3_derivations_checked": false,
+          "vst3_publications_checked": false,
+          "visual_text_layers_checked": false,
+          "vst3_parameters_checked": false,
+          "vst3_tail_checked": false,
+          "playlist_autofill_checked": false
+        },
+        "flatpak": {
+          "decline_preserved_old_version": true,
+          "confirmed_upgrade": true,
+          "old_backup_available": true,
+          "backup_listed_and_downloaded": true,
+          "empty_access_history_checked": false,
+          "alert_thresholds_checked": false,
+          "alert_history_checked": false,
+          "agent_lyric_provenance_schema_checked": true,
+          "alert_history_browser": null,
+          "yue_duration_checked": false,
+          "synthetic_feed_preserved": true,
+          "playlist_rules_checked": false,
+          "vst3_derivations_checked": false,
+          "vst3_publications_checked": false,
+          "visual_text_layers_checked": false,
+          "vst3_parameters_checked": false,
+          "vst3_tail_checked": false,
+          "playlist_autofill_checked": false
+        }
+      },
+      "fake_dialogs_and_default_browser_launcher": true,
+      "explicit_real_browser_tested": false,
+      "system_installation": false
+    }
+  },
+  "preliminary_failures": [
+    "Full regression initially detected an unnamed unique constraint mismatch, corrected before final migration.",
+    "An old-schema test helper initially retained the new table, corrected to represent the older schema.",
+    "First browser test matched two valid stale-source warnings after adding another synthetic document; locator was made unambiguous.",
+    "First MCP integration lacked the new token in its test client environment, corrected before passing."
+  ],
+  "limitations": [
+    "No individual user or agent identity and no full security audit.",
+    "The normal development API is not protected by these agent scopes.",
+    "No remote Streamable HTTP, OAuth, Windows or installed-system acceptance in this change.",
+    "Agent write capability does not approve lyrics or start music.",
+    "Backups contain user text and are not encrypted; tokens are not in them."
+  ]
+}

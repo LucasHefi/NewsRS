@@ -162,7 +162,7 @@ def test_thresholds_survive_backup_and_legacy_restore_uses_defaults(tmp_path, mo
     restored_old = tmp_path / 'restored-old'; backup_bundle.restore_backup(old_archive, restored_old)
     with sqlite3.connect(restored_old / 'newsrs.sqlite3') as db:
         assert db.execute('SELECT count(*) FROM alert_thresholds').fetchone() == (0,)
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0044_alert_history',)
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (backup_bundle.SCHEMA,)
 
 
 def test_concurrent_threshold_updates_cannot_overwrite_each_other(tmp_path, monkeypatch):

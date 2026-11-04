@@ -89,7 +89,7 @@ def test_history_backup_legacy_restore_and_corrupt_data(tmp_path):
     archive=tmp_path/'old.zip'; backup_bundle.create_backup(legacy,archive,source_schema='0043_yue_duration')
     restored=tmp_path/'restored-old'; backup_bundle.restore_backup(archive,restored)
     with sqlite3.connect(restored/'newsrs.sqlite3') as db:
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0044_alert_history',)
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (backup_bundle.SCHEMA,)
         assert db.execute('SELECT count(*) FROM alert_events').fetchone() == (0,)
 
 

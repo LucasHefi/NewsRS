@@ -7,12 +7,12 @@ import { loadSelectedArticles, type ArticleHandoff } from './selectedArticles'
 import type { MusicHandoff } from './musicHandoff'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
-type Revision = { id: string; sequence: number; title: string; body: string; status: 'draft' | 'approved'; created_at: string }
+type Revision = { id: string; sequence: number; title: string; body: string; status: 'draft' | 'approved'; created_at: string; editor: 'agent' | 'unknown' }
 type Source = {
   article_id: string; article_revision_id: string; revision_sequence: number; title: string; summary: string | null
   url: string | null; feed_title: string; feed_url: string; confirmed_current: boolean; inferred: boolean; captured_at: string
 }
-type Lyric = { id: string; origin: 'manual' | 'local_ai' | 'cloud_ai' | 'plugin'; created_at: string; current: Revision; sources_current: boolean; sources: Source[]; generation: null | {
+type Lyric = { id: string; origin: 'manual' | 'local_ai' | 'cloud_ai' | 'plugin' | 'agent'; created_at: string; current: Revision; sources_current: boolean; sources: Source[]; generation: null | {
   provider: 'local' | 'openai' | 'anthropic' | 'plugin'; prompt_name: string; prompt_sequence: number; model_requested: string; model_returned: string | null; input_tokens: number | null; output_tokens: number | null
   plugin_id: string | null; plugin_version: string | null; plugin_manifest_sha256: string | null; plugin_entrypoint_sha256: string | null
 }; source: Source }
@@ -59,7 +59,7 @@ function LyricHistory({ lyric }: { lyric: Lyric }) {
     return () => controller.abort()
   }, [open, lyric.id, lyric.current.id])
   return <div className="article-history"><button className="subtle-button enabled-button" type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt historii textu' : 'Historie textu'}</button>
-    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(item => <li key={item.id}><strong>Verze {item.sequence} · {item.status === 'approved' ? 'Schváleno' : 'Návrh'} · {item.title}</strong> · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('cs-CZ')}</time><p className="prompt-instruction">{item.body}</p></li>)}</ol>)}
+    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(item => <li key={item.id}><strong>Verze {item.sequence} · {item.status === 'approved' ? 'Schváleno' : 'Návrh'} · {item.title}</strong>{item.editor === 'agent' && ' · přes agentní API'} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('cs-CZ')}</time><p className="prompt-instruction">{item.body}</p></li>)}</ol>)}
   </div>
 }
 
@@ -172,7 +172,7 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
       {error && <p className="error-message" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
       {handoff && <><label><input type="checkbox" checked={onlySource} disabled={busy} onChange={event => { setLyrics([]); setLoading(true); setPage(0); setOnlySource(event.target.checked) }} /> Jen texty k předané zprávě</label>{onlySource && <p>Včetně textů ze starších znění a textů, kde je zpráva dalším zdrojem.</p>}</>}
       {loading ? <p role="status">Načítání textů…</p> : lyrics.length === 0 ? <p>{error ? 'Seznam textů není dostupný.' : onlySource && handoff ? 'K této zprávě zatím nejsou uložené žádné texty.' : 'Zatím zde nejsou žádné texty.'}</p> : <ul className="article-list">{lyrics.slice(0, pageSize).map(lyric => <li key={lyric.id}>
-        <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · {lyric.origin === 'manual' ? 'ručně' : lyric.origin === 'plugin' ? 'plugin' : lyric.origin === 'cloud_ai' ? 'cloudová AI' : 'místní AI'} · verze {lyric.current.sequence}</span></div>
+        <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · {lyric.origin === 'agent' ? 'agentní API' : lyric.origin === 'manual' ? 'ručně' : lyric.origin === 'plugin' ? 'plugin' : lyric.origin === 'cloud_ai' ? 'cloudová AI' : 'místní AI'} · verze {lyric.current.sequence}{lyric.current.editor === 'agent' && lyric.origin !== 'agent' ? ' · úprava agentním API' : ''}</span></div>
         {!lyric.sources_current && <p className="error-message">Některý zdroj se změnil nebo již není vybraný. Pro další použití vytvořte nový návrh z aktuálně potvrzených zpráv.</p>}
         {lyric.sources.map(source => <details key={source.article_revision_id}><summary>Zdroj: {source.feed_title} · {source.title}{!source.confirmed_current && ' · neaktuální'}</summary><p>Znění zprávy {source.revision_sequence} · zachyceno <time dateTime={source.captured_at}>{new Date(source.captured_at).toLocaleString('cs-CZ')}</time>{source.inferred && ' · záznam vytvořený při migraci'}</p>{source.summary && <p>{source.summary}</p>}{safeUrl(source.url) && <a href={safeUrl(source.url)!} target="_blank" rel="noopener noreferrer">Otevřít původní článek</a>}</details>)}
         {lyric.generation && <details><summary>Původ návrhu</summary><p>Poskytovatel: {lyric.generation.provider === 'plugin' ? `plugin ${lyric.generation.plugin_id} · verze ${lyric.generation.plugin_version}` : lyric.generation.provider === 'local' ? 'místní služba' : lyric.generation.provider === 'openai' ? 'OpenAI' : 'Anthropic'}. Prompt: {lyric.generation.prompt_name}, verze {lyric.generation.prompt_sequence}. Model: {lyric.generation.model_returned || lyric.generation.model_requested}.</p>{lyric.generation.provider === 'plugin' && <p>Otisk manifestu: {lyric.generation.plugin_manifest_sha256}<br />Otisk kódu: {lyric.generation.plugin_entrypoint_sha256}</p>}<p>Vstupní tokeny: {lyric.generation.input_tokens ?? 'nezjištěno'} · výstupní tokeny: {lyric.generation.output_tokens ?? 'nezjištěno'}.</p><p>Výstup je třeba redakčně zkontrolovat.</p></details>}

@@ -46,6 +46,7 @@ def main():
     parser.add_argument('--check-access-history', action='store_true')
     parser.add_argument('--check-alert-thresholds', action='store_true')
     parser.add_argument('--check-alert-history', action='store_true')
+    parser.add_argument('--check-agent-lyrics', action='store_true')
     parser.add_argument('--alert-history-browser', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--check-yue-duration', action='store_true')
@@ -63,6 +64,8 @@ def main():
         parser.error('YuE2-duration check requires the 0042 to 0043 upgrade.')
     if args.check_alert_history and (args.old_schema != '0043_yue_duration' or args.new_schema != '0044_alert_history'):
         parser.error('Alert-history check requires the 0043 to 0044 upgrade.')
+    if args.check_agent_lyrics and (args.old_schema != '0044_alert_history' or args.new_schema != '0045_agent_lyrics'):
+        parser.error('Agent-lyrics check requires the 0044 to 0045 upgrade.')
     if args.alert_history_browser and (not args.check_alert_history or args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Alert-history browser test requires the upgrade check and an absolute Chromium path.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
@@ -141,6 +144,8 @@ esac
                 if args.check_alert_history:
                     db.execute('INSERT INTO alert_thresholds VALUES (1,1,2048,128,75,90)')
                     assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='alert_events'").fetchone() is None
+                if args.check_agent_lyrics:
+                    assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='lyric_agent_revisions'").fetchone() is None
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
                 if args.check_playlist_autofill:
@@ -233,6 +238,8 @@ esac
                     if args.check_alert_history:
                         assert db.execute('SELECT revision,disk_warning_mib FROM alert_thresholds').fetchone() == (1, 2048)
                         assert db.execute('SELECT count(*) FROM alert_observation_state').fetchone() == (4,)
+                    if args.check_agent_lyrics:
+                        assert db.execute('SELECT count(*) FROM lyric_agent_revisions').fetchone() == (0,)
                     if args.check_yue_duration:
                         column = {row[1]: row for row in db.execute('PRAGMA table_info(generation_jobs)')}['prevent_early_end']
                         assert column[3:5] == (1, '0')
@@ -308,6 +315,7 @@ esac
                              'empty_access_history_checked': args.check_access_history,
                              'alert_thresholds_checked': args.check_alert_thresholds,
                              'alert_history_checked': args.check_alert_history,
+                             'agent_lyric_provenance_schema_checked': args.check_agent_lyrics,
                              'alert_history_browser': alert_browser,
                              'yue_duration_checked': args.check_yue_duration,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,

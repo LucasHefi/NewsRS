@@ -21,7 +21,9 @@ from newsrs.agent_audio_api import AgentUpdateDraft, LyricListItem
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext
 from newsrs.articles import ArticleView
 from newsrs.feeds import FeedView
-from newsrs.lyrics import LyricView
+from newsrs.lyrics import LyricView, LyricRevisionView
+from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate
+from newsrs.source_selection import AdditionalSource
 from newsrs.music_api import MusicJobView
 from newsrs.stream_profiles import Draft
 from newsrs.obs_video_apply import Target, VideoState
@@ -99,6 +101,11 @@ class ArticlePage(TypedDict):
 
 class LyricPage(TypedDict):
     items: list[LyricListItem]
+    next_offset: int | None
+
+
+class LyricRevisionPage(TypedDict):
+    items: list[LyricRevisionView]
     next_offset: int | None
 
 
@@ -387,7 +394,54 @@ def list_lyrics(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
 @mcp.tool(annotations=READ_ONLY)
 def get_lyric(document_id: str) -> LyricView:
     """Aktuální text a všechny jeho zdroje; vyžaduje oprávnění LYRICS."""
-    return _json_response('LYRICS', '/api/v1/lyrics/' + _id(document_id), TypeAdapter(LyricView))
+    document_id = _id(document_id)
+    result = _json_response('LYRICS', '/api/v1/lyrics/' + document_id, TypeAdapter(LyricView))
+    if result.id != document_id:
+        raise ToolError('Odpověď služby neodpovídá vybranému textu.')
+    return result
+
+
+@mcp.tool(annotations=READ_ONLY)
+def list_lyric_revisions(document_id: str, limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
+                         offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0) -> LyricRevisionPage:
+    """Historie textu s označením agentních úprav; vyžaduje oprávnění LYRICS."""
+    return _page('LYRICS', '/api/v1/lyrics/' + _id(document_id) + '/revisions', LyricRevisionView, limit, offset)
+
+
+@mcp.tool(annotations=WRITE)
+def create_lyric_draft(article_id: str, article_revision_id: str, title: str, body: str, request_key: str,
+                       additional_sources: list[AdditionalSource] | None = None) -> AgentLyricCreation:
+    """Vytvoří neschválený text z vybraných verzí zpráv. LYRICS_WRITE; request_key je jedinečné UUID požadavku."""
+    data = AgentLyricCreate(article_id=_id(article_id), article_revision_id=_id(article_revision_id),
+                            title=title, body=body, request_key=_id(request_key), additional_sources=additional_sources or [])
+    def read(response):
+        if response.status_code != 200:
+            raise ToolError('Odpověď služby není platná.')
+        result = TypeAdapter(AgentLyricCreation).validate_json(_bytes(response, MAX_JSON))
+        _id(result.document_id); _id(result.original_revision_id); _id(result.current_revision_id)
+        if result.created and result.current_revision_id != result.original_revision_id:
+            raise ToolError('Výsledek návrhu neodpovídá požadavku.')
+        return result
+    return _request('LYRICS_WRITE', '/api/v1/lyrics', {}, read, method='POST', payload=data.model_dump(mode='json'))
+
+
+@mcp.tool(annotations=REMOVE)
+def edit_lyric_draft(document_id: str, expected_revision_id: str, title: str, body: str) -> AgentLyricUpdate:
+    """Upraví konkrétní verzi; změna schváleného textu vytvoří neschválený návrh. Oprávnění LYRICS_WRITE."""
+    document_id = _id(document_id)
+    data = AgentLyricEdit(expected_revision_id=_id(expected_revision_id), title=title, body=body)
+    def read(response):
+        if response.status_code != 200:
+            raise ToolError('Odpověď služby není platná.')
+        result = TypeAdapter(AgentLyricUpdate).validate_json(_bytes(response, MAX_JSON))
+        _id(result.revision_id)
+        if (result.document_id != document_id
+                or (result.changed and (result.revision_id == data.expected_revision_id or result.status != 'draft'))
+                or (not result.changed and result.revision_id != data.expected_revision_id)):
+            raise ToolError('Výsledek úpravy neodpovídá požadavku.')
+        return result
+    return _request('LYRICS_WRITE', f'/api/v1/lyrics/{document_id}/revisions', {}, read,
+                    method='POST', payload=data.model_dump())
 
 
 @mcp.tool(annotations=READ_ONLY)

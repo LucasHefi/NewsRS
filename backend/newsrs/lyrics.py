@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from newsrs.article_revisions import latest_revision
 from newsrs.feeds import session_for_request
 from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument,
-                           LyricDocumentSource, LyricGeneration, LyricRevision, PluginGeneration, PromptRevision)
+                           LyricDocumentSource, LyricGeneration, LyricRevision, LyricAgentRevision, PluginGeneration, PromptRevision)
 from newsrs.prompts import clean_text
 from newsrs.source_selection import AdditionalSource, ensure_distinct_sources
 
@@ -53,6 +53,7 @@ class LyricRevisionView(BaseModel):
     body: str
     status: Literal["draft", "approved"]
     created_at: datetime
+    editor: Literal['agent', 'unknown'] = 'unknown'
 
 
 class SourceView(BaseModel):
@@ -88,7 +89,7 @@ class GenerationProvenance(BaseModel):
 
 class LyricView(BaseModel):
     id: str
-    origin: Literal["manual", "local_ai", "cloud_ai", "plugin"]
+    origin: Literal["manual", "local_ai", "cloud_ai", "plugin", "agent"]
     created_at: datetime
     source: SourceView
     sources: list[SourceView]
@@ -110,6 +111,11 @@ def _current(session: Session, document_id: str) -> LyricRevision:
     if current is None:
         raise HTTPException(status_code=409, detail="Text nemá žádné znění.")
     return current
+
+
+def _revision_view(session: Session, revision: LyricRevision) -> LyricRevisionView:
+    view = LyricRevisionView.model_validate(revision)
+    return view.model_copy(update={'editor': 'agent' if session.get(LyricAgentRevision, revision.id) else 'unknown'})
 
 
 def _source_is_confirmed(session: Session, revision: ArticleRevision) -> bool:
@@ -158,7 +164,9 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
             plugin_id=plugin.plugin_id if plugin else None, plugin_version=plugin.plugin_version if plugin else None,
             plugin_manifest_sha256=plugin.manifest_sha256 if plugin else None,
             plugin_entrypoint_sha256=plugin.entrypoint_sha256 if plugin else None)
-    origin = 'plugin' if plugin else "cloud_ai" if generation and generation.provider != "local" else document.origin
+    first = session.scalar(select(LyricRevision).where(LyricRevision.document_id == document.id, LyricRevision.sequence == 1))
+    agent_created = bool(first and session.get(LyricAgentRevision, first.id))
+    origin = 'plugin' if plugin else "cloud_ai" if generation and generation.provider != "local" else 'agent' if agent_created else document.origin
     primary = SourceView(article_id=source.article_id, article_revision_id=source.id,
             selection_decision_id=document.selection_decision_id,
             revision_sequence=source.sequence, title=source.title, summary=source.summary, url=source.url,
@@ -176,7 +184,7 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
             confirmed_current=_source_is_confirmed(session, revision)))
     return LyricView(id=document.id, origin=origin, created_at=document.created_at, generation=provenance,
         source=primary, sources=sources, sources_current=all(item.confirmed_current for item in sources),
-        current=LyricRevisionView.model_validate(_current(session, document.id)))
+        current=_revision_view(session, _current(session, document.id)))
 
 
 @router.get("", response_model=list[LyricView])
@@ -206,7 +214,23 @@ def get_lyric(document_id: str, session: Session = Depends(session_for_request))
 
 @router.post("", response_model=LyricView, status_code=201)
 def create_lyric(data: LyricCreate, session: Session = Depends(session_for_request)):
+    result, _, _ = _create_lyric(data, session)
+    return result
+
+
+def _create_lyric(data: LyricCreate, session: Session, *, agent_key: str | None = None, request_sha256: str | None = None):
     session.execute(text("BEGIN IMMEDIATE"))
+    if agent_key is not None:
+        previous = session.scalar(select(LyricAgentRevision).where(LyricAgentRevision.request_key == agent_key))
+        if previous:
+            if previous.operation != 'create' or previous.request_sha256 != request_sha256:
+                raise HTTPException(status_code=409, detail="Klíč požadavku už patří jinému návrhu.")
+            revision = session.get(LyricRevision, previous.revision_id)
+            if revision is None:
+                raise HTTPException(status_code=409, detail="Původní návrh není dostupný.")
+            result = _view(session, _document(session, revision.document_id))
+            session.commit()
+            return result, revision.id, False
     article = session.get(Article, data.article_id)
     if article is None:
         raise HTTPException(status_code=404, detail="Zpráva nebyla nalezena.")
@@ -225,34 +249,49 @@ def create_lyric(data: LyricCreate, session: Session = Depends(session_for_reque
         session.add(LyricDocumentSource(document_id=document.id, position=position,
             article_revision_id=extra.id, selection_decision_id=extra_decision.id,
             source_title=title, source_url=url))
-    session.add(LyricRevision(document_id=document.id, sequence=1, title=data.title, body=data.body, status="draft"))
+    revision = LyricRevision(document_id=document.id, sequence=1, title=data.title, body=data.body, status="draft")
+    session.add(revision)
     session.flush()
+    if agent_key is not None:
+        session.add(LyricAgentRevision(revision_id=revision.id, operation='create', request_key=agent_key, request_sha256=request_sha256))
+        session.flush()
     result = _view(session, document)
     session.commit()
-    return result
+    return result, revision.id, True
 
 
 @router.get("/{document_id}/revisions", response_model=list[LyricRevisionView])
 def lyric_history(document_id: str, session: Session = Depends(session_for_request)):
+    session.execute(text('BEGIN'))
     _document(session, document_id)
-    return list(session.scalars(select(LyricRevision).where(LyricRevision.document_id == document_id)
-                                .order_by(LyricRevision.sequence.desc())))
+    return [_revision_view(session, revision) for revision in session.scalars(select(LyricRevision).where(LyricRevision.document_id == document_id)
+                                .order_by(LyricRevision.sequence.desc()))]
 
 
 @router.post("/{document_id}/revisions", response_model=LyricView)
 def edit_lyric(document_id: str, data: LyricEdit, session: Session = Depends(session_for_request)):
+    result, _ = _edit_lyric(document_id, data, session)
+    return result
+
+
+def _edit_lyric(document_id: str, data: LyricEdit, session: Session, *, agent: bool = False):
     session.execute(text("BEGIN IMMEDIATE"))
     document = _document(session, document_id)
     current = _current(session, document.id)
     if current.id != data.expected_revision_id:
         raise HTTPException(status_code=409, detail="Text mezitím někdo změnil. Načtěte jej znovu.")
-    if (data.title, data.body) != (current.title, current.body):
-        session.add(LyricRevision(document_id=document.id, sequence=current.sequence + 1,
-                                  title=data.title, body=data.body, status="draft"))
+    changed = (data.title, data.body) != (current.title, current.body)
+    if changed:
+        revision = LyricRevision(document_id=document.id, sequence=current.sequence + 1,
+                                 title=data.title, body=data.body, status="draft")
+        session.add(revision)
         session.flush()
+        if agent:
+            session.add(LyricAgentRevision(revision_id=revision.id, operation='edit'))
+            session.flush()
     result = _view(session, document)
     session.commit()
-    return result
+    return result, changed
 
 
 @router.post("/{document_id}/approval", response_model=LyricView)

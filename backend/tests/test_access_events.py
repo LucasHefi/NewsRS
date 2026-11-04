@@ -42,7 +42,7 @@ def test_events_survive_backup_and_refuse_data_losing_downgrade(tmp_path):
     with pytest.raises(RuntimeError, match='access history'):
         _downgrade(database, '0040_agent_playlist')
     with sqlite3.connect(database) as db:
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0044_alert_history',)
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (backup_bundle.SCHEMA,)
         assert db.execute('SELECT count(*) FROM access_events').fetchone() == (3,)
 
 
@@ -55,7 +55,7 @@ def test_legacy_backup_restores_empty_access_history(tmp_path):
     restored = tmp_path / 'restored-legacy'
     backup_bundle.restore_backup(archive, restored)
     with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0044_alert_history',)
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (backup_bundle.SCHEMA,)
         assert db.execute('SELECT count(*) FROM access_events').fetchone() == (0,)
 
 

@@ -12,7 +12,10 @@ from newsrs.local_ui import mount_web
 from newsrs.rss_fetch import FeedResponse
 from newsrs.llm_contract import ProviderResult
 import newsrs
-from newsrs.article_revisions import snapshot
+from newsrs.article_revisions import snapshot, latest_revision
+from newsrs.agent_audio_api import app as agent_app
+from fastapi.testclient import TestClient
+from uuid import uuid4
 from newsrs.models import Article, ArticleDecision, utc_now
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -43,6 +46,24 @@ r=client.post('/api/v1/prompts',json={'name':'Zkusebni prompt','instruction':'Na
 class Provider:
  async def generate(self,request):return ProviderResult('Zkusebni sloka','fake-model',30,10)
 mp.setattr('newsrs.lyric_generation.make_provider',lambda _:Provider())
+mp.setenv('NEWSRS_AGENT_LYRICS_WRITE_TOKEN','z'*43)
+agent=TestClient(agent_app,base_url='http://127.0.0.1:18766',client=('127.0.0.1',1234))
+
+@app.post('/__synthetic_test__/agent-lyric/{article_id}')
+def synthetic_agent_lyric(article_id: str):
+ with Session(engine) as session:
+  article=session.get(Article,article_id)
+  if article is None or article.feed_id != feed['id']:raise ValueError('Only the disposable synthetic feed is permitted.')
+  revision=latest_revision(session,article_id)
+  revision_id=revision.id
+ headers={'Authorization':'Bearer '+'z'*43}
+ created=agent.post('/api/v1/lyrics',headers=headers,json={'request_key':str(uuid4()),'article_id':article_id,
+  'article_revision_id':revision_id,'title':'Text z agentního API','body':'Původní testovací sloka'})
+ assert created.status_code==200,created.text
+ result=created.json();updated=agent.post(f"/api/v1/lyrics/{result['document_id']}/revisions",headers=headers,
+  json={'expected_revision_id':result['original_revision_id'],'title':'Text z agentního API','body':'Upravená testovací sloka'})
+ assert updated.status_code==200 and updated.json()['changed'],updated.text
+ return {'id':result['document_id']}
 
 @app.post('/__synthetic_test__/revise/{article_id}')
 def revise_synthetic_article(article_id: str):

@@ -69,7 +69,7 @@ def test_older_backup_gets_default_and_legacy_fingerprint_is_unchanged(tmp_path,
         restore = tmp_path/'restored-old'; backup_bundle.restore_backup(archive, restore)
         with sqlite3.connect(restore/'newsrs.sqlite3') as db:
             assert db.execute('SELECT count(*) FROM generation_jobs WHERE prevent_early_end != 0').fetchone() == (0,)
-            assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0044_alert_history',)
+            assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (backup_bundle.SCHEMA,)
     finally:
         engine.dispose()
 

@@ -323,6 +323,20 @@ class LyricRevision(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class LyricAgentRevision(Base):
+    __tablename__ = 'lyric_agent_revisions'
+    __table_args__ = (
+        CheckConstraint("operation IN ('create', 'edit')"),
+        CheckConstraint("(operation='create' AND request_key IS NOT NULL AND request_sha256 IS NOT NULL) OR "
+                        "(operation='edit' AND request_key IS NULL AND request_sha256 IS NULL)"),
+        UniqueConstraint('request_key', name='uq_lyric_agent_revisions_request_key'),
+    )
+    revision_id: Mapped[str] = mapped_column(ForeignKey('lyric_revisions.id', ondelete='RESTRICT'), primary_key=True)
+    operation: Mapped[str] = mapped_column(String(6), nullable=False)
+    request_key: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    request_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
 class GenerationJob(Base):
     __tablename__ = "generation_jobs"
     __table_args__ = (

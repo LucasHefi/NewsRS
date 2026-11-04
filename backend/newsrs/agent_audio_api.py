@@ -26,8 +26,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from newsrs.feeds import FeedView, session_for_request
 from newsrs.articles import ArticleView, DecisionFilter, list_articles
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext, read_context, decide as agent_decide
-from newsrs.lyrics import LyricView, _view as lyric_view
-from newsrs.models import Feed, GenerationJob, LyricDocument
+from newsrs.lyrics import LyricView, LyricRevisionView, _view as lyric_view, _revision_view
+from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate, create as agent_lyric_create, edit as agent_lyric_edit
+from newsrs.models import Feed, GenerationJob, LyricDocument, LyricRevision
 from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
 from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, get_rules,
                              playlist_audio, _add_entry, _remove_entry, _reorder)
@@ -42,7 +43,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost
 TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
           'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
-          'news_write': 'NEWSRS_AGENT_NEWS_WRITE_TOKEN',
+          'news_write': 'NEWSRS_AGENT_NEWS_WRITE_TOKEN', 'lyrics_write': 'NEWSRS_AGENT_LYRICS_WRITE_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
           'playback': 'NEWSRS_AGENT_PLAYBACK_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
@@ -132,6 +133,10 @@ def lyrics_permission(request: Request):
     _authorized(request, 'lyrics')
 
 
+def lyrics_write_permission(request: Request):
+    _authorized(request, 'lyrics_write')
+
+
 def jobs_permission(request: Request):
     _authorized(request, 'jobs')
 
@@ -168,7 +173,7 @@ def visual_scene_id() -> str:
 class LyricListItem(BaseModel):
     id: str
     title: str
-    origin: Literal['manual', 'local_ai', 'cloud_ai', 'plugin']
+    origin: Literal['manual', 'local_ai', 'cloud_ai', 'plugin', 'agent']
     revision_id: str
     status: Literal['draft', 'approved']
     source_count: int
@@ -239,6 +244,28 @@ def read_lyric(document_id: str, session: Session = Depends(session_for_request)
     if document is None:
         raise HTTPException(404, 'Text nebyl nalezen.')
     return lyric_view(session, document)
+
+
+@app.get('/api/v1/lyrics/{document_id}/revisions', response_model=list[LyricRevisionView], dependencies=[Depends(lyrics_permission)])
+def read_lyric_revisions(document_id: str, limit: int = Query(default=10, ge=1, le=25),
+                         offset: int = Query(default=0, ge=0, le=1000000), session: Session = Depends(session_for_request)):
+    _canonical_id(document_id)
+    session.execute(text('BEGIN'))
+    if session.get(LyricDocument, document_id) is None:
+        raise HTTPException(404, 'Text nebyl nalezen.')
+    revisions = session.scalars(select(LyricRevision).where(LyricRevision.document_id == document_id)
+                                .order_by(LyricRevision.sequence.desc()).offset(offset).limit(limit))
+    return [_revision_view(session, revision) for revision in revisions]
+
+
+@app.post('/api/v1/lyrics', response_model=AgentLyricCreation, dependencies=[Depends(lyrics_write_permission)])
+def create_agent_lyric(data: AgentLyricCreate, session: Session = Depends(session_for_request)):
+    return agent_lyric_create(data, session)
+
+
+@app.post('/api/v1/lyrics/{document_id}/revisions', response_model=AgentLyricUpdate, dependencies=[Depends(lyrics_write_permission)])
+def edit_agent_lyric(document_id: str, data: AgentLyricEdit, session: Session = Depends(session_for_request)):
+    return agent_lyric_edit(_canonical_id(document_id), data, session)
 
 
 @app.get('/api/v1/jobs', response_model=list[MusicJobView], dependencies=[Depends(jobs_permission)])

@@ -52,9 +52,10 @@ from newsrs.access_event_schema import STATEMENTS as ACCESS_EVENT_SCHEMA
 from newsrs.alert_threshold_schema import STATEMENT as ALERT_THRESHOLD_SCHEMA
 from newsrs.yue_duration_schema import STATEMENT as YUE_DURATION_SCHEMA
 from newsrs.alert_history_schema import STATEMENTS as ALERT_HISTORY_SCHEMA
+from newsrs.agent_lyric_schema import STATEMENTS as AGENT_LYRIC_SCHEMA
 from newsrs.vst3_chain import MAX_EFFECTS
 
-SCHEMA = '0044_alert_history'
+SCHEMA = '0045_agent_lyrics'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
@@ -65,6 +66,7 @@ VISUAL_SCHEMAS.add('0040_agent_playlist')
 VISUAL_SCHEMAS.add('0041_access_events')
 VISUAL_SCHEMAS.add('0042_alert_thresholds')
 VISUAL_SCHEMAS.add('0043_yue_duration')
+VISUAL_SCHEMAS.add('0044_alert_history')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -101,6 +103,19 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 45:
+                for revision_id, operation, key, digest, sequence, status, document_origin, generated in db.execute('''
+                    SELECT a.revision_id,a.operation,a.request_key,a.request_sha256,r.sequence,r.status,d.origin,
+                           EXISTS(SELECT 1 FROM lyric_generations g WHERE g.document_id=d.id)
+                    FROM lyric_agent_revisions a
+                    LEFT JOIN lyric_revisions r ON r.id=a.revision_id
+                    LEFT JOIN lyric_documents d ON d.id=r.document_id'''):
+                    if (not _uuid(revision_id) or status != 'draft'
+                            or (operation == 'create' and (sequence != 1 or document_origin != 'manual' or generated
+                                or not _uuid(key) or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)))
+                            or (operation == 'edit' and (not isinstance(sequence, int) or sequence < 2 or key is not None or digest is not None))
+                            or operation not in ('create', 'edit')):
+                        raise BackupError('Původ textu agenta není platný.')
             if int(expected_schema[:4]) >= 44:
                 from newsrs.alert_history import _valid_row, KEYS, MAX_EVENTS
                 db.row_factory = sqlite3.Row
@@ -671,6 +686,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         if version < 43:
             db.execute(YUE_DURATION_SCHEMA)
         for statement in ALERT_HISTORY_SCHEMA if version < 44 else ():
+            db.execute(statement)
+        for statement in AGENT_LYRIC_SCHEMA if version < 45 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from uuid import uuid4
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -30,10 +31,13 @@ def main():
     parser.add_argument('--run-synthetic-local', action='store_true')
     parser.add_argument('--simulate-obs-video', action='store_true')
     parser.add_argument('--check-news-write', action='store_true')
+    parser.add_argument('--check-lyric-write', action='store_true')
     parser.add_argument('--unix', action='store_true', help='Use the private agent Unix socket.')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run with disposable data.')
+    if args.check_lyric_write and not args.check_news_write:
+        parser.error('Lyric creation requires the synthetic news-write fixture.')
     package = args.package.resolve(strict=True)
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     if not re.fullmatch(r'[a-f0-9]{64}', args.expected_sha256) or digest != args.expected_sha256:
@@ -63,6 +67,10 @@ def main():
         subprocess.run([python, '-s', '-m', 'newsrs.migrate'], env=env, check=True, capture_output=True, timeout=30)
         candidate_id = None
         news_tokens = ()
+        lyric_tokens = ()
+        if args.check_lyric_write:
+            lyric_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32))
+            env.update(NEWSRS_AGENT_LYRICS_TOKEN=lyric_tokens[0], NEWSRS_AGENT_LYRICS_WRITE_TOKEN=lyric_tokens[1])
         if args.check_news_write:
             news_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32))
             env.update(NEWSRS_AGENT_NEWS_TOKEN=news_tokens[0], NEWSRS_AGENT_NEWS_WRITE_TOKEN=news_tokens[1])
@@ -122,6 +130,25 @@ engine.dispose()
                         changed = await client.call_tool('decide_article', request)
                         assert not changed.is_error and changed.structured_content['context']['origin'] == 'agent'
                         assert (await client.call_tool('decide_article', request)).is_error
+                        if args.check_lyric_write:
+                            lyric_args = {'article_id':candidate_id, 'article_revision_id':context.structured_content['revision_id'],
+                                          'request_key':str(uuid4()), 'title':'Zkušební text', 'body':'Fiktivní sloka'}
+                            created = await client.call_tool('create_lyric_draft', lyric_args)
+                            assert not created.is_error and created.structured_content['created']
+                            assert set(created.structured_content)=={'document_id','original_revision_id','current_revision_id','created'}
+                            document_id = created.structured_content['document_id']; revision_id = created.structured_content['original_revision_id']
+                            repeated = await client.call_tool('create_lyric_draft', lyric_args)
+                            assert not repeated.is_error and not repeated.structured_content['created'] and repeated.structured_content['document_id']==document_id
+                            assert (await client.call_tool('create_lyric_draft', {**lyric_args,'body':'Jiná sloka'})).is_error
+                            edit_args = {'document_id':document_id, 'expected_revision_id':revision_id,
+                                         'title':'Zkušební text','body':'Upravená fiktivní sloka'}
+                            edited = await client.call_tool('edit_lyric_draft', edit_args)
+                            assert not edited.is_error and edited.structured_content['changed'] and edited.structured_content['status']=='draft'
+                            assert (await client.call_tool('edit_lyric_draft', edit_args)).is_error
+                            detail = await client.call_tool('get_lyric', {'document_id':document_id})
+                            assert not detail.is_error and detail.structured_content['origin']=='agent' and detail.structured_content['current']['editor']=='agent'
+                            history = await client.call_tool('list_lyric_revisions', {'document_id':document_id})
+                            assert not history.is_error and len(history.structured_content['items'])==2 and all(x['editor']=='agent' for x in history.structured_content['items'])
                     result = await client.call_tool('create_stream_profile', {'draft': {'name': 'Zkušební profil', 'platform': 'custom'}})
                     assert not result.is_error
                     profile = result.structured_content
@@ -146,11 +173,11 @@ engine.dispose()
         finally:
             service.terminate()
             stdout, stderr = service.communicate(timeout=10)
-            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens, *news_tokens)):
+            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens, *news_tokens, *lyric_tokens)):
                 raise RuntimeError('Token appeared in service output.')
     print(json.dumps({'package_sha256': digest, 'disposable_data': True, 'packaged_agent_and_mcp': True,
                       'profile_create_validate_update_and_conflict': True, 'simulated_obs_video': args.simulate_obs_video,
-                      'news_decision_and_stale_rejection': args.check_news_write, 'private_unix_socket': args.unix,
+                      'news_decision_and_stale_rejection': args.check_news_write, 'lyric_creation_edit_history_and_replay':args.check_lyric_write, 'private_unix_socket': args.unix,
                       'obs_started': False, 'system_installation': False}))
 
 
