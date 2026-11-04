@@ -1,0 +1,30 @@
+"""Disposable backend with one old queued job and newer cancelled history."""
+from pathlib import Path
+import json, socket, sys
+from uuid import uuid4
+root=Path(__file__).resolve().parents[2]
+if len(sys.argv)!=3 or sys.argv[1]!='--disposable-test-data':
+    raise SystemExit('Expected --disposable-test-data and an empty directory.')
+data=Path(sys.argv[2])
+if not data.is_absolute() or not data.is_dir() or any(data.iterdir()):
+    raise SystemExit('Expected an absolute, existing and empty test directory.')
+sys.path[:0]=[str(root/'backend'),str(root/'backend/tests')]
+from pytest import MonkeyPatch
+from test_job_queue import fixture_queue
+from newsrs.job_queue import JobSpec
+from newsrs.main import app
+from newsrs.local_ui import mount_web
+import uvicorn
+patch=MonkeyPatch()
+database,engine,queue,spec,*_=fixture_queue(data,patch)
+spec=JobSpec(spec.lyric_revision_id,'yue2','yue2-3b-q8_0',45,42)
+job,_=queue.enqueue('waiting-oldest',spec)
+for _ in range(25):
+    recent,_=queue.enqueue(str(uuid4()),spec)
+    queue.cancel(recent.id)
+listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
+origin=f'http://127.0.0.1:{listener.getsockname()[1]}'
+app.state.desktop_origin=origin;mount_web(app,root/'frontend/dist')
+print(json.dumps({'origin':origin,'job_id':job.id}),flush=True)
+try:uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False)).run(sockets=[listener])
+finally:engine.dispose();patch.undo()

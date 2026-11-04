@@ -138,11 +138,25 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
 
 @router.get("/jobs", response_model=list[MusicJobView])
 def list_jobs(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
+              status: Literal['queued', 'running', 'cancel_requested', 'interrupted', 'failed', 'cancelled', 'succeeded'] | None = None,
               session: Session = Depends(session_for_request)):
-    jobs = list(session.scalars(select(GenerationJob).order_by(GenerationJob.created_at.desc(), GenerationJob.id).offset(offset).limit(limit)))
+    query = select(GenerationJob)
+    if status is not None:
+        query = query.where(GenerationJob.status == status)
+    jobs = list(session.scalars(query.order_by(GenerationJob.created_at.desc(), GenerationJob.id).offset(offset).limit(limit)))
     children = dict(session.execute(select(GenerationJob.retry_of_job_id, GenerationJob.id)
         .where(GenerationJob.retry_of_job_id.in_([job.id for job in jobs]))).all()) if jobs else {}
     return [_view(session, job, children.get(job.id)) for job in jobs]
+
+
+@router.get("/jobs/next")
+def next_job(response: Response, session: Session = Depends(session_for_request)):
+    """The oldest locally supported queued job; the worker rechecks at claim time."""
+    response.headers['Cache-Control'] = 'no-store'
+    job = session.scalar(select(GenerationJob).where(GenerationJob.status == 'queued',
+        GenerationJob.engine == 'yue2', GenerationJob.model.in_(MODEL_IDS))
+        .order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
+    return {'job': _view(session, job) if job is not None else None}
 
 
 @router.get("/jobs/active")

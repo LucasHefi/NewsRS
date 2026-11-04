@@ -20,6 +20,8 @@ Při přerušení ukládání VST3 kopie lze v Generování zkontrolovat rozprac
 
 V části Stream lze na výslovný pokyn porovnat některé hodnoty návrhu s konfigurací aktuálního OBS profilu. Neznámé položky jsou označeny; načtení nic nemění. Při změně hodnot v profilu během vysílání mohou zjištěné hodnoty popisovat až příští přenos, zatímco běžící používá předchozí nastavení. [Zkouška na izolovaném OBS](docs/spikes/2026-11-02-integrace.md).
 
+V Generování lze přepnout seznam pouze na čekající úlohy. Nejstarší čekající úloha podporovaná místním workerem se ukáže i tehdy, když je starší než zobrazená stránka historie; její název je stav při poslední kontrole, nikoli rezervace. Při výpadku se místo starého údaje zobrazí nedostupný stav. [Popis a omezení](docs/spikes/2026-11-02-fronta.md).
+
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 
 ## Místní vývoj na Linuxu
