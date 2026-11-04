@@ -42,6 +42,7 @@ class FeedPacer:
 
 def stream_live(handler, initial, snapshot, audio, compatible, live_rules, status_token, bridge_error, lease, checkpoint=None):
     server = handler.server
+    effect = getattr(server, 'effect_client', None)
     command = [str(server.ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
                '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
                '-vn', '-sn', '-dn', '-c:a', 'aac', '-b:a', '160k',
@@ -138,6 +139,9 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             save_checkpoint()
 
         try:
+            if effect is not None:
+                effect.begin()
+                server.update_live_effect(status_token, 'active', effect.latency_frames, 0)
             while not stop.is_set():
                 now = time.monotonic()
                 if now >= next_check:
@@ -250,6 +254,9 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                         continue
                 if len(chunk) % 4:
                     raise ValueError('invalid audio frames')
+                if effect is not None:
+                    chunk = effect.process(chunk)
+                    server.update_live_effect(status_token, 'active', effect.latency_frames, effect.clipped_samples)
                 view = memoryview(chunk)
                 while view and not stop.is_set():
                     written = os.write(process.stdin.fileno(), view)
@@ -264,9 +271,18 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             # error. Never return error bodies or token values to a listener.
             if not stop.is_set():
                 server.update_live(status_token, 'failed')
+                if effect is not None:
+                    server.update_live_effect(status_token, 'failed', effect.latency_frames, effect.clipped_samples)
         finally:
             if current is not None:
                 current.close()
+            if effect is not None and effect.active:
+                try:
+                    effect.end()
+                    server.update_live_effect(status_token, 'ready', effect.latency_frames, effect.clipped_samples)
+                except Exception:
+                    effect.abort()
+                    server.update_live_effect(status_token, 'failed', effect.latency_frames, effect.clipped_samples)
             try:
                 process.stdin.close()
             except OSError:
@@ -322,6 +338,11 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     pass
                 process.wait(timeout=2)
         feeder.join(timeout=2 if server.stopping.is_set() else 9)
+        if feeder.is_alive() and effect is not None:
+            # Wake a feeder waiting on the private channel; never reuse an
+            # uncertain request/reply pair after disconnect or shutdown.
+            effect.abort()
+            feeder.join(timeout=1)
         process.stdout.close()
         if not sent_headers:
             handler.close_connection = True

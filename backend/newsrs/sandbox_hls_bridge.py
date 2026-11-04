@@ -34,6 +34,7 @@ from sandbox_audio_bridge import (BridgeServer, Handler, UnixConnection, TOKEN, 
 from parent_death import stop_when_parent_exits
 from ffmpeg_audio import hls_encode_command
 from sandbox_live_audio import stream_live
+from sandbox_live_vst3 import LiveEffectClient
 from sandbox_playback_lease import LeaseProblem, PlaybackLease
 
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
@@ -181,6 +182,8 @@ class HlsServer(BridgeServer):
         # deliberately separate from the playback lease and never persisted.
         self.live_checkpoint = None
         self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
+        self.effect_client = None
+        self.live_effect_status = {'state': 'disabled', 'latency_frames': None, 'clipped_samples': 0}
         self.stopping = threading.Event()
         self.live_done = threading.Event()
         self.live_done.set()
@@ -198,6 +201,12 @@ class HlsServer(BridgeServer):
             self.manifests.move_to_end(revision)
             while len(self.manifests) > MAX_SNAPSHOTS:
                 self.manifests.popitem(last=False)
+
+    def update_live_effect(self, token, state, latency_frames, clipped_samples):
+        with self.live_lock:
+            if self.live_session is token:
+                self.live_effect_status = {'state': state, 'latency_frames': latency_frames,
+                                           'clipped_samples': clipped_samples}
 
     def issued(self, revision):
         with self.snapshot_lock:
@@ -261,6 +270,10 @@ class HlsServer(BridgeServer):
             return {'state': 'playing', 'entry_id': self.live_status['entry_id'],
                     'playback_id': self.live_playback_id, 'skip_pending': self.live_skip_pending}
 
+    def effect_snapshot(self):
+        with self.live_lock:
+            return dict(self.live_effect_status)
+
     def request_skip(self, playback_id):
         with self.live_lock:
             if (self.live_status['phase'] != 'sending' or self.live_playback_id != playback_id
@@ -303,6 +316,8 @@ def serve_control(server, fd):
                 request = json.loads(raw)
                 if request == {'op': 'snapshot'}:
                     result = server.control_snapshot()
+                elif request == {'op': 'effect'}:
+                    result = server.effect_snapshot()
                 elif (isinstance(request, dict) and set(request) == {'op', 'playback_id'}
                       and request['op'] == 'skip' and isinstance(request['playback_id'], str)
                       and re.fullmatch(r'[0-9a-f]{32}', request['playback_id'])):
@@ -477,6 +492,7 @@ def main():
     parser.add_argument('--coordinate-playback', action='store_true', help='Použít oddělený token pro koordinaci přehrávačů.')
     parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
     parser.add_argument('--control-fd', type=int, help=argparse.SUPPRESS)
+    parser.add_argument('--effect-fd', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not sys.platform.startswith('linux') or not 0 <= args.port <= 65535 or not args.ffmpeg.is_absolute():
         parser.error('Vyžaduje Linux, absolutní cestu k FFmpeg a platný port.')
@@ -491,6 +507,11 @@ def main():
             raise ValueError('invalid settings')
         checked_socket(args.socket)
         server = HlsServer(args.port, args.socket, audio_token, playlist_token, args.ffmpeg, args.trace, playback_token)
+        if args.effect_fd is not None:
+            if args.effect_fd < 3 or args.effect_fd == args.control_fd:
+                raise ValueError('invalid effect descriptor')
+            server.effect_client = LiveEffectClient(socket.socket(fileno=args.effect_fd))
+            server.live_effect_status = {'state': 'ready', 'latency_frames': None, 'clipped_samples': 0}
         if args.control_fd is not None:
             if args.control_fd < 3:
                 raise ValueError('invalid control descriptor')
@@ -510,6 +531,8 @@ def main():
     finally:
         server.request_stop()
         server.live_done.wait(timeout=6)
+        if server.effect_client is not None:
+            server.effect_client.abort()
         server.server_close()
     return 0
 

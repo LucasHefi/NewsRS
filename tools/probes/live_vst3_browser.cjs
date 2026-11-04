@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Browser-only check: all effect and bridge responses are simulated.
+const { chromium } = require('playwright')
+const { spawn } = require('node:child_process')
+const { mkdtempSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+const assert = require('node:assert/strict')
+
+async function main() {
+  const index = process.argv.indexOf('--chromium')
+  if (!process.argv.includes('--run-disposable-browser') || index < 0 || !process.argv[index + 1]?.startsWith('/')) throw new Error('Use --run-disposable-browser --chromium /absolute/path/to/chromium')
+  const root = resolve(__dirname, '../..')
+  const dir = mkdtempSync(join(tmpdir(), 'newsrs-live-vst3-ui-'))
+  const server = spawn(join(root, '.venv/bin/python'), [join(__dirname, 'visual_text_layers_server.py'), '--disposable-test-data', dir])
+  let browser
+  try {
+    const origin = await new Promise((resolveOrigin, reject) => {
+      let output = ''; const timer = setTimeout(() => reject(new Error('Server timeout')), 60000)
+      server.stdout.on('data', data => { output += data; const line = output.split('\n')[0]; if (line.startsWith('http://127.0.0.1:')) { clearTimeout(timer); resolveOrigin(line) } })
+      server.stderr.on('data', data => process.stderr.write(data))
+      server.on('exit', code => { clearTimeout(timer); reject(new Error('Server exit ' + code)) })
+    })
+    browser = await chromium.launch({ headless:true, executablePath:process.argv[index + 1], args:['--no-sandbox'] })
+    const page = await browser.newPage({ viewport:{ width:1280, height:800 } })
+    const identifier = '0123456789ABCDEF0123456789ABCDEF', signature = 'a'.repeat(64)
+    let running = false, startPayload
+    await page.route('**/api/v1/vst3/**', route => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/scan')) return route.fulfill({ json:{ classes:[{ class_id:identifier, name:'Testovací efekt', vendor:'Test', version:'1' }], snapshot_signature:signature, compatibility_verified:false } })
+      if (path.endsWith('/parameters')) return route.fulfill({ json:{ class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, title:'Hlasitost', unit:'', steps:0, editable:true, current:0.5 }] } })
+      return route.continue()
+    })
+    await page.route('**/api/v1/obs/hls-bridge**', route => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/start')) { startPayload = route.request().postDataJSON(); running = true; return route.fulfill({ json:{ status:'running', port:12345 } }) }
+      if (path.endsWith('/live-effect-status')) return route.fulfill({ json:{ state:'active', latency_frames:513, clipped_samples:12 } })
+      if (path.endsWith('/live-status')) return route.fulfill({ json:{ state:'ready', phase:'waiting', entry_id:null, skipped:0, last_skipped_entry_id:null } })
+      if (path === '/api/v1/obs/hls-bridge') return route.fulfill({ json:running ? { status:'running', port:12345 } : { status:'stopped', port:null } })
+      return route.continue()
+    })
+    await page.goto(origin)
+    await page.getByRole('button', { name:'Stream', exact:true }).first().click()
+    const panel = page.locator('section.panel').filter({ has:page.getByRole('heading', { name:'Obrázky, videa a návrhy scén' }) })
+    await panel.getByLabel('Název scény').fill('Zkušební scéna')
+    await panel.getByLabel('Médium v knihovně').selectOption({ label:'Testovaci-logo · image/png' })
+    await panel.getByRole('button', { name:'Přidat vybrané médium jako vrstvu' }).click()
+    await panel.getByRole('button', { name:'Uložit scénu' }).click()
+    await panel.getByText('Scéna je uložená v aplikaci. Do OBS se nic nezapsalo.').waitFor()
+    await panel.getByLabel('Připravit také vypnutý zvukový zdroj playlistu').check()
+    await panel.getByLabel('Druh zvukového zdroje').selectOption('live')
+    await panel.getByLabel('Použít VST3 efekt v průběžném toku').check()
+    const start = panel.getByRole('button', { name:'Spustit místní most' })
+    assert.equal(await start.isEnabled(), false)
+    await panel.getByLabel('Úplná cesta k VST3 hostiteli').fill('/tmp/host')
+    await panel.getByLabel('Úplná cesta k VST3 balíku').fill('/tmp/effect.vst3')
+    await panel.getByRole('button', { name:'Načíst vybraný efekt' }).click()
+    await panel.getByLabel('Třída efektu').selectOption(identifier)
+    await panel.getByRole('button', { name:'Načíst parametry' }).click()
+    await panel.locator('#live-vst3-param-3').fill('0.25')
+    await start.click()
+    assert.deepEqual(startPayload.live_vst3, { host_path:'/tmp/host', plugin_path:'/tmp/effect.vst3', class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, value:0.25 }], confirmed:true })
+    await panel.getByText('VST3 efekt zpracovává zvuk.', { exact:false }).waitFor()
+    await panel.getByText('omezené přebuzené vzorky: 12', { exact:false }).waitFor()
+    console.log(JSON.stringify({ ok:true, actual_ui:true, simulated_effect_and_bridge:true, explicit_selection:true, parameter_forwarded:true, latency_and_clipping_shown:true }))
+  } finally {
+    if (browser) await browser.close()
+    server.kill('SIGTERM')
+    await new Promise(done => { if (server.exitCode !== null) return done(); server.once('exit', done); setTimeout(done, 5000) })
+    rmSync(dir, { recursive:true, force:true })
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })

@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'react'
+import { apiRequest } from './api'
+
+export type LiveVst3Config = { host_path: string; plugin_path: string; class_id: string; snapshot_signature: string; parameters: { id: number; value: number }[]; confirmed: true }
+export type LiveVst3Choice = { enabled: boolean; config: LiveVst3Config | null }
+type Effect = { class_id: string; name: string; vendor: string; version: string }
+type Parameter = { id: number; title: string; unit: string; steps: number; editable: boolean; current: number }
+
+/** The explicit choice applies only to a newly started local live bridge. */
+export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled: boolean; onChange: (choice: LiveVst3Choice) => void; onBusyChange: (busy: boolean) => void }) {
+  const [enabled, setEnabled] = useState(false)
+  const [host, setHost] = useState('')
+  const [plugin, setPlugin] = useState('')
+  const [effects, setEffects] = useState<Effect[]>([])
+  const [signature, setSignature] = useState('')
+  const [selected, setSelected] = useState('')
+  const [parameters, setParameters] = useState<Parameter[] | null>(null)
+  const [values, setValues] = useState<Record<number, number>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const changes = (parameters ?? []).filter(item => item.editable && values[item.id] !== item.current)
+      .map(item => ({ id: item.id, value: values[item.id] }))
+    const config = enabled && !busy && selected && signature && changes.length <= 128
+      ? { host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, parameters: changes, confirmed: true as const }
+      : null
+    onChange({ enabled, config })
+  }, [enabled, busy, host, plugin, selected, signature, parameters, values, onChange])
+
+  function clear() { onChange({ enabled, config: null }); setEffects([]); setSignature(''); setSelected(''); setParameters(null); setValues({}); setError('') }
+  async function scan() {
+    if (busy || !host || !plugin) return
+    clear(); onBusyChange(true); setBusy(true)
+    try {
+      const response = await apiRequest('/api/v1/vst3/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true }) })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('classes' in value) || !Array.isArray(value.classes) || value.classes.length > 1024 ||
+          !('snapshot_signature' in value) || typeof value.snapshot_signature !== 'string' || !/^[0-9a-f]{64}$/.test(value.snapshot_signature)) throw new Error('Seznam efektů není platný.')
+      const rows = value.classes as Effect[]
+      if (rows.some(row => !row || !/^[0-9A-F]{32}$/.test(row.class_id) || typeof row.name !== 'string' || !row.name || row.name.length > 1024 ||
+          typeof row.vendor !== 'string' || row.vendor.length > 1024 || typeof row.version !== 'string' || row.version.length > 1024)) throw new Error('Seznam efektů není platný.')
+      setEffects(rows); setSignature(value.snapshot_signature)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Efekty se nepodařilo načíst.') }
+    finally { setBusy(false); onBusyChange(false) }
+  }
+  async function loadParameters() {
+    if (busy || !selected || !signature) return
+    onChange({ enabled, config: null }); onBusyChange(true); setBusy(true); setError(''); setParameters(null); setValues({})
+    try {
+      const response = await apiRequest('/api/v1/vst3/parameters', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, confirmed: true }) })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('class_id' in value) || value.class_id !== selected || !('snapshot_signature' in value) || value.snapshot_signature !== signature ||
+          !('parameters' in value) || !Array.isArray(value.parameters) || value.parameters.length > 1024) throw new Error('Parametry nejsou platné.')
+      const rows = value.parameters as Parameter[]; const seen = new Set<number>()
+      for (const row of rows) {
+        if (!row || !Number.isSafeInteger(row.id) || row.id < 0 || row.id > 0xffffffff || seen.has(row.id) ||
+            typeof row.title !== 'string' || !row.title || row.title.length > 1024 || typeof row.unit !== 'string' || row.unit.length > 1024 ||
+            !Number.isSafeInteger(row.steps) || row.steps < 0 || row.steps > 1000000 || typeof row.editable !== 'boolean' ||
+            !Number.isFinite(row.current) || row.current < 0 || row.current > 1) throw new Error('Parametry nejsou platné.')
+        seen.add(row.id)
+      }
+      setParameters(rows); setValues(Object.fromEntries(rows.map(row => [row.id, row.current])))
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Parametry se nepodařilo načíst.') }
+    finally { setBusy(false); onBusyChange(false) }
+  }
+
+  return <div>
+    <label><input type="checkbox" checked={enabled} disabled={disabled || busy} onChange={event => { setEnabled(event.target.checked); onChange({ enabled: event.target.checked, config: null }) }} /> Použít VST3 efekt v průběžném toku</label>
+    {enabled && <div>
+      <p>Experimentální funkce: efekt se použije před převodem zvuku pro OBS. Při jeho chybě se tok zastaví. Před vysíláním proveďte poslechovou kontrolu; efekt může přidat zpoždění nebo zvuk přebudit.</p>
+      <label htmlFor="live-vst3-host">Úplná cesta k VST3 hostiteli</label>
+      <input id="live-vst3-host" value={host} maxLength={4096} disabled={disabled || busy} onChange={event => { setHost(event.target.value); clear() }} />
+      <label htmlFor="live-vst3-plugin">Úplná cesta k VST3 balíku</label>
+      <input id="live-vst3-plugin" value={plugin} maxLength={4096} disabled={disabled || busy} onChange={event => { setPlugin(event.target.value); clear() }} />
+      <button type="button" className="subtle-button enabled-button" disabled={disabled || busy || !host || !plugin} onClick={() => void scan()}>Načíst vybraný efekt</button>
+      {signature && <><label htmlFor="live-vst3-class">Třída efektu</label><select id="live-vst3-class" value={selected} disabled={disabled || busy} onChange={event => { onChange({ enabled, config: null }); setSelected(event.target.value); setParameters(null); setValues({}) }}>
+        <option value="">Vyberte efekt</option>{effects.map(item => <option key={item.class_id} value={item.class_id}>{item.name} · {item.vendor}</option>)}
+      </select>{effects.length === 0 && <p>V balíku nebyl nalezen podporovaný efekt.</p>}</>}
+      {selected && <><button type="button" className="subtle-button enabled-button" disabled={disabled || busy} onClick={() => void loadParameters()}>Načíst parametry</button>
+        <p>Bez změn se použije výchozí nastavení efektu. Nastavení platí pro celý průběžný tok.</p></>}
+      {parameters && <div>{parameters.filter(item => item.editable).map(item => <div key={item.id}>
+        <label htmlFor={'live-vst3-param-' + item.id}>{item.title} · {Math.round((values[item.id] ?? item.current) * 1000) / 10} %</label>
+        <input id={'live-vst3-param-' + item.id} type="range" min={0} max={1} step={item.steps ? 1 / item.steps : 0.001} value={values[item.id] ?? item.current} disabled={disabled || busy} onChange={event => setValues(current => ({ ...current, [item.id]: Number(event.target.value) }))} />
+      </div>)}{parameters.every(item => !item.editable) && <p>Efekt neposkytl upravitelné parametry.</p>}</div>}
+      {(parameters ?? []).filter(item => item.editable && values[item.id] !== item.current).length > 128 && <p role="alert">Změňte nejvýše 128 parametrů.</p>}
+      {busy && <p role="status">Načítám efekt…</p>}{error && <p role="alert" className="error-message">{error}</p>}
+    </div>}
+  </div>
+}

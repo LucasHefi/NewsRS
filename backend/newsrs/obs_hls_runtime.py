@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from newsrs.db import default_database_path
 from newsrs.ffmpeg_audio import hls_encode_command
+from newsrs.live_vst3_config import LiveVst3Config
 
 router = APIRouter(prefix='/api/v1/obs/hls-bridge', tags=['obs'])
 _MANIFEST_LIMIT = 256 * 1024
@@ -137,6 +138,7 @@ class StartInput(BaseModel):
     allow_local_clients: bool
     ffmpeg_path: str | None = Field(default=None, min_length=1, max_length=4096)
     ffmpeg_source: Literal['system', 'flatpak_runtime'] = 'system'
+    live_vst3: LiveVst3Config | None = None
 
     @model_validator(mode='after')
     def source_matches_path(self):
@@ -288,6 +290,7 @@ class HlsManager:
         self._launcher = None
         self._launch_queue = None
         self._control = None
+        self._effect_config = None
 
     def _launch(self, command, env, pass_fds=()):
         # PR_SET_PDEATHSIG tracks the creating Linux thread. Keep this one
@@ -319,6 +322,7 @@ class HlsManager:
             self._process.wait()
             if self._process.stdout: self._process.stdout.close()
             self._process = None; self._port = None
+            self._effect_config = None
             if self._control is not None:
                 self._control.close(); self._control = None
             if self._ffmpeg_temp is not None:
@@ -380,6 +384,12 @@ class HlsManager:
                              and isinstance(value['playback_id'], str)
                              and re.fullmatch(r'[0-9a-f]{32}', value['playback_id']) is not None
                              and type(value['skip_pending']) is bool)
+                elif operation == 'effect':
+                    valid = (isinstance(value, dict) and set(value) == {'state', 'latency_frames', 'clipped_samples'}
+                             and value['state'] in ('disabled', 'ready', 'active', 'failed')
+                             and (value['latency_frames'] is None or type(value['latency_frames']) is int
+                                  and 0 <= value['latency_frames'] <= 480000)
+                             and type(value['clipped_samples']) is int and 0 <= value['clipped_samples'] <= 2**63 - 1)
                 else:
                     valid = value in ({'state': 'accepted'}, {'state': 'changed'})
                 if not valid:
@@ -389,11 +399,13 @@ class HlsManager:
                 self._control.close(); self._control = None
                 return {'state': 'unavailable'}
 
-    def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system'):
+    def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system', live_vst3=None):
         if not sys.platform.startswith('linux'):
             raise HTTPException(409, 'Automatické spuštění mostu je zatím dostupné pouze na Linuxu.')
         with self._lock:
             if self._status()['status'] == 'running':
+                if live_vst3 != self._effect_config:
+                    raise HTTPException(409, 'Most už běží s jiným nastavením efektu. Nejprve ho ukončete.')
                 return self._status()
             temporary = None
             try:
@@ -422,6 +434,7 @@ class HlsManager:
                     process = self._launch([sys.executable, '-m', 'newsrs.hls_supervisor', '--parent-pid', str(os.getpid()),
                                             '--ffmpeg', str(executable), '--control-fd', str(child_control.fileno())], env,
                                            (child_control.fileno(),))
+                    control.sendall(json.dumps(live_vst3, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
                 finally:
                     child_control.close()
                 ready, _, _ = select.select([process.stdout], [], [], 15)
@@ -436,6 +449,7 @@ class HlsManager:
                     self._stop_process(process)
                     raise HTTPException(503, 'HLS most se nepodařilo spustit. Ověřte databázi a FFmpeg.')
                 self._process, self._port = process, port
+                self._effect_config = live_vst3
                 self._control, control = control, None
                 self._ffmpeg_temp, temporary = temporary, None
                 return self._status()
@@ -467,6 +481,7 @@ class HlsManager:
         with self._lock:
             process = self._process
             self._process = None; self._port = None
+            self._effect_config = None
             if self._control is not None:
                 self._control.close(); self._control = None
             if process is not None:
@@ -516,6 +531,12 @@ def bridge_live_control(request: Request, response: Response):
     return manager.control('snapshot')
 
 
+@router.get('/live-effect-status')
+def bridge_live_effect_status(request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'no-store'
+    return manager.control('effect')
+
+
 @router.post('/live-skip')
 def bridge_live_skip(data: LiveSkipInput, request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
@@ -527,7 +548,10 @@ def start_bridge(data: StartInput, request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
     if data.allow_local_clients is not True:
         raise HTTPException(422, 'Spuštění vyžaduje povolení místního přístupu ke schválenému zvuku.')
-    return manager.start(data.ffmpeg_path, data.ffmpeg_source)
+    if data.live_vst3 is not None and not data.live_vst3.confirmed:
+        raise HTTPException(422, 'Potvrďte použití vybraného efektu v průběžném toku.')
+    return manager.start(data.ffmpeg_path, data.ffmpeg_source,
+                         data.live_vst3.model_dump() if data.live_vst3 is not None else None)
 
 
 @router.post('/stop')

@@ -69,7 +69,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool, use_realtime: bool):
+def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool, use_realtime: bool, use_live_bridge: bool):
     data = Path(os.environ['XDG_DATA_HOME'])
     with tempfile.TemporaryDirectory(prefix='newsrs-vst3-child-', dir=data) as directory:
         root = Path(directory)
@@ -154,6 +154,8 @@ def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool, use_
             report['newsrs_api'] = check_newsrs_api(source, root, port, leave_browser_snapshot=use_browser)
         if use_realtime:
             report['realtime_pcm'] = check_realtime_pcm(host, plugin, root)
+        if use_live_bridge:
+            report['live_bridge'] = check_live_bridge(report['newsrs_api'])
         if use_browser:
             check_browser_server(report['newsrs_api']['host_path'], report['newsrs_api']['plugin_path'],
                                  report['newsrs_api']['track_id'])
@@ -161,6 +163,54 @@ def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool, use_
             for key in ('host_path', 'plugin_path', 'track_id'):
                 report['newsrs_api'].pop(key, None)
         print(json.dumps(report, indent=2))
+
+
+def check_live_bridge(info):
+    """Use the packaged manager and portal effect with a synthetic PCM sink."""
+    import http.client
+    from fastapi.testclient import TestClient
+    from newsrs.main import app
+    import newsrs.obs_hls_runtime as runtime
+
+    data = Path(os.environ['NEWSRS_DATA_DIR']).resolve(strict=True)
+    fake_encoder = data / 'pcm-test-encoder'
+    fake_encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+    fake_encoder.chmod(0o700)
+    original_verify = runtime.verify_ffmpeg
+    runtime.verify_ffmpeg = lambda _path: True
+    client = TestClient(app, client=('127.0.0.1', 12345))
+    connection = None
+    try:
+        def checked(response, expected=200):
+            if response.status_code != expected:
+                raise RuntimeError(f'Live API returned {response.status_code}: {response.text[:300]}')
+            return response.json()
+        playlist = checked(client.get('/api/v1/playlist'))
+        checked(client.post('/api/v1/playlist/entries', json={'artifact_id':info['track_id'], 'expected_revision':playlist['revision']}), 201)
+        scanned = checked(client.post('/api/v1/vst3/scan', json={'host_path':info['host_path'], 'plugin_path':info['plugin_path'], 'confirmed':True}))
+        config = {'host_path':info['host_path'], 'plugin_path':info['plugin_path'], 'class_id':CLASS_ID,
+                  'snapshot_signature':scanned['snapshot_signature'], 'parameters':[{'id':536350147, 'value':.3}], 'confirmed':True}
+        started = checked(client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,
+                          'ffmpeg_path':str(fake_encoder), 'live_vst3':config}))
+        connection = http.client.HTTPConnection('127.0.0.1', started['port'], timeout=40)
+        connection.request('GET', '/live/audio.ts'); response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError('Live connection was rejected.')
+        output = response.read(1024 * 4)
+        status = checked(client.get('/api/v1/obs/hls-bridge/live-effect-status'))
+        if len(output) != 4096 or output == struct.pack('<' + 'h' * 2048, *([6000, -6000] * 1024)) or status['state'] != 'active':
+            raise RuntimeError('Packaged live effect did not change the synthetic PCM.')
+        connection.close(); connection = None
+        checked(client.post('/api/v1/obs/hls-bridge/stop'))
+        if any(data.glob('newsrs-vst3-snapshot-*')):
+            raise RuntimeError('Live effect snapshot was not removed.')
+        return {'backend_from_bundle':True, 'managed_bridge':True, 'portal_effect':True,
+                'frames':1024, 'channels':2, 'audio_changed':True, 'reported':status,
+                'synthetic_pcm_sink':True, 'snapshot_removed':True}
+    finally:
+        if connection is not None: connection.close()
+        runtime.manager.stop()
+        runtime.verify_ffmpeg = original_verify
 
 
 def check_realtime_pcm(host: Path, plugin: Path, root: Path):
@@ -364,6 +414,7 @@ def main():
     parser.add_argument('--plugin-sha256')
     parser.add_argument('--probe-newsrs-api', action='store_true')
     parser.add_argument('--probe-realtime', action='store_true')
+    parser.add_argument('--probe-live-bridge', action='store_true')
     parser.add_argument('--probe-browser', action='store_true')
     parser.add_argument('--test-pinned-selection', action='store_true')
     parser.add_argument('--chromium', type=Path)
@@ -379,7 +430,7 @@ def main():
             parser.error('The browser test requires the NewsRS API test.')
         if args.probe_realtime and not args.probe_newsrs_api:
             parser.error('Realtime test requires the NewsRS API test.')
-        child(args.child_source, args.child_port, args.probe_newsrs_api, args.probe_browser, args.probe_realtime)
+        child(args.child_source, args.child_port, args.probe_newsrs_api, args.probe_browser, args.probe_realtime, args.probe_live_bridge)
         return
     if not args.run_isolated_flatpak_vst3 or any(x is None for x in (args.bundle, args.bundle_sha256, args.host, args.host_sha256, args.plugin, args.plugin_sha256)):
         parser.error('Explicit test opt-in and all three paths and hashes are required.')
@@ -387,6 +438,8 @@ def main():
         parser.error('The browser test needs --probe-newsrs-api and an absolute --chromium path.')
     if args.probe_realtime and not args.probe_newsrs_api:
         parser.error('The realtime test needs --probe-newsrs-api.')
+    if args.probe_live_bridge and (not args.probe_newsrs_api or args.probe_browser):
+        parser.error('The live bridge test needs --probe-newsrs-api without --probe-browser.')
     bundle, host, plugin = (path.resolve(strict=True) for path in (args.bundle, args.host, args.plugin))
     binary = plugin / 'Contents/x86_64-linux' / (plugin.stem + '.so')
     if plugin.name != 'lsp-plugins.vst3':
@@ -426,6 +479,8 @@ def main():
             cmd.append('--probe-newsrs-api')
         if args.probe_realtime:
             cmd.append('--probe-realtime')
+        if args.probe_live_bridge:
+            cmd.append('--probe-live-bridge')
         if args.probe_browser:
             cmd.append('--probe-browser')
             process = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

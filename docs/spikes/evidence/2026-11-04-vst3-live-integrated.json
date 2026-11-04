@@ -1,0 +1,993 @@
+{
+  "date": "2026-11-04",
+  "scope": "Experimentální jeden VST3 efekt přímo v průběžném toku před AAC enkodérem, nikoli HLS segmenty.",
+  "source_sha256": {
+    "backend/newsrs/hls_supervisor.py": "f8a53c6624a2eacacb4b570175b0087716651d6b8108b4dfeeccefd566b92312",
+    "backend/newsrs/obs_hls_runtime.py": "734cb1fc5572df592e797fa81e158250b60f32458459dfcbc4c25d4913954b64",
+    "backend/newsrs/sandbox_hls_bridge.py": "f0795ed32957aa475037252ec91b8c7aaa5b99e8c0d644285edcdd26712fb716",
+    "backend/newsrs/sandbox_live_audio.py": "ff3d6e0c09ece4664b116f1634159fc3fe8d34cf2139dfa0f0c05b748c12c8da",
+    "backend/newsrs/sandbox_live_vst3.py": "5b54529f29b767d6e012673b166942a62f95242efc9e6f856d88414fb4b376c4",
+    "backend/newsrs/live_vst3_config.py": "132696b12c0559039324110dc243eb71a2247c5cabf0ba20de8df00013f74bf3",
+    "backend/newsrs/live_vst3_worker.py": "f7cf0151f859e9c143638138d3c9c90751c78dac1a2593c4290dcabe63cea5d2",
+    "frontend/src/ObsHlsBridge.tsx": "0d4b286eb0eec61d06b7f6f45e2e8f0d885d3149a7f03a42564fe4275c58cb8c",
+    "frontend/src/LiveVst3Choice.tsx": "533673e5a4bea1e441fa7eeeaa24a1464346df2683f5ee499beea9d3e407b476",
+    "backend/tests/test_live_vst3_channel.py": "d97ce5fad4a5a6098299518145ba39804da231974fea858a8a5fdbd6b48e76fc",
+    "backend/tests/test_managed_live_vst3.py": "7520375dbefd7438ddf3bcdf68c2aa0cb09181844e162aa86979345980328c67",
+    "tools/probes/live_vst3_browser.cjs": "87782de1370d3799df7b32f6c36df52e68a626e2fe2520e443f28a6cba18a6c2",
+    "tools/probes/flatpak_vst3_child.py": "b6b8ad61eab6be4d32e1fed67a905e9696eae70a0080e5a3850d0caa3014742f",
+    "tools/probes/vst3_direct_obs.py": "b03ea5678de58d3de32fad4cfa924420fe46f27c562a9341eee8db23056240d0"
+  },
+  "artifacts": {
+    "flatpak": "data/build/newsrs-prototype_20261104.65_x86_64.flatpak",
+    "flatpak_sha256": "d5b563cdcbd6a344ca91d45f55932b95cf8b2ab4e46800a18e7bf27cc6b3ed24",
+    "deb": "data/build/newsrs-prototype_20261104.65_amd64.deb",
+    "deb_sha256": "e0607524339f54f32be7ef612d779bbc8bded31619f916c382713311139a4399",
+    "external_host_sha256": "53c8f7cef3e5acc7faa3927176b10ea5157b2bac62c11fcc3967946c1368b3bf",
+    "external_lsp_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0"
+  },
+  "flatpak_portal_live_pcm": {
+    "backend_from_bundle": true,
+    "managed_bridge": true,
+    "portal_effect": true,
+    "frames": 1024,
+    "channels": 2,
+    "audio_changed": true,
+    "reported": {
+      "state": "active",
+      "latency_frames": 0,
+      "clipped_samples": 0
+    },
+    "synthetic_pcm_sink": true,
+    "snapshot_removed": true
+  },
+  "obs_dry": {
+    "ok": true,
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "actual_obs_started": true,
+    "obs_separate_sandbox": true,
+    "packaged_flatpak": true,
+    "repeat_enabled": true,
+    "stream_inactive": true,
+    "recording_inactive_confirmed": true,
+    "obs_exited_cleanly": true,
+    "listener_closed": true,
+    "decoded_frames": 712704,
+    "sample_rate": 48000,
+    "matching_window_indices": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28
+    ],
+    "frequency_windows_05s": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        2369.93,
+        12.77,
+        10.95,
+        2320.87
+      ],
+      [
+        4096.19,
+        0.26,
+        0.67,
+        4046.95
+      ],
+      [
+        4091.35,
+        0.3,
+        1.08,
+        4088.67
+      ],
+      [
+        4089.71,
+        0.39,
+        0.16,
+        4066.42
+      ],
+      [
+        4108.51,
+        0.21,
+        0.03,
+        4091.86
+      ],
+      [
+        4089.09,
+        0.1,
+        0.24,
+        4088.07
+      ],
+      [
+        4089.06,
+        0.15,
+        0.26,
+        4071.6
+      ],
+      [
+        4102.12,
+        0.06,
+        0.23,
+        4074.68
+      ],
+      [
+        4097.66,
+        0.07,
+        0.05,
+        4096.54
+      ],
+      [
+        4091.18,
+        0.2,
+        0.18,
+        4086.87
+      ],
+      [
+        4105.01,
+        0.12,
+        0.22,
+        4098.42
+      ],
+      [
+        4090.84,
+        0.12,
+        0.16,
+        4089.86
+      ],
+      [
+        4091.5,
+        0.29,
+        0.15,
+        4086.02
+      ],
+      [
+        4100.11,
+        0.24,
+        0.3,
+        4093.86
+      ],
+      [
+        4089.22,
+        0.06,
+        0.19,
+        4087.51
+      ],
+      [
+        4084.14,
+        0.2,
+        0.27,
+        4084.78
+      ],
+      [
+        4090.75,
+        0.04,
+        0.2,
+        4084.81
+      ],
+      [
+        4082.69,
+        0.08,
+        0.18,
+        4083.97
+      ],
+      [
+        4082.94,
+        0.09,
+        0.19,
+        4068.35
+      ],
+      [
+        4083.91,
+        0.19,
+        0.22,
+        4079.1
+      ],
+      [
+        4094.58,
+        0.08,
+        0.16,
+        4075.03
+      ],
+      [
+        4081.02,
+        0.09,
+        0.07,
+        4080.78
+      ],
+      [
+        4085.26,
+        0.17,
+        0.15,
+        4087.34
+      ],
+      [
+        4081.31,
+        0.17,
+        0.15,
+        4087.81
+      ],
+      [
+        4092.66,
+        0.09,
+        0.06,
+        4088.18
+      ],
+      [
+        4083.42,
+        0.16,
+        0.15,
+        4092.86
+      ],
+      [
+        4088.33,
+        0.11,
+        0.14,
+        4092.42
+      ]
+    ],
+    "median_selected_left_440": 4089.71,
+    "median_selected_right_660": 4086.87
+  },
+  "obs_effect": {
+    "ok": true,
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "actual_obs_started": true,
+    "obs_separate_sandbox": true,
+    "packaged_flatpak": true,
+    "repeat_enabled": true,
+    "stream_inactive": true,
+    "recording_inactive_confirmed": true,
+    "obs_exited_cleanly": true,
+    "listener_closed": true,
+    "decoded_frames": 712704,
+    "sample_rate": 48000,
+    "matching_window_indices": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28
+    ],
+    "frequency_windows_05s": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        21.31,
+        2.02,
+        2.23,
+        21.73
+      ],
+      [
+        1287.12,
+        2.15,
+        0.29,
+        1284.79
+      ],
+      [
+        1291.31,
+        0.03,
+        0.02,
+        1289.33
+      ],
+      [
+        1287.69,
+        0.02,
+        0.08,
+        1288.52
+      ],
+      [
+        1290.39,
+        0.03,
+        0.02,
+        1294.09
+      ],
+      [
+        1293.55,
+        0.03,
+        0.04,
+        1290.51
+      ],
+      [
+        1285.18,
+        0.05,
+        0.03,
+        1290.84
+      ],
+      [
+        1293.02,
+        0.05,
+        0.05,
+        1289.58
+      ],
+      [
+        1292.08,
+        0.07,
+        0.08,
+        1291.77
+      ],
+      [
+        1291.93,
+        0.03,
+        0.03,
+        1287.28
+      ],
+      [
+        1291.5,
+        0.05,
+        0.05,
+        1287.21
+      ],
+      [
+        1289.93,
+        0.02,
+        0.01,
+        1291.03
+      ],
+      [
+        1290.77,
+        0.04,
+        0.06,
+        1291.18
+      ],
+      [
+        1289.82,
+        0.05,
+        0.04,
+        1290.66
+      ],
+      [
+        1291.7,
+        0.07,
+        0.02,
+        1288.94
+      ],
+      [
+        1289.52,
+        0.05,
+        0.05,
+        1288.97
+      ],
+      [
+        1290.27,
+        0.0,
+        0.06,
+        1293.7
+      ],
+      [
+        1291.9,
+        0.05,
+        0.08,
+        1289.1
+      ],
+      [
+        1288.29,
+        0.06,
+        0.03,
+        1289.62
+      ],
+      [
+        1289.42,
+        0.01,
+        0.05,
+        1291.37
+      ],
+      [
+        1290.21,
+        0.01,
+        0.01,
+        1290.57
+      ],
+      [
+        1287.32,
+        0.05,
+        0.04,
+        1290.94
+      ],
+      [
+        1291.0,
+        0.07,
+        0.07,
+        1292.37
+      ],
+      [
+        1294.75,
+        0.06,
+        0.02,
+        1291.04
+      ],
+      [
+        1292.14,
+        0.06,
+        0.02,
+        1291.34
+      ],
+      [
+        1289.0,
+        0.04,
+        0.04,
+        1290.24
+      ]
+    ],
+    "median_selected_left_440": 1290.39,
+    "median_selected_right_660": 1290.57
+  },
+  "observations": {
+    "effect_parameter": {
+      "id": 536350147,
+      "value": 0.5
+    },
+    "class_id": "647370206B31732020202020756E7363",
+    "frequency_window_selection": "Only 0.5-second windows where expected tone exceeds 300 and dominates the other channel by at least 4x; excludes initial silence and cannot establish absence of short dropouts.",
+    "network": "Private user/network namespace with loopback only; disposable OBS profile and isolated Flatpak installation. Both final modes used a private session bus and access to temporary test inputs/data.",
+    "obs": "OBS 33.0.1; NewsRS runtime FFmpeg encodes audio once before the OBS source. No diagnostic relay was inserted."
+  },
+  "tests": {
+    "real_effect_and_synthetic_delay_on_extracted_deb": {
+      "passed": 4,
+      "asserted_package_backend_origin": true,
+      "artifact": ".65"
+    },
+    "browser_simulated_effect_and_bridge": {
+      "passed": true,
+      "actual_ui": true,
+      "explicit_selection": true,
+      "parameter_forwarded": true,
+      "latency_and_clipping_shown": true
+    },
+    "frontend_build": "passed",
+    "regression_passed_before_final_configuration_guard": 235,
+    "regression_skipped_before_final_configuration_guard": 2,
+    "final_guard_targeted_regression": {
+      "passed": 41,
+      "skipped": 2
+    }
+  },
+  "failed_attempts": [
+    "First direct OBS effect attempt stopped before processing because the private test data path was not exposed into the Flatpak; explicitly exposing only the disposable test directory fixed the setup.",
+    "The first purported DEB test loaded the source backend. An origin assertion exposed this mistake; the reported DEB rerun preloaded and asserted the extracted backend."
+  ],
+  "limits": [
+    "One third-party effect, one short synthetic source and limited OBS captures; not proof of sustained real-time operation or absence of brief dropouts.",
+    "No physical audio device, public streaming account, Windows 11, production installation, user listening evaluation or cross-platform compatibility acceptance.",
+    "Live effect reports latency but does not compensate audio/video sync; output clipping is counted and samples are clamped, not limited.",
+    "Host binary is external and separately built; no VST3 binary is bundled. No live bypass, chain or recovery after effect failure."
+  ],
+  "previous_prototype_64": {
+    "artifacts": {
+      "flatpak": "data/build/newsrs-prototype_20261104.65_x86_64.flatpak",
+      "flatpak_sha256": "d5b563cdcbd6a344ca91d45f55932b95cf8b2ab4e46800a18e7bf27cc6b3ed24",
+      "deb": "data/build/newsrs-prototype_20261104.65_amd64.deb",
+      "deb_sha256": "e0607524339f54f32be7ef612d779bbc8bded31619f916c382713311139a4399",
+      "external_host_sha256": "53c8f7cef3e5acc7faa3927176b10ea5157b2bac62c11fcc3967946c1368b3bf",
+      "external_lsp_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0"
+    },
+    "flatpak_portal_live_pcm": {
+      "backend_from_bundle": true,
+      "managed_bridge": true,
+      "portal_effect": true,
+      "frames": 1024,
+      "channels": 2,
+      "audio_changed": true,
+      "reported": {
+        "state": "active",
+        "latency_frames": 0,
+        "clipped_samples": 0
+      },
+      "synthetic_pcm_sink": true,
+      "snapshot_removed": true
+    },
+    "obs_dry": {
+      "ok": true,
+      "private_loopback_only": true,
+      "host_guard_unreachable": true,
+      "actual_obs_started": true,
+      "obs_separate_sandbox": true,
+      "packaged_flatpak": true,
+      "repeat_enabled": true,
+      "stream_inactive": true,
+      "recording_inactive_confirmed": true,
+      "obs_exited_cleanly": true,
+      "listener_closed": true,
+      "decoded_frames": 712704,
+      "sample_rate": 48000,
+      "matching_window_indices": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28
+      ],
+      "frequency_windows_05s": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          2369.93,
+          12.77,
+          10.95,
+          2320.87
+        ],
+        [
+          4096.19,
+          0.26,
+          0.67,
+          4046.95
+        ],
+        [
+          4091.35,
+          0.3,
+          1.08,
+          4088.67
+        ],
+        [
+          4089.71,
+          0.39,
+          0.16,
+          4066.42
+        ],
+        [
+          4108.51,
+          0.21,
+          0.03,
+          4091.86
+        ],
+        [
+          4089.09,
+          0.1,
+          0.24,
+          4088.07
+        ],
+        [
+          4089.06,
+          0.15,
+          0.26,
+          4071.6
+        ],
+        [
+          4102.12,
+          0.06,
+          0.23,
+          4074.68
+        ],
+        [
+          4097.66,
+          0.07,
+          0.05,
+          4096.54
+        ],
+        [
+          4091.18,
+          0.2,
+          0.18,
+          4086.87
+        ],
+        [
+          4105.01,
+          0.12,
+          0.22,
+          4098.42
+        ],
+        [
+          4090.84,
+          0.12,
+          0.16,
+          4089.86
+        ],
+        [
+          4091.5,
+          0.29,
+          0.15,
+          4086.02
+        ],
+        [
+          4100.11,
+          0.24,
+          0.3,
+          4093.86
+        ],
+        [
+          4089.22,
+          0.06,
+          0.19,
+          4087.51
+        ],
+        [
+          4084.14,
+          0.2,
+          0.27,
+          4084.78
+        ],
+        [
+          4090.75,
+          0.04,
+          0.2,
+          4084.81
+        ],
+        [
+          4082.69,
+          0.08,
+          0.18,
+          4083.97
+        ],
+        [
+          4082.94,
+          0.09,
+          0.19,
+          4068.35
+        ],
+        [
+          4083.91,
+          0.19,
+          0.22,
+          4079.1
+        ],
+        [
+          4094.58,
+          0.08,
+          0.16,
+          4075.03
+        ],
+        [
+          4081.02,
+          0.09,
+          0.07,
+          4080.78
+        ],
+        [
+          4085.26,
+          0.17,
+          0.15,
+          4087.34
+        ],
+        [
+          4081.31,
+          0.17,
+          0.15,
+          4087.81
+        ],
+        [
+          4092.66,
+          0.09,
+          0.06,
+          4088.18
+        ],
+        [
+          4083.42,
+          0.16,
+          0.15,
+          4092.86
+        ],
+        [
+          4088.33,
+          0.11,
+          0.14,
+          4092.42
+        ]
+      ],
+      "median_selected_left_440": 4089.71,
+      "median_selected_right_660": 4086.87
+    },
+    "obs_effect": {
+      "ok": true,
+      "private_loopback_only": true,
+      "host_guard_unreachable": true,
+      "actual_obs_started": true,
+      "obs_separate_sandbox": true,
+      "packaged_flatpak": true,
+      "repeat_enabled": true,
+      "stream_inactive": true,
+      "recording_inactive_confirmed": true,
+      "obs_exited_cleanly": true,
+      "listener_closed": true,
+      "decoded_frames": 712704,
+      "sample_rate": 48000,
+      "matching_window_indices": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28
+      ],
+      "frequency_windows_05s": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          21.31,
+          2.02,
+          2.23,
+          21.73
+        ],
+        [
+          1287.12,
+          2.15,
+          0.29,
+          1284.79
+        ],
+        [
+          1291.31,
+          0.03,
+          0.02,
+          1289.33
+        ],
+        [
+          1287.69,
+          0.02,
+          0.08,
+          1288.52
+        ],
+        [
+          1290.39,
+          0.03,
+          0.02,
+          1294.09
+        ],
+        [
+          1293.55,
+          0.03,
+          0.04,
+          1290.51
+        ],
+        [
+          1285.18,
+          0.05,
+          0.03,
+          1290.84
+        ],
+        [
+          1293.02,
+          0.05,
+          0.05,
+          1289.58
+        ],
+        [
+          1292.08,
+          0.07,
+          0.08,
+          1291.77
+        ],
+        [
+          1291.93,
+          0.03,
+          0.03,
+          1287.28
+        ],
+        [
+          1291.5,
+          0.05,
+          0.05,
+          1287.21
+        ],
+        [
+          1289.93,
+          0.02,
+          0.01,
+          1291.03
+        ],
+        [
+          1290.77,
+          0.04,
+          0.06,
+          1291.18
+        ],
+        [
+          1289.82,
+          0.05,
+          0.04,
+          1290.66
+        ],
+        [
+          1291.7,
+          0.07,
+          0.02,
+          1288.94
+        ],
+        [
+          1289.52,
+          0.05,
+          0.05,
+          1288.97
+        ],
+        [
+          1290.27,
+          0.0,
+          0.06,
+          1293.7
+        ],
+        [
+          1291.9,
+          0.05,
+          0.08,
+          1289.1
+        ],
+        [
+          1288.29,
+          0.06,
+          0.03,
+          1289.62
+        ],
+        [
+          1289.42,
+          0.01,
+          0.05,
+          1291.37
+        ],
+        [
+          1290.21,
+          0.01,
+          0.01,
+          1290.57
+        ],
+        [
+          1287.32,
+          0.05,
+          0.04,
+          1290.94
+        ],
+        [
+          1291.0,
+          0.07,
+          0.07,
+          1292.37
+        ],
+        [
+          1294.75,
+          0.06,
+          0.02,
+          1291.04
+        ],
+        [
+          1292.14,
+          0.06,
+          0.02,
+          1291.34
+        ],
+        [
+          1289.0,
+          0.04,
+          0.04,
+          1290.24
+        ]
+      ],
+      "median_selected_left_440": 1290.39,
+      "median_selected_right_660": 1290.57
+    }
+  }
+}

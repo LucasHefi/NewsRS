@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from './api'
+import { LiveVst3Choice, type LiveVst3Choice as EffectChoice } from './LiveVst3Choice'
 
 type Status = { status: 'running' | 'stopped'; port: number | null }
 type PlaylistCheck = { state: 'ready'; revision: number; entries: number } |
@@ -8,6 +9,7 @@ type LivePhase = 'idle' | 'starting' | 'sending' | 'waiting' | 'waiting_invalid'
 type LiveCheck = { state: 'ready'; phase: LivePhase; entry_id: string | null; skipped: number; last_skipped_entry_id: string | null; title?: string; lastSkippedTitle?: string } |
   { state: 'stopped' | 'changed' | 'unavailable' }
 type LiveControl = { entry_id: string; playback_id: string; skip_pending: boolean }
+type EffectStatus = { state: 'disabled' | 'ready' | 'active' | 'failed'; latency_frames: number | null; clipped_samples: number } | { state: 'unavailable' | 'stopped' }
 
 /** Explicitly start a local service; it is not started on page load. */
 export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number | null) => void; live?: boolean }) {
@@ -20,6 +22,9 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   const [liveCheck, setLiveCheck] = useState<LiveCheck | null>(null)
   const [liveControl, setLiveControl] = useState<LiveControl | null>(null)
   const [skipNotice, setSkipNotice] = useState('')
+  const [effectChoice, setEffectChoice] = useState<EffectChoice>({ enabled: false, config: null })
+  const [effectBusy, setEffectBusy] = useState(false)
+  const [effectStatus, setEffectStatus] = useState<EffectStatus | null>(null)
   const active = useRef(false)
   const mounted = useRef(false)
   const sequence = useRef(0)
@@ -129,12 +134,37 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
     return () => { cancelled = true; activeRequest?.abort(); window.clearInterval(timer) }
   }, [live, status?.status, status?.port])
 
+  useEffect(() => {
+    if (!live || status?.status !== 'running') { setEffectStatus(null); return }
+    let cancelled = false; let pending = false
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const response = await apiRequest('/api/v1/obs/hls-bridge/live-effect-status', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+        const value: unknown = await response.json()
+        if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid effect status')
+        if (value.state === 'stopped' || value.state === 'unavailable') {
+          if (!cancelled) setEffectStatus({ state: value.state })
+        } else if (['disabled', 'ready', 'active', 'failed'].includes(String(value.state)) && 'latency_frames' in value && 'clipped_samples' in value &&
+            (value.latency_frames === null || Number.isInteger(value.latency_frames) && Number(value.latency_frames) >= 0 && Number(value.latency_frames) <= 480000) &&
+            Number.isSafeInteger(value.clipped_samples) && Number(value.clipped_samples) >= 0) {
+          if (!cancelled) setEffectStatus(value as EffectStatus)
+        } else throw new Error('invalid effect status')
+      } catch { if (!cancelled) setEffectStatus({ state: 'unavailable' }) }
+      finally { pending = false }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 5000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [live, status?.status, status?.port])
+
   async function change(action: 'start' | 'stop') {
     if (active.current) return
     active.current = true; sequence.current++; setBusy(true); setError(''); setPlaylistCheck(null)
     try {
       const response = await apiRequest(`/api/v1/obs/hls-bridge/${action}`, action === 'start'
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allow_local_clients: true, ffmpeg_source: ffmpegSource, ffmpeg_path: ffmpegSource === 'system' ? ffmpeg.trim() || null : null }) }
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allow_local_clients: true, ffmpeg_source: ffmpegSource, ffmpeg_path: ffmpegSource === 'system' ? ffmpeg.trim() || null : null, live_vst3: live && effectChoice.enabled ? effectChoice.config : null }) }
         : { method: 'POST' })
       const value: unknown = await response.json()
       if (mounted.current) accept(value)
@@ -198,6 +228,10 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
       liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
       liveCheck.phase === 'busy' ? 'Playlist už používá jiný přehrávač NewsRS. Nejprve ho zastavte a pak zdroj v OBS znovu zapněte.' :
       'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
+      <p role="status">{!effectStatus ? 'Načítám stav VST3 efektu…' : effectStatus.state === 'disabled' ? 'Průběžný tok nemá zapnutý VST3 efekt.' :
+        effectStatus.state === 'ready' ? 'VST3 efekt je vybrán; při připojení posluchače se znovu připraví.' :
+        effectStatus.state === 'active' ? `VST3 efekt zpracovává zvuk. Nahlášené zpoždění: ${effectStatus.latency_frames} vzorků; omezené přebuzené vzorky: ${effectStatus.clipped_samples}.` :
+        effectStatus.state === 'failed' ? 'VST3 efekt selhal. Tok byl zastaven; před dalším použitím ukončete most a zkontrolujte efekt.' : 'Stav VST3 efektu není dostupný.'}</p>
       {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Automaticky přeskočené nedostupné skladby v tomto připojení: {liveCheck.skipped >= 1000 ? 'alespoň ' : ''}{liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
       <button type="button" className="subtle-button enabled-button" disabled={busy || !liveControl || liveControl.skip_pending} onClick={() => void skipCurrent()}>Přeskočit aktuální skladbu v průběžném toku</button>
       {skipNotice && <p role="status">{skipNotice}</p>}
@@ -206,7 +240,8 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
     {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">FFmpeg dostupný aplikaci</option><option value="flatpak_runtime">Flatpak runtime 26.08 (Linux x86_64)</option></select>
       {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pole ponechte prázdné, pokud je FFmpeg dostupný aplikaci. Ve Flatpaku se hledá uvnitř jeho prostředí.</p></> : <p>Na hostiteli použije nainstalovaný freedesktop runtime 26.08. V NewsRS Flatpaku použije FFmpeg z jeho ověřeného runtime 26.08. Tento způsob je experimentální.</p>}
       <p>Před spuštěním se ověří převod krátkého umělého stereo zvuku.</p></>}
-    <button type="button" className="subtle-button enabled-button" disabled={busy || !status} onClick={() => void change(status?.status === 'running' ? 'stop' : 'start')}>{status?.status === 'running' ? 'Ukončit místní most' : 'Spustit místní most'}</button>
+    {live && status?.status !== 'running' && <LiveVst3Choice disabled={busy} onChange={setEffectChoice} onBusyChange={setEffectBusy} />}
+    <button type="button" className="subtle-button enabled-button" disabled={busy || !status || (status.status !== 'running' && live && (effectBusy || effectChoice.enabled && !effectChoice.config))} onClick={() => void change(status?.status === 'running' ? 'stop' : 'start')}>{status?.status === 'running' ? 'Ukončit místní most' : 'Spustit místní most'}</button>
     {status?.status === 'running' && <div><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkPlaylist()}>Zkontrolovat playlist v mostu</button>
       {playlistCheck && <p role="status">{playlistCheck.state === 'ready'
         ? 'Při poslední kontrole most nabídl playlist verze ' + playlistCheck.revision + '; skladeb: ' + playlistCheck.entries + '.'

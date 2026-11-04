@@ -58,7 +58,7 @@ def main():
         lock_fd = os.open(root / '.hls-bridge.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     except (OSError, KeyError, RuntimeError, ValueError):
         return 2
-    bridge = None; server = None; worker = None
+    bridge = None; server = None; worker = None; effect_worker = None; effect_socket = None
     try:
         info = os.fstat(lock_fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
@@ -70,6 +70,27 @@ def main():
             return 2
         if stop.is_set():
             return 2
+        # The first packet is a bounded configuration sent by the backend;
+        # subsequent control packets go directly to the bridge. No network
+        # client can select a plugin or issue effect commands.
+        control = socket.socket(fileno=args.control_fd)
+        try:
+            control.settimeout(5)
+            packet, _, flags, _ = control.recvmsg(65537)
+            if not packet or len(packet) > 65536 or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+                return 2
+            value = json.loads(packet)
+            if value is not None:
+                from newsrs.live_vst3_config import LiveVst3Config
+                config = LiveVst3Config.model_validate(value)
+                if not config.confirmed:
+                    return 2
+                effect_config = config.model_dump()
+            else:
+                effect_config = None
+        finally:
+            control.settimeout(None)
+            control.detach()
         for key in tuple(os.environ):
             if key.startswith('NEWSRS_AGENT_'):
                 os.environ.pop(key)
@@ -95,10 +116,23 @@ def main():
                     return 2
                 script = Path(__file__).resolve().with_name('sandbox_hls_bridge.py')
                 bridge_env = {key: value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
-                bridge = subprocess.Popen([sys.executable, '-I', '-S', str(script), '--socket', str(socket_path),
+                command = [sys.executable, '-I', '-S', str(script), '--socket', str(socket_path),
                     '--ffmpeg', str(args.ffmpeg), '--allow-local-clients', '--coordinate-playback', '--parent-pid', str(os.getpid()),
-                    '--control-fd', str(args.control_fd)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL, env=bridge_env, close_fds=True, pass_fds=(args.control_fd,))
+                    '--control-fd', str(args.control_fd)]
+                fds = [args.control_fd]
+                if effect_config is not None:
+                    from newsrs.live_vst3_worker import serve_live_vst3
+                    effect_socket, bridge_effect_socket = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+                    effect_worker = threading.Thread(target=serve_live_vst3, args=(effect_socket, effect_config), daemon=True)
+                    effect_worker.start()
+                    command.extend(['--effect-fd', str(bridge_effect_socket.fileno())])
+                    fds.append(bridge_effect_socket.fileno())
+                try:
+                    bridge = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL, env=bridge_env, close_fds=True, pass_fds=tuple(fds))
+                finally:
+                    if effect_config is not None:
+                        bridge_effect_socket.close()
                 os.close(args.control_fd)
                 bridge.stdin.write((audio_token+'\n'+playlist_token+'\n'+playback_token+'\n').encode()); bridge.stdin.close()
                 ready, _, _ = select.select([bridge.stdout], [], [], 10)
@@ -129,6 +163,11 @@ def main():
             server.should_exit = True
         if worker is not None:
             worker.join(timeout=5)
+        if effect_worker is not None:
+            effect_worker.join(timeout=3)
+        if effect_socket is not None:
+            try: effect_socket.close()
+            except OSError: pass
         os.close(lock_fd)
 
 
