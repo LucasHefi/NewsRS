@@ -20,6 +20,8 @@ class SceneControlObs(FakeObs):
         self.enabled=False;self.kind='ffmpeg_source';self.settings={'is_local_file':False,'input':'http://127.0.0.1:19321/hls/index.m3u8','input_format':'hls'}
         self.visual_uuid=str(uuid4());self.visual_size=None;self.canvas=(1920,1080)
         self.visual_settings={'is_local_file':False,'url':f'http://127.0.0.1:12345/?newsrs_visual_scene={uuid4()}'}
+        self.transform={'alignment':5,'positionX':80.0,'positionY':0.0,'rotation':0.0,'cropLeft':0,'cropRight':0,
+                        'cropTop':0,'cropBottom':0,'cropToBounds':False,'boundsType':'OBS_BOUNDS_NONE','boundsAlignment':0,'boundsWidth':0.0,'boundsHeight':0.0}
         self.drop=drop;self.reject=reject;self.after_write=None
 
     async def handler(self,ws):
@@ -39,13 +41,17 @@ class SceneControlObs(FakeObs):
                 if self.visual_size is not None:
                     values['GetSceneItemList']['sceneItems'].append({'sourceName':'NewsRS obraz '+self.scene.removeprefix('NewsRS scéna '),'sourceUuid':self.visual_uuid,'sceneItemId':41,'sceneItemEnabled':True})
                     values['GetVideoSettings']={'baseWidth':self.canvas[0],'baseHeight':self.canvas[1]}
+                    values['GetSceneItemTransform']={'sceneItemTransform':dict(self.transform)}
                     if name=='GetInputSettings' and request['requestData']['inputUuid']==self.visual_uuid:
                         values['GetInputSettings']={'inputKind':'browser_source','inputSettings':{**self.visual_settings,'width':self.visual_size[0],'height':self.visual_size[1]}}
-                if name in ('SetCurrentProgramScene','SetSceneItemEnabled','SetInputSettings'):
+                if name in ('SetCurrentProgramScene','SetSceneItemEnabled','SetInputSettings','SetSceneItemTransform'):
                     result=not self.reject
                     if result:
                         if name=='SetCurrentProgramScene':self.current=self.scene
                         elif name=='SetSceneItemEnabled':self.enabled=request['requestData']['sceneItemEnabled']
+                        elif name=='SetSceneItemTransform':
+                            assert request['requestData']['sceneItemId']==41
+                            self.transform.update(request['requestData']['sceneItemTransform'])
                         else:
                             assert request['requestData']['inputUuid']==self.visual_uuid and request['requestData']['overlay'] is True
                             sizes=request['requestData']['inputSettings'];self.visual_size=(sizes['width'],sizes['height'])
@@ -274,3 +280,36 @@ def test_expired_ticket_and_already_active_scene_do_not_write(tmp_path,monkeypat
         p=preview(client,obs,'scene')
         assert execute(client,obs,'scene',p).json()['outcome']=='unchanged'
         assert 'SetCurrentProgramScene' not in obs.requests
+
+
+def test_fit_visual_requires_matching_dimensions_and_rechecks_transform(tmp_path, monkeypatch):
+    client,_,_=fixture_playlist_scene(tmp_path,monkeypatch)
+    with SceneControlObs() as obs:
+        obs.visual_size=(640,480);obs.canvas=(640,360)
+        p=preview(client,obs,'fit_visual')
+        assert execute(client,obs,'fit_visual',p).json()['outcome']=='resize_required'
+        assert 'SetSceneItemTransform' not in obs.requests
+        obs.visual_size=(640,360)
+        obs.transform['cropLeft']=23
+        p=preview(client,obs,'fit_visual');obs.transform['positionX']=81
+        assert execute(client,obs,'fit_visual',p).json()['outcome']=='conflict'
+        assert 'SetSceneItemTransform' not in obs.requests
+        p=preview(client,obs,'fit_visual')
+        assert execute(client,obs,'fit_visual',p).json()['outcome']=='changed'
+        assert obs.transform['positionX']==0 and obs.transform['boundsType']=='OBS_BOUNDS_STRETCH'
+        assert obs.transform['cropLeft']==0 and obs.transform['cropToBounds'] is False
+        assert (obs.transform['boundsWidth'],obs.transform['boundsHeight'])==(640,360)
+        assert obs.current=='Původní' and not obs.enabled
+        p=preview(client,obs,'fit_visual')
+        assert execute(client,obs,'fit_visual',p).json()['outcome']=='unchanged'
+        assert obs.requests.count('SetSceneItemTransform')==1
+
+
+def test_fit_visual_lost_reply_is_uncertain_and_not_retried(tmp_path, monkeypatch):
+    client,_,_=fixture_playlist_scene(tmp_path,monkeypatch)
+    with SceneControlObs(drop=True) as obs:
+        obs.visual_size=(640,360);obs.canvas=(640,360)
+        p=preview(client,obs,'fit_visual')
+        assert execute(client,obs,'fit_visual',p).json()['outcome']=='uncertain'
+        assert obs.requests.count('SetSceneItemTransform')==1
+        assert execute(client,obs,'fit_visual',p).status_code==409

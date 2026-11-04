@@ -1,0 +1,130 @@
+{
+  "date": "2026-11-05",
+  "scope": "Synthetic source and two test tones in disposable isolated OBS; local loopback RTMP only. Separate synthetic OBS browser tests for source, unpacked DEB and temporary Flatpak. No normal OBS profile, real broadcast, physical audio, GPU or Windows.",
+  "pre_fix": {
+    "red_pixels": 1296,
+    "pixel_total": 2304,
+    "audio_order_ok": true,
+    "scene_item_transform": {
+      "alignment": 5,
+      "boundsAlignment": 0,
+      "boundsHeight": 0.0,
+      "boundsType": "OBS_BOUNDS_NONE",
+      "boundsWidth": 0.0,
+      "cropBottom": 0,
+      "cropLeft": 0,
+      "cropRight": 0,
+      "cropToBounds": false,
+      "cropTop": 0,
+      "height": 360.0,
+      "positionX": 80.0,
+      "positionY": 0.0,
+      "rotation": 0.0,
+      "scaleX": 0.75,
+      "scaleY": 0.75,
+      "sourceHeight": 480.0,
+      "sourceWidth": 640.0,
+      "width": 480.0
+    }
+  },
+  "real_obs_after_fix": {
+    "ok": true,
+    "stream": {
+      "audio_off_control": "changed",
+      "audio_on_control": "changed",
+      "av_capture": {
+        "audio_order_ok": true,
+        "audio_seconds": 10.97,
+        "frequency_windows": [
+          [
+            1297.85,
+            3.22
+          ],
+          [
+            4081.3,
+            0.08
+          ],
+          [
+            4087.52,
+            0.04
+          ],
+          [
+            4084.1,
+            0.02
+          ],
+          [
+            2787.12,
+            1166.6
+          ],
+          [
+            0.05,
+            4082.58
+          ],
+          [
+            0.06,
+            4083.32
+          ],
+          [
+            0.06,
+            4084.27
+          ],
+          [
+            4.58,
+            2922.62
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "red_pixels": 2304,
+        "video_ok": true
+      },
+      "fit_outcome": "changed",
+      "received_frames": 166,
+      "receiver_exit": 0,
+      "resized_scene_used": true,
+      "scene_control": "changed",
+      "start": "observed",
+      "stop": "observed",
+      "stream_inactive_after": true
+    }
+  },
+  "source_browser": {
+    "ok": true,
+    "synthetic_obs": true,
+    "mismatch_visible": true,
+    "explicit_resize_confirmed": true,
+    "explicit_fit_confirmed": true,
+    "scene_not_switched": true,
+    "packaged_flatpak": false
+  },
+  "deb_browser": {
+    "ok": true,
+    "synthetic_obs": true,
+    "mismatch_visible": true,
+    "explicit_resize_confirmed": true,
+    "explicit_fit_confirmed": true,
+    "scene_not_switched": true,
+    "packaged_flatpak": false
+  },
+  "flatpak_browser": {
+    "ok": true,
+    "synthetic_obs": true,
+    "mismatch_visible": true,
+    "explicit_resize_confirmed": true,
+    "explicit_fit_confirmed": true,
+    "scene_not_switched": true,
+    "packaged_flatpak": true
+  },
+  "focused_backend_tests": {
+    "passed": 46,
+    "scope": "scene control, scene creation, stream control, video settings"
+  },
+  "hashes": {
+    "scene_control_py": "ce322fd401128f564c8fe590d8011867bca39c5231566909ae36486d5e1678d7",
+    "ui_js": "9429dc6c2cc63e412a76850a0766db7c3fd4429775e76df5399fab4ada2b7f73",
+    "deb": "a69fafe0bb23714450f14e2a745595dbb33d7135b71dfefefe03c0700445ebec",
+    "flatpak": "1c2d0e5d54f8ad1a6e485da5008cf2db49c810ac62cfeca6d55e60c937c33881"
+  }
+}

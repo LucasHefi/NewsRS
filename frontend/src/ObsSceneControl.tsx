@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from './api'
 
 export type ObsSceneTarget = { sceneName: string; audioName: string | null; audioPort: number | null; audioKind: 'vlc' | 'hls' | 'live' | null; obsPort: number }
-type Action = 'scene' | 'audio_on' | 'audio_off' | 'resize_visual'
+type Action = 'scene' | 'audio_on' | 'audio_off' | 'resize_visual' | 'fit_visual'
 type Visual = {state:'unknown'} | {state:'match'|'mismatch'; width:number; height:number; base_width:number; base_height:number}
 type Preview = { ticket: string; profile: string; collection: string; current_scene: string | null; scene_name: string; stream_active: boolean; recording_active: boolean; audio: { enabled: boolean; name: string } | null; playlist_revision: number | null; visual: Visual }
 const messages: Record<string,string> = {
@@ -10,6 +10,7 @@ const messages: Record<string,string> = {
   conflict:'Stav OBS se od náhledu změnil. Příkaz nebyl odeslán; načtěte nový náhled.', expired:'Náhled vypršel; příkaz nebyl odeslán.',
   unrecognized_audio:'Zvukový zdroj neodpovídá očekávanému místnímu mostu. Zkontrolujte jeho nastavení v OBS.',
   unrecognized_visual:'Obrazový zdroj nelze bezpečně rozpoznat. Zkontrolujte jeho nastavení přímo v OBS.',
+  resize_required:'Nejprve přizpůsobte rozměry obrazového zdroje plátnu a zkontrolujte je znovu.',
   audio_details_required:'Scéna obsahuje zvukový zdroj NewsRS. Doplňte jeho název, druh a port pro kontrolu.',
   playlist_changed:'Playlist se změnil nebo neodpovídá zdroji. Zkontrolujte jej před dalším pokusem.',
   playlist_changed_after:'Playlist se změnil během přepnutí. Zvuk se již mohl spustit; zkontrolujte jej a případně zastavte přímo v OBS.',
@@ -39,7 +40,7 @@ export function ObsSceneControl({ target }: { target: ObsSceneTarget | null }) {
   const validPort=(value:string)=>Number.isInteger(Number(value))&&Number(value)>=1&&Number(value)<=65535
   const match=/^NewsRS scéna ([0-9a-f]{32})$/.exec(scene)
   const audioValid=!!match && audio===`NewsRS zvuk ${match[1]}` && validPort(audioPort)
-  const valid=!!match && validPort(port) && (action==='scene' || action==='resize_visual' ? (!audio || audioValid) : audioValid)
+  const valid=!!match && validPort(port) && (action==='scene' || action==='resize_visual' || action==='fit_visual' ? (!audio || audioValid) : audioValid)
   function reset(){sequence.current++;setPreview(null);setConfirmed(false);setMessage('')}
   function body(){return {port:Number(port),password,scene_name:scene,action,
     audio_name:audio?audio:null,audio_port:audio?Number(audioPort):null,audio_kind:audio?audioKind:null}}
@@ -81,6 +82,7 @@ export function ObsSceneControl({ target }: { target: ObsSceneTarget | null }) {
       <label><input type="radio" name="scene-control-action" checked={action==='audio_on'} onChange={()=>{reset();setAction('audio_on')}} /> Zapnout zvukovou položku</label>
       <label><input type="radio" name="scene-control-action" checked={action==='audio_off'} onChange={()=>{reset();setAction('audio_off')}} /> Vypnout zvukovou položku</label>
       <label><input type="radio" name="scene-control-action" checked={action==='resize_visual'} onChange={()=>{reset();setAction('resize_visual')}} /> Přizpůsobit rozměry obrazového zdroje plátnu</label>
+      <label><input type="radio" name="scene-control-action" checked={action==='fit_visual'} onChange={()=>{reset();setAction('fit_visual')}} /> Umístit obrazový zdroj přes celé plátno</label>
     </fieldset>
     {!valid&&<p>Vyplňte název scény vytvořené NewsRS a pro zvuk odpovídající zdroj a port.</p>}
     <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy||!valid||!password} onClick={()=>void check()}>Zkontrolovat scénu v OBS</button>
@@ -89,9 +91,10 @@ export function ObsSceneControl({ target }: { target: ObsSceneTarget | null }) {
       {preview.visual.state==='unknown' ? <p>Rozměry obrazového zdroje NewsRS se nepodařilo zjistit. Zkontrolujte obraz přímo v OBS.</p> : <p>{preview.visual.state==='mismatch' ? 'Pozor: rozměry zdroje a plátna se liší. Upravte zdroj nebo jeho umístění v OBS a znovu zkontrolujte obraz.' : 'Rozměry obrazového zdroje odpovídají plátnu.'} Zdroj {preview.visual.width} × {preview.visual.height}, plátno {preview.visual.base_width} × {preview.visual.base_height}. Umístění a vzhled zkontrolujte přímo v OBS.</p>}
       {preview.audio&&<p>Zvukový zdroj {preview.audio.name}: položka je {preview.audio.enabled?'zapnutá':'vypnutá'}.{preview.playlist_revision!==null&&` Ověřená verze playlistu: ${preview.playlist_revision}.`}</p>}
       {action==='resize_visual'&&<p>Změní se rozměry obrazového zdroje v OBS. Stejný zdroj může být použit i v jiných scénách; změna se projeví také tam a může být vidět ve vysílání. Umístění, měřítko ani ořez položky se neupravují. Výsledek zkontrolujte v OBS.</p>}
+      {action==='fit_visual'&&<p>Položka této scény se umístí přes celé plátno. Její dosavadní umístění, natočení, ořez a způsob přizpůsobení se přepíšou; změna může být vidět ve vysílání. Nejdříve musí rozměry zdroje odpovídat plátnu. Výsledek zkontrolujte v OBS.</p>}
       <p>Náhled je jednorázový a platí nejvýše 60 sekund. Kontrola obsahu všech zdrojů a cíle přenosu zůstává na obsluze.</p>
       <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)} /> Potvrzuji tuto změnu v OBS.</label>
-      <button type="button" className="primary-button" disabled={busy||!confirmed} onClick={()=>void execute()}>{action==='scene'?'Přepnout scénu':action==='audio_on'?'Zapnout zvuk':action==='audio_off'?'Vypnout zvuk':'Přizpůsobit rozměry'}</button></div>}
+      <button type="button" className="primary-button" disabled={busy||!confirmed} onClick={()=>void execute()}>{action==='scene'?'Přepnout scénu':action==='audio_on'?'Zapnout zvuk':action==='audio_off'?'Vypnout zvuk':action==='fit_visual'?'Umístit přes celé plátno':'Přizpůsobit rozměry'}</button></div>}
     {busy&&<p role="status">Ověřuji OBS…</p>}{message&&<p role="status">{message}</p>}
   </div>
 }

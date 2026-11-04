@@ -21,7 +21,7 @@ try:
         obs.visual_size=(640,480);obs.canvas=(640,360)
         @app.get('/__test/scene-changes')
         def scene_changes():
-            return {'count':obs.requests.count('SetCurrentProgramScene'),'resizes':obs.requests.count('SetInputSettings'),'size':obs.visual_size}
+            return {'count':obs.requests.count('SetCurrentProgramScene'),'resizes':obs.requests.count('SetInputSettings'),'size':obs.visual_size,'fits':obs.requests.count('SetSceneItemTransform')}
         listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
         origin=f'http://127.0.0.1:{listener.getsockname()[1]}'
         app.state.desktop_origin=origin;mount_web(app,web)

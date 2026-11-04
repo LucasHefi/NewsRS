@@ -523,6 +523,21 @@ async def configure_synthetic_stream(port,password,receiver_port,key='newsrs-syn
   service=await call('GetStreamServiceSettings'); settings=_dictionary(service.get('streamServiceSettings'))
   if service.get('streamServiceType')!='rtmp_custom' or settings.get('server')!=server or settings.get('key')!=key:raise RuntimeError('synthetic stream settings mismatch')
 
+async def synthetic_transform(port,password,scene_name,source_name):
+ if os.environ.get('RUN_NEWSRS_AV_STREAM')!='1' or not scene_name.startswith('NewsRS scéna ') or not source_name.startswith('NewsRS obraz '):
+  raise RuntimeError('Unexpected synthetic transform target')
+ async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
+  hello=await _receive(ws);auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
+  await _send(ws,{'op':1,'d':{'rpcVersion':1,'authentication':_token(password,auth['salt'],auth['challenge']),'eventSubscriptions':0}})
+  if (await _receive(ws)).get('op')!=2:raise RuntimeError('identify')
+  async def call(kind,data):
+   await _send(ws,{'op':6,'d':{'requestType':kind,'requestId':kind,'requestData':data}})
+   reply=await _receive(ws);body=_dictionary(reply.get('d'))
+   if reply.get('op')!=7 or body.get('requestId')!=kind or not _dictionary(body.get('requestStatus')).get('result'):raise RuntimeError('transform read rejected')
+   return _dictionary(body.get('responseData'))
+  item=await call('GetSceneItemId',{'sceneName':scene_name,'sourceName':source_name})
+  return (await call('GetSceneItemTransform',{'sceneName':scene_name,'sceneItemId':item['sceneItemId']}))['sceneItemTransform']
+
 async def set_synthetic_item(port,password,scene_name,source_name,enabled):
  if os.environ.get('RUN_NEWSRS_AV_STREAM')!='1' or not scene_name.startswith('NewsRS scéna ') or source_name!='NewsRS synthetic color control' or enabled is not False:
   raise RuntimeError('synthetic scene required')
@@ -801,27 +816,44 @@ try:
   # different, still loopback-only port and never connects to this placeholder.
   asyncio.run(configure_synthetic_stream(config['port'],config['password'],19354,base_height=480))
   mismatch_body=payload(scene,config['port']);mismatch_body.update({'password':config['password'],'page_port':page_port,'show_current':False})
+  mismatch_body.update({'include_playlist_audio':True,'audio_kind':'hls','audio_port':int(base.rsplit(':',1)[1])})
   mismatch_scene=client.post('/api/v1/obs/create-visual-scene',json=mismatch_body)
   if mismatch_scene.status_code!=200 or mismatch_scene.json().get('outcome')!='created':raise RuntimeError('synthetic mismatch scene creation failed')
   asyncio.run(configure_synthetic_stream(config['port'],config['password'],19354))
   mismatch=client.post('/api/v1/obs/scene-control/preview',json={'port':config['port'],'password':config['password'],
-      'scene_name':mismatch_scene.json()['scene_name'],'action':'scene','audio_name':None,'audio_port':None,'audio_kind':None})
+      'scene_name':mismatch_scene.json()['scene_name'],'action':'scene','audio_name':mismatch_scene.json()['audio_name'],
+      'audio_port':int(base.rsplit(':',1)[1]),'audio_kind':'hls'})
   if mismatch.status_code!=200 or mismatch.json().get('visual')!={'state':'mismatch','width':640,'height':480,'base_width':640,'base_height':360}:
-   raise RuntimeError('actual OBS canvas mismatch not detected')
+   raise RuntimeError('actual OBS canvas mismatch not detected: '+str(mismatch.status_code)+' '+str(mismatch.json())[:500])
   resize_body={'port':config['port'],'password':config['password'],'scene_name':mismatch_scene.json()['scene_name'],
-      'action':'resize_visual','audio_name':None,'audio_port':None,'audio_kind':None}
+      'action':'resize_visual','audio_name':mismatch_scene.json()['audio_name'],
+      'audio_port':int(base.rsplit(':',1)[1]),'audio_kind':'hls'}
   resize_preview=client.post('/api/v1/obs/scene-control/preview',json=resize_body)
   if resize_preview.status_code!=200 or resize_preview.json().get('visual',{}).get('state')!='mismatch':raise RuntimeError('resize preview failed')
   resize_result=client.post('/api/v1/obs/scene-control/execute',json={**resize_body,'ticket':resize_preview.json()['ticket'],'confirmed':True})
   if resize_result.status_code!=200 or resize_result.json().get('outcome')!='changed':raise RuntimeError('actual OBS resize failed: '+str(resize_result.json().get('outcome')))
   resize_check=client.post('/api/v1/obs/scene-control/preview',json=resize_body)
   if resize_check.status_code!=200 or resize_check.json().get('visual')!={'state':'match','width':640,'height':360,'base_width':640,'base_height':360}:raise RuntimeError('actual OBS resized source not verified')
+  resized_transform=asyncio.run(synthetic_transform(config['port'],config['password'],mismatch_scene.json()['scene_name'],mismatch_scene.json()['input_name']))
+  fit_body={**resize_body,'action':'fit_visual'}
+  for _ in range(10):
+   fit_preview=client.post('/api/v1/obs/scene-control/preview',json=fit_body)
+   if fit_preview.status_code!=200 or not fit_preview.json().get('ticket'):raise RuntimeError('fit preview failed: '+str(fit_preview.json().get('outcome')))
+   fit_result=client.post('/api/v1/obs/scene-control/execute',json={**fit_body,'ticket':fit_preview.json()['ticket'],'confirmed':True})
+   if fit_result.status_code==200 and fit_result.json().get('outcome')=='conflict':
+    time.sleep(.5);continue # No command was sent; obtain a fresh preview.
+   break
+  if fit_result.status_code!=200 or fit_result.json().get('outcome') not in ('changed','unchanged'):raise RuntimeError('actual OBS fit failed: '+str(fit_result.json().get('outcome')))
  body=payload(scene,config['port']);body['password']=config['password'];body['page_port']=page_port;body['show_current']=False
  audio=client.post('/api/v1/obs/create-visual-scene',json={**body,'include_playlist_audio':True,'audio_port':19321})
  audio_value=audio.json()
  body=payload(scene,config['port']);body['password']=config['password'];body['page_port']=page_port;body['show_current']=os.environ.get('RUN_NEWSRS_AUDIO_LIVE_TITLE')=='1'
  if os.environ.get('RUN_NEWSRS_AUDIO_PRODUCT')=='1':body.update({'include_playlist_audio':True,'audio_kind':'live' if os.environ.get('RUN_NEWSRS_AUDIO_LIVE')=='1' else 'hls','audio_port':int(base.rsplit(':',1)[1])})
  visual=client.post('/api/v1/obs/create-visual-scene',json=body);visual_value=visual.json()
+ if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1':
+  # Exercise the scene whose existing browser input was resized above, not
+  # only a fresh scene created after changing the canvas dimensions.
+  visual_value=mismatch_scene.json()
  snapshot=client.post('/api/v1/obs/check',json={'port':config['port'],'password':config['password']})
  status_data=snapshot.json() if snapshot.status_code==200 else {}
  if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1':
@@ -937,7 +969,9 @@ try:
   except subprocess.TimeoutExpired:raise RuntimeError('synthetic receiver did not finish')
   frames=[int(line.split('=',1)[1]) for line in progress.decode('ascii','replace').splitlines() if line.startswith('frame=') and line.split('=',1)[1].strip().isdigit()]
   product_stream={'start':started['outcome'],'stop':stopped['outcome'],'receiver_exit':receiver.returncode,
-                  'received_frames':max(frames,default=0),'stream_inactive_after':not stopped['status']['active']}
+                  'received_frames':max(frames,default=0),'stream_inactive_after':not stopped['status']['active'],
+                  'resized_scene_used':bool(av_stream and visual_value['scene_name']==mismatch_scene.json()['scene_name']),
+                  'fit_outcome':fit_result.json()['outcome'] if av_stream else None}
   if receiver.returncode!=0 or product_stream['received_frames']<=0:raise RuntimeError('synthetic receiver received no frames')
   if av_stream:
    received=inspect_synthetic_capture(capture);product_stream['av_capture']=received
@@ -984,6 +1018,7 @@ except Exception as error:
   if secret:message=message.replace(secret,'[redacted]')
  failure={'ok':False,'error_type':type(error).__name__,'error_message':message[:200]}
  if 'received' in locals():failure['capture_diagnostic']=received
+ if 'resized_transform' in locals():failure['resized_transform']=resized_transform
  print(json.dumps(failure,sort_keys=True))
 finally:
  if managed_started:client.post('/api/v1/obs/hls-bridge/stop')
