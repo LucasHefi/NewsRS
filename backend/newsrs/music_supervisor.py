@@ -1,4 +1,4 @@
-"""One-shot YuE2 supervisor launched by the separate music worker.
+"""One-shot music supervisor for independently provisioned local runtimes.
 
 A completed result is published once under its job UUID after WAV validation.
 Crashes between file publication and SQLite commit can leave an orphan; this
@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from newsrs.job_queue import JobConflict, JobQueue, LeaseLost
+from newsrs import acestep_worker
 from newsrs.yue_worker import (MAX_WAV_BYTES, SandboxExitUnconfirmed, WorkerError, YueRequest, YueRuntime, inspect_wav_fd,
                                start_verified, verified_files, verify_unchanged)
 
@@ -118,21 +119,24 @@ def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: 
             partial.unlink(missing_ok=True)
 
 
-def run_one(queue: JobQueue, runtime: YueRuntime, data_dir: Path, *, timeout_seconds: int = 600, worker_lock_fd: int | None = None) -> RunOutcome:
+def run_one(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, *, timeout_seconds: int = 600, worker_lock_fd: int | None = None) -> RunOutcome:
     if type(timeout_seconds) is not int or not 10 <= timeout_seconds <= 1800:
         raise ValueError("Neplatný časový limit procesu.")
     # Pin open files from the digest check through the subprocess launch.
+    if isinstance(runtime, acestep_worker.AceRuntime):
+        with acestep_worker.verified_files(runtime) as files:
+            return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd, ace=True)
     with verified_files(runtime) as files:
         return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd)
 
 
-def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, timeout_seconds: int, worker_lock_fd: int | None) -> RunOutcome:
+def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, files, timeout_seconds: int, worker_lock_fd: int | None, *, ace: bool = False) -> RunOutcome:
     root = data_dir.resolve(strict=True)
     if not root.is_dir():
         raise WorkerError("Datová složka není dostupná.")
     staging_root = _private_dir(root, "music-staging")
     artifacts = _private_dir(root, "music-artifacts")
-    lease = queue.claim(engine="yue2", model=runtime.model_id)
+    lease = queue.claim(engine="acestep" if ace else "yue2", model=runtime.model_id)
     if lease is None:
         return RunOutcome("idle", None)
     job = lease.job
@@ -148,13 +152,15 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
         if _gpu_free_mib() < 4500:
             return RunOutcome(queue.fail(job.id, lease.token, "low_memory").status, job.id, True)
         request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps, prevent_early_end=job.prevent_early_end)
-        running = (start_verified(files, request, staging, worker_lock_fd=worker_lock_fd) if worker_lock_fd is not None
-                   else start_verified(files, request, staging))
+        starter = acestep_worker.start_verified if ace else start_verified
+        verify = acestep_worker.verify_unchanged if ace else verify_unchanged
+        running = (starter(files, request, staging, worker_lock_fd=worker_lock_fd) if worker_lock_fd is not None
+                   else starter(files, request, staging))
         next_beat = time.monotonic()
         while running.process.poll() is None:
             if time.monotonic() >= next_beat:
-                verify_unchanged(files)
-                step = running.nar_step(job.steps)
+                verify(files)
+                step = None if ace else running.nar_step(job.steps)
                 if step is not None:
                     highest_nar_step = max(highest_nar_step, step)
                 progress = highest_nar_step / job.steps if highest_nar_step else None
@@ -172,7 +178,7 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
             time.sleep(0.5)
         if running.wait(5) != 0:
             return RunOutcome(queue.fail(job.id, lease.token, "worker_error").status, job.id, True)
-        verify_unchanged(files)
+        verify(files)
         if queue.heartbeat(job.id, lease.token):
             return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
         _publish(queue, job.id, lease.token, staging / "song.wav", artifacts)

@@ -56,6 +56,7 @@ def main():
     parser.add_argument('--expected-vst3-publication-sha256')
     parser.add_argument('--expected-vst3-publication-schema-sha256')
     parser.add_argument('--expected-model-sources-sha256')
+    parser.add_argument('--expected-acestep-sources-sha256')
     parser.add_argument('--expected-model-lifecycle-sha256')
     parser.add_argument('--check-model-removal', action='store_true')
     parser.add_argument('--expected-playlist-sha256')
@@ -126,6 +127,13 @@ def main():
                 digest_sources.update((Path(location) / 'files/lib/newsrs/python/newsrs' / name).read_bytes())
             if not re.fullmatch('[a-f0-9]{64}', args.expected_model_sources_sha256) or digest_sources.hexdigest() != args.expected_model_sources_sha256:
                 raise RuntimeError('Packaged model sources do not match.')
+        if args.expected_acestep_sources_sha256:
+            digest_sources = hashlib.sha256()
+            for name in ('acestep_process.py', 'acestep_worker.py', 'music_supervisor.py'):
+                digest_sources.update(name.encode('ascii') + b'\0')
+                digest_sources.update((Path(location) / 'files/lib/newsrs/python/newsrs' / name).read_bytes())
+            if not re.fullmatch('[a-f0-9]{64}', args.expected_acestep_sources_sha256) or digest_sources.hexdigest() != args.expected_acestep_sources_sha256:
+                raise RuntimeError('Packaged ACE-Step sources do not match.')
         if args.expected_visual_js_sha256:
             visual = Path(location) / 'files/share/newsrs/visual/visual.js'
             if not re.fullmatch('[a-f0-9]{64}', args.expected_visual_js_sha256) or hashlib.sha256(visual.read_bytes()).hexdigest() != args.expected_visual_js_sha256:
@@ -384,6 +392,7 @@ esac
                           'vst3_library_sources_hash_checked': all((args.expected_vst3_api_sha256, args.expected_vst3_schema_sha256, args.expected_playlist_sha256, args.expected_tracks_sha256)),
                           'vst3_recovery_sources_hash_checked': all((args.expected_vst3_publication_sha256, args.expected_vst3_publication_schema_sha256)),
                           'model_sources_and_variant_api_checked': bool(args.expected_model_sources_sha256),
+                          'acestep_sources_hash_checked': bool(args.expected_acestep_sources_sha256),
                           'system_installation': False, 'local_ui_and_api': True,
                           'ui_asset_hash_checked': bool(args.expected_ui_sha256),
                           'ui_css_hash_checked': bool(args.expected_ui_css_sha256),
