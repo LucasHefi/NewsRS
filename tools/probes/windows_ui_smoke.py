@@ -280,7 +280,7 @@ def main():
                 if status != 200: raise RuntimeError('Could not configure the synthetic schedule')
                 baseline = json.loads(request(BASE + '/api/v1/feeds')[1])[0]['last_fetched_at']
                 if not baseline: raise RuntimeError('First feed refresh was not recorded')
-                with sqlite3.connect(root / 'Data česká' / 'newsrs.sqlite3', timeout=10) as database:
+                with closing(sqlite3.connect(root / 'Data česká' / 'newsrs.sqlite3', timeout=10)) as database:
                     updated = database.execute("UPDATE feeds SET next_refresh_at = ? WHERE id = ?",
                                                ('2000-01-01T00:00:00.000000Z', feed_id)).rowcount
                     if updated != 1: raise RuntimeError('Expected one disposable feed')
