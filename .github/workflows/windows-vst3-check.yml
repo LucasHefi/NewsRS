@@ -41,7 +41,7 @@ jobs:
       - name: Check class selection and synthetic stereo processing
         shell: pwsh
         run: |
-          py -3.14 tools/probes/windows_vst3/check.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_fixture.dll"
+          py -3.14 tools/probes/windows_vst3/check.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_realtime_fixture.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Fetch and verify one third-party effect
         if: ${{ inputs.real_plugin }}

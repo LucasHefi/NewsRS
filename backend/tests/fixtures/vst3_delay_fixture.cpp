@@ -50,9 +50,17 @@ public:
  tresult PLUGIN_API getBusArrangement(BusDirection,int32 index,SpeakerArrangement& out) override { if(index!=0)return kInvalidArgument;out=SpeakerArr::kStereo;return kResultOk; }
  tresult PLUGIN_API canProcessSampleSize(int32 size) override { return size==kSample32 ? kResultOk:kResultFalse; }
  uint32 PLUGIN_API getLatencySamples() override { return variant==2 ? 480001 : variant==1 && changed ? 514:513; }
- tresult PLUGIN_API setupProcessing(ProcessSetup& setup) override { return setup.symbolicSampleSize==kSample32 && setup.maxSamplesPerBlock<=512 && setup.sampleRate==48000 ? kResultOk:kResultFalse; }
+ tresult PLUGIN_API setupProcessing(ProcessSetup& setup) override {
+#ifdef NEWSRS_TEST_REALTIME_ONLY
+  if(setup.processMode!=kRealtime)return kResultFalse;
+#endif
+  return setup.symbolicSampleSize==kSample32 && setup.maxSamplesPerBlock<=512 && setup.sampleRate==48000 ? kResultOk:kResultFalse;
+ }
  tresult PLUGIN_API setProcessing(TBool) override { return kResultOk; }
  tresult PLUGIN_API process(ProcessData& data) override {
+#ifdef NEWSRS_TEST_REALTIME_ONLY
+  if(data.processMode!=kRealtime)return kResultFalse;
+#endif
   if(data.numInputs!=1 || data.numOutputs!=1 || data.numSamples<0 || data.numSamples>512 || !data.inputs || !data.outputs || data.inputs[0].numChannels!=2 || data.outputs[0].numChannels!=2)return kInvalidArgument;
   for(int32 i=0;i<data.numSamples;++i) {
    for(int channel=0;channel<2;++channel) { auto* in=data.inputs[0].channelBuffers32[channel];auto* out=data.outputs[0].channelBuffers32[channel];out[i]=delay[channel][position];delay[channel][position]=in[i]; }

@@ -49,13 +49,14 @@ def parameters(data):
     return found
 
 
-def configured_output(host, plugin, identifier, audio_payload, frames, changes):
+def configured_output(host, plugin, identifier, audio_payload, frames, changes, *, realtime=False):
     configuration = struct.pack('<I', len(changes))
     configuration += b''.join(struct.pack('<Id', parameter, value) for parameter, value in changes)
-    result = invoke(host, plugin, '--configured=' + identifier, configuration + audio_payload)
+    result = invoke(host, plugin, ('--realtime-configured=' if realtime else '--configured=') + identifier,
+                    configuration + audio_payload)
     if result.returncode:
         raise RuntimeError(f'Configured processing failed ({result.returncode}): {result.stderr.decode(errors="replace")}')
-    if result.stdout[:8] != b'NRSV3\x03\x00\x00':
+    if result.stdout[:8] != (b'NRSV3\x05\x00\x00' if realtime else b'NRSV3\x03\x00\x00'):
         raise ValueError('Unexpected configured processing header')
     latency, accepted = struct.unpack_from('<II', result.stdout, 8)
     if accepted != len(changes):
@@ -146,6 +147,13 @@ def main():
             break
     if selected is None:
         raise ValueError('No tested parameter measurably changed the synthetic audio')
+    realtime_base, realtime_latency = configured_output(host, plugin, identifier, payload, frames, [], realtime=True)
+    realtime_changed, realtime_changed_latency = configured_output(host, plugin, identifier, payload, frames,
+        [(selected['id'], selected['value'])], realtime=True)
+    realtime_difference = [math.sqrt(sum((a-b) ** 2 for a,b in zip(realtime_base[channel::2], realtime_changed[channel::2])) / frames)
+                           for channel in range(2)]
+    if max(realtime_difference) <= .001:
+        raise ValueError('Configured realtime processing did not change synthetic audio')
     unavailable = next(value for value in range(0xffffffff, 0, -1)
                        if value not in {parameter['id'] for parameter in metadata})
     invalid = invoke(host, plugin, '--configured=' + identifier,
@@ -158,6 +166,8 @@ def main():
                       'finite_bounded_output': True, 'parameter_count': len(metadata),
                       'configured_baseline_latency_samples': baseline_latency,
                       'repeated_default_matches': True, 'adjusted_parameter': selected,
+                      'realtime_configured_output_finite': True, 'realtime_parameter_difference_rms': realtime_difference,
+                      'realtime_latency_samples': realtime_latency, 'realtime_changed_latency_samples': realtime_changed_latency,
                       'unknown_parameter_rejected': True}))
 
 

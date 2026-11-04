@@ -2,7 +2,7 @@
 
 Run only in a disposable test environment: the VST3 binary is native code and
 the host is not an isolation boundary. No application data or audio devices
-are used. Arguments must name the two binaries built in that environment.
+are used. Arguments must name the three binaries built in that environment.
 """
 import json
 from pathlib import Path
@@ -44,10 +44,7 @@ def classes(data):
     return found
 
 
-def main():
-    if sys.platform != 'win32' or len(sys.argv) != 3:
-        raise SystemExit('Run only on Windows with the freshly built test host and fixture.')
-    host, plugin = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+def verify(host, plugin, realtime_plugin):
     listing = invoke(host, plugin, '--list')
     if listing.returncode:
         raise RuntimeError(f'Class listing failed ({listing.returncode}): {listing.stderr.decode(errors="replace")}')
@@ -78,10 +75,33 @@ def main():
     excessive = invoke(host, plugin, found['Synthetic excessive delay'])
     if (wrong.returncode, changing.returncode, excessive.returncode) != (4, 23, 22):
         raise ValueError('Expected invalid-class and latency safeguards did not reject')
+
+    # This fixture requires kRealtime in both setupProcessing and process.
+    offline_refused = invoke(host, realtime_plugin, found['Synthetic fixed delay'], payload)
+    realtime = invoke(host, realtime_plugin, '--realtime=' + found['Synthetic fixed delay'], payload)
+    if offline_refused.returncode != 10 or offline_refused.stdout:
+        raise ValueError('Realtime-only fixture accepted offline mode')
+    if realtime.returncode or realtime.stdout[:8] != b'NRSV3\x04\x00\x00':
+        raise ValueError('Realtime fixture or protocol failed')
+    if realtime.stdout[8:] != rendered.stdout[8:]:
+        raise ValueError('Realtime synthetic stereo output differs')
+    realtime_changing = invoke(host, realtime_plugin, '--realtime=' + found['Synthetic changing delay'], payload)
+    realtime_excessive = invoke(host, realtime_plugin, '--realtime=' + found['Synthetic excessive delay'])
+    if (realtime_changing.returncode, realtime_excessive.returncode) != (23, 22):
+        raise ValueError('Realtime latency safeguards did not reject')
     print(json.dumps({'ok': True, 'platform': sys.platform, 'fixture_classes': len(found),
                       'frames': 1536, 'channels': 2, 'latency_samples': 513,
                       'exact_delayed_output': True, 'invalid_class_rejected': True,
-                      'changed_latency_rejected': True, 'excessive_latency_rejected': True}))
+                      'changed_latency_rejected': True, 'excessive_latency_rejected': True,
+                      'realtime_mode_verified': True, 'realtime_offline_rejected': True,
+                      'realtime_changed_latency_rejected': True, 'realtime_excessive_latency_rejected': True}))
+
+
+def main():
+    if sys.platform != 'win32' or len(sys.argv) != 4:
+        raise SystemExit('Run only on Windows with the freshly built host and both fixtures.')
+    host, plugin, realtime_plugin = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+    verify(host, plugin, realtime_plugin)
 
 
 if __name__ == '__main__':

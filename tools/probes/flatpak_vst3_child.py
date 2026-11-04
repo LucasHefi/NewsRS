@@ -69,7 +69,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool):
+def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool, use_realtime: bool):
     data = Path(os.environ['XDG_DATA_HOME'])
     with tempfile.TemporaryDirectory(prefix='newsrs-vst3-child-', dir=data) as directory:
         root = Path(directory)
@@ -152,6 +152,8 @@ def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool):
                           'latency_samples': latency, 'output_rms': rms}
         if use_newsrs_api:
             report['newsrs_api'] = check_newsrs_api(source, root, port, leave_browser_snapshot=use_browser)
+        if use_realtime:
+            report['realtime_pcm'] = check_realtime_pcm(host, plugin, root)
         if use_browser:
             check_browser_server(report['newsrs_api']['host_path'], report['newsrs_api']['plugin_path'],
                                  report['newsrs_api']['track_id'])
@@ -159,6 +161,38 @@ def child(source: Path, port: int, use_newsrs_api: bool, use_browser: bool):
             for key in ('host_path', 'plugin_path', 'track_id'):
                 report['newsrs_api'].pop(key, None)
         print(json.dumps(report, indent=2))
+
+
+def check_realtime_pcm(host: Path, plugin: Path, root: Path):
+    """Run the packaged adapter through the Flatpak portal on synthetic audio."""
+    sys.path.insert(0, '/app/lib/newsrs/python')
+    import newsrs
+    from newsrs.vst3_live_pcm import Vst3LivePCM
+    from newsrs.vst3_snapshot import stage_vst3
+    if not Path(newsrs.__file__).resolve().is_relative_to(Path('/app/lib/newsrs/python')):
+        raise RuntimeError('The packaged NewsRS backend was not loaded.')
+    data = Path(os.environ['NEWSRS_DATA_DIR']).resolve(strict=True)
+    if not data.is_relative_to(root.resolve(strict=True)):
+        raise RuntimeError('Realtime test data are not disposable.')
+    samples = [round(.7*32767*math.sin(2*math.pi*(440 if c == 0 else 660)*i/48000))
+               for i in range(4800) for c in (0, 1)]
+    pcm = struct.pack('<' + 'h'*len(samples), *samples)
+    changed = False
+    start = time.monotonic()
+    with stage_vst3(host, plugin) as staged:
+        with Vst3LivePCM(staged['host'], staged['plugin'], CLASS_ID,
+                         parameters=[{'id':536350147, 'value':.6}]) as effect:
+            for _ in range(10):
+                output = effect.process(pcm)
+                if len(output) != len(pcm): raise RuntimeError('Realtime PCM length changed.')
+                changed |= output != pcm
+            clipped, latency = effect.clipped_samples, effect.latency_frames
+    if not changed or any(data.glob('newsrs-vst3-snapshot-*')):
+        raise RuntimeError('Realtime effect failed or left a snapshot.')
+    return {'backend_from_bundle':True, 'portal_isolation_checked':True, 'chunks':10,
+            'frames':48000, 'sample_rate':48000, 'audio_changed':changed,
+            'clipped_samples':clipped, 'effect_reported_latency_frames':latency,
+            'completed_snapshot_removed':True, 'elapsed_seconds':round(time.monotonic()-start,3)}
 
 
 def check_newsrs_api(source: Path, root: Path, port: int, *, leave_browser_snapshot=False):
@@ -329,6 +363,7 @@ def main():
     parser.add_argument('--plugin', type=Path)
     parser.add_argument('--plugin-sha256')
     parser.add_argument('--probe-newsrs-api', action='store_true')
+    parser.add_argument('--probe-realtime', action='store_true')
     parser.add_argument('--probe-browser', action='store_true')
     parser.add_argument('--test-pinned-selection', action='store_true')
     parser.add_argument('--chromium', type=Path)
@@ -342,12 +377,16 @@ def main():
             parser.error('Child must run inside the disposable Flatpak.')
         if args.probe_browser and not args.probe_newsrs_api:
             parser.error('The browser test requires the NewsRS API test.')
-        child(args.child_source, args.child_port, args.probe_newsrs_api, args.probe_browser)
+        if args.probe_realtime and not args.probe_newsrs_api:
+            parser.error('Realtime test requires the NewsRS API test.')
+        child(args.child_source, args.child_port, args.probe_newsrs_api, args.probe_browser, args.probe_realtime)
         return
     if not args.run_isolated_flatpak_vst3 or any(x is None for x in (args.bundle, args.bundle_sha256, args.host, args.host_sha256, args.plugin, args.plugin_sha256)):
         parser.error('Explicit test opt-in and all three paths and hashes are required.')
     if args.probe_browser and (not args.probe_newsrs_api or args.chromium is None or not args.chromium.is_absolute()):
         parser.error('The browser test needs --probe-newsrs-api and an absolute --chromium path.')
+    if args.probe_realtime and not args.probe_newsrs_api:
+        parser.error('The realtime test needs --probe-newsrs-api.')
     bundle, host, plugin = (path.resolve(strict=True) for path in (args.bundle, args.host, args.plugin))
     binary = plugin / 'Contents/x86_64-linux' / (plugin.stem + '.so')
     if plugin.name != 'lsp-plugins.vst3':
@@ -385,6 +424,8 @@ def main():
                '--child-source', str(source), '--child-port', str(sentinel.getsockname()[1])]
         if args.probe_newsrs_api:
             cmd.append('--probe-newsrs-api')
+        if args.probe_realtime:
+            cmd.append('--probe-realtime')
         if args.probe_browser:
             cmd.append('--probe-browser')
             process = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

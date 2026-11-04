@@ -2,6 +2,7 @@
 from pathlib import Path
 import struct
 import sys
+import time
 import wave
 
 import pytest
@@ -64,6 +65,65 @@ def test_old_host_protocol_is_refused(synthetic_host):
     host.write_text("#!/usr/bin/python3\nimport os\nos.write(1,b'NRSV3\\x01\\x00\\x00')\n")
     with pytest.raises(Vst3Error, match='starší verzi|starší verze'):
         IsolatedVst3Process(host, plugin, '0' * 32)
+
+
+@pytest.mark.parametrize('parameters', [[], [{'id': 7, 'value': 0.5}]])
+def test_realtime_protocol_selects_mode_and_transfers_stereo(synthetic_host, parameters):
+    host, plugin = synthetic_host
+    host.write_text('''#!/usr/bin/python3
+import os,struct,sys
+def exact(n):
+ b=b''
+ while len(b)<n:
+  part=os.read(0,n-len(b))
+  if not part: raise SystemExit(1)
+  b+=part
+ return b
+mode=sys.argv[2]
+configured=mode.startswith('--realtime-configured=')
+if not configured and not mode.startswith('--realtime='): raise SystemExit(2)
+os.write(1,b'NRSV3'+bytes([5 if configured else 4,0,0])+struct.pack('<I',0))
+if configured:
+ n=struct.unpack('<I',exact(4))[0]
+ exact(12*n); os.write(1,struct.pack('<I',n))
+while True:
+ n=struct.unpack('<I',exact(4))[0]
+ if not n: break
+ samples=struct.unpack('<'+'f'*(2*n),exact(8*n))
+ os.write(1,struct.pack('<I',n)+struct.pack('<'+'f'*(2*n),*(v*.5 for v in samples)))
+''')
+    samples = struct.pack('<ffff', 0.75, -0.5, 0.25, -0.125)
+    with IsolatedVst3Process(host, plugin, '0' * 32, realtime=True, parameters=parameters) as effect:
+        assert struct.unpack('<ffff', effect.process_block(samples)) == (0.375, -0.25, 0.125, -0.0625)
+
+
+def test_realtime_refuses_offline_host_and_out_of_range_timeout(synthetic_host):
+    host, plugin = synthetic_host
+    with pytest.raises(Vst3Error, match='starší verzi|starší verze'):
+        IsolatedVst3Process(host, plugin, '0' * 32, realtime=True)
+    with pytest.raises(Vst3Error, match='časový limit'):
+        IsolatedVst3Process(host, plugin, '0' * 32, realtime=True, block_timeout=1.1)
+
+
+def test_realtime_timeout_covers_complete_block_and_reaps_child(synthetic_host):
+    host, plugin = synthetic_host
+    host.write_text('''#!/usr/bin/python3
+import os,struct,time
+os.write(1,b'NRSV3\\x04\\x00\\x00'+struct.pack('<I',0))
+os.read(0,4100)
+time.sleep(.04)
+os.write(1,struct.pack('<I',512))
+time.sleep(.2)
+os.write(1,bytes(4096))
+''')
+    with IsolatedVst3Process(host, plugin, '0' * 32, realtime=True, block_timeout=.07) as effect:
+        child = effect.process
+        start = time.monotonic()
+        with pytest.raises(Vst3Error, match='časovém limitu'):
+            effect.process_block(bytes(4096))
+        assert time.monotonic() - start < .8
+        assert effect.process is None
+        child.wait(timeout=5)
 
 
 def test_excessive_reported_latency_is_refused(synthetic_host):

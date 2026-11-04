@@ -1,4 +1,4 @@
-"""Experimental bounded offline VST3 child process, isolated on Linux.
+"""Experimental bounded VST3 child process, isolated on Linux.
 
 This is a low-level building block, not a user-facing effect chain. Native
 plugins are untrusted code; the wrapper runs them in a fresh restricted
@@ -33,6 +33,8 @@ _MAX_LATENCY_FRAMES = 480_000
 _LIST_MAGIC = b'NRSV3L\x01\x00'
 _PARAM_MAGIC = b'NRSV3P\x01\x00'
 _CONFIGURED_MAGIC = b'NRSV3\x03\x00\x00'
+_REALTIME_MAGIC = b'NRSV3\x04\x00\x00'
+_REALTIME_CONFIGURED_MAGIC = b'NRSV3\x05\x00\x00'
 _MAX_PARAMETERS = 1024
 _CLASS_ID = re.compile(r'[0-9A-Fa-f]{32}\Z')
 _GUARD = r'''
@@ -91,7 +93,7 @@ def _validate_path(value, *, plugin=False):
 def _command(host: Path, plugin: Path, class_id: str, *, test_port: int,
              leak: Path | None = None, share_network: bool = False):
     operation = class_id
-    if isinstance(class_id, str) and class_id.startswith(('--parameters=', '--configured=')):
+    if isinstance(class_id, str) and class_id.startswith(('--parameters=', '--configured=', '--realtime=', '--realtime-configured=')):
         prefix, identifier = class_id.split('=', 1)
         operation = prefix + '=' + identifier.upper() if _CLASS_ID.fullmatch(identifier) else None
     elif isinstance(class_id, str) and _CLASS_ID.fullmatch(class_id):
@@ -350,17 +352,26 @@ def scan_vst3_parameters(host, plugin, class_id: str, *, timeout: float = 20) ->
 
 class IsolatedVst3Process:
     """One explicit stereo effect; partial output must never be published on failure."""
-    def __init__(self, host, plugin, class_id: str, *, parameters=None, startup_timeout: float = 20, block_timeout: float = 5):
+    def __init__(self, host, plugin, class_id: str, *, parameters=None, startup_timeout: float = 20,
+                 block_timeout: float | None = None, realtime: bool = False):
         if sys.platform != 'linux':
             raise Vst3Error('Tento experiment podporuje pouze Linux.')
         self.host = _validate_path(host)
         self.plugin = _validate_path(plugin, plugin=True)
         if not isinstance(class_id, str) or not _CLASS_ID.fullmatch(class_id):
             raise Vst3Error('Neplatný identifikátor třídy VST3.')
+        if type(realtime) is not bool:
+            raise Vst3Error('Neplatný režim efektu.')
+        if block_timeout is None:
+            block_timeout = .1 if realtime else 5
+        if realtime and (not isinstance(block_timeout, (int, float)) or not 0 < block_timeout <= 1):
+            raise Vst3Error('Neplatný časový limit průběžného efektu.')
         self.class_id = class_id
+        self.realtime = realtime
         try: parameters = normalize_parameters(parameters if parameters is not None else [])
         except ValueError as error: raise Vst3Error(str(error)) from None
-        operation = '--configured=' + class_id if parameters else class_id
+        operation = (('--realtime-configured=' if parameters else '--realtime=') + class_id if realtime
+                     else '--configured=' + class_id if parameters else class_id)
         if any(not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= 300
                for value in (startup_timeout, block_timeout)):
             raise Vst3Error('Neplatný časový limit efektu.')
@@ -377,7 +388,7 @@ class IsolatedVst3Process:
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True, bufsize=0)
                 os.set_blocking(self.process.stdin.fileno(), False)
                 os.set_blocking(self.process.stdout.fileno(), False)
-                expected_magic = _CONFIGURED_MAGIC if parameters else _MAGIC
+                expected_magic = (_REALTIME_CONFIGURED_MAGIC if parameters else _REALTIME_MAGIC) if realtime else (_CONFIGURED_MAGIC if parameters else _MAGIC)
                 if _io(self.process.stdout.fileno(), length=len(expected_magic), timeout=startup_timeout) != expected_magic:
                     raise Vst3Error('Hostitel VST3 má neplatnou nebo starší verzi; sestavte aktuálního hostitele.')
                 self.latency_frames = struct.unpack('<I', _io(self.process.stdout.fileno(), length=4, timeout=startup_timeout))[0]
@@ -398,11 +409,14 @@ class IsolatedVst3Process:
                 raise Vst3Error('Efekt během zpracování změnil hlášenou latenci; zpracování bylo zastaveno.') from None
             raise
 
-    def process_block(self, samples: bytes) -> bytes:
+    def process_block(self, samples: bytes, *, timeout: float | None = None) -> bytes:
         with self._lock:
-            return self._process_block(samples)
+            if timeout is not None and (not self.realtime or not isinstance(timeout, (int, float))
+                                        or not math.isfinite(timeout) or not 0 < timeout <= self.block_timeout):
+                raise Vst3Error('Neplatný časový limit zvukového bloku.')
+            return self._process_block(samples, timeout=timeout)
 
-    def _process_block(self, samples: bytes) -> bytes:
+    def _process_block(self, samples: bytes, *, timeout=None) -> bytes:
         if not isinstance(samples, bytes) or not 8 <= len(samples) <= 4096 or len(samples) % 8:
             raise Vst3Error('Neplatný stereo blok efektu.')
         if any(not math.isfinite(value[0]) for value in struct.iter_unpack('<f', samples)):
@@ -411,20 +425,55 @@ class IsolatedVst3Process:
             raise Vst3Error('Proces efektu neběží.')
         count = len(samples) // 8
         try:
-            _io(self.process.stdin.fileno(), data=struct.pack('<I', count) + samples, timeout=self.block_timeout)
-            header = _io(self.process.stdout.fileno(), length=4, timeout=self.block_timeout)
+            deadline = time.monotonic() + (timeout if timeout is not None else self.block_timeout) if self.realtime else None
+            def remaining():
+                if deadline is None:
+                    return self.block_timeout
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise Vst3Error('Efekt neodpověděl v časovém limitu.')
+                return left
+            _io(self.process.stdin.fileno(), data=struct.pack('<I', count) + samples, timeout=remaining())
+            header = _io(self.process.stdout.fileno(), length=4, timeout=remaining())
             if struct.unpack('<I', header)[0] != count:
                 raise Vst3Error('Efekt vrátil neplatnou velikost zvukového bloku.')
-            result = _io(self.process.stdout.fileno(), length=len(samples), timeout=self.block_timeout)
+            result = _io(self.process.stdout.fileno(), length=len(samples), timeout=remaining())
             if any(not math.isfinite(value[0]) for value in struct.iter_unpack('<f', result)):
                 raise Vst3Error('Efekt vrátil neplatné zvukové hodnoty.')
             return result
         except Exception as error:
-            code = _observed_exit(self.process) if isinstance(error, Vst3Error) else None
-            self.close(graceful=False)
+            code = (self.process.poll() if self.realtime else _observed_exit(self.process)) if isinstance(error, Vst3Error) else None
+            if self.realtime:
+                self._abort_realtime()
+            else:
+                self.close(graceful=False)
             if code == 23:
                 raise Vst3Error('Efekt během zpracování změnil hlášenou latenci; zpracování bylo zastaveno.') from None
             raise
+
+    def _abort_realtime(self):
+        """Stop a failed child promptly and reap it outside the audio caller."""
+        process, self.process = self.process, None
+        if process is None:
+            return
+        if process.poll() is None:
+            try: os.killpg(process.pid, signal.SIGKILL)
+            except OSError: pass
+        def reap():
+            try: _stop(process)
+            except (OSError, subprocess.SubprocessError): pass
+        try:
+            threading.Thread(target=reap, name='newsrs-vst3-reaper', daemon=True).start()
+        except RuntimeError:
+            reap()
+
+    def abort(self):
+        """Fail a realtime session without waiting for plugin shutdown."""
+        with self._lock:
+            if self.realtime:
+                self._abort_realtime()
+            else:
+                self._close(graceful=False)
 
     def close(self, *, graceful: bool = True):
         with self._lock:

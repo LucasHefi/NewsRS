@@ -1,4 +1,4 @@
-// A bounded offline stereo VST3 processor. Run only in an isolated child.
+// A bounded stereo VST3 processor. Run only in an isolated child.
 // The VST3 SDK is a build-time dependency and is not bundled here.
 #include "public.sdk/source/vst/hosting/module.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
@@ -156,8 +156,9 @@ int main(int argc, char** argv) {
  const bool listing=std::strcmp(argv[2],"--list")==0;
  const std::string mode=argv[2];
  const bool parameters=mode.rfind("--parameters=",0)==0;
- const bool configured=mode.rfind("--configured=",0)==0;
- const std::string classId=(parameters ? mode.substr(13) : configured ? mode.substr(13) : mode);
+ const bool realtime=mode.rfind("--realtime=",0)==0 || mode.rfind("--realtime-configured=",0)==0;
+ const bool configured=mode.rfind("--configured=",0)==0 || mode.rfind("--realtime-configured=",0)==0;
+ const std::string classId=(parameters || configured || realtime ? mode.substr(mode.find('=')+1) : mode);
  if(!listing && classId.size()!=32) return 2;
  std::string error;
  auto module=Module::create(argv[1],error);
@@ -238,16 +239,17 @@ int main(int argc, char** argv) {
  if(component->getBusInfo(kAudio,kInput,0,inputInfo)!=kResultOk || component->getBusInfo(kAudio,kOutput,0,outputInfo)!=kResultOk ||
     inputInfo.channelCount!=2 || outputInfo.channelCount!=2) return 8;
  if(component->activateBus(kAudio,kInput,0,true)!=kResultOk || component->activateBus(kAudio,kOutput,0,true)!=kResultOk) return 9;
- ProcessSetup setup{kOffline,kSample32,512,48000.0};
+ const auto processMode=realtime ? kRealtime : kOffline;
+ ProcessSetup setup{processMode,kSample32,512,48000.0};
  if(processor->setupProcessing(setup)!=kResultOk || component->setActive(true)!=kResultOk) return 10;
  guard.active=true;
  auto result=processor->setProcessing(true);
  if(result!=kResultOk && result!=kNotImplemented) return 11;
  guard.processing=true;
  const uint32_t latency=processor->getLatencySamples();
- // Bound extra offline rendering to ten seconds at 48 kHz.
+ // Bound declared effect latency to ten seconds at 48 kHz.
  if(latency>480000) return 22;
- const std::array<char,8> magic={'N','R','S','V','3',static_cast<char>(configured ? 3 : 2),0,0};
+ const std::array<char,8> magic={'N','R','S','V','3',static_cast<char>(realtime ? (configured ? 5 : 4) : (configured ? 3 : 2)),0,0};
  if(!write_exact(magic.data(),magic.size()) || !write_exact(&latency,sizeof(latency))) return 12;
  Changes changes;
  if(configured) {
@@ -281,7 +283,7 @@ int main(int argc, char** argv) {
  Sample32* outputs[]={outLeft.data(),outRight.data()};
  AudioBusBuffers in{},out{};
  in.numChannels=out.numChannels=2;in.channelBuffers32=inputs;out.channelBuffers32=outputs;
- ProcessData block{};block.processMode=kOffline;block.symbolicSampleSize=kSample32;
+ ProcessData block{};block.processMode=processMode;block.symbolicSampleSize=kSample32;
  block.numInputs=block.numOutputs=1;block.inputs=&in;block.outputs=&out;
  bool firstBlock=true;
  for(;;) {
