@@ -65,8 +65,8 @@ function parseSnapshot(value: unknown): Snapshot {
 
 export function AlertCenter({ obs }: { obs: ObsState }) {
   const [open, setOpen] = useState(false)
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [rawSnapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [rawState, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [notifications, setNotifications] = useState(false)
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationError, setNotificationError] = useState('')
@@ -75,8 +75,18 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const [backgroundObs, setBackgroundObs] = useState<ObsHistoryPage | null>(null)
   const [backgroundUnavailable, setBackgroundUnavailable] = useState(false)
   const [obsClock, setObsClock] = useState(() => Date.now())
+  const staleSnapshot = rawState === 'ready' && rawSnapshot !== null && (obsClock - Date.parse(rawSnapshot.observed_at) > 90000 || Date.parse(rawSnapshot.observed_at) - obsClock > 5000)
+  const state = staleSnapshot ? 'stale' : rawState
+  const snapshot = staleSnapshot ? null : rawSnapshot
   const previousLevels = useRef<AlertLevels | null>(null)
   const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const timer = window.setInterval(() => setObsClock(Date.now()), 5000)
+    const resumed = () => { if (document.visibilityState === 'visible') { setObsClock(Date.now()); setRefresh(value => value + 1) } }
+    document.addEventListener('visibilitychange', resumed)
+    window.addEventListener('focus', resumed)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', resumed); window.removeEventListener('focus', resumed) }
+  }, [])
   useEffect(() => {
     const controller = new AbortController()
     let timer: number | undefined
@@ -84,7 +94,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       try {
         const response = await apiRequest('/api/v1/alerts', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), cache: 'no-store' })
         const data = parseSnapshot(await response.json())
-        if (!controller.signal.aborted) { setSnapshot(data); setState('ready') }
+        if (!controller.signal.aborted) { setSnapshot(data); setState('ready'); setObsClock(Date.now()) }
       } catch {
         if (!controller.signal.aborted) { setSnapshot(null); setState('error') }
       } finally {
@@ -114,7 +124,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const obsTimestamp = backgroundObs?.state === 'starting' ? backgroundObs.events[0]?.observed_at : backgroundObs?.last_attempt_at
   const staleObs = backgroundObs?.enabled && (!obsTimestamp || obsClock - Date.parse(obsTimestamp) > 35000 || Date.parse(obsTimestamp) - obsClock > 5000)
   const backgroundMessage = backgroundObs?.enabled ? backgroundUnavailable || staleObs ? 'Sledování OBS na pozadí nemá aktuální kontrolu; stav vysílání není známý.' : backgroundObs.state === 'unavailable' ? 'Sledování OBS na pozadí se přerušilo; stav vysílání není známý.' : backgroundObs.state === 'reconnecting' ? 'OBS při poslední kontrole na pozadí hlásilo opětovné připojování výstupu.' : backgroundObs.state === 'inactive_after_active' ? 'Výstup OBS je při poslední kontrole na pozadí neaktivní, ačkoli dříve aktivní byl; mohl být zastaven i úmyslně.' : null : null
-  const directObsMessage = obsAlert(obs)
+  const directObsMessage = obsAlert(obs, obsClock)
   const obsMessage = [directObsMessage, backgroundMessage].filter(Boolean).join(' ') || null
   useEffect(() => {
     if (!notifications) { previousLevels.current = null; return }
@@ -124,7 +134,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
     const issueLevel = (key: Issue['key']) => snapshot?.issues.find(issue => issue.key === key)?.severity ?? 'ok'
     const gpuLevel = issueLevel('gpu_temperature')
     const current: AlertLevels = {
-      backend: state === 'loading' ? 'unknown' : state === 'error' ? 'warning' : 'ok',
+      backend: state === 'loading' || state === 'stale' ? 'unknown' : state === 'error' ? 'warning' : 'ok',
       disk: state !== 'ready' || !snapshot || snapshot.checks.disk !== 'available' ? 'unknown' : issueLevel('disk'),
       feeds: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('feeds'),
       jobs: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('jobs'),
@@ -158,13 +168,13 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const critical = snapshot?.issues.some(issue => issue.severity === 'critical') ?? false
   const categories: Record<Issue['key'], string> = { disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU' }
   const details = [...(snapshot?.issues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`) ?? []), ...(obsMessage ? ['upozornění: sledování OBS'] : [])].join(', ')
-  const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}${unknownObs ? ', stav sledování OBS na pozadí není známý' : ''}`
+  const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'stale' ? 'Upozornění: kontrola zastarala' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}${unknownObs ? ', stav sledování OBS na pozadí není známý' : ''}`
   return <div className="alerts-wrap" onKeyDown={event => { if (event.key === 'Escape' && open) { setOpen(false); button.current?.focus() } }}>
     <span className="sr-only" role="status">{label}</span>
-    <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || unknownDisk || unknownGpu || unknownObs) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
+    <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || state === 'stale' || unknownDisk || unknownGpu || unknownObs) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
     {open && <section className="alerts-popover" id="alert-center" aria-label="Centrum upozornění">
       <div className="alerts-heading"><h2>Upozornění</h2><button type="button" className="subtle-button enabled-button" onClick={() => { setOpen(false); button.current?.focus() }}>Zavřít</button></div>
-      {state === 'loading' ? <p role="status">Načítám sledované stavy…</p> : state === 'error' ? <p role="status">Stav aplikace není dostupný. Zkuste zkontrolovat připojení.</p> : snapshot && <p className="alerts-meta">Kontrola {new Date(snapshot.observed_at).toLocaleString('cs-CZ')} · obnova přibližně po 30 sekundách</p>}
+      {state === 'loading' ? <p role="status">Načítám sledované stavy…</p> : state === 'stale' ? <p role="status">Poslední kontrola zastarala nebo má neplatný čas. Aktuální stav není známý.</p> : state === 'error' ? <p role="status">Stav aplikace není dostupný. Zkuste zkontrolovat připojení.</p> : snapshot && <p className="alerts-meta">Kontrola {new Date(snapshot.observed_at).toLocaleString('cs-CZ')} · obnova přibližně po 30 sekundách</p>}
       {state === 'ready' && !count && <p>Ve sledovaných oblastech nejsou aktuální upozornění.</p>}
       {count > 0 && <ul className="alerts-list">{snapshot?.issues.map(issue => <li key={issue.key}>
           <strong>{issue.severity === 'critical' ? 'Kritické' : 'Upozornění'}</strong>

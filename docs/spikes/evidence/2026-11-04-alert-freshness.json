@@ -1,0 +1,72 @@
+{
+  "date": "2026-11-04",
+  "scope": "Freshness after simulated sleep or system-clock jumps and stale OBS status",
+  "targeted_backend_passed": 45,
+  "frontend_build": "passed",
+  "frontend_tests": [
+    "notifications",
+    "obs-monitor",
+    "obs-alerts"
+  ],
+  "browser": {
+    "source": {
+      "ok": true,
+      "real_api": true,
+      "background_monitor": true,
+      "synthetic_readings": true,
+      "critical_and_recovery": true,
+      "unknown_sensor": true,
+      "persisted_after_reload": true,
+      "existing_history_preserved_while_refreshing": true,
+      "stale_monitor_warning": true,
+      "stale_current_alerts_unknown": true,
+      "stale_direct_obs_unknown": true,
+      "focus_refresh_recovers": true,
+      "failed_load_clears_old_history": true,
+      "packaged_backend_and_ui": false
+    },
+    "extracted_deb": {
+      "ok": true,
+      "real_api": true,
+      "background_monitor": true,
+      "synthetic_readings": true,
+      "critical_and_recovery": true,
+      "unknown_sensor": true,
+      "persisted_after_reload": true,
+      "existing_history_preserved_while_refreshing": true,
+      "stale_monitor_warning": true,
+      "stale_current_alerts_unknown": true,
+      "stale_direct_obs_unknown": true,
+      "focus_refresh_recovers": true,
+      "failed_load_clears_old_history": true,
+      "packaged_backend_and_ui": true
+    },
+    "disposable_flatpak": {
+      "ok": true,
+      "packaged_flatpak": true,
+      "stale_snapshot_unknown": true,
+      "stale_direct_obs_unknown": true,
+      "focus_refresh_recovers": true
+    }
+  },
+  "sha256": {
+    "deb": "19bb929a6fae32e6757594e896243d893e1d393ea0d66bc224d9806e7637e038",
+    "flatpak": "8ab3ab343935836d889a4ff8489cb0240fb266bba6431d70799a95d960a872be",
+    "alerts": "3a534de30baf44d94c6f87b095414173126553b4599f35d9b4cd73a715b67440",
+    "metrics": "79daede9883fa6668d87ee0bb7fd4f4da1cdd109ea7068e6cc68d6d8217395f5",
+    "ui": "7a8db5574064d63409ba5f3d471abc804cc9b9887308ba1656d643f3a717bb67"
+  },
+  "packaged_hashes_verified": true,
+  "limits": [
+    "sleep and time changes were simulated",
+    "no physical GPU sensor or OS notification delivery",
+    "no real OBS in these tests",
+    "clock disagreement can mark fresh data unknown",
+    "no production install or Windows"
+  ],
+  "full_backend_regression": {
+    "passed": 1290,
+    "skipped": 22,
+    "seconds": 399.79
+  }
+}

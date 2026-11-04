@@ -67,3 +67,13 @@ Prohlížečové ověření zdrojové i rozbalené DEB verze zahrnulo zapnutí, 
 Následné propojení se zvonkem bylo ověřeno v prohlížeči se simulovaným OBS: při nedostupnosti služby se zobrazilo upozornění a po vypnutí sledování zmizelo. Ověření také zachytilo předání změny simulovanému oznamovacímu rozhraní prohlížeče; skutečné doručení na plochu tím není prokázáno. Upozornění fungují jen při otevřené kartě a s uděleným oprávněním. Neaktuální první kontrola se rovněž považuje za neznámý stav.
 
 Výsledné rozhraní ze zdrojů i rozbaleného DEB prošlo také zkouškou neúspěšného prvního načtení. Zdrojový test ověřil zastaralou první kontrolu. Zkušební převod `.77 → .81` prošel pro DEB a Flatpak s umělými dialogy a daty. [Evidence](evidence/2026-11-04-obs-alert-bell.json).
+
+## 4. 11. 2026 — zastaralé měření po uspání a návratu do aplikace
+
+Sběr stavových metrik nově kromě monotónních hodin sleduje i čas systému. Po dlouhém uspání či větším skoku systémového času zahodí vyrovnávací vzorek a provede nové měření; samotné hodiny operačního systému nemění. Vyhodnocení teploty NVIDIA odmítne jako neznámý také starý či výrazně budoucí přímý vzorek, nejen údaj hostitelského dohledu. Selhání měření GPU stále neskrývá ostatní upozornění.
+
+Centrum upozornění označí výsledek starší než 90 sekund nebo výrazně v budoucnosti jako neaktuální a nepředstavuje ho jako současný stav. Při návratu do viditelného okna žádá nové načtení. Poslední přímá kontrola OBS se po 35 sekundách nebo při nesouhlasu hodin také označí za neaktuální; údaj se vztahuje k předchozí kontrole, nikoli ke stavu streamovací platformy. Prahy závisejí na systémových hodinách počítače a prohlížeče. Při úplném pozastavení prohlížeče se zobrazení ani oznámení během pozastavení neaktualizují.
+
+Časový skok a uspání byly simulovány v testech, nikoli skutečným uspáním počítače. Prohlížeč se syntetickou zastaralou odpovědí ověřil neznámý stav a obnovení po návratu okna ve zdrojové aplikaci, rozbaleném DEB a dočasném Flatpaku `.95`. V testech prošlo 45 backendových kontrol metrik, upozornění a historie, testy upozornění OBS, sledování OBS a prohlížečových oznámení i sestavení rozhraní. Není tím ověřeno skutečné systémové uspání, fyzické čidlo ani doručení oznámení operačním systémem, dlouhodobý provoz, běžná instalace nebo Windows. [Evidence](evidence/2026-11-04-alert-freshness.json); NEWSRS-031 a 033 zůstávají otevřené.
+
+Úplná backendová regrese po úpravě prošla: 1 290 úspěšných a 22 přeskočených testů.

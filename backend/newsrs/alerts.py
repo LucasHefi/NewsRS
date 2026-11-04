@@ -92,11 +92,10 @@ def gpu_conditions(warning_c=GPU_WARNING_C, critical_c=GPU_CRITICAL_C):
         timestamp = datetime.fromisoformat(observed_at.replace('Z', '+00:00'))
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:
             return 'unknown', None, None
-        if 'observed_at' in snapshot['gpu']:
-            from newsrs.music_watch_gpu import MAX_AGE
-            age = (datetime.now(timezone.utc) - timestamp).total_seconds()
-            if not -2 <= age <= MAX_AGE:
-                return 'unknown', None, None
+        from newsrs.music_watch_gpu import MAX_AGE
+        age = (datetime.now(timezone.utc) - timestamp).total_seconds()
+        if not -2 <= age <= MAX_AGE:
+            return 'unknown', None, None
         temperatures = []
         for device in devices:
             if not isinstance(device, dict):

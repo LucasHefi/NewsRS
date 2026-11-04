@@ -96,6 +96,21 @@ def test_collector_coalesces_concurrent_requests(monkeypatch):
     assert len(calls) == 1 and all(result == {'observed_at': 'test'} for result in results)
 
 
+def test_collector_resamples_after_suspend_or_clock_jump(monkeypatch):
+    clocks={'monotonic':100.0,'wall':1000.0}; calls=[]
+    monkeypatch.setattr(m, 'time', SimpleNamespace(monotonic=lambda:clocks['monotonic'],time=lambda:clocks['wall']))
+    def collect():
+        calls.append(1); return {'observed_at':f'sample-{len(calls)}','gpu':{}}
+    monkeypatch.setattr(m,'collect',collect)
+    collector=m.Collector()
+    assert collector.get()['observed_at']=='sample-1'
+    clocks['wall']+=3600  # monotonic may not advance while the host sleeps
+    assert collector.get()['observed_at']=='sample-2'
+    clocks['wall']-=7200
+    assert collector.get()['observed_at']=='sample-3'
+    assert collector.get()['observed_at']=='sample-3'
+
+
 def test_collection_assembles_independent_samples_and_unknown_gpu(monkeypatch):
     cpu = iter(['cpu 100 0 0 100 0 0 0 0', 'cpu 120 0 0 120 0 0 0 0'])
     network = iter([HEADER + network_line('eth0', 100, 200), HEADER + network_line('eth0', 300, 600)])

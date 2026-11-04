@@ -78,7 +78,7 @@ def test_disk_uses_cross_platform_available_space(tmp_path, monkeypatch):
 def test_gpu_thresholds_partial_data_and_recovery(tmp_path, monkeypatch):
     _, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
     monkeypatch.setattr(alerts, 'disk_available', lambda: 5 * alerts.GIB)
-    current = {'observed_at': '2026-11-03T10:00:00+00:00', 'gpu': {'devices': []}}
+    current = {'observed_at': datetime.now(timezone.utc).isoformat(), 'gpu': {'devices': []}}
     monkeypatch.setattr(alerts.metrics_collector, 'get', lambda: current)
     for devices, status, severity, count in [
         ([], 'unknown', None, None),
@@ -102,6 +102,23 @@ def test_gpu_thresholds_partial_data_and_recovery(tmp_path, monkeypatch):
     current['observed_at'] = 'private-secret-invalid-time'
     result = client.get('/api/v1/alerts')
     assert result.json()['checks']['gpu'] == 'unknown' and 'private-secret' not in result.text
+    engine.dispose()
+
+
+def test_stale_or_future_direct_gpu_sample_is_unknown_without_hiding_disk(tmp_path, monkeypatch):
+    _, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setattr(alerts, 'disk_available', lambda: 200 * alerts.MIB)
+    current={'gpu':{'devices':[{'temperature_celsius':95}]}}
+    monkeypatch.setattr(alerts.metrics_collector,'get',lambda:current)
+    for delta in (timedelta(minutes=-5), timedelta(minutes=5)):
+        current['observed_at']=(datetime.now(timezone.utc)+delta).isoformat()
+        response=client.get('/api/v1/alerts').json()
+        assert response['checks']['gpu']=='unknown' and response['gpu_observed_at'] is None
+        assert [item['key'] for item in response['issues']]==['disk']
+    current['observed_at']=datetime.now(timezone.utc).isoformat()
+    response=client.get('/api/v1/alerts').json()
+    assert response['checks']['gpu']=='available'
+    assert {item['key'] for item in response['issues']}=={'disk','gpu_temperature'}
     engine.dispose()
 
 

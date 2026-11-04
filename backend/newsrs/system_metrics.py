@@ -244,13 +244,15 @@ def collect_windows() -> dict[str, Any]:
 
 class Collector:
     def __init__(self):
-        self._lock = Lock(); self._cached = None; self._last = 0.0
+        self._lock = Lock(); self._cached = None; self._last = 0.0; self._wall_last = 0.0
 
     def get(self):
         with self._lock:
+            wall_age = time.time() - self._wall_last
             if (self._cached is None or time.monotonic() - self._last >= CACHE_SECONDS
+                    or not -2 <= wall_age < CACHE_SECONDS + 2
                     or _host_gpu_stale(self._cached) or _host_gpu_unavailable(self._cached)):
-                self._cached = collect(); self._last = time.monotonic()
+                self._cached = collect(); self._last = time.monotonic(); self._wall_last = time.time()
             return self._cached
 
 
