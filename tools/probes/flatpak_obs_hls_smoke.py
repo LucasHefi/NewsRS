@@ -113,7 +113,7 @@ if window_helper is None:
  window_helper=source[start:end]
 probe.SMOKE=probe.SMOKE.replace('import signal, subprocess, secrets, time\n','import signal, subprocess, secrets, time\n'+window_helper)
 probe.SMOKE=probe.SMOKE.replace('try:process.wait(timeout=4)','try:process.wait(timeout=15)')
-if 'NEWSRS_FULL_TRACK_MARKER' in program:
+if 'NEWSRS_FULL_TRACK_MARKER' in program or 'NEWSRS_VISUAL_RECOVERY_MARKER' in program:
  anchor='else 50,close_fds=True)'
  if anchor not in probe.SMOKE:raise RuntimeError('Unexpected integration timeout guard')
  probe.SMOKE=probe.SMOKE.replace(anchor,'else 90,close_fds=True)',1)
@@ -259,6 +259,23 @@ def add_slideshow_recording_check(experiment):
     return experiment.replace(anchor,code+anchor,1).replace(result_anchor,"'slideshow':slideshow,"+result_anchor,1)
 
 
+def add_visual_recovery_recording_check(experiment):
+    anchor = "  pcm=subprocess.run("
+    result_anchor = "'visual_red_pixels':visual_red,"
+    if anchor not in experiment or result_anchor not in experiment:
+        raise RuntimeError('Visual recovery recording fixture mismatch.')
+    code = """  def red_at(seconds):
+   frame=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-ss',str(seconds),'-i',str(path),'-map','0:v:0',
+    '-frames:v','1','-vf','scale=64:36','-f','rawvideo','-pix_fmt','rgba','pipe:1'],
+    stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
+   if len(frame)!=64*36*4:raise RuntimeError('Recovery recording frame missing')
+   return sum(1 for i in range(0,len(frame),4) if frame[i]>180 and frame[i+1]<90 and frame[i+2]<90 and frame[i+3]>200)
+  red_before=red_at(3);red_after=red_at(32)
+  if red_before>100 or red_after<1900:raise RuntimeError('Expected recovery was absent from recording: before='+str(red_before)+', after='+str(red_after))
+"""
+    return experiment.replace(anchor,code+anchor,1).replace(result_anchor,"'recorded_red_before':red_before,'recorded_red_after':red_after,"+result_anchor,1)
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -290,6 +307,7 @@ def arguments():
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--slideshow', action='store_true', help='Record and check synthetic image/video slideshow in OBS.')
+    parser.add_argument('--visual-recovery', action='store_true', help='Restore an unavailable synthetic image while OBS records.')
     parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
     parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
     parser.add_argument('--full-track', action='store_true', help='Follow a generated live track through completion and compare its full duration.')
@@ -315,6 +333,8 @@ def arguments():
         parser.error('Visual experiment requires live audio and excludes skip.')
     if args.slideshow and not (args.visual and args.live_audio and args.repeat and not args.generated_audio):
         parser.error('Slideshow requires repeating synthetic live audio and visual mode.')
+    if args.visual_recovery and not (args.visual and args.live_audio and args.repeat and not args.generated_audio and not args.slideshow):
+        parser.error('Visual recovery requires repeating synthetic live audio and visual mode only.')
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
     if args.full_track and not (args.generated_audio and args.live_audio):
@@ -429,6 +449,23 @@ def inner(args):
     {'asset_id':blue_asset['id'],'fit':'cover','duration_seconds':3}]}),201)"""
                 if original not in setup:raise RuntimeError('Slideshow fixture mismatch.')
                 setup=setup.replace(original,slideshow_setup,1)
+            if args.visual_recovery:
+                setup += """   visual_original=root/'visual-assets'/(visual_asset['id']+'.bin')
+   visual_held=root/'held-synthetic-image.bin'
+   if visual_original.read_bytes()!=png or visual_held.exists():raise RuntimeError('Unexpected synthetic visual fixture')
+   os.replace(visual_original,visual_held)
+   if client.get('/api/v1/visual/assets/'+visual_asset['id']+'/content').status_code!=404:raise RuntimeError('Synthetic visual is still accessible')
+"""
+                control="    if sys.stdin.readline().strip()!='revoke':raise RuntimeError('Invalid test control')"
+                restore="""    if sys.stdin.readline().strip()!='restore-visual':raise RuntimeError('Invalid visual restore control')
+    if visual_original.exists() or visual_held.read_bytes()!=png:raise RuntimeError('Synthetic visual restore fixture changed')
+    os.replace(visual_held,visual_original)
+    restored=client.get('/api/v1/visual/assets/'+visual_asset['id']+'/content')
+    if restored.status_code!=200 or restored.content!=png:raise RuntimeError('Synthetic visual restore failed')
+    print(json.dumps({'phase':'visual-restored','content_status':200,'content_matches':True}),flush=True)
+"""
+                if control not in runner:raise RuntimeError('Visual restore control fixture mismatch.')
+                runner=runner.replace(control,restore+control,1)
             ready_anchor = "'phase':'ready','reference_read_only_confirmed':True," if args.generated_audio else "'phase':'ready','port':port,"
             if anchor not in runner or ready_anchor not in runner:raise RuntimeError('Visual fixture mismatch.')
             ready_visual = ("'phase':'ready','visual_port':visual_started['port'],'visual_scene':visual_scene['id'],"
@@ -511,7 +548,7 @@ def inner(args):
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
         if fixture:common.append('--filesystem='+str(fixture)+':ro')
         command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
-        process=None
+        process=None;recovery_listener=None
         with tempfile.TemporaryFile(mode='w+t') as errors:
             try:
                 process=subprocess.Popen(command,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errors,text=True,start_new_session=True,bufsize=1)
@@ -527,6 +564,8 @@ def inner(args):
                     skip_ready=hls.read_event(process)
                     if skip_ready.get('phase')!='skip_ready' or not re.fullmatch('[0-9a-f-]{36}',str(skip_ready.get('entry_id'))):
                         raise RuntimeError('Skip setup failed.')
+                if args.visual_recovery:
+                    recovery_listener=socket.socket();recovery_listener.bind(('127.0.0.1',0));recovery_listener.listen(1);recovery_listener.settimeout(60)
                 experiment=generated_audio_experiment(OBS_EXPERIMENT,reference_pcm,args.full_track) if reference_pcm is not None else OBS_EXPERIMENT
                 if args.visual:
                     visual_port=ready.get('visual_port'); visual_scene=ready.get('visual_scene')
@@ -546,6 +585,17 @@ def inner(args):
 """.replace('VISUAL_PORT',str(visual_port)).replace('VISUAL_SCENE',visual_scene)
                     if args.slideshow:
                         visual=visual.replace("if len(rgba)!=64*36*4 or visual_red<2000:","if len(rgba)!=64*36*4:",1)
+                    if args.visual_recovery:
+                        old="  if len(rgba)!=64*36*4 or visual_red<2000:raise RuntimeError('Packaged visual scene did not render')"
+                        fallback="""  fallback_light=sum(1 for i in range(0,len(rgba),4) if min(rgba[i:i+3])>100 and rgba[i+3]>200)
+  if len(rgba)!=64*36*4 or visual_red>100 or fallback_light<3:raise RuntimeError('Synthetic visual fallback not observed')
+  import socket
+  with socket.create_connection(('127.0.0.1',SIGNAL_PORT),timeout=15) as signal:
+   signal.sendall(b'restore');answer=signal.recv(16)
+  if answer!=b'restored':raise RuntimeError('Synthetic visual restore was not confirmed')
+""".replace('SIGNAL_PORT',str(recovery_listener.getsockname()[1]))
+                        if old not in visual:raise RuntimeError('Visual fallback fixture mismatch.')
+                        visual=visual.replace(old,fallback,1)
                     result_anchor = "'generated_audio_similarity':comparison," if args.generated_audio else "'matching_stereo_windows':good,"
                     if anchor not in experiment or result_anchor not in experiment:raise RuntimeError('Visual OBS fixture mismatch.')
                     experiment=experiment.replace(anchor,visual+anchor,1).replace(result_anchor, "'visual_red_pixels':visual_red,"+result_anchor,1)
@@ -555,6 +605,10 @@ def inner(args):
                         experiment=add_slideshow_recording_check(experiment)
                         if 'run(),timeout=35' not in experiment:raise RuntimeError('Slideshow timeout fixture mismatch.')
                         experiment=experiment.replace('run(),timeout=35','run(),timeout=60',1)
+                    if args.visual_recovery:
+                        experiment=add_visual_recovery_recording_check(experiment)
+                        experiment=experiment.replace("'visual_red_pixels':visual_red,", "'fallback_light_pixels':fallback_light,'visual_red_pixels':visual_red,",1)
+                        experiment='NEWSRS_VISUAL_RECOVERY_MARKER=True\n'+experiment.replace('run(),timeout=35','run(),timeout=85',1)
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
@@ -632,6 +686,9 @@ def inner(args):
                     experiment=experiment.replace(old,new,1).replace(check,"  if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')",1)
                     if "'matching_stereo_windows':good," not in experiment:raise RuntimeError('Repeat output fixture mismatch.')
                     experiment=experiment.replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
+                    if args.visual_recovery:
+                        if '   await asyncio.sleep(12)' not in experiment:raise RuntimeError('Recovery timing fixture mismatch.')
+                        experiment=experiment.replace('   await asyncio.sleep(12)','   await asyncio.sleep(34)',1)
                 if args.skip:
                     old="   await asyncio.sleep(8)"
                     new="   await asyncio.sleep(2)\n   import urllib.request\n   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n   if live_status.get('phase')!='sending' or live_status.get('skipped')!=1 or live_status.get('last_skipped_entry_id')!="+repr(skip_ready['entry_id'])+":raise RuntimeError('Live skip status mismatch')\n   await asyncio.sleep(6)"
@@ -640,7 +697,7 @@ def inner(args):
                     if old not in experiment or old_good not in experiment or "'matching_stereo_windows':good," not in experiment:
                         raise RuntimeError('Skip OBS fixture mismatch.')
                     experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
-                if args.visual and not args.slideshow:
+                if args.visual and not args.slideshow and not args.visual_recovery:
                     if args.generated_audio:
                         expected_title=ready.get('live_title')
                         if not isinstance(expected_title,str) or not expected_title or len(expected_title)>200:
@@ -700,6 +757,21 @@ def inner(args):
                         edit_result.append({'error':'first synthetic track not observed'})
                     except Exception as error:
                         edit_result.append({'error':str(error)})
+                recovery_result=[]
+                def restore_visual_when_observed():
+                    try:
+                        connection,_=recovery_listener.accept()
+                        with connection:
+                            connection.settimeout(10)
+                            if connection.recv(16)!=b'restore':raise RuntimeError('Unexpected visual recovery signal')
+                            process.stdin.write('restore-visual\n');process.stdin.flush()
+                            event=hls.read_event(process,timeout=20)
+                            if event!={'phase':'visual-restored','content_status':200,'content_matches':True}:raise RuntimeError('Visual restore failed')
+                            recovery_result.append(event);connection.sendall(b'restored')
+                    except Exception as error:
+                        recovery_result.append({'error':str(error)})
+                recovery_thread=threading.Thread(target=restore_visual_when_observed,daemon=True) if args.visual_recovery else None
+                if recovery_thread:recovery_thread.start()
                 edit_thread=threading.Thread(target=edit_when_playing if args.edit else manual_skip_when_playing,daemon=True) if args.edit or args.manual_skip else None
                 if edit_thread:edit_thread.start()
                 child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
@@ -713,6 +785,10 @@ def inner(args):
                     print(child.stderr[-4000:],file=sys.stderr)
                     print(child.stdout[-10000:],file=sys.stderr)
                     raise RuntimeError('Isolated OBS recording failed.')
+                if recovery_thread:
+                    recovery_thread.join(timeout=5)
+                    if recovery_thread.is_alive() or recovery_result!=[{'phase':'visual-restored','content_status':200,'content_matches':True}]:
+                        raise RuntimeError('Synthetic visual recovery failed: '+str(recovery_result))
                 obs=json.loads(child.stdout)
                 trial=obs.get('obs_smoke',{}).get('integration',{})
                 if (obs.get('pass') is not True or obs.get('private_network_verified') is not True or
@@ -727,6 +803,8 @@ def inner(args):
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,'reconnect_test':args.reconnect,
                     'packaged_visual_test':args.visual,
                     'slideshow_test':args.slideshow,
+                    'visual_recovery_test':args.visual_recovery,
+                    'synthetic_visual_restored':bool(recovery_result) if args.visual_recovery else None,
                     'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
                     'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
                     'full_track_test':args.full_track,
@@ -739,7 +817,9 @@ def inner(args):
                 errors.seek(0);detail=errors.read()[-3000:]
                 if detail:print(detail,file=sys.stderr)
                 raise
-            finally:hls.stop(process)
+            finally:
+                if recovery_listener:recovery_listener.close()
+                hls.stop(process)
     return 0
 
 
@@ -760,6 +840,7 @@ def main():
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
         if args.slideshow:command.append('--slideshow')
+        if args.visual_recovery:command.append('--visual-recovery')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode

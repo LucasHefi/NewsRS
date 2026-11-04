@@ -178,12 +178,34 @@ def test_slideshow_recording_check_composes_into_obs_experiment(probe):
         probe.add_slideshow_recording_check(probe.OBS_EXPERIMENT)
 
 
+def test_visual_recovery_requires_recorded_before_and_after_frames(probe):
+    base = probe.OBS_EXPERIMENT.replace("'matching_stereo_windows':good,", "'visual_red_pixels':visual_red,'matching_stereo_windows':good,", 1)
+    experiment = probe.add_visual_recovery_recording_check(base)
+    compile(experiment, '<visual recovery OBS experiment>', 'exec')
+    assert 'red_at(3)' in experiment and 'red_at(32)' in experiment
+    assert 'Expected recovery was absent from recording' in experiment
+    with pytest.raises(RuntimeError, match='fixture mismatch'):
+        probe.add_visual_recovery_recording_check(probe.OBS_EXPERIMENT)
+
+
 def test_slideshow_requires_explicit_safe_scenario(probe, tmp_path, monkeypatch):
     bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
     monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
     base = ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
             '--run-synthetic-recording', '--slideshow']
     for flags in ([], ['--visual'], ['--visual', '--live-audio']):
+        monkeypatch.setattr(sys, 'argv', base + flags)
+        with pytest.raises(SystemExit) as error:
+            probe.main()
+        assert error.value.code == 2
+
+
+def test_visual_recovery_requires_a_dedicated_synthetic_scenario(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    base = ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
+            '--run-synthetic-recording', '--visual-recovery']
+    for flags in ([], ['--visual'], ['--visual', '--live-audio'], ['--visual', '--live-audio', '--repeat', '--slideshow']):
         monkeypatch.setattr(sys, 'argv', base + flags)
         with pytest.raises(SystemExit) as error:
             probe.main()
