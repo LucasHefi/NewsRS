@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import exists, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.article_revisions import latest_revision
@@ -181,9 +181,19 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
 
 @router.get("", response_model=list[LyricView])
 def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
+                source_article_id: str | None = Query(default=None, min_length=1, max_length=36),
                 session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN"))
-    documents = list(session.scalars(select(LyricDocument).order_by(LyricDocument.created_at.desc(), LyricDocument.id)
+    query = select(LyricDocument)
+    if source_article_id is not None:
+        # Match every captured revision of the article, as primary or additional
+        # source. Historic documents must remain discoverable when RSS changes.
+        revisions = select(ArticleRevision.id).where(ArticleRevision.article_id == source_article_id)
+        additional = exists(select(LyricDocumentSource.id).where(
+            LyricDocumentSource.document_id == LyricDocument.id,
+            LyricDocumentSource.article_revision_id.in_(revisions)))
+        query = query.where(or_(LyricDocument.article_revision_id.in_(revisions), additional))
+    documents = list(session.scalars(query.order_by(LyricDocument.created_at.desc(), LyricDocument.id)
                                      .offset(offset).limit(limit)))
     return [_view(session, document) for document in documents]
 

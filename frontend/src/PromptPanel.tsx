@@ -173,7 +173,7 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám, spravujte pokyny a vytvářejte návrhy.</p></div>
     {handoffState === 'loading' && <p role="status">Ověřuji vybranou zprávu…</p>}
-    {handoffState === 'ready' && <p role="status">Vybraná zpráva byla ověřena. Zkontrolujte její výběr v požadovaném formuláři; před uložením se znění ověří znovu.</p>}
+    {handoffState === 'ready' && <p role="status">Vybraná zpráva byla ověřena. Zkontrolujte její výběr v požadovaném formuláři; před uložením se znění ověří znovu. <a className="source-text-link" href="#lyrics-list">Zobrazit texty k této zprávě</a></p>}
     {handoffState === 'changed' && <p role="alert" className="error-message">Zpráva se změnila nebo už není vybraná. Zkontrolujte ji ve Zprávách a poté vyberte aktuální znění.</p>}
     {handoffState === 'unavailable' && <p role="alert" className="error-message">Vybranou zprávu se nepodařilo ověřit. Obnovte data nebo zkuste akci znovu.</p>}
     <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} />

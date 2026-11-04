@@ -209,6 +209,7 @@ h3 { font-size: 14px; margin: 0; }
 .article-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .article-list h3 { color: var(--text); font-size: 14px; line-height: 1.4; margin: 5px 0; }
 .article-list a { color: var(--text); text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.source-text-link { color: var(--text); text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .article-list p { margin: 6px 0 10px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .article-list p.revision-warning { color: #edb760; font-weight: 700; }
 :root[data-theme='light'] .article-list p.revision-warning { color: #82520a; }

@@ -22,6 +22,41 @@ def _manual_multi_fixture(tmp_path, monkeypatch):
     return client, feed, articles
 
 
+def test_filter_texts_by_primary_or_additional_source_including_history(tmp_path, monkeypatch):
+    client, feed, articles = _manual_multi_fixture(tmp_path, monkeypatch)
+    first, second = articles
+    def source(article):
+        return {'article_id': article['id'], 'article_revision_id': article['current_revision_id']}
+    def create(article, title, extras=()):
+        response = client.post('/api/v1/lyrics', json={**source(article), 'title': title, 'body': 'Sloka', 'additional_sources': list(extras)})
+        assert response.status_code == 201
+        return response.json()['id']
+    first_id = create(first, 'Pouze první')
+    second_id = create(second, 'Pouze druhá')
+    both_id = create(first, 'Obě zprávy', [source(second)])
+    first_url = '/api/v1/lyrics?source_article_id=' + first['id']
+    second_url = '/api/v1/lyrics?source_article_id=' + second['id']
+    for index in range(21):
+        create(first, f'Další {index}')
+    first_page = client.get(first_url + '&limit=20&offset=0').json()
+    second_page = client.get(first_url + '&limit=20&offset=20').json()
+    assert len(first_page) == 20 and len(second_page) == 3
+    first_ids = [item['id'] for item in first_page + second_page]
+    assert len(first_ids) == len(set(first_ids))
+    assert first_id in first_ids and both_id in first_ids and second_id not in first_ids
+    assert {item['id'] for item in client.get(second_url).json()} == {second_id, both_id}
+    assert client.get('/api/v1/lyrics?source_article_id=unknown').json() == []
+    assert client.get('/api/v1/lyrics?source_article_id=' + 'a' * 37).status_code == 422
+    assert len(client.get('/api/v1/lyrics').json()) == 24
+
+    changed = b'<rss><channel><item><guid>1</guid><title>Zmena 1</title></item><item><guid>2</guid><title>Zmena 2</title></item></channel></rss>'
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, changed, None, None, url))
+    assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 200
+    historic = client.get(second_url).json()
+    assert {item['id'] for item in historic} == {second_id, both_id}
+    assert all(not item['sources_current'] for item in historic)
+
+
 def test_manual_text_retains_all_sources_and_blocks_changed_extra(tmp_path, monkeypatch):
     from newsrs.job_queue import JobQueue, JobSpec
     from newsrs.db import create_sqlite_engine

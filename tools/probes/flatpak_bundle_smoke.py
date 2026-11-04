@@ -31,6 +31,8 @@ def main():
     parser.add_argument('--expected-ui-sha256')
     parser.add_argument('--expected-ui-css-sha256')
     parser.add_argument('--expected-tracks-sha256')
+    parser.add_argument('--expected-lyrics-sha256')
+    parser.add_argument('--check-lyric-source-filter', action='store_true')
     parser.add_argument('--expected-agent-sha256')
     parser.add_argument('--expected-agent-obs-sha256')
     parser.add_argument('--expected-obs-stream-control-sha256')
@@ -79,6 +81,8 @@ def main():
         parser.error('Playlist search requires its own fixture and expected backend and UI hashes.')
     if args.overview_player_browser and (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or not args.expected_tracks_sha256 or not args.expected_ui_sha256 or not args.expected_ui_css_sha256):
         parser.error('Overview player requires its own fixture and expected backend, UI and CSS hashes.')
+    if args.check_lyric_source_filter and (not args.overview_player_browser or not args.expected_lyrics_sha256):
+        parser.error('Lyric source filter requires the overview fixture and expected lyric source hash.')
     if args.expect_ace_unavailable and not args.music_queue_browser:
         parser.error('ACE-Step UI check requires --music-queue-browser.')
     if args.check_visual_asset_delete and not args.expected_visual_media_sha256:
@@ -123,6 +127,7 @@ def main():
                                ('vst3_publication.py', args.expected_vst3_publication_sha256),
                                ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
                                ('model_lifecycle.py', args.expected_model_lifecycle_sha256),
+                               ('lyrics.py', args.expected_lyrics_sha256),
                                ('playlist.py', args.expected_playlist_sha256),
                                ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
                                ('obs_scene.py', args.expected_obs_scene_sha256),
@@ -317,6 +322,14 @@ esac
                 css_status, css = request(match.group(1).decode('ascii'))
                 assert css_status == 200 and hashlib.sha256(css).hexdigest() == args.expected_ui_css_sha256
             assert json.loads(request('/api/v1/health')[1])['service'] == 'newsrs-backend'
+            if args.check_lyric_source_filter:
+                articles = json.loads(request('/api/v1/articles?decision=selected&current_only=true')[1])
+                assert len(articles) == 1
+                article = articles[0]
+                status, body = request('/api/v1/lyrics?source_article_id=' + article['id'])
+                related = json.loads(body)
+                assert status == 200 and len(related) == 1 and related[0]['source']['article_id'] == article['id']
+                assert json.loads(request('/api/v1/lyrics?source_article_id=nonexistent')[1]) == []
             if args.check_model_removal:
                 model_dir = app_data / 'models/yue2-gguf/e630f2b8f6aedf8254c3186438633c1b5eeaf80a'
                 model_dir.mkdir(parents=True, mode=0o700)
@@ -458,6 +471,8 @@ esac
                           'music_queue_browser': queue_browser, 'track_search_browser': track_search_browser,
                           'playlist_search_browser': playlist_search_browser,
                           'overview_player_browser': overview_player_browser,
+                          'lyric_source_filter_checked': args.check_lyric_source_filter,
+                          'lyrics_source_hash_checked': bool(args.expected_lyrics_sha256),
                           'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
                           'visual_asset_delete_checked': args.check_visual_asset_delete,
                           'synthetic_model_removal_checked': args.check_model_removal,

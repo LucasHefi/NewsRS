@@ -76,6 +76,7 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
   const [editBody, setEditBody] = useState('')
   const [expected, setExpected] = useState('')
   const [page, setPage] = useState(0)
+  const [onlySource, setOnlySource] = useState(Boolean(handoff))
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -86,6 +87,7 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
   const pageSize = 20
 
   useEffect(() => { if (refreshVersion > 0) setPage(0) }, [refreshVersion])
+  useEffect(() => { handoffApplied.current = false; setPinnedArticle(null); setOnlySource(Boolean(handoff)); setPage(0) }, [handoff?.id, handoff?.revisionId])
 
   async function load(signal?: AbortSignal) {
     const request = ++loadSequence.current
@@ -93,7 +95,7 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
     try {
       const [selectedResult, lyricsResponse] = await Promise.all([
         loadSelectedArticles(handoff, signal, [...(articleId && pinnedArticle ? [{ id: articleId, current_revision_id: pinnedArticle.revisionId }] : []), ...additionalIds.map(id => ({ id, current_revision_id: additionalRevisions[id] || '' }))]),
-        apiRequest(`/api/v1/lyrics?limit=${pageSize + 1}&offset=${page * pageSize}`, { signal }),
+        apiRequest(`/api/v1/lyrics?limit=${pageSize + 1}&offset=${page * pageSize}${onlySource && handoff ? `&source_article_id=${encodeURIComponent(handoff.id)}` : ''}`, { signal }),
       ])
       const selected: Article[] = selectedResult.articles
       const documents: Lyric[] = await lyricsResponse.json()
@@ -105,10 +107,10 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
       } else {
         setArticleId(value => selected.some(item => item.id === value) ? value : '')
       }
-    } catch (err) { if (!signal?.aborted && request === loadSequence.current) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Texty nelze načíst.') }
+    } catch (err) { if (!signal?.aborted && request === loadSequence.current) { setLyrics([]); setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Texty nelze načíst.') } }
     finally { if (!signal?.aborted && request === loadSequence.current) setLoading(false) }
   }
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [page, refreshVersion])
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [page, refreshVersion, onlySource, handoff?.id, handoff?.revisionId])
 
   async function mutate(path: string, payload: object, message: string) {
     setBusy(true); setError(''); setNotice('')
@@ -166,9 +168,10 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
         <button className="primary-button" type="submit" disabled={busy || loading || !articleId || changedPrimary || changedAdditional}>Uložit návrh</button>
       </form>
     </section>
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Texty písní</h2></div></div><div className="article-content">
+    <section id="lyrics-list" tabIndex={-1} className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Texty písní</h2></div></div><div className="article-content">
       {error && <p className="error-message" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-      {loading ? <p role="status">Načítání textů…</p> : lyrics.length === 0 ? <p>Zatím zde nejsou žádné texty.</p> : <ul className="article-list">{lyrics.slice(0, pageSize).map(lyric => <li key={lyric.id}>
+      {handoff && <><label><input type="checkbox" checked={onlySource} disabled={busy} onChange={event => { setLyrics([]); setLoading(true); setPage(0); setOnlySource(event.target.checked) }} /> Jen texty k předané zprávě</label>{onlySource && <p>Včetně textů ze starších znění a textů, kde je zpráva dalším zdrojem.</p>}</>}
+      {loading ? <p role="status">Načítání textů…</p> : lyrics.length === 0 ? <p>{error ? 'Seznam textů není dostupný.' : onlySource && handoff ? 'K této zprávě zatím nejsou uložené žádné texty.' : 'Zatím zde nejsou žádné texty.'}</p> : <ul className="article-list">{lyrics.slice(0, pageSize).map(lyric => <li key={lyric.id}>
         <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · {lyric.origin === 'manual' ? 'ručně' : lyric.origin === 'plugin' ? 'plugin' : lyric.origin === 'cloud_ai' ? 'cloudová AI' : 'místní AI'} · verze {lyric.current.sequence}</span></div>
         {!lyric.sources_current && <p className="error-message">Některý zdroj se změnil nebo již není vybraný. Pro další použití vytvořte nový návrh z aktuálně potvrzených zpráv.</p>}
         {lyric.sources.map(source => <details key={source.article_revision_id}><summary>Zdroj: {source.feed_title} · {source.title}{!source.confirmed_current && ' · neaktuální'}</summary><p>Znění zprávy {source.revision_sequence} · zachyceno <time dateTime={source.captured_at}>{new Date(source.captured_at).toLocaleString('cs-CZ')}</time>{source.inferred && ' · záznam vytvořený při migraci'}</p>{source.summary && <p>{source.summary}</p>}{safeUrl(source.url) && <a href={safeUrl(source.url)!} target="_blank" rel="noopener noreferrer">Otevřít původní článek</a>}</details>)}
