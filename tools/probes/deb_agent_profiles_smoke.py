@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import secrets
 import socket
 import subprocess
@@ -17,6 +18,7 @@ import time
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+import httpx
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
@@ -28,6 +30,7 @@ def main():
     parser.add_argument('--run-synthetic-local', action='store_true')
     parser.add_argument('--simulate-obs-video', action='store_true')
     parser.add_argument('--check-news-write', action='store_true')
+    parser.add_argument('--unix', action='store_true', help='Use the private agent Unix socket.')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run with disposable data.')
@@ -76,20 +79,34 @@ engine.dispose()
 '''
             candidate_id = subprocess.run([python, '-s', '-c', seed], env=env, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
             assert re.fullmatch(r'[0-9a-f-]{36}', candidate_id)
-        service = subprocess.Popen([python, '-s', '-m', 'newsrs.agent_audio_api', '--port', str(port)],
+        service = subprocess.Popen([python, '-s', '-m', 'newsrs.agent_audio_api', *(['--unix'] if args.unix else ['--port', str(port)])],
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
+            if args.unix:
+                if not select.select([service.stdout], [], [], 10)[0]:
+                    raise RuntimeError('Packaged agent did not report its socket.')
+                socket_path = service.stdout.readline().strip()
+                if not socket_path.startswith('/'):
+                    raise RuntimeError('Packaged agent reported an invalid socket.')
+                env.pop('NEWSRS_AGENT_AUDIO_PORT')
+                env['NEWSRS_AGENT_SOCKET'] = socket_path
             opener = build_opener(ProxyHandler({}))
             for _ in range(100):
                 if service.poll() is not None:
                     raise RuntimeError('Packaged agent service stopped.')
                 try:
-                    request = Request(f'http://127.0.0.1:{port}/api/v1/stream-profiles',
-                                      headers={'Authorization': 'Bearer ' + read_token})
-                    with opener.open(request, timeout=1) as response:
-                        assert json.loads(response.read()) == []
+                    if args.unix:
+                        transport = httpx.HTTPTransport(uds=socket_path)
+                        with httpx.Client(transport=transport, base_url='http://127.0.0.1', timeout=1, trust_env=False) as client:
+                            response = client.get('/api/v1/stream-profiles', headers={'Authorization': 'Bearer ' + read_token})
+                            assert response.status_code == 200 and response.json() == []
+                    else:
+                        request = Request(f'http://127.0.0.1:{port}/api/v1/stream-profiles',
+                                          headers={'Authorization': 'Bearer ' + read_token})
+                        with opener.open(request, timeout=1) as response:
+                            assert json.loads(response.read()) == []
                     break
-                except URLError:
+                except (URLError, httpx.HTTPError):
                     time.sleep(0.05)
             else:
                 raise RuntimeError('Packaged agent service did not become ready.')
@@ -133,7 +150,7 @@ engine.dispose()
                 raise RuntimeError('Token appeared in service output.')
     print(json.dumps({'package_sha256': digest, 'disposable_data': True, 'packaged_agent_and_mcp': True,
                       'profile_create_validate_update_and_conflict': True, 'simulated_obs_video': args.simulate_obs_video,
-                      'news_decision_and_stale_rejection': args.check_news_write,
+                      'news_decision_and_stale_rejection': args.check_news_write, 'private_unix_socket': args.unix,
                       'obs_started': False, 'system_installation': False}))
 
 

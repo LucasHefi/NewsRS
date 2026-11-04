@@ -3,6 +3,9 @@ import base64
 import json
 import os
 import re
+import stat
+import sys
+from pathlib import Path
 from uuid import UUID
 
 import httpx
@@ -217,14 +220,44 @@ class ObsVideoResult(BaseModel):
     result: ObsVideoResultState
 
 
+def _private_socket(raw: str) -> str:
+    # The parent and its ancestry must not be replaceable by other users. A
+    # root-owned sticky directory such as /tmp protects our own entries.
+    if not sys.platform.startswith('linux') or not raw.startswith('/') or '\x00' in raw:
+        raise ToolError('Soukromý socket místní služby není platný.')
+    path = Path(raw)
+    if '..' in path.parts or path == Path('/'):
+        raise ToolError('Soukromý socket místní služby není platný.')
+    try:
+        parent = path.parent.lstat()
+        info = path.lstat()
+        if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid() or parent.st_mode & 0o077
+            or not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077):
+            raise OSError('unsafe')
+        for directory in (path.parent, *path.parent.parents):
+            entry = directory.lstat()
+            if not stat.S_ISDIR(entry.st_mode) or entry.st_uid not in (0, os.getuid()):
+                raise OSError('unsafe')
+            if entry.st_mode & 0o022 and not (entry.st_uid == 0 and entry.st_mode & stat.S_ISVTX):
+                raise OSError('unsafe')
+    except (OSError, ValueError, OverflowError):
+        raise ToolError('Soukromý socket místní služby není dostupný nebo nemá bezpečná oprávnění.') from None
+    return str(path)
+
+
 def _config(scope: str):
     token = os.environ.get('NEWSRS_AGENT_' + scope + '_TOKEN', '')
     if TOKEN.fullmatch(token) is None:
         raise ToolError('Token pro požadované oprávnění není dostupný nebo platný.')
+    raw_socket = os.environ.get('NEWSRS_AGENT_SOCKET')
+    if raw_socket is not None:
+        if 'NEWSRS_AGENT_AUDIO_PORT' in os.environ:
+            raise ToolError('Nastavte pouze socket nebo místní port služby.')
+        return token, None, _private_socket(raw_socket)
     raw_port = os.environ.get('NEWSRS_AGENT_AUDIO_PORT', '18766')
     if not raw_port.isascii() or not raw_port.isdecimal() or len(raw_port) > 5 or not 1 <= int(raw_port) <= 65535:
         raise ToolError('Místní port služby není platný.')
-    return token, int(raw_port)
+    return token, int(raw_port), None
 
 
 def _check_response(response: httpx.Response):
@@ -254,10 +287,14 @@ def _bytes(response: httpx.Response, maximum: int) -> bytes:
 
 
 def _request(scope: str, path: str, headers: dict[str, str], read, *, method: str = 'GET', payload=None):
-    token, port = _config(scope)
+    token, port, socket_path = _config(scope)
     try:
         timeout = httpx.Timeout(connect=3, read=180, write=5, pool=3)
-        with httpx.Client(base_url=f'http://127.0.0.1:{port}', trust_env=False, follow_redirects=False, timeout=timeout) as client:
+        options = {'base_url': f'http://127.0.0.1:{port}' if port else 'http://127.0.0.1',
+                   'trust_env': False, 'follow_redirects': False, 'timeout': timeout}
+        if socket_path:
+            options['transport'] = httpx.HTTPTransport(uds=socket_path, retries=0)
+        with httpx.Client(**options) as client:
             with client.stream(method, path, headers={'Authorization': 'Bearer ' + token, 'Accept-Encoding': 'identity', **headers}, json=payload) as response:
                 _check_response(response)
                 return read(response)

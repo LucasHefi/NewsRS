@@ -329,3 +329,116 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
     assert 'test-private-key' not in stdout + stderr
     captured = capfd.readouterr()
     assert 'test-private-key' not in captured.out + captured.err
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix agent transport is Linux-only')
+def test_unix_socket_validation_refuses_unsafe_paths_and_tcp_fallback(monkeypatch):
+    import tempfile
+    monkeypatch.setenv('NEWSRS_AGENT_NEWS_TOKEN', NEWS_TOKEN)
+    monkeypatch.delenv('NEWSRS_AGENT_AUDIO_PORT', raising=False)
+    seen = []
+    monkeypatch.setattr(server.httpx, 'Client', lambda **kw: seen.append(kw))
+    with tempfile.TemporaryDirectory(prefix='newsrs-mcp-check-') as directory:
+        root = Path(directory)
+        private = root / 'private'; private.mkdir(mode=0o700)
+        path = private / 'a.sock'
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(path)); path.chmod(0o600)
+            monkeypatch.setenv('NEWSRS_AGENT_SOCKET', str(path))
+            assert server._config('NEWS') == (NEWS_TOKEN, None, str(path))
+            path.chmod(0o666)
+            with pytest.raises(ToolError): server.list_feeds()
+            path.chmod(0o600); private.chmod(0o755)
+            with pytest.raises(ToolError): server.list_feeds()
+            private.chmod(0o700); root.chmod(0o777)
+            with pytest.raises(ToolError): server.list_feeds()
+            root.chmod(0o700)
+            symlink = private / 'link.sock'; symlink.symlink_to(path)
+            monkeypatch.setenv('NEWSRS_AGENT_SOCKET', str(symlink))
+            with pytest.raises(ToolError): server.list_feeds()
+            alias = root / 'alias'; alias.symlink_to(private, target_is_directory=True)
+            monkeypatch.setenv('NEWSRS_AGENT_SOCKET', str(alias / 'a.sock'))
+            with pytest.raises(ToolError): server.list_feeds()
+            monkeypatch.setenv('NEWSRS_AGENT_SOCKET', str(path))
+            monkeypatch.setenv('NEWSRS_AGENT_AUDIO_PORT', '18766')
+            with pytest.raises(ToolError): server.list_feeds()
+            monkeypatch.delenv('NEWSRS_AGENT_AUDIO_PORT')
+            for bad in ('relative.sock', str(private / '..' / 'private' / 'a.sock'), str(private / 'missing.sock')):
+                monkeypatch.setenv('NEWSRS_AGENT_SOCKET', bad)
+                with pytest.raises(ToolError) as error:
+                    server.list_feeds()
+                assert NEWS_TOKEN not in str(error.value) and bad not in str(error.value)
+    assert seen == []
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix agent transport is Linux-only')
+def test_real_stdio_mcp_client_uses_private_unix_agent_socket(tmp_path, monkeypatch):
+    import select
+    from newsrs.agent_audio_api import TOKENS
+
+    from test_playlist import make_track
+    _, engine, queue, spec, ordinary, feed, article, *_ = fixture_queue(tmp_path, monkeypatch)
+    track = make_track(tmp_path, queue, spec, 'mcp-unix-audio')
+    assert ordinary.post(f'/api/v1/tracks/{track}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+    entry = ordinary.post('/api/v1/playlist/entries', json={'artifact_id': track, 'expected_revision': 0}).json()['entries'][0]['id']
+    audio = (tmp_path / 'music-artifacts' / f'{track}.wav').read_bytes()
+    backend_dir = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    for name in TOKENS.values(): env.pop(name, None)
+    env.update(NEWSRS_AGENT_NEWS_TOKEN=NEWS_TOKEN, NEWSRS_AGENT_NEWS_WRITE_TOKEN=NEWS_WRITE_TOKEN,
+               NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN)
+    process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--unix'],
+        cwd=backend_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert select.select([process.stdout], [], [], 10)[0], 'Server did not report a socket'
+        socket_path = Path(process.stdout.readline().strip())
+        assert socket_path.name == 'audio.sock'
+        for _ in range(100):
+            if process.poll() is not None: raise AssertionError('Agent server stopped')
+            try:
+                transport = httpx.HTTPTransport(uds=str(socket_path))
+                with httpx.Client(transport=transport, base_url='http://127.0.0.1', timeout=1, trust_env=False) as client:
+                    if client.get('/api/v1/feeds', headers={'Authorization': 'Bearer ' + NEWS_TOKEN}).status_code == 200:
+                        break
+            except httpx.HTTPError:
+                time.sleep(.05)
+        else: raise AssertionError('Agent server did not start')
+        async def exercise():
+            options = {'NEWSRS_AGENT_SOCKET': str(socket_path), 'NEWSRS_AGENT_NEWS_TOKEN': NEWS_TOKEN,
+                       'NEWSRS_AGENT_NEWS_WRITE_TOKEN': NEWS_WRITE_TOKEN, 'NEWSRS_AGENT_PLAYLIST_TOKEN': PLAYLIST_TOKEN,
+                       'NEWSRS_AGENT_AUDIO_TOKEN': AUDIO_TOKEN, 'PYTHONPATH': str(backend_dir)}
+            params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
+            async with Client(params) as client:
+                listing = await client.call_tool('playlist_list', {})
+                assert not listing.is_error and listing.structured_content['entries'][0]['id'] == entry
+                first = await client.call_tool('audio_read_chunk', {'entry_id': entry, 'length': 128})
+                assert not first.is_error and base64.b64decode(first.structured_content['base64']) == audio[:128]
+                second = await client.call_tool('audio_read_chunk', {'entry_id': entry, 'offset': 128,
+                    'length': 128, 'expected_sha256': first.structured_content['sha256']})
+                assert not second.is_error and base64.b64decode(second.structured_content['base64']) == audio[128:256]
+                feeds = await client.call_tool('list_feeds', {})
+                assert not feeds.is_error and feeds.structured_content['items'][0]['id'] == feed['id']
+                current = await client.call_tool('get_article_decision_context', {'article_id': article['id']})
+                assert not current.is_error
+                context = current.structured_content
+                args = {'article_id': article['id'], 'decision': 'rejected',
+                        'expected_revision_id': context['revision_id'], 'expected_sequence': context['sequence']}
+                changed = await client.call_tool('decide_article', args)
+                assert not changed.is_error and changed.structured_content['context']['origin'] == 'agent'
+                assert (await client.call_tool('decide_article', args)).is_error
+                assert NEWS_TOKEN not in str(changed.content) and NEWS_WRITE_TOKEN not in str(changed.content)
+            denied_options = {'NEWSRS_AGENT_SOCKET': str(socket_path), 'NEWSRS_AGENT_NEWS_WRITE_TOKEN': NEWS_TOKEN,
+                              'PYTHONPATH': str(backend_dir)}
+            denied_params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=denied_options, cwd=backend_dir)
+            async with Client(denied_params) as client:
+                denied = await client.call_tool('decide_article', args)
+                assert denied.is_error and NEWS_TOKEN not in str(denied.content)
+        asyncio.run(exercise())
+        assert ordinary.get(f"/api/v1/articles/{article['id']}/history").json()['decisions'][-1]['origin'] == 'agent'
+    finally:
+        process.terminate()
+        try: out, err = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill(); out, err = process.communicate(timeout=5)
+        engine.dispose()
+        assert all(token not in out + err for token in (NEWS_TOKEN, NEWS_WRITE_TOKEN, PLAYLIST_TOKEN, AUDIO_TOKEN))
