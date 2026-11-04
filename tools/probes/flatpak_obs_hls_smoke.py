@@ -101,7 +101,7 @@ OBS_CHILD = r'''
 import os,sys
 sys.path.insert(0,sys.argv[1])
 import obs_runtime_isolation as probe
-port=sys.argv[2];network=sys.argv[3];program=sys.argv[4]
+port=sys.argv[2];network=sys.argv[3];soak=int(sys.argv[4]);program=sys.argv[5]
 if program!='__default__':probe.NEWSRS_EXPERIMENT=program
 probe.CHECK=probe.CHECK.replace("print(json.dumps(result,sort_keys=True))","result['private_network_verified']=str(os.stat('/proc/self/ns/net').st_ino)==os.environ.get('NEWSRS_TEST_NET_INODE')\nprint(json.dumps(result,sort_keys=True))")
 window_helper=probe.NEWSRS_EXPERIMENT[probe.NEWSRS_EXPERIMENT.index('def private_window_titles():'):probe.NEWSRS_EXPERIMENT.index('def png_chunk(')] if program=='__default__' else None
@@ -118,6 +118,11 @@ if any(marker in program for marker in ('NEWSRS_FULL_TRACK_MARKER','NEWSRS_VISUA
  anchor='else 50,close_fds=True)'
  if anchor not in probe.SMOKE:raise RuntimeError('Unexpected integration timeout guard')
  probe.SMOKE=probe.SMOKE.replace(anchor,'else 90,close_fds=True)',1)
+if 'NEWSRS_SOAK_MARKER' in program:
+ if not 60<=soak<=300 or soak%10:raise RuntimeError('Invalid soak timeout')
+ anchor='else 50,close_fds=True)'
+ if anchor not in probe.SMOKE:raise RuntimeError('Unexpected soak integration timeout guard')
+ probe.SMOKE=probe.SMOKE.replace(anchor,'else '+str(soak+100)+',close_fds=True)',1)
 probe.SMOKE=probe.SMOKE.replace('except subprocess.TimeoutExpired:process.kill();process.wait(timeout=3)',"""except subprocess.TimeoutExpired:
     out['shutdown_windows']=private_window_titles()
     threads=[]
@@ -133,6 +138,7 @@ def guarded_run(args,*a,**kw):
   args=list(args);args.insert(args.index('--unshare-all')+1,'--share-net')
   index=args.index('/usr/bin/python3')
   args[index:index]=['--setenv','NEWSRS_TEST_HLS_PORT',port,'--setenv','NEWSRS_TEST_NET_INODE',network]
+  if 'NEWSRS_SOAK_MARKER' in program:kw['timeout']=soak+130
  return original(args,*a,**kw)
 probe.subprocess.run=guarded_run
 sys.argv=[probe.__file__,'--obs-vst' if 'NEWSRS_PACKAGED_VST_MARKER' in program else '--obs-audio']
@@ -424,6 +430,62 @@ def add_transport_diagnostic(experiment):
         output,"'record_request_ns':record_request_ns,'record_confirmed_ns':record_confirmed_ns,'record_time_namespace':record_time_namespace,'obs_tone':obs_tone,"+output,1)
 
 
+def summarize_soak(windows, seconds):
+    """Summarize half-second tone windows, excluding startup and recording tail."""
+    if type(seconds) is not int or not 60 <= seconds <= 300 or len(windows) < 2 * (seconds - 3):
+        raise ValueError('Incomplete soak recording')
+    first, last = 12, min(len(windows) - 4, 2 * seconds)
+    if last <= first:
+        raise ValueError('Missing measured interval')
+    bad = []
+    for index in range(first, last):
+        item = windows[index]
+        if len(item) != 4:
+            raise ValueError('Invalid tone window')
+        l440, l660, r440, r660 = item
+        if not (l440 > 300 and r660 > 300 and l440 > 4*l660 and r660 > 4*r440):
+            bad.append(index)
+    longest = run = 0
+    previous = -2
+    for index in bad:
+        run = run + 1 if index == previous + 1 else 1
+        longest = max(longest, run); previous = index
+    count = last - first
+    return {'from_seconds':first / 2, 'until_seconds':last / 2, 'window_seconds':.5,
+            'tested_windows':count, 'mismatched_windows':len(bad),
+            'longest_mismatched_run_seconds':longest / 2,
+            'mismatched_window_seconds':[i / 2 for i in bad],
+            'within_test_threshold':len(bad) <= max(1, int(count * .05)) and longest <= 2}
+
+
+def add_soak_recording(experiment, seconds):
+    if type(seconds) is not int or not 60 <= seconds <= 300 or seconds % 10:
+        raise ValueError('Invalid soak duration')
+    anchor='   await asyncio.sleep(12)'
+    check="  if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')"
+    output="'matching_stereo_windows':good,"
+    if anchor not in experiment or check not in experiment or output not in experiment or 'run(),timeout=35' not in experiment:
+        raise RuntimeError('Soak test fixture mismatch')
+    monitor="""   samples=[]
+   for step in range(STEPS):
+    await asyncio.sleep(10)
+    record=await call('GetRecordStatus')
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: state=json.loads(response.read())
+    if not record.get('outputActive') or state.get('phase') not in ('sending','starting') or state.get('skipped')!=0:
+     raise RuntimeError('Recording or live playback failed during soak')
+    samples.append({'seconds':(step+1)*10,'record_duration_ms':record.get('outputDuration'),
+                    'record_bytes':record.get('outputBytes'),'phase':state.get('phase'),'skipped':state.get('skipped')})
+   if any(type(x['record_duration_ms']) is not int or type(x['record_bytes']) is not int or x['record_bytes']<=0 for x in samples):
+    raise RuntimeError('OBS recording progress unavailable')
+   if any(b['record_duration_ms']<=a['record_duration_ms'] or b['record_bytes']<=a['record_bytes'] for a,b in zip(samples,samples[1:])):
+    raise RuntimeError('OBS recording stopped advancing')
+""".replace('STEPS',str(seconds//10))
+    analyze=textwrap.indent(inspect.getsource(summarize_soak),'  ')+f"  soak=summarize_soak(windows,{seconds})\n"
+    return ('NEWSRS_SOAK_MARKER=True\n'+experiment.replace(anchor,monitor,1).replace(check,check+'\n'+analyze,1)
+            .replace(output,"'soak':soak,'soak_samples':samples,"+output,1)
+            .replace('run(),timeout=35',f'run(),timeout={seconds+70}',1))
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -449,6 +511,7 @@ def arguments():
     parser.add_argument('--control-audio', action='store_true', help='Record the independent synthetic control source in the same private network.')
     parser.add_argument('--live-audio', action='store_true', help='Record the packaged continuous audio stream instead of the HLS snapshot.')
     parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
+    parser.add_argument('--soak-seconds', type=int, help='Measure repeated synthetic live audio for 60–300 seconds (multiples of 10).')
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
     parser.add_argument('--manual-skip', action='store_true', help='Request skipping the playing synthetic track and record the next one.')
     parser.add_argument('--manual-skip-after', type=int, default=2, help='Seconds to wait before the synthetic manual skip (2–5).')
@@ -476,6 +539,10 @@ def arguments():
         parser.error('Control audio and live audio are separate experiments.')
     if args.repeat and not args.live_audio:
         parser.error('Repeat experiment requires live audio.')
+    if args.soak_seconds is not None and (not 60 <= args.soak_seconds <= 300 or args.soak_seconds % 10 or not args.live_audio or not args.repeat
+                                          or any((args.skip,args.manual_skip,args.reconnect,args.edit,args.visual,args.vst2_product,args.generated_audio))):
+        parser.error('Soak requires 60–300 seconds in steps of 10, repeated live audio and no other scenario.')
+    args.soak_seconds = args.soak_seconds or 0
     if args.skip and (not args.live_audio or args.repeat):
         parser.error('Skip experiment requires live audio and excludes repeat.')
     if args.manual_skip and (not args.live_audio or args.repeat or args.skip or args.edit or args.visual):
@@ -544,7 +611,7 @@ def inner(args):
         if check.connect_ex(('127.0.0.1',args.guard_port))==0: raise RuntimeError('Host listener reachable.')
     network_inode=str(os.stat('/proc/self/ns/net').st_ino)
     if args.control_audio:
-        child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),'1',network_inode,'__default__'],
+        child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),'1',network_inode,'0','__default__'],
                              stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
         if child.returncode:
             print(child.stderr[-4000:],file=sys.stderr);print(child.stdout[-10000:],file=sys.stderr)
@@ -924,6 +991,8 @@ def inner(args):
                     if args.slideshow_stability:
                         if '   await asyncio.sleep(12)' not in experiment:raise RuntimeError('Video stability timing fixture mismatch.')
                         experiment=experiment.replace('   await asyncio.sleep(12)','   await asyncio.sleep(25)',1)
+                    if args.soak_seconds:
+                        experiment=add_soak_recording(experiment,args.soak_seconds)
                 if args.vst2_product:
                     old='   await asyncio.sleep(8)'
                     timeline='   await asyncio.sleep(6)\n   product_vst(True)\n   await asyncio.sleep(7)\n   product_vst(False)\n   await asyncio.sleep(7)'
@@ -1041,8 +1110,8 @@ def inner(args):
                 if vst_thread:vst_thread.start()
                 edit_thread=threading.Thread(target=edit_when_playing if args.edit else manual_skip_when_playing,daemon=True) if args.edit or args.manual_skip else None
                 if edit_thread:edit_thread.start()
-                child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
-                                     stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
+                child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,str(args.soak_seconds),experiment],
+                                     stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=max(120,args.soak_seconds+180))
                 if edit_thread:
                     edit_thread.join(timeout=5)
                     expected=[{'phase':'edited','reordered':True,'removed':True}] if args.edit else [{'phase':'manual_skipped','accepted':True,'playlist_unchanged':True}]
@@ -1089,7 +1158,9 @@ def inner(args):
                 if revoked!={'phase':'revoked','check':'not_ready','segment_status':409}:raise RuntimeError('Revocation failed.')
                 process.stdin.write('stop\n');process.stdin.flush()
                 if hls.read_event(process)!={'phase':'stopped','listener_closed':True} or process.wait(timeout=30)!=0:raise RuntimeError('Bridge did not stop.')
-                print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
+                passed = (obs.get('obs_smoke',{}).get('obs_exit_code') == 0 and
+                          (not args.soak_seconds or trial.get('soak',{}).get('within_test_threshold') is True))
+                print(json.dumps({'ok':passed,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,'reconnect_test':args.reconnect,
                     'packaged_visual_test':args.visual,
                     'slideshow_test':args.slideshow,
@@ -1105,11 +1176,12 @@ def inner(args):
                     'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
                     'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
                     'full_track_test':args.full_track,
+                    'soak_seconds':args.soak_seconds,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
                     'obs_exited_cleanly':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'obs':obs},ensure_ascii=False,indent=2))
-                if obs.get('obs_smoke',{}).get('obs_exit_code') != 0:return 1
+                if not passed:return 1
             except Exception:
                 errors.seek(0);detail=errors.read()[-3000:]
                 if detail:print(detail,file=sys.stderr)
@@ -1132,6 +1204,7 @@ def main():
         if args.control_audio:command.append('--control-audio')
         if args.live_audio:command.append('--live-audio')
         if args.repeat:command.append('--repeat')
+        if args.soak_seconds:command.extend(['--soak-seconds',str(args.soak_seconds)])
         if args.skip:command.append('--skip')
         if args.manual_skip:command.append('--manual-skip')
         if args.manual_skip_after != 2:command.extend(['--manual-skip-after',str(args.manual_skip_after)])
@@ -1148,7 +1221,7 @@ def main():
         if args.observe_transport:command.append('--observe-transport')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
-        return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
+        return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=max(180,args.soak_seconds+240)).returncode
 
 if __name__=='__main__':
     raise SystemExit(main())

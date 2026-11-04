@@ -245,3 +245,8 @@ Oddělené OBS používalo vlastní dočasný profil, virtuální displej a sí�
 Ukázky vznikly v předchozích samostatných bězích a testovací databáze má syntetická metadata úloh. Tento test nepoužil GPU ani negeneroval skladbu během záznamu; OBS neběželo běžným `flatpak run`. Neověřuje fyzické audio, platformní účty, skutečné vysílání, Windows, čistou instalaci ani dlouhodobý provoz. Stav čekání byl kontrolován po dvou sekundách, nikoli po delší dobu. NEWSRS-005, 023 a 024 zůstávají OPEN.
 
 Doplnění 2026-11-04: obě dřívější ukázky prošly průběžným mostem téměř po celé délce i při současném zobrazení syntetického obrazu a titulku v odděleném OBS. Ve dvou snímcích pořízeného záznamu byl ověřen obraz a v jednom tvar překryvu; příslušný název hlásilo API. Srovnání zvukové obálky vyšlo 0,9478 na 44,95 s u YuE2 a 0,9554 na 45,00 s u ACE-Step. [Podrobnosti, hranice ověření a evidence](2026-11-02-integrace.md#2026-11-04--skladba-a-scéna-v-jednom-izolovaném-záznamu-obs). Nejde o OCR, přesné měření synchronizace ani veřejný stream; generování v tomto běhu neprobíhalo.
+
+
+## 2026-11-04 — delší opakování průběžného zvuku v místním OBS
+
+Opakovaný syntetický stereo tón z dočasného Flatpaku `.77` prošel dvou- a tříminutovým lokálním záznamem v přísně izolovaném OBS. Všechna sledovaná půlsekundová okna od 6. do 120., respektive 180. sekundy obsahovala očekávané frekvence obou kanálů. Po úpravě časových limitů prošel minutový běh i samostatný test přepínání VST3. Podmínky, průzkumné verze sondy a přesné výsledky jsou v [evidenci](evidence/2026-11-04-obs-repeat-soak.json) a [popisu integrací](2026-11-02-integrace.md). Nejde o ověření poslechem, několikahodinového provozu, veřejného vysílání či Windows.

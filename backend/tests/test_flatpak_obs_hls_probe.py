@@ -52,6 +52,67 @@ def test_full_track_requires_generated_live_mode_before_any_process(probe, tmp_p
     assert error.value.code == 2
 
 
+@pytest.mark.parametrize('options', [
+    ['--soak-seconds','60'],
+    ['--live-audio','--repeat','--soak-seconds','0'],
+    ['--live-audio','--repeat','--soak-seconds','59'],
+    ['--live-audio','--repeat','--soak-seconds','301'],
+    ['--live-audio','--repeat','--soak-seconds','65'],
+    ['--live-audio','--repeat','--soak-seconds','60','--visual'],
+    ['--live-audio','--repeat','--soak-seconds','60','--vst2-product'],
+])
+def test_soak_guards_reject_unsupported_scenarios_before_start(probe,tmp_path,monkeypatch,options):
+    bundle=tmp_path/'bundle.flatpak';bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(sys,'argv',['probe','--bundle',str(bundle),'--expected-sha256',hashlib.sha256(bundle.read_bytes()).hexdigest(),
+                                    '--run-synthetic-recording',*options])
+    monkeypatch.setattr(probe.subprocess,'run',lambda *_a,**_k:pytest.fail('Unexpected subprocess'))
+    monkeypatch.setattr(probe.subprocess,'Popen',lambda *_a,**_k:pytest.fail('Unexpected subprocess'))
+    with pytest.raises(SystemExit) as error:probe.main()
+    assert error.value.code==2
+
+
+def test_soak_summary_includes_end_and_detects_missing_windows(probe):
+    window=[1000,0,0,1000]
+    good=[window[:] for _ in range(124)]
+    summary=probe.summarize_soak(good,60)
+    assert summary['from_seconds']==6 and summary['until_seconds']==60
+    assert summary['tested_windows']==108 and summary['within_test_threshold']
+    bad=[row[:] for row in good]
+    for row in bad[113:117]:row[0]=0
+    summary=probe.summarize_soak(bad,60)
+    assert summary['mismatched_windows']==4 and summary['longest_mismatched_run_seconds']==2
+    assert not summary['within_test_threshold'] and 58 in summary['mismatched_window_seconds']
+    with pytest.raises(ValueError):probe.summarize_soak(good[:50],60)
+
+
+def test_soak_experiment_is_bounded_and_compiles(probe):
+    original=probe.OBS_EXPERIMENT.replace('   await asyncio.sleep(8)',
+        "   await asyncio.sleep(2)\n   import urllib.request\n   await asyncio.sleep(12)",1)
+    original=original.replace("  if not good:raise RuntimeError('stereo tones missing from recording')",
+        "  if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')",1)
+    experiment=probe.add_soak_recording(original,60)
+    compile(experiment,'<soak>','exec')
+    assert 'range(6)' in experiment and 'timeout=130' in experiment and 'NEWSRS_SOAK_MARKER=True' in experiment
+    for seconds in (59,65,310):
+        with pytest.raises(ValueError):probe.add_soak_recording(original,seconds)
+
+
+def test_obs_child_keeps_experiment_as_final_argument(probe):
+    # The separate VST3 probe modifies the final program argument before launch.
+    source=Path(probe.__file__).read_text()
+    tree=ast.parse(source)
+    commands=[]
+    for node in ast.walk(tree):
+        if isinstance(node,ast.Call) and node.args and isinstance(node.args[0],ast.List):
+            items=node.args[0].elts
+            if any(isinstance(item,ast.Name) and item.id=='OBS_CHILD' for item in items):
+                commands.append(items[-1])
+    assert len(commands)==2
+    assert any(isinstance(item,ast.Name) and item.id=='experiment' for item in commands)
+    assert any(isinstance(item,ast.Constant) and item.value=='__default__' for item in commands)
+    compile(probe.OBS_CHILD,'<obs-child>','exec')
+
+
 @pytest.mark.parametrize('options', [[], ['--live-audio'], ['--live-audio','--manual-skip','--manual-skip-after','1'],
                                      ['--live-audio','--manual-skip','--manual-skip-after','6']])
 def test_custom_skip_delay_is_bounded_and_requires_explicit_skip(probe, tmp_path, monkeypatch, options):
