@@ -213,6 +213,30 @@ def test_vst_recorded_windows_require_stereo_effect_and_dry_return(probe):
     assert 'Disabled VST control was not stable' in control_experiment
 
 
+def test_tone_diagnostic_distinguishes_silence_and_phase_inversion(probe):
+    from array import array
+    import math
+    samples = array('h')
+    for i in range(48000 * 12):
+        left = int(18000 * math.sin(2 * math.pi * 440 * i / 48000))
+        right = int(18000 * math.sin(2 * math.pi * 660 * i / 48000))
+        if 6 * 48000 <= i < int(6.5 * 48000): left = -left
+        if 7 * 48000 <= i < int(7.05 * 48000): right = 0
+        samples.extend((left, right))
+    result = probe.tone_continuity(samples)
+    assert result['channels']['left']['low_rms_windows'] == []
+    assert {jump['seconds'] for jump in result['channels']['left']['phase_changes']} >= {6.0, 6.5}
+    assert {row['seconds'] for row in result['channels']['right']['low_rms_windows']} == {7.0}
+    with pytest.raises(ValueError, match='too short'):
+        probe.tone_continuity(samples[:100])
+    experiment = probe.add_tone_diagnostic(probe.add_vst_recording_check(probe.OBS_EXPERIMENT, negative_control=True))
+    compile(experiment, '<synthetic tone diagnostic>', 'exec')
+    assert 'direct_tone=tone_continuity' in experiment and 'obs_tone=tone_continuity' in experiment
+    long_experiment = probe.add_tone_diagnostic(probe.add_vst_recording_check(probe.OBS_EXPERIMENT, negative_control=True), long_tone=True)
+    compile(long_experiment, '<long synthetic tone diagnostic>', 'exec')
+    assert 'direct_elapsed>=29' in long_experiment
+
+
 def test_vst_product_requires_dedicated_synthetic_live_scenario(probe, tmp_path, monkeypatch):
     bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
     monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
@@ -224,6 +248,14 @@ def test_vst_product_requires_dedicated_synthetic_live_scenario(probe, tmp_path,
             probe.main()
         assert error.value.code == 2
     monkeypatch.setattr(sys, 'argv', base[:-1] + ['--vst2-control'])
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+    monkeypatch.setattr(sys, 'argv', base + ['--live-audio', '--repeat', '--vst2-diagnostic'])
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+    monkeypatch.setattr(sys, 'argv', base + ['--live-audio', '--repeat', '--vst2-control', '--tone-long'])
     with pytest.raises(SystemExit) as error:
         probe.main()
     assert error.value.code == 2

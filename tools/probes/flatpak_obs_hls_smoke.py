@@ -315,6 +315,77 @@ def add_vst_recording_check(experiment, negative_control=False):
     return experiment.replace(anchor,anchor+'\n'+code,1).replace(result_anchor,"'vst_effect':vst_effect,'vst_mapped':vst_mapped,"+result_anchor,1)
 
 
+def tone_continuity(samples):
+    """Summarize synthetic stereo tone energy and phase in 50 ms windows."""
+    import math
+    if len(samples)%2 or len(samples)<48000*2*8:
+        raise ValueError('Synthetic tone recording too short')
+    size=2400
+    first=4*48000//size
+    last=min(20*48000//size,(len(samples)//2-2*48000)//size)
+    if last-first<100:raise ValueError('Synthetic tone interval too short')
+    result={}
+    for channel,frequency in ((0,440),(1,660)):
+        sine=[math.sin(2*math.pi*frequency*i/48000) for i in range(size)]
+        cosine=[math.cos(2*math.pi*frequency*i/48000) for i in range(size)]
+        windows=[]
+        for index in range(first,last):
+            values=samples[index*size*2+channel:(index+1)*size*2:2]
+            rms=math.sqrt(sum(value*value for value in values)/size)
+            real=sum(value*cosine[i] for i,value in enumerate(values))/size
+            imag=sum(value*sine[i] for i,value in enumerate(values))/size
+            windows.append((index,rms,math.hypot(real,imag),math.atan2(imag,real)))
+        def median(values):
+            ordered=sorted(values);n=len(ordered)
+            return (ordered[(n-1)//2]+ordered[n//2])/2
+        rms_ref=median([row[1] for row in windows]);tone_ref=median([row[2] for row in windows])
+        if rms_ref<500 or tone_ref<300:raise ValueError('Synthetic tone baseline absent')
+        low_rms=[{'seconds':round(index*.05,2),'ratio':round(rms/rms_ref,3)} for index,rms,_,_ in windows if rms<rms_ref*.5]
+        low_tone=[{'seconds':round(index*.05,2),'ratio':round(magnitude/tone_ref,3)} for index,_,magnitude,_ in windows if magnitude<tone_ref*.5]
+        jumps=[]
+        for previous,current in zip(windows,windows[1:]):
+            if min(previous[2],current[2])<tone_ref*.5:continue
+            delta=math.atan2(math.sin(current[3]-previous[3]),math.cos(current[3]-previous[3]))
+            if abs(delta)>.4:jumps.append({'seconds':round(current[0]*.05,2),'degrees':round(math.degrees(delta),1)})
+        result['left' if channel==0 else 'right']={'rms_baseline':round(rms_ref,2),'tone_baseline':round(tone_ref,2),
+          'minimum_rms_ratio':round(min(row[1] for row in windows)/rms_ref,3),
+          'minimum_tone_ratio':round(min(row[2] for row in windows)/tone_ref,3),
+          'low_rms_windows':low_rms,'low_tone_windows':low_tone,'phase_changes':jumps}
+    return {'window_seconds':.05,'from_seconds':round(first*.05,2),'until_seconds':round(last*.05,2),'channels':result}
+
+
+def add_tone_diagnostic(experiment, long_tone=False):
+    anchor="  recorded=None"
+    result_anchor="'matching_stereo_windows':good,"
+    if anchor not in experiment or result_anchor not in experiment:
+        raise RuntimeError('Tone diagnostic fixture mismatch.')
+    code="""  import time
+  direct_start=time.monotonic()
+  direct_pcm=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-probesize','32768','-analyzeduration','0',
+   '-i',f'http://127.0.0.1:{port}/live/audio.ts','-t','22','-map','0:a:0','-ac','2','-ar','48000','-f','s16le','pipe:1'],
+   stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=45,check=True).stdout
+  direct_elapsed=time.monotonic()-direct_start
+  if len(direct_pcm)%4 or not 48000*4*20<=len(direct_pcm)<=48000*4*24:raise RuntimeError('Direct tone capture incomplete')
+  import urllib.request
+  for _ in range(100):
+   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=3) as response: direct_status=json.loads(response.read())
+   if direct_status.get('phase')=='idle':break
+   await asyncio.sleep(.1)
+  else:raise RuntimeError('Direct tone listener did not disconnect')
+"""
+    if long_tone:
+        marker="  if len(direct_pcm)%4 or not 48000*4*20<=len(direct_pcm)<=48000*4*24:raise RuntimeError('Direct tone capture incomplete')"
+        code=code.replace(marker,marker+"\n  if direct_elapsed>=29:raise RuntimeError('Long tone capture could have crossed a repeat boundary')",1)
+    analyzer=textwrap.indent(inspect.getsource(tone_continuity),'  ')+"""  direct_values=struct.unpack('<'+str(len(direct_pcm)//2)+'h',direct_pcm)
+  direct_tone=tone_continuity(direct_values)
+  obs_tone=tone_continuity(values)
+"""
+    check="  if not good:raise RuntimeError('stereo tones missing from recording')"
+    if check not in experiment:raise RuntimeError('Tone diagnostic audio fixture mismatch.')
+    return experiment.replace(anchor,code+anchor,1).replace(check,check+'\n'+analyzer,1).replace(
+        result_anchor,"'direct_elapsed_seconds':round(direct_elapsed,3),'direct_tone':direct_tone,'obs_tone':obs_tone,"+result_anchor,1)
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -349,6 +420,8 @@ def arguments():
     parser.add_argument('--visual-recovery', action='store_true', help='Restore an unavailable synthetic image while OBS records.')
     parser.add_argument('--vst2-product', action='store_true', help='Toggle a verified VST2 filter through the packaged application while recording.')
     parser.add_argument('--vst2-control', action='store_true', help='Keep the VST2 filter disabled in all three measurement intervals.')
+    parser.add_argument('--vst2-diagnostic', action='store_true', help='Compare direct live audio and OBS recordings with 50 ms tone measurements.')
+    parser.add_argument('--tone-long', action='store_true', help='Use a 30-second synthetic tone to avoid track boundaries during capture.')
     parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
     parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
     parser.add_argument('--full-track', action='store_true', help='Follow a generated live track through completion and compare its full duration.')
@@ -380,6 +453,10 @@ def arguments():
         parser.error('VST2 product test requires repeating synthetic live audio without visual or generated audio.')
     if args.vst2_control and not args.vst2_product:
         parser.error('VST2 control requires the VST2 product test.')
+    if args.vst2_diagnostic and not (args.vst2_control and args.vst2_product):
+        parser.error('VST2 diagnostic requires the disabled-filter product control.')
+    if args.tone_long and not args.vst2_diagnostic:
+        parser.error('Long tone requires the VST2 diagnostic.')
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
     if args.full_track and not (args.generated_audio and args.live_audio):
@@ -444,6 +521,10 @@ def inner(args):
         location=subprocess.run(['flatpak','info','--user','--show-location',hls.APP,'prototype'],env=env,capture_output=True,text=True,check=True,timeout=20).stdout.strip()
         if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):raise RuntimeError('Unsafe test installation.')
         runner=hls.RUNNER.replace('out.writeframes(pcm)','out.writeframes(pcm*6)').replace("'frames':48000,", "'frames':288000,")
+        if args.tone_long:
+            if 'out.writeframes(pcm*6)' not in runner or "'frames':288000," not in runner:
+                raise RuntimeError('Long tone fixture mismatch.')
+            runner=runner.replace('out.writeframes(pcm*6)','out.writeframes(pcm*30)',1).replace("'frames':288000,", "'frames':1440000,",1)
         if args.vst2_product:
             if runner.count('int(8192*math.sin') != 2:raise RuntimeError('VST audio fixture mismatch.')
             runner=runner.replace('int(8192*math.sin','int(24576*math.sin')
@@ -468,7 +549,8 @@ def inner(args):
             if args.vst2_control:
                 toggles=toggles.replace('for expected_enabled in (False,True,False):','for expected_enabled in (False,False,False):',1)
             runner=runner.replace(control,toggles+control,1)
-        if runner==hls.RUNNER or "'frames':288000," not in runner:raise RuntimeError('Test fixture mismatch.')
+        expected_frames="'frames':1440000," if args.tone_long else "'frames':288000,"
+        if runner==hls.RUNNER or expected_frames not in runner:raise RuntimeError('Test fixture mismatch.')
         reference_pcm=None
         fixture=None
         if args.generated_audio:
@@ -654,6 +736,7 @@ def inner(args):
                     if allowed not in experiment or anchor not in experiment:raise RuntimeError('VST OBS fixture mismatch.')
                     experiment=experiment.replace(allowed,"'SetRecordDirectory','GetRecordDirectory','CreateSourceFilter','GetSourceFilter','StartRecord'",1).replace(anchor,setup+anchor,1)
                     experiment=add_vst_recording_check(experiment,negative_control=args.vst2_control)
+                    if args.vst2_diagnostic:experiment=add_tone_diagnostic(experiment,long_tone=args.tone_long)
                     experiment='NEWSRS_PACKAGED_VST_MARKER=True\n'+experiment.replace('run(),timeout=35','run(),timeout=85',1)
                 if args.visual:
                     visual_port=ready.get('visual_port'); visual_scene=ready.get('visual_scene')
@@ -932,6 +1015,8 @@ def inner(args):
                     'synthetic_visual_restored':bool(recovery_result) if args.visual_recovery else None,
                     'vst2_product_test':args.vst2_product,
                     'vst2_control_test':args.vst2_control,
+                    'vst2_diagnostic_test':args.vst2_diagnostic,
+                    'tone_long_test':args.tone_long,
                     'vst2_product_toggles':vst_result if args.vst2_product else None,
                     'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
                     'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
@@ -971,6 +1056,8 @@ def main():
         if args.visual_recovery:command.append('--visual-recovery')
         if args.vst2_product:command.append('--vst2-product')
         if args.vst2_control:command.append('--vst2-control')
+        if args.vst2_diagnostic:command.append('--vst2-diagnostic')
+        if args.tone_long:command.append('--tone-long')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode

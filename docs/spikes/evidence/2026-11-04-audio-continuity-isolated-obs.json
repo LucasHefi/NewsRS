@@ -1,0 +1,800 @@
+{
+  "date": "2026-11-04",
+  "description": "Sequential direct FFmpeg and isolated OBS recordings of synthetic stereo tones from packaged NewsRS with a verified but disabled VST2 filter.",
+  "sha256_final": {
+    "tools/probes/flatpak_obs_hls_smoke.py": "ef0c7e2e83fc069e0f8536e04a0c332a87d8be9ef4ca63e6378350ef00e57a75",
+    "tools/probes/flatpak_hls_smoke.py": "da78b54c5b8b0b136a97339bf7ec37b7edfb9e842b50ffe7ea95ba4697adbcd5",
+    "tools/probes/obs_runtime_isolation.py": "3f1b315f343bb466c1cbb40ffcdde1c04126ea079f1be055a44b0bca3fbdd679",
+    "backend/tests/test_flatpak_obs_hls_probe.py": "a28e5b85637721f418c67cc2dfc3ef5201314754e29d3abd000d7f41b4d936a0",
+    "data/build/newsrs-prototype_20261104.57_x86_64.flatpak": "8633e6f716ca368b0418801e21b125edda360170340ef8e9572c0baebe2dce4c"
+  },
+  "sha256_probe_first_two_short_runs": "7dbd0e9ba31b87c5f0e635b80e56d0a0d588d13bdb59428a80f39c4d1f19d1b6",
+  "first_two_note": "Initial probe used the same 50 ms analysis and six-second repeated tone; a long-tone option and elapsed-time reporting were added afterwards.",
+  "analysis": {
+    "sample_rate_hz": 48000,
+    "tone_hz": {
+      "left": 440,
+      "right": 660
+    },
+    "window_seconds": 0.05,
+    "low_rms_threshold": "less than 50% of channel median RMS",
+    "low_tone_threshold": "less than 50% of channel median target-frequency magnitude",
+    "phase_change_threshold": "absolute phase shift greater than 0.4 rad between successive windows with adequate tone magnitude",
+    "time_reference": "relative to each decoded recording; direct and OBS recordings were sequential, not simultaneous"
+  },
+  "negative_isolation_control": {
+    "intentional_leak_visible": true,
+    "isolation_pass": false,
+    "negative_control_pass": true
+  },
+  "modified_plugin_negative_control": {
+    "vst_mounts_valid": false,
+    "negative_control_pass": true
+  },
+  "short_six_second_repeated_tone": [
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "vst2_diagnostic_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "direct_elapsed_seconds": null,
+      "obs_decoded_seconds": 20.928,
+      "direct_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.984,
+            "minimum_tone_ratio": 0.961,
+            "phase_changes": [],
+            "rms_baseline": 17372.58,
+            "tone_baseline": 12284.18
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.981,
+            "minimum_tone_ratio": 0.981,
+            "phase_changes": [],
+            "rms_baseline": 17375.17,
+            "tone_baseline": 12286.1
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 20.0,
+        "window_seconds": 0.05
+      },
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [
+              {
+                "ratio": 0.484,
+                "seconds": 13.4
+              }
+            ],
+            "low_tone_windows": [
+              {
+                "ratio": 0.339,
+                "seconds": 7.4
+              },
+              {
+                "ratio": 0.313,
+                "seconds": 9.35
+              },
+              {
+                "ratio": 0.235,
+                "seconds": 13.4
+              }
+            ],
+            "minimum_rms_ratio": 0.484,
+            "minimum_tone_ratio": 0.235,
+            "phase_changes": [
+              {
+                "degrees": 140.1,
+                "seconds": 7.55
+              },
+              {
+                "degrees": 139.1,
+                "seconds": 18.75
+              }
+            ],
+            "rms_baseline": 17366.53,
+            "tone_baseline": 12279.97
+          },
+          "right": {
+            "low_rms_windows": [
+              {
+                "ratio": 0.491,
+                "seconds": 13.4
+              }
+            ],
+            "low_tone_windows": [
+              {
+                "ratio": 0.306,
+                "seconds": 9.35
+              },
+              {
+                "ratio": 0.241,
+                "seconds": 13.4
+              }
+            ],
+            "minimum_rms_ratio": 0.491,
+            "minimum_tone_ratio": 0.241,
+            "phase_changes": [
+              {
+                "degrees": 29.5,
+                "seconds": 7.55
+              },
+              {
+                "degrees": 28.8,
+                "seconds": 18.75
+              }
+            ],
+            "rms_baseline": 17367.32,
+            "tone_baseline": 12280.43
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            37,
+            38
+          ]
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12290.86,
+            0.48,
+            0.45,
+            12289.99
+          ],
+          [
+            12268.45,
+            0.11,
+            0.15,
+            12270.57
+          ],
+          [
+            12281.82,
+            0.15,
+            0.06,
+            12286.09
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    },
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "vst2_diagnostic_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "direct_elapsed_seconds": null,
+      "obs_decoded_seconds": 20.928,
+      "direct_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.984,
+            "minimum_tone_ratio": 0.961,
+            "phase_changes": [],
+            "rms_baseline": 17372.58,
+            "tone_baseline": 12284.18
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.981,
+            "minimum_tone_ratio": 0.981,
+            "phase_changes": [],
+            "rms_baseline": 17375.17,
+            "tone_baseline": 12286.1
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 20.0,
+        "window_seconds": 0.05
+      },
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [
+              {
+                "ratio": 0.451,
+                "seconds": 9.35
+              }
+            ],
+            "low_tone_windows": [
+              {
+                "ratio": 0.206,
+                "seconds": 9.35
+              }
+            ],
+            "minimum_rms_ratio": 0.451,
+            "minimum_tone_ratio": 0.206,
+            "phase_changes": [
+              {
+                "degrees": 134.8,
+                "seconds": 7.45
+              },
+              {
+                "degrees": 139.8,
+                "seconds": 7.55
+              },
+              {
+                "degrees": 138.6,
+                "seconds": 13.4
+              },
+              {
+                "degrees": 139.3,
+                "seconds": 15.85
+              },
+              {
+                "degrees": 138.8,
+                "seconds": 18.75
+              }
+            ],
+            "rms_baseline": 17364.63,
+            "tone_baseline": 12278.41
+          },
+          "right": {
+            "low_rms_windows": [
+              {
+                "ratio": 0.462,
+                "seconds": 9.35
+              }
+            ],
+            "low_tone_windows": [
+              {
+                "ratio": 0.214,
+                "seconds": 9.35
+              }
+            ],
+            "minimum_rms_ratio": 0.462,
+            "minimum_tone_ratio": 0.214,
+            "phase_changes": [
+              {
+                "degrees": 26.4,
+                "seconds": 7.45
+              },
+              {
+                "degrees": 29.6,
+                "seconds": 7.55
+              },
+              {
+                "degrees": 28.6,
+                "seconds": 13.4
+              },
+              {
+                "degrees": 28.4,
+                "seconds": 15.85
+              },
+              {
+                "degrees": 28.9,
+                "seconds": 18.75
+              }
+            ],
+            "rms_baseline": 17365.3,
+            "tone_baseline": 12279.11
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            37
+          ]
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12290.06,
+            0.45,
+            0.63,
+            12289.01
+          ],
+          [
+            12268.66,
+            0.15,
+            0.09,
+            12271.08
+          ],
+          [
+            10943.83,
+            8.29,
+            8.14,
+            11955.35
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    },
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "vst2_diagnostic_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "direct_elapsed_seconds": 22.48,
+      "obs_decoded_seconds": 20.928,
+      "direct_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.984,
+            "minimum_tone_ratio": 0.961,
+            "phase_changes": [],
+            "rms_baseline": 17372.58,
+            "tone_baseline": 12284.18
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.981,
+            "minimum_tone_ratio": 0.981,
+            "phase_changes": [],
+            "rms_baseline": 17375.17,
+            "tone_baseline": 12286.1
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 20.0,
+        "window_seconds": 0.05
+      },
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [
+              {
+                "ratio": 0.455,
+                "seconds": 13.4
+              }
+            ],
+            "low_tone_windows": [
+              {
+                "ratio": 0.376,
+                "seconds": 7.4
+              },
+              {
+                "ratio": 0.283,
+                "seconds": 9.35
+              },
+              {
+                "ratio": 0.208,
+                "seconds": 13.4
+              }
+            ],
+            "minimum_rms_ratio": 0.455,
+            "minimum_tone_ratio": 0.208,
+            "phase_changes": [
+              {
+                "degrees": 138.5,
+                "seconds": 7.25
+              },
+              {
+                "degrees": 140.8,
+                "seconds": 7.55
+              },
+              {
+                "degrees": 140.0,
+                "seconds": 18.75
+              }
+            ],
+            "rms_baseline": 17365.04,
+            "tone_baseline": 12278.81
+          },
+          "right": {
+            "low_rms_windows": [
+              {
+                "ratio": 0.462,
+                "seconds": 13.4
+              }
+            ],
+            "low_tone_windows": [
+              {
+                "ratio": 0.277,
+                "seconds": 9.35
+              },
+              {
+                "ratio": 0.213,
+                "seconds": 13.4
+              }
+            ],
+            "minimum_rms_ratio": 0.462,
+            "minimum_tone_ratio": 0.213,
+            "phase_changes": [
+              {
+                "degrees": 29.0,
+                "seconds": 7.25
+              },
+              {
+                "degrees": 23.3,
+                "seconds": 7.45
+              },
+              {
+                "degrees": 30.0,
+                "seconds": 7.55
+              },
+              {
+                "degrees": 29.4,
+                "seconds": 18.75
+              }
+            ],
+            "rms_baseline": 17365.46,
+            "tone_baseline": 12279.21
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            37,
+            38
+          ]
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12288.37,
+            0.44,
+            0.43,
+            12289.4
+          ],
+          [
+            12268.39,
+            0.15,
+            0.13,
+            12269.94
+          ],
+          [
+            12280.8,
+            0.16,
+            0.06,
+            12286.1
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    }
+  ],
+  "long_thirty_second_tone": [
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "vst2_diagnostic_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "direct_elapsed_seconds": 22.254,
+      "obs_decoded_seconds": 20.928,
+      "direct_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.984,
+            "minimum_tone_ratio": 0.961,
+            "phase_changes": [],
+            "rms_baseline": 17372.58,
+            "tone_baseline": 12284.18
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.981,
+            "minimum_tone_ratio": 0.981,
+            "phase_changes": [],
+            "rms_baseline": 17375.17,
+            "tone_baseline": 12286.1
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 20.0,
+        "window_seconds": 0.05
+      },
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.981,
+            "minimum_tone_ratio": 0.981,
+            "phase_changes": [],
+            "rms_baseline": 17366.0,
+            "tone_baseline": 12279.52
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.982,
+            "minimum_tone_ratio": 0.982,
+            "phase_changes": [],
+            "rms_baseline": 17366.1,
+            "tone_baseline": 12279.58
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            39
+          ]
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12289.72,
+            0.24,
+            0.35,
+            12289.7
+          ],
+          [
+            12268.6,
+            0.08,
+            0.09,
+            12274.88
+          ],
+          [
+            12281.86,
+            0.06,
+            0.1,
+            12287.86
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    },
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "vst2_control_test": true,
+        "vst2_diagnostic_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_states": [
+        false,
+        false,
+        false
+      ],
+      "direct_elapsed_seconds": 22.261,
+      "obs_decoded_seconds": 20.928,
+      "direct_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.984,
+            "minimum_tone_ratio": 0.961,
+            "phase_changes": [],
+            "rms_baseline": 17372.58,
+            "tone_baseline": 12284.18
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.981,
+            "minimum_tone_ratio": 0.981,
+            "phase_changes": [],
+            "rms_baseline": 17375.17,
+            "tone_baseline": 12286.1
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 20.0,
+        "window_seconds": 0.05
+      },
+      "obs_tone": {
+        "channels": {
+          "left": {
+            "low_rms_windows": [],
+            "low_tone_windows": [
+              {
+                "ratio": 0.43,
+                "seconds": 9.9
+              }
+            ],
+            "minimum_rms_ratio": 0.753,
+            "minimum_tone_ratio": 0.43,
+            "phase_changes": [],
+            "rms_baseline": 17367.22,
+            "tone_baseline": 12280.23
+          },
+          "right": {
+            "low_rms_windows": [],
+            "low_tone_windows": [],
+            "minimum_rms_ratio": 0.748,
+            "minimum_tone_ratio": 0.558,
+            "phase_changes": [
+              {
+                "degrees": 24.9,
+                "seconds": 9.9
+              }
+            ],
+            "rms_baseline": 17367.54,
+            "tone_baseline": 12280.53
+          }
+        },
+        "from_seconds": 4.0,
+        "until_seconds": 18.9,
+        "window_seconds": 0.05
+      },
+      "vst_control": {
+        "low_level_windows": [
+          [],
+          [],
+          []
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12289.52,
+            0.34,
+            0.47,
+            12290.13
+          ],
+          [
+            12270.73,
+            0.15,
+            0.08,
+            12274.74
+          ],
+          [
+            12282.02,
+            0.08,
+            0.04,
+            12286.35
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    }
+  ],
+  "initial_long_attempt": "Stopped before OBS because the test fixture still expected 288000 frames; guard corrected and the subsequent two long runs succeeded.",
+  "automated_tests": {
+    "passed": 145,
+    "command": "pytest -q backend/tests/test_flatpak_obs_hls_probe.py backend/tests/test_obs_runtime_isolation_guard.py backend/tests/test_probe_audio_similarity.py backend/tests/test_obs_vst.py"
+  },
+  "limits": [
+    "Direct FFmpeg and OBS captures were sequential and reconnected separately; no precise same-sample real-time comparison.",
+    "A continuous decoded direct stream does not establish continuous timely network delivery; the probe did not timestamp packet arrivals or inspect MPEG-TS PTS continuity.",
+    "Analysis is limited to fixed synthetic tones in 50 ms windows and relative thresholds; it is not listening, perceived loudness, production audio, precise latency or a continuous-operation guarantee.",
+    "Short and long scenarios differ in input duration and repeat behavior; association does not identify the causal mechanism. An anomaly was also seen in one long scenario.",
+    "The LSP VST2 plugin was loaded but explicitly disabled throughout. This does not locate any problem in the plugin and does not test VST3.",
+    "OBS used its Flatpak files in manually assembled isolation with a temporary profile and software rendering. No normal desktop launch, GPU, physical audio device, user profile, platform account, public stream, Windows 11, or long-duration operation was tested."
+  ]
+}
