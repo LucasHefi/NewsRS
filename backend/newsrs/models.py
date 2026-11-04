@@ -19,6 +19,22 @@ class Base(DeclarativeBase):
     pass
 
 
+class AccessEvent(Base):
+    __tablename__ = 'access_events'
+    __table_args__ = (
+        CheckConstraint('id BETWEEN 1 AND 9007199254740991'),
+        CheckConstraint("action IN ('login_accepted','login_rejected','login_limited','login_error','logout')"),
+        CheckConstraint("(action IN ('login_accepted','logout') AND session_ref IS NOT NULL) OR "
+                        "(action IN ('login_rejected','login_limited','login_error') AND session_ref IS NULL)"),
+        CheckConstraint("session_ref IS NULL OR (length(session_ref)=32 AND session_ref NOT GLOB '*[^0-9a-f]*')"),
+        {'sqlite_autoincrement': True},
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    session_ref: Mapped[str | None] = mapped_column(Text)
+
+
 class UTCDateTime(TypeDecorator):
     """Store aware timestamps in a stable UTC representation on SQLite."""
     impl = String(32)

@@ -45,6 +45,7 @@ from newsrs.vst3_settings import router as vst3_settings_router
 from newsrs.visual_media import router as visual_media_router
 from newsrs.alerts import router as alerts_router
 from newsrs.activity import router as activity_router
+from newsrs.access_events import router as access_events_router
 
 
 @asynccontextmanager
@@ -99,6 +100,7 @@ app.include_router(vst3_settings_router)
 app.include_router(visual_media_router)
 app.include_router(alerts_router)
 app.include_router(activity_router)
+app.include_router(access_events_router)
 app.include_router(lyrics_router)
 
 

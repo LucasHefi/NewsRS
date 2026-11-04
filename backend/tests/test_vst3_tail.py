@@ -95,6 +95,7 @@ def test_existing_database_and_backup_gain_zero_tail(prepared, tmp_path, monkeyp
     copy = local.post('/api/v1/vst3/render', json={**data, 'request_id': str(uuid4())}).json()['artifact_id']
     database = tmp_path / 'newsrs.sqlite3'
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')
         db.execute('DROP TABLE article_agent_decisions')
         db.execute('DROP TABLE article_auto_selections')

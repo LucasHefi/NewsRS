@@ -43,12 +43,15 @@ def main():
     parser.add_argument('--check-visual-text-layers', action='store_true')
     parser.add_argument('--check-vst3-parameters', action='store_true')
     parser.add_argument('--check-vst3-tail', action='store_true')
+    parser.add_argument('--check-access-history', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run in disposable directories.')
     if not all(re.fullmatch(r'[0-9]{4}_[a-z0-9_]+', value) for value in (args.old_schema, args.new_schema)):
         parser.error('Invalid schema identifier.')
+    if args.check_access_history and (args.old_schema != '0040_agent_playlist' or args.new_schema != '0041_access_events'):
+        parser.error('Access-history check requires the 0040 to 0041 upgrade.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
         parser.error('Autofill check requires the 0029 to 0030 upgrade.')
     if args.check_vst3_derivations and (args.old_schema != '0030_playlist_autofill' or args.new_schema != '0031_vst3_derivations'):
@@ -166,8 +169,13 @@ esac
                 with build_opener(ProxyHandler({})).open(address + '/api/v1/feeds', timeout=5) as response:
                     feeds = json.load(response)
                 assert any(feed['id'] == feed_id and feed['title'] == 'Zkušební zdroj' for feed in feeds)
+                if args.check_access_history:
+                    with build_opener(ProxyHandler({})).open(address + '/api/v1/access-events', timeout=5) as response:
+                        assert json.load(response) == {'events': [], 'next_before': None}
                 with sqlite3.connect(database) as db:
                     assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.new_schema,)
+                    if args.check_access_history:
+                        assert db.execute('SELECT count(*) FROM access_events').fetchone() == (0,)
                     if args.check_vst3_derivations:
                         assert db.execute('SELECT count(*) FROM vst3_derivations').fetchone() == (0,)
                     if args.check_vst3_publications:
@@ -237,6 +245,7 @@ esac
                         process.wait(timeout=10)
             results[kind] = {'decline_preserved_old_version': True, 'confirmed_upgrade': True,
                              'old_backup_available': True, 'backup_listed_and_downloaded': True,
+                             'empty_access_history_checked': args.check_access_history,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
                              'vst3_derivations_checked': args.check_vst3_derivations,
                              'vst3_publications_checked': args.check_vst3_publications,

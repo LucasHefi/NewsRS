@@ -113,13 +113,27 @@ def load_access_file(path: Path):
 
 
 class AccessControl:
-    def __init__(self, salt: bytes, verifier: bytes):
+    def __init__(self, salt: bytes, verifier: bytes, *, database: Path):
         self.salt = salt
         self.verifier = verifier
+        self.database = database
         self._lock = threading.Lock()
         self._verify_slot = threading.BoundedSemaphore(1)
         self._attempts: deque[float] = deque()
-        self._sessions: dict[bytes, tuple[float, float]] = {}
+        self._sessions: dict[bytes, tuple[float, float, str]] = {}
+        self._last_limited_report = None
+
+    def record(self, action: str, session_ref: str | None = None) -> bool:
+        from newsrs.access_events import record_access_event
+        return record_access_event(self.database, action, session_ref)
+
+    def report_limited(self) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            if self._last_limited_report is not None and now - self._last_limited_report < 60:
+                return False
+            self._last_limited_report = now
+            return True
 
     def verify(self, password: str) -> str:
         try:
@@ -139,24 +153,26 @@ class AccessControl:
         try:
             valid = hmac.compare_digest(_derive(raw, self.salt), self.verifier)
         except (ValueError, OSError, MemoryError):
-            valid = False
+            _log.warning('Login verification unavailable')
+            return 'unavailable'
         finally:
             self._verify_slot.release()
         _log.info('Login %s', 'accepted' if valid else 'rejected')
         return 'accepted' if valid else 'rejected'
 
-    def issue(self) -> str | None:
+    def issue(self) -> tuple[str, str] | None:
         token = secrets.token_urlsafe(32)
+        session_ref = secrets.token_hex(16)  # Audit correlation only, never an authentication credential.
         now = time.monotonic()
         with self._lock:
             self._purge(now)
             if len(self._sessions) >= 20:
                 return None
-            self._sessions[hashlib.sha256(token.encode('ascii')).digest()] = (now, now)
-        return token
+            self._sessions[hashlib.sha256(token.encode('ascii')).digest()] = (now, now, session_ref)
+        return token, session_ref
 
     def _purge(self, now: float):
-        for key, (created, last) in list(self._sessions.items()):
+        for key, (created, last, _) in list(self._sessions.items()):
             if now - created >= _ABSOLUTE or now - last >= _IDLE or now < created or now < last:
                 del self._sessions[key]
 
@@ -170,13 +186,15 @@ class AccessControl:
             current = self._sessions.get(digest)
             if current is None:
                 return False
-            self._sessions[digest] = (current[0], now)
+            self._sessions[digest] = (current[0], now, current[2])
             return True
 
-    def revoke(self, token: str | None) -> None:
+    def revoke(self, token: str | None) -> str | None:
         if isinstance(token, str) and _TOKEN.fullmatch(token):
             with self._lock:
-                self._sessions.pop(hashlib.sha256(token.encode('ascii')).digest(), None)
+                entry = self._sessions.pop(hashlib.sha256(token.encode('ascii')).digest(), None)
+                return entry[2] if entry else None
+        return None
 
 
 def _headers():
@@ -220,11 +238,20 @@ async def handle_access(request, control: AccessControl):
         except (UnicodeError, ValueError):
             return _login_page('Přihlášení se nezdařilo.', 400)
         if outcome != 'accepted':
+            if outcome == 'unavailable':
+                await asyncio.to_thread(control.record, 'login_error')
+                return _login_page('Heslo nyní nelze ověřit. Zkuste to později.', 503)
+            if outcome == 'rejected' or control.report_limited():
+                await asyncio.to_thread(control.record, 'login_rejected' if outcome == 'rejected' else 'login_limited')
             return _login_page('Přihlášení se nezdařilo. Zkontrolujte heslo a zkuste to později.', 429 if outcome == 'limited' else 401)
         control.revoke(request.cookies.get(_COOKIE))
-        token = control.issue()
-        if token is None:
+        issued = control.issue()
+        if issued is None:
             return _login_page('Přihlášení se nezdařilo. Zkuste to později.', 503)
+        token, session_ref = issued
+        if not await asyncio.to_thread(control.record, 'login_accepted', session_ref):
+            control.revoke(token)
+            return _login_page('Přihlášení nelze dokončit: záznam přístupu není dostupný.', 503)
         response = RedirectResponse('/', status_code=303, headers=_headers())
         response.set_cookie(_COOKIE, token, path='/', secure=True, httponly=True, samesite='strict')
         return response
@@ -236,8 +263,10 @@ async def handle_access(request, control: AccessControl):
     if path == '/auth/status' and method == 'GET':
         return JSONResponse({'enabled':True}, headers={'Cache-Control':'no-store'})
     if path == '/auth/logout' and method == 'POST':
-        control.revoke(token)
-        response = JSONResponse({'logged_out':True}, headers={'Cache-Control':'no-store'})
+        session_ref = control.revoke(token)
+        recorded = bool(session_ref) and await asyncio.to_thread(control.record, 'logout', session_ref)
+        response = JSONResponse({'logged_out':True, 'recorded':recorded}, status_code=200 if recorded else 503,
+                                headers={'Cache-Control':'no-store'})
         response.delete_cookie(_COOKIE, path='/', secure=True, httponly=True, samesite='strict')
         _log.info('Session logged out')
         return response

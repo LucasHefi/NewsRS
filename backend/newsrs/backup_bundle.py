@@ -48,15 +48,17 @@ from newsrs.vst3_settings_schema import STATEMENTS as VST3_SETTINGS_SCHEMA, MAX_
 from newsrs.selection_rule_schema import STATEMENTS as SELECTION_SCHEMA, decode_terms
 from newsrs.agent_article_schema import STATEMENTS as AGENT_ARTICLE_SCHEMA
 from newsrs.agent_playlist_schema import STATEMENTS as AGENT_PLAYLIST_SCHEMA
+from newsrs.access_event_schema import STATEMENTS as ACCESS_EVENT_SCHEMA
 from newsrs.vst3_chain import MAX_EFFECTS
 
-SCHEMA = '0040_agent_playlist'
+SCHEMA = '0041_access_events'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
 VISUAL_SCHEMAS.add('0037_selection_rules')
 VISUAL_SCHEMAS.add('0038_agent_decisions')
 VISUAL_SCHEMAS.add('0039_vst3_chain')
+VISUAL_SCHEMAS.add('0040_agent_playlist')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -93,6 +95,20 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 41:
+                for identifier, stamp, action, session_ref in db.execute('SELECT id,created_at,action,session_ref FROM access_events'):
+                    try:
+                        date = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+                        valid_ref = isinstance(session_ref, str) and re.fullmatch('[0-9a-f]{32}', session_ref) is not None
+                        needs_ref = action in ('login_accepted','logout')
+                        if (type(identifier) is not int or not 1 <= identifier <= 2**53-1 or date.tzinfo is None or
+                                date.utcoffset() != timezone.utc.utcoffset(date) or
+                                date.isoformat(timespec='microseconds').replace('+00:00','Z') != stamp or
+                                action not in ('login_accepted','login_rejected','login_limited','login_error','logout') or
+                                (needs_ref and not valid_ref) or (not needs_ref and session_ref is not None)):
+                            raise ValueError
+                    except (TypeError, ValueError, AttributeError, OverflowError):
+                        raise BackupError('Historie přístupů není platná.') from None
             if int(expected_schema[:4]) >= 40:
                 if db.execute("""SELECT 1 FROM playlist_agent_events a
                     LEFT JOIN playlist_events e ON e.id=a.event_id
@@ -617,6 +633,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         for statement in AGENT_ARTICLE_SCHEMA if version < 38 else ():
             db.execute(statement)
         for statement in AGENT_PLAYLIST_SCHEMA if version < 40 else ():
+            db.execute(statement)
+        for statement in ACCESS_EVENT_SCHEMA if version < 41 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

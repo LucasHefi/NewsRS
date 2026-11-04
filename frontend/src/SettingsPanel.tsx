@@ -4,9 +4,71 @@ import { Archive } from 'lucide-react'
 import { apiRequest } from './api'
 import { ProviderCredentials } from './ProviderCredentials'
 
+type AccessEvent = { id: number; created_at: string; action: 'login_accepted' | 'login_rejected' | 'login_limited' | 'login_error' | 'logout'; session_ref: string | null }
+type AccessPage = { events: AccessEvent[]; next_before: number | null }
+const accessLabels: Record<AccessEvent['action'], string> = {
+  login_accepted: 'Přihlášení přijato', login_rejected: 'Nesprávné heslo', login_error: 'Heslo nebylo možné ověřit',
+  login_limited: 'Další pokusy byly dočasně omezeny', logout: 'Odhlášení'
+}
+function validAccessPage(value: unknown): value is AccessPage {
+  if (!value || typeof value !== 'object') return false
+  const page = value as AccessPage
+  return Array.isArray(page.events) && page.events.length <= 30 &&
+    (page.next_before === null || (Number.isSafeInteger(page.next_before) && page.next_before > 0)) &&
+    page.events.every(event => !!event && Number.isSafeInteger(event.id) && event.id > 0 &&
+      typeof event.created_at === 'string' && Number.isFinite(Date.parse(event.created_at)) &&
+      Object.hasOwn(accessLabels, event.action) &&
+      (event.action === 'login_accepted' || event.action === 'logout'
+        ? typeof event.session_ref === 'string' && /^[a-f0-9]{32}$/.test(event.session_ref)
+        : event.session_ref === null))
+}
+
+function AccessHistory() {
+  const [open, setOpen] = useState(false)
+  const [events, setEvents] = useState<AccessEvent[]>([])
+  const [cursor, setCursor] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef<AbortController | null>(null)
+  const sequence = useRef(0)
+  const load = useCallback(async (before: number | null) => {
+    request.current?.abort()
+    const controller = new AbortController(); request.current = controller
+    const serial = ++sequence.current
+    setLoading(true); setError('')
+    if (before === null) { setEvents([]); setCursor(null) }
+    try {
+      const params = new URLSearchParams({limit:'30'})
+      if (before !== null) params.set('before', String(before))
+      const response = await apiRequest(`/api/v1/access-events?${params}`, {cache:'no-store', signal:controller.signal})
+      const page: unknown = await response.json()
+      if (!validAccessPage(page)) throw new Error('Odpověď serveru není platná.')
+      if (!controller.signal.aborted && serial === sequence.current) {
+        setEvents(previous => before === null ? page.events : [...previous, ...page.events])
+        setCursor(page.next_before)
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && serial === sequence.current) setError(err instanceof Error ? err.message : 'Historii přístupů nelze načíst.')
+    } finally {
+      if (!controller.signal.aborted && serial === sequence.current) { setLoading(false); request.current = null }
+    }
+  }, [])
+  useEffect(() => {
+    if (open) void load(null)
+    return () => { sequence.current++; request.current?.abort(); request.current = null }
+  }, [open, load])
+  return <section className="panel articles-panel"><div className="panel-heading"><h2>Historie přístupu</h2><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt historii přístupu' : 'Zobrazit historii přístupu'}</button></div>
+    {open && <div><p>Historie obsahuje jen přihlášení sdíleným heslem a odhlášení tohoto režimu. Neurčuje konkrétní osobu ani zařízení a neobsahuje všechny bezpečnostní události. Omezené pokusy se slučují a při chybě databáze mohou některé záznamy chybět. Čas a označení relace mohou být citlivé údaje; bez zapnutého přihlášení je historie dostupná stejně jako zbytek místní aplikace.</p>
+      <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => void load(null)}>Obnovit historii přístupu</button>
+      {loading && <p role="status">Načítám historii přístupů…</p>}{error && <p role="alert" className="error-message">{error}</p>}
+      {!loading && !error && !events.length ? <p>Zatím nejsou zaznamenány žádné přístupy.</p> : <ol className="article-list">{events.map(event => <li key={event.id}><strong>{accessLabels[event.action]}</strong> · <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('cs-CZ')}</time>{event.session_ref && <> · relace {event.session_ref.slice(0,8)}</>}</li>)}</ol>}
+      {cursor !== null && <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => void load(cursor)}>Načíst starší přístupy</button>}</div>}</section>
+}
+
 function LocalSession() {
   const [enabled, setEnabled] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [signedOut, setSignedOut] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     const controller = new AbortController()
@@ -20,7 +82,15 @@ function LocalSession() {
     if (busy) return
     setBusy(true); setError('')
     try {
-      await apiRequest('/auth/logout', { method:'POST' })
+      const response = await fetch('/auth/logout', { method:'POST' })
+      const result: unknown = await response.json().catch(() => null)
+      if (response.status === 503 && result && typeof result === 'object' && 'logged_out' in result && result.logged_out === true && 'recorded' in result && result.recorded === false) {
+        setSignedOut(true)
+        setError('Byli jste odhlášeni, ale záznam odhlášení se nepodařilo uložit.')
+        setBusy(false)
+        return
+      }
+      if (!response.ok || !result || typeof result !== 'object' || !('logged_out' in result) || result.logged_out !== true || !('recorded' in result) || result.recorded !== true) throw new Error('Odhlášení není potvrzeno.')
       window.location.assign('/auth/login')
     } catch {
       setError('Odhlášení se nepodařilo potvrdit. Zkontrolujte spojení a zkuste to znovu.')
@@ -29,7 +99,7 @@ function LocalSession() {
   }
   return enabled ? <section className="panel articles-panel"><div className="panel-heading"><h2>Přihlášení</h2></div>
     <p>Přístup k této instanci je chráněn heslem. Po odhlášení bude nutné přihlásit se znovu.</p>
-    <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>
+    {signedOut ? <p><a href="/auth/login">Přejít k přihlášení</a></p> : <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>}
     {error && <p role="alert" className="error-message">{error}</p>}</section> : null
 }
 
@@ -89,6 +159,7 @@ export function SettingsPanel() {
   return <>
     <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Spravujte přístup ke službám a zálohy dat.</p></div>
     <LocalSession />
+    <AccessHistory />
     <ProviderCredentials />
     <ActivityPanel />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div>

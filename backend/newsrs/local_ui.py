@@ -52,7 +52,7 @@ def main() -> int:
         from newsrs.main import app
         if args.access_file is not None:
             from newsrs.local_access import AccessControl, load_access_file
-            app.state.access_control = AccessControl(*load_access_file(args.access_file))
+            app.state.access_control = AccessControl(*load_access_file(args.access_file), database=default_database_path())
             app.state.access_origin = 'http://newsrs.localhost:18765'
         mount_web(app, args.web_dir)
     except (LocalUIError, OSError) as error:

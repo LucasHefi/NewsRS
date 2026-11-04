@@ -26,8 +26,12 @@ def configured(tmp_path):
 
 @pytest.fixture
 def protected(configured, tmp_path, monkeypatch):
-    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path / 'unused-data'))
-    control = AccessControl(*load_access_file(configured))
+    from newsrs.migrate import upgrade_database
+    data = tmp_path / 'access-data'
+    data.mkdir(mode=0o700)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(data))
+    upgrade_database(data / 'newsrs.sqlite3')
+    control = AccessControl(*load_access_file(configured), database=data / 'newsrs.sqlite3')
     app.state.access_control = control
     app.state.access_origin = 'http://newsrs.localhost:18765'
     try:
@@ -170,6 +174,7 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     client, control = protected
     assert client.get('/').status_code == 303
     assert client.get('/api/v1/feeds').status_code == 401
+    assert client.get('/api/v1/access-events').status_code == 401
     assert client.post('/api/v1/feeds', json={'title':'x','url':'https://example.org'}).status_code == 401
     assert client.get('/api/v1/health').status_code == 200
     assert client.get('/auth/login').status_code == 200
@@ -193,7 +198,7 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     assert client.get('/api/v1/feeds', headers={**headers,'Host':'127.0.0.1:18765'}).status_code == 403
     assert client.post('/api/v1/feeds', headers={**headers,'Origin':'https://evil.example'}, json={'title':'x','url':'https://example.org'}).status_code == 403
     result = client.post('/auth/logout', headers={**headers,'Origin':'http://newsrs.localhost:18765'})
-    assert result.status_code == 200 and result.json() == {'logged_out':True}
+    assert result.status_code == 200 and result.json() == {'logged_out':True, 'recorded':True}
     assert client.get('/auth/status', headers=headers).status_code == 401
 
 
@@ -214,12 +219,99 @@ def test_session_expiry_and_reauthentication_revokes_previous(protected):
     assert first != second and not control.authorized(first) and control.authorized(second)
     digest = hashlib.sha256(second.encode('ascii')).digest()
     now = time.monotonic()
-    control._sessions[digest] = (now, now - 1801)
+    control._sessions[digest] = (now, now - 1801, 'a' * 32)
     assert not control.authorized(second)
-    third = control.issue()
+    third, _ = control.issue()
     digest = hashlib.sha256(third.encode('ascii')).digest()
-    control._sessions[digest] = (now - 12 * 3600 - 1, now)
+    control._sessions[digest] = (now - 12 * 3600 - 1, now, 'b' * 32)
     assert not control.authorized(third)
+
+
+def test_access_history_records_outcomes_without_password_or_session_token(protected):
+    import sqlite3
+    client, control = protected
+    assert login(client, 'wrong-secret-input').status_code == 401
+    response = login(client)
+    token = cookie(response)
+    headers = {'Cookie':f'{_COOKIE}={token}'}
+    first = client.get('/api/v1/access-events?limit=1', headers=headers).json()
+    assert len(first['events']) == 1 and first['events'][0]['action'] == 'login_accepted'
+    session_ref = first['events'][0]['session_ref']
+    assert session_ref and session_ref != token and first['next_before']
+    second = client.get('/api/v1/access-events', params={'limit':1,'before':first['next_before']}, headers=headers).json()
+    assert second['events'][0]['action'] == 'login_rejected' and second['events'][0]['session_ref'] is None
+    assert client.get('/api/v1/access-events?limit=0', headers=headers).status_code == 422
+    assert client.post('/auth/logout', headers={**headers, 'Origin':'http://newsrs.localhost:18765'}).json()['recorded'] is True
+    with sqlite3.connect(control.database) as db:
+        rows = db.execute('SELECT action,session_ref FROM access_events ORDER BY id').fetchall()
+        assert rows == [('login_rejected',None),('login_accepted',session_ref),('logout',session_ref)]
+        dump = '\n'.join(db.iterdump())
+        assert 'wrong-secret-input' not in dump and PASSWORD not in dump and token not in dump
+
+
+def test_logging_failure_denies_login_but_does_not_prevent_logout(protected, monkeypatch):
+    client, control = protected
+    real_record = control.record
+    monkeypatch.setattr(control, 'record', lambda *_args: False)
+    result = login(client)
+    assert result.status_code == 503 and 'set-cookie' not in result.headers and not control._sessions
+    monkeypatch.setattr(control, 'record', real_record)
+    token = cookie(login(client))
+    monkeypatch.setattr(control, 'record', lambda *_args: False)
+    headers = {'Cookie':f'{_COOKIE}={token}', 'Origin':'http://newsrs.localhost:18765'}
+    result = client.post('/auth/logout', headers=headers)
+    assert result.status_code == 503 and result.json() == {'logged_out':True,'recorded':False}
+    assert not control.authorized(token)
+
+
+def test_missing_journal_blocks_login_and_still_revokes_logout(protected):
+    import sqlite3
+    client, control = protected
+    token = cookie(login(client))
+    with sqlite3.connect(control.database) as db:
+        db.execute('DROP TABLE access_events')
+    denied = login(client)
+    assert denied.status_code == 503 and 'set-cookie' not in denied.headers
+    headers = {'Cookie':f'{_COOKIE}={token}', 'Origin':'http://newsrs.localhost:18765'}
+    result = client.post('/auth/logout', headers=headers)
+    assert result.status_code == 503 and result.json() == {'logged_out':True,'recorded':False}
+    assert not control.authorized(token)
+
+
+def test_rate_limited_attempts_produce_one_coalesced_event(protected):
+    import sqlite3
+    client, control = protected
+    for _ in range(5): assert login(client, 'wrong').status_code == 401
+    for _ in range(4): assert login(client, 'wrong').status_code == 429
+    with sqlite3.connect(control.database) as db:
+        counts = dict(db.execute('SELECT action,count(*) FROM access_events GROUP BY action'))
+    assert counts == {'login_rejected':5,'login_limited':1}
+
+
+def test_unavailable_password_check_is_not_reported_as_wrong_password(protected, monkeypatch):
+    import sqlite3
+    client, control = protected
+    def unavailable(*_args):
+        raise MemoryError
+    monkeypatch.setattr('newsrs.local_access._derive', unavailable)
+    response = login(client)
+    assert response.status_code == 503 and 'set-cookie' not in response.headers
+    with sqlite3.connect(control.database) as db:
+        assert db.execute('SELECT action,session_ref FROM access_events').fetchall() == [('login_error',None)]
+
+
+def test_access_history_pagination_keeps_position_when_new_event_arrives(protected):
+    client, control = protected
+    for _ in range(35): assert control.record('login_rejected')
+    token, _ = control.issue()
+    headers = {'Cookie':f'{_COOKIE}={token}'}
+    first = client.get('/api/v1/access-events?limit=30', headers=headers).json()
+    assert len(first['events']) == 30 and first['next_before']
+    assert control.record('login_rejected')
+    older = client.get('/api/v1/access-events', params={'limit':30,'before':first['next_before']}, headers=headers).json()
+    ids = [item['id'] for item in first['events'] + older['events']]
+    assert len(ids) == len(set(ids)) == 35 and ids == sorted(ids, reverse=True)
+    assert older['next_before'] is None
 
 
 def test_default_unprotected_status(tmp_path, monkeypatch):

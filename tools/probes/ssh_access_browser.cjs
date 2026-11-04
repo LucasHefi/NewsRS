@@ -42,15 +42,35 @@ async function main() {
     await page.getByText('V režimu s přihlášením není adresa M3U pro externí přehrávač dostupná.').waitFor()
     assert.equal(await page.locator('#local-playlist-url').count(), 0)
     await page.getByRole('button', {name:'Nastavení'}).click()
+    await page.getByRole('button', {name:'Zobrazit historii přístupu'}).click()
+    await page.getByText('Přihlášení přijato').waitFor()
+    await page.getByText('Nesprávné heslo').waitFor()
+    const beforeLogout = await page.evaluate(async () => (await fetch('/api/v1/access-events')).json())
+    const priorSession = beforeLogout.events.find(e => e.action === 'login_accepted').session_ref
     await page.getByRole('button', {name:'Odhlásit se'}).click()
     await page.getByRole('heading', {name:'Přihlášení do NewsRS'}).waitFor()
     assert.equal((await context.request.get(base + '/api/v1/feeds')).status(), 401)
     assert.equal((await context.cookies(base)).filter(c => c.name === '__Host-newsrs-session').length, 0)
+    await page.getByLabel('Heslo').fill('synteticke-heslo-2026-xyz')
+    await page.getByRole('button', {name:'Přihlásit se'}).click()
+    await page.getByRole('button', {name:'Nastavení'}).click()
+    await page.getByRole('button', {name:'Zobrazit historii přístupu'}).click()
+    await page.getByText('Odhlášení', {exact:true}).waitFor()
+    const history = await page.evaluate(async () => (await fetch('/api/v1/access-events')).json())
+    assert(history.events.some(e => e.action === 'logout' && e.session_ref === priorSession))
+    assert(!JSON.stringify(history).includes('synteticke-heslo') && !JSON.stringify(history).includes(session.value))
+    // Exercise the uncertain audit-write UI with a simulated response only;
+    // the backend's real failure and revocation are separately unit-tested.
+    await page.route('**/auth/logout', route => route.fulfill({status:503,json:{logged_out:true,recorded:false}}))
+    await page.getByRole('button', {name:'Odhlásit se'}).click()
+    await page.getByText('Byli jste odhlášeni, ale záznam odhlášení se nepodařilo uložit.').waitFor()
+    await page.getByRole('link', {name:'Přejít k přihlášení'}).waitFor()
     await context.close()
     process.stdout.write(JSON.stringify({ok:true, authenticated_browser:true, wrong_password_rejected:true,
       unauthenticated_api_rejected:true, alternate_host_rejected:true, foreign_origin_rejected:true,
       secure_http_only_host_cookie:true, other_host_cookie_absent:true, synthetic_feed_created:true,
-      protected_m3u_not_offered:true, logout_invalidated:true})+'\n')
+      protected_m3u_not_offered:true, access_history_displayed:true, logout_linked_to_session:true,
+      history_excludes_secrets:true, logout_invalidated:true, logout_audit_failure_ui_simulated:true})+'\n')
   } finally { await browser.close() }
 }
 main().catch(e => { console.error(e); process.exitCode = 1 })
