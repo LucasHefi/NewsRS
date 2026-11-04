@@ -139,6 +139,11 @@ def test_broker_snapshot_drops_extra_data_and_rejects_invalid_fields():
              'width': 1920, 'height': 1080, 'fps_numerator': 30, 'fps_denominator': 1,
              'checked_at': '2026-11-02T12:00:00Z', 'stream_key': 'not-allowed'}
     assert 'stream_key' not in _validated_broker_snapshot(value)
+    stats = {'active_fps':29.97, 'average_render_ms':4.5, 'render_skipped_frames':2,
+             'render_total_frames':1500, 'output_skipped_frames':1, 'output_total_frames':1499}
+    assert _validated_broker_snapshot({**value, 'render_stats':{**stats,'secret':'not-allowed'}})['render_stats'] == stats
+    assert _validated_broker_snapshot({**value, 'render_stats':{**stats,'active_fps':float('inf')}})['render_stats'] is None
+    assert _validated_broker_snapshot(value)['render_stats'] is None
     for invalid in ({**value, 'active': 'true'}, {**value, 'port': 0}, {**value, 'checked_at': '2026-11-02'},
                     {**value, 'scenes': ['x'] * 201}, {**value, 'scenes_truncated': 1}):
         with pytest.raises(ObsProblem):

@@ -11,14 +11,15 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from newsrs.main import app
-from newsrs.obs_status import ObsProblem, _summarize, get_snapshot
+from newsrs.obs_status import ObsProblem, _summarize, _render_stats, get_snapshot
 
 
 class FakeObs:
-    def __init__(self, *, auth=True, fail_request=None, wrong_id=False, delay=0):
+    def __init__(self, *, auth=True, fail_request=None, wrong_id=False, delay=0, with_stats=False):
         self.auth = auth; self.fail_request = fail_request; self.wrong_id = wrong_id
         self.requests = []; self.ready = Event(); self.port = None; self.error = None
         self.delay = delay
+        self.with_stats = with_stats
         self.thread = Thread(target=self.run, daemon=True)
 
     def __enter__(self):
@@ -58,11 +59,14 @@ class FakeObs:
             assert identify == {'op': 1, 'd': {'rpcVersion': 1, 'authentication': expected, 'eventSubscriptions': 0}}
             await ws.send(json.dumps({'op': 2, 'd': {'negotiatedRpcVersion': 1}}))
             values = {
-                'GetVersion': {'obsVersion': '33.0.1', 'obsWebSocketVersion': '5.7.2'},
+                'GetVersion': {'obsVersion': '33.0.1', 'obsWebSocketVersion': '5.7.2', 'availableRequests': ['GetStats'] if self.with_stats else []},
                 'GetStreamStatus': {'outputActive': True, 'outputReconnecting': False, 'outputDuration': 1200,
                     'outputBytes': 98765, 'outputSkippedFrames': 1, 'outputTotalFrames': 30, 'streamKey': 'never-return-me'},
                 'GetSceneList': {'currentProgramSceneName': 'Studio', 'scenes': [{'sceneName': 'Studio'}, {'sceneName': 'Zprávy'}]},
                 'GetVideoSettings': {'outputWidth': 1920, 'outputHeight': 1080, 'fpsNumerator': 30000, 'fpsDenominator': 1001},
+                'GetStats': {'activeFps': 29.97, 'averageFrameRenderTime': 4.5, 'renderSkippedFrames': 2,
+                    'renderTotalFrames': 1500, 'outputSkippedFrames': 1, 'outputTotalFrames': 1499,
+                    'private_data': 'must-not-leak'},
             }
             async for raw in ws:
                 request = json.loads(raw); data = request['d']; name = data['requestType']
@@ -93,6 +97,30 @@ def test_local_authenticated_snapshot_is_strictly_read_only_and_filtered(tmp_pat
         assert obs.requests == ['GetVersion', 'GetStreamStatus', 'GetSceneList', 'GetVideoSettings']
     assert 'test-password' not in caplog.text and 'never-return-me' not in caplog.text
     assert not list(tmp_path.iterdir())
+
+
+def test_optional_render_stats_are_filtered_and_failure_preserves_stream_snapshot():
+    with FakeObs(with_stats=True) as obs:
+        response = TestClient(app).post('/api/v1/obs/check', json={'port':obs.port,'password':'test-password'})
+        assert response.status_code == 200
+        assert response.json()['render_stats'] == {'active_fps':29.97, 'average_render_ms':4.5,
+            'render_skipped_frames':2, 'render_total_frames':1500, 'output_skipped_frames':1, 'output_total_frames':1499}
+        assert obs.requests[-1] == 'GetStats' and 'must-not-leak' not in response.text
+    with FakeObs(with_stats=True, fail_request='GetStats') as obs:
+        response = TestClient(app).post('/api/v1/obs/check', json={'port':obs.port,'password':'test-password'})
+        assert response.status_code == 200 and response.json()['active'] is True and response.json()['render_stats'] is None
+    with FakeObs() as obs:
+        response = TestClient(app).post('/api/v1/obs/check', json={'port':obs.port,'password':'test-password'})
+        assert response.status_code == 200 and response.json()['render_stats'] is None
+        assert 'GetStats' not in obs.requests
+
+
+@pytest.mark.parametrize('key,value', [('activeFps',float('nan')), ('activeFps',True), ('activeFps',1001),
+    ('averageFrameRenderTime',-1), ('renderSkippedFrames',-1), ('outputTotalFrames',2**53), ('renderTotalFrames',1.5)])
+def test_render_stats_reject_invalid_and_unsafe_values(key,value):
+    values={'activeFps':30, 'averageFrameRenderTime':2, 'renderSkippedFrames':0, 'renderTotalFrames':100,
+            'outputSkippedFrames':0, 'outputTotalFrames':100}
+    assert _render_stats({**values,key:value}) is None
 
 
 def test_no_auth_and_incorrect_password_stop_before_any_obs_request():

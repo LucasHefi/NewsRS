@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import socket as socket_module
@@ -23,6 +24,7 @@ _log.disabled = True
 MAX_MESSAGE = 256 * 1024
 SNAPSHOT_TIMEOUT = 8
 REQUESTS = ('GetVersion', 'GetStreamStatus', 'GetSceneList', 'GetVideoSettings')
+OPTIONAL_REQUESTS = ('GetStats',)
 
 
 class CheckInput(BaseModel):
@@ -105,7 +107,7 @@ def _token(password: str, salt: str, challenge: str) -> str:
 
 
 async def _request(socket, request_type: str) -> dict:
-    if request_type not in REQUESTS:
+    if request_type not in REQUESTS + OPTIONAL_REQUESTS:
         raise ObsProblem('invalid_response')
     request_id = str(uuid4())
     await _send(socket, {'op': 6, 'd': {'requestType': request_type, 'requestId': request_id}})
@@ -144,7 +146,26 @@ def _summarize(version: dict, status: dict, scenes: dict, video: dict) -> dict[s
             'current_scene': current, 'scenes': scene_names,
             'scenes_truncated': len(raw_scenes) > len(scene_names),
             'width': width, 'height': height, 'fps_numerator': numerator, 'fps_denominator': denominator,
-            'checked_at': datetime.now(timezone.utc).isoformat()}
+            'checked_at': datetime.now(timezone.utc).isoformat(), 'render_stats': None}
+
+
+def _render_stats(value: object, *, broker: bool = False) -> dict[str, Any] | None:
+    """Return only bounded OBS statistics; never invent unavailable values."""
+    if not isinstance(value, dict):
+        return None
+    names = {'active_fps': 'activeFps', 'average_render_ms': 'averageFrameRenderTime',
+             'render_skipped_frames': 'renderSkippedFrames', 'render_total_frames': 'renderTotalFrames',
+             'output_skipped_frames': 'outputSkippedFrames', 'output_total_frames': 'outputTotalFrames'}
+    values = {key: value.get(key if broker else source) for key, source in names.items()}
+    for key, limit in (('active_fps', 1000), ('average_render_ms', 60000)):
+        item = values[key]
+        if type(item) not in (int, float) or not 0 <= item <= limit or not math.isfinite(item):
+            return None
+    for key in ('render_skipped_frames', 'render_total_frames', 'output_skipped_frames', 'output_total_frames'):
+        item = values[key]
+        if type(item) is not int or not 0 <= item <= 2**53 - 1:
+            return None
+    return values
 
 
 async def get_snapshot(port: int, password: str) -> dict:
@@ -175,7 +196,15 @@ async def get_snapshot(port: int, password: str) -> dict:
                 if data.get('negotiatedRpcVersion') != 1:
                     raise ObsProblem('invalid_response')
                 results = [await _request(socket, request) for request in REQUESTS]
-                return {'port': port, **_summarize(*results)}
+                available = results[0].get('availableRequests')
+                stats = None
+                if isinstance(available, list) and 'GetStats' in available:
+                    try:
+                        stats = _render_stats(await _request(socket, 'GetStats'))
+                    except ObsProblem as error:
+                        if error.code != 'request_failed':
+                            raise
+                return {'port': port, **_summarize(*results), 'render_stats': stats}
     except ObsProblem:
         raise
     except TimeoutError:
@@ -208,6 +237,7 @@ def _validated_broker_snapshot(value: object) -> dict:
         if datetime.fromisoformat(checked_at.replace('Z', '+00:00')).utcoffset() is None:
             raise ObsProblem('invalid_response')
         result.update(port=port, checked_at=checked_at, scenes_truncated=_boolean(data['scenes_truncated']))
+        result['render_stats'] = _render_stats(data.get('render_stats'), broker=True)
         return result
     except (KeyError, ValueError, TypeError, RecursionError):
         raise ObsProblem('invalid_response') from None

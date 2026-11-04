@@ -117,3 +117,14 @@ test('total bitrate uses monotonic sample time and rejects resets, reconnects an
   h.advance(20000); h.run(); await tick(); assert.equal(h.current().bitrateKbps, null)
   h.monitor.stop()
 })
+
+test('optional render stats are retained only when valid and never fabricated', async () => {
+  const stats = { active_fps: 29.97, average_render_ms: 4.5, render_skipped_frames: 2, render_total_frames: 1500, output_skipped_frames: 1, output_total_frames: 1499 }
+  const reply = render_stats => new Response(JSON.stringify({ ...snapshot, render_stats }), { status: 200 })
+  const h = harness([reply({ ...stats, secret: 'must-not-survive' }), reply({ ...stats, active_fps: -1 }), success(), () => Promise.reject(new TypeError('offline'))])
+  h.monitor.start(4455, 'secret', true); await tick(); assert.deepEqual(h.current().snapshot.render_stats, stats)
+  h.run(); await tick(); assert.equal(h.current().snapshot.render_stats, null)
+  h.run(); await tick(); assert.equal(h.current().snapshot.render_stats, null)
+  h.run(); await tick(); assert.equal(h.current().snapshot, null); assert.equal(h.current().phase, 'retrying')
+  h.monitor.stop()
+})

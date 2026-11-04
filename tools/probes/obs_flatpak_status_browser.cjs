@@ -23,6 +23,14 @@ async function main() {
     await panel.getByRole('heading', { name: 'Údaje z poslední kontroly' }).waitFor({ timeout: 20000 })
     await panel.getByText('Vysílání: neprobíhalo', { exact: false }).waitFor()
     await panel.getByText('OBS 33.0.1', { exact: false }).waitFor()
+    if (settings.check_render_stats) {
+      await panel.getByText('Aktuální rychlost vykreslování OBS:', { exact: false }).waitFor()
+      await panel.getByText('Počítadla OBS:', { exact: false }).waitFor()
+      await page.getByRole('button', { name: 'Přehled', exact: true }).first().click()
+      const overview = page.locator('aside.stream-panel')
+      assert.match(await overview.innerText(), /Vykreslování OBS\s+[0-9,.]+ sn\.\/s/)
+      await page.getByRole('button', { name: 'Stream', exact: true }).first().click()
+    }
     assert.equal(await panel.getByLabel('Heslo WebSocketu OBS').inputValue(), '')
     await panel.getByLabel('Heslo WebSocketu OBS').fill(settings.password)
     const first = page.waitForResponse(response => response.url() === settings.url + '/api/v1/obs/check' && response.status() === 200, { timeout: 15000 })
@@ -50,7 +58,7 @@ async function main() {
       assert.equal(await vst.getByRole('button', { name: 'Otevřít filtry zdroje v OBS' }).count(), 0)
       vstDialogRequested = true
     }
-    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true, vst_dialog_requested: vstDialogRequested, vst_source_selected: vstSourceSelected, vst_plugin_listed: !!settings.load_vst_fixture }))
+    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true, render_stats_displayed: !!settings.check_render_stats, vst_dialog_requested: vstDialogRequested, vst_source_selected: vstSourceSelected, vst_plugin_listed: !!settings.load_vst_fixture }))
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

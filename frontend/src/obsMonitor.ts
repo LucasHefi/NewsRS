@@ -1,7 +1,8 @@
+export type ObsRenderStats = { active_fps: number; average_render_ms: number; render_skipped_frames: number; render_total_frames: number; output_skipped_frames: number; output_total_frames: number }
 export type ObsSnapshot = {
   port: number; obs_version: string; websocket_version: string; active: boolean; reconnecting: boolean; duration_ms: number
   output_bytes: number; skipped_frames: number; total_frames: number; current_scene: string | null; scenes: string[]
-  scenes_truncated: boolean; width: number; height: number; fps_numerator: number; fps_denominator: number; checked_at: string
+  scenes_truncated: boolean; width: number; height: number; fps_numerator: number; fps_denominator: number; checked_at: string; render_stats: ObsRenderStats | null
 }
 export type ObsState = { phase: 'idle' | 'checking' | 'watching' | 'snapshot' | 'retrying' | 'error'; snapshot: ObsSnapshot | null; bitrateKbps: number | null; inactiveAfterActive: boolean; error: string; repeat: boolean; retrySeconds: number | null; port: number | null; source: 'direct' | 'broker' | null }
 type Timer = ReturnType<typeof setTimeout>
@@ -28,7 +29,19 @@ function parseSnapshot(value: unknown, port: number | null): ObsSnapshot {
       !['width', 'height', 'fps_numerator', 'fps_denominator'].every(key => positive(data[key])) ||
       (data.current_scene !== null && typeof data.current_scene !== 'string') || !Array.isArray(data.scenes) || data.scenes.length > 200 || !data.scenes.every(name => typeof name === 'string') ||
       typeof data.checked_at !== 'string' || !Number.isFinite(Date.parse(data.checked_at))) throw new Failure('invalid_response')
-  return value as ObsSnapshot
+  const raw = data.render_stats
+  let render_stats: ObsRenderStats | null = null
+  if (raw && typeof raw === 'object') {
+    const stats = raw as Record<string, unknown>
+    if (typeof stats.active_fps === 'number' && Number.isFinite(stats.active_fps) && stats.active_fps >= 0 && stats.active_fps <= 1000 &&
+        typeof stats.average_render_ms === 'number' && Number.isFinite(stats.average_render_ms) && stats.average_render_ms >= 0 && stats.average_render_ms <= 60000 &&
+        ['render_skipped_frames', 'render_total_frames', 'output_skipped_frames', 'output_total_frames'].every(key => Number.isSafeInteger(stats[key]) && Number(stats[key]) >= 0)) {
+      render_stats = { active_fps:stats.active_fps, average_render_ms:stats.average_render_ms,
+        render_skipped_frames:Number(stats.render_skipped_frames), render_total_frames:Number(stats.render_total_frames),
+        output_skipped_frames:Number(stats.output_skipped_frames), output_total_frames:Number(stats.output_total_frames) }
+    }
+  }
+  return { ...data, render_stats } as ObsSnapshot
 }
 
 /** A single owner for temporary credentials, requests and retry timers. */

@@ -86,7 +86,7 @@ class Handler(socketserver.BaseRequestHandler):
                     peers[source].sendall(data)
 
 
-def browser_check(root, env, port, password, chromium, vst_dialog=False, load_vst_fixture=False):
+def browser_check(root, env, port, password, chromium, vst_dialog=False, load_vst_fixture=False, check_render_stats=False):
     """Exercise the packaged desktop launcher and real local API in a disposable home."""
     commands = root / 'bin'; commands.mkdir(mode=0o700)
     (commands / 'zenity').write_text('''#!/bin/sh
@@ -122,7 +122,7 @@ esac
             env=os.environ.copy(), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, start_new_session=True)
         try:
-            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium), 'vst_dialog':vst_dialog, 'load_vst_fixture':load_vst_fixture}) + '\n', timeout=40)
+            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium), 'vst_dialog':vst_dialog, 'load_vst_fixture':load_vst_fixture, 'check_render_stats':check_render_stats}) + '\n', timeout=40)
         except BaseException:
             if browser.poll() is None:
                 os.killpg(browser.pid, signal.SIGTERM)
@@ -191,6 +191,7 @@ def main():
     parser.add_argument('--bundle',type=Path,required=True)
     parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--browser-ui',action='store_true')
+    parser.add_argument('--check-render-stats',action='store_true')
     parser.add_argument('--browser-vst-dialog',action='store_true')
     parser.add_argument('--load-vst-fixture',action='store_true')
     parser.add_argument('--chromium',type=Path)
@@ -199,6 +200,8 @@ def main():
         parser.error('Explicit isolated OBS opt-in is required.')
     if args.browser_vst_dialog and not args.browser_ui:
         parser.error('The VST dialog fixture requires --browser-ui.')
+    if args.check_render_stats and not args.browser_ui:
+        parser.error('The rendering statistics check requires --browser-ui.')
     if args.load_vst_fixture and not args.browser_vst_dialog:
         parser.error('The VST plugin fixture requires --browser-vst-dialog.')
     if args.browser_ui and (not args.chromium or not args.chromium.is_absolute() or not args.chromium.is_file()):
@@ -275,12 +278,15 @@ def main():
                     ok=(result['status']==200 and snapshot['active'] is False and snapshot['port']==port
                         and snapshot['obs_version']=='33.0.1' and result['wrong_status']==502
                         and result['wrong_code']=='authentication')
+                    if args.check_render_stats:
+                        stats=snapshot.get('render_stats')
+                        ok=ok and isinstance(stats,dict) and isinstance(stats.get('active_fps'),(int,float)) and stats['active_fps']>=0
                     if ok and args.browser_vst_dialog:
                         fixture=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password,'fixture_operation':'create','load_vst_fixture':args.load_vst_fixture})+'\n',
                             stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=20,check=True)
                         if password in fixture.stdout or password in fixture.stderr or json.loads(fixture.stdout).get('ok') is not True:
                             raise RuntimeError('VST fixture creation failed.')
-                    browser_result = browser_check(root, env, port, password, args.chromium, args.browser_vst_dialog, args.load_vst_fixture) if ok and args.browser_ui else None
+                    browser_result = browser_check(root, env, port, password, args.chromium, args.browser_vst_dialog, args.load_vst_fixture, args.check_render_stats) if ok and args.browser_ui else None
                     if args.browser_ui and browser_result is None: raise RuntimeError('Browser check did not run.')
                     if args.browser_vst_dialog:
                         browser_result.update(inspect_private_filter_window(shared))
