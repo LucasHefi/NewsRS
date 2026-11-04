@@ -57,7 +57,15 @@ mkdir -p data/wheelhouse data/build
 .venv/bin/python -m pip --isolated download --require-hashes --only-binary=:all: \
   --index-url https://pypi.org/simple --dest data/wheelhouse -r backend/requirements.txt
 .venv/bin/python tools/build_linux_deb.py --wheelhouse data/wheelhouse \
-  --output data/build/newsrs-prototype_0.0.0~prototype20261103.1_rebuild.deb
+  --version 0.0.0~prototype20261103.1 --output data/build/newsrs-prototype_0.0.0~prototype20261103.1_rebuild.deb
 ```
 
 Sestavovací krok používá `--no-index`, vyžaduje přesné kontrolní součty, pouze wheel balíčky a nový výstupní soubor; existující nepřepíše. [Pip popisuje kontrolu hashů a omezení na binární balíčky](https://pip.pypa.io/en/stable/topics/secure-installs/); [dpkg-deb](https://manpages.debian.org/testing/dpkg/dpkg-deb.1.en.html) kontroluje metadata při sestavení archivu. Kontroly neprokazují původ ani bezpečnost všech vstupů. Frontend se bere z místního `frontend/dist` a jeho lock i licence ze současné instalace závislostí; sestavení proto zatím není nezávisle reprodukovatelným release buildem.
+
+## 2026-11-04 — výslovné verze a ověření aktuální fronty
+
+Sestavovací skript DEB dříve používal pevnou verzi `0.0.0~prototype20261103.42`, takže novější prototypy měly v metadatech shodnou starou verzi bez ohledu na jméno souboru. Nyní je povinný parametr `--version` ve tvaru `0.0.0~prototypeRRRRMMDD.N`; neplatné datum, prázdné číslo, nulu a další nepovolený obsah odmítne před sestavením. Každému novému sestavení je třeba přidělit dosud nepoužitou vyšší verzi; samotný skript nezná všechny předchozí balíky a její jedinečnost nezaručuje. Ukázka příkazu výše používá historickou verzi. Nejde o mechanismus verzování finálního vydání.
+
+Neinstalovaný místní DEB `data/build/newsrs-prototype_20261104.6_amd64.deb` má v metadatech verzi `0.0.0~prototype20261104.6` a SHA-256 `bb983a2df9a663cfa54914563d9d4f636fd41f0704296ea1be7d3b22c76a1224`. V dočasném izolovaném kořeni nástroj `dpkg` rozbalil starší prototyp (jehož skutečná verze byla stále `.20261103.42`), nahradil jej novým a odstranil; syntetická datová značka zůstala. Balíky nebyly konfigurovány. Nad rozbaleným DEB prošlo základní spuštění, kontrola souborů rozhraní a backendu, a zvlášť prohlížečový test nové fronty se starší čekající úlohou, filtrem, zrušením a reakcí na výpadek. Spuštění workeru v prohlížeči bylo simulováno.
+
+Na oddělených datech prošlo také odmítnutí a potvrzení aktualizace databáze 0036 → 0039, vznik a stažení předchozí zálohy a zachování syntetického RSS zdroje; dialogy byly simulované. Stejné ověření databáze prošlo také v prototypu Flatpak. [Společná evidence](evidence/2026-11-04-packaging-queue.json) uvádí otisky a rozsah jednotlivých testů. Neproběhla běžná systémová instalace ani konfigurace, test se skutečným OBS, GPU či účty nebo Windows. Prototypy nejsou finální vydání a licence aplikace zůstává nerozhodnutá; NEWSRS-039 je OPEN.

@@ -74,3 +74,11 @@ Zabalený backend Flatpaku předal syntetické stereo skutečnému OBS v samosta
 ## Opravené ověření ukončení — 3. 11. 2026
 
 Nové místní balíky jsou `data/build/newsrs-prototype_20261103.28_x86_64.flatpak` (SHA-256 `adf48b8d05f9938a1665de790d4e7f3b10ca18cb6e0791cc777f7c02ee4c4090`) a `data/build/newsrs-prototype_20261103.30_amd64.deb` (SHA-256 `53afa90336061b7e3fd307572fe598bd947d134a0563f0b8b8132a0075367486`). Po doplnění čekání na neaktivní záznam proběhl dvakrát nezávisle syntetický přenos HLS z baleného backendu do ručně izolovaného OBS: stereo bylo zaznamenáno a OBS se pokaždé ukončilo s kódem 0. Předchozí podezření na chybu HLS se tímto neprokázalo. [Evidence](evidence/2026-11-03-obs-hls-shutdown-recheck.json). Běžné spuštění aplikací, zařízení a vysílání zůstávají otevřené.
+
+## 2026-11-04 — aktuální prototyp a fronta v prohlížeči
+
+Nový neinstalovaný Flatpak `data/build/newsrs-prototype_20261104.6_x86_64.flatpak` (SHA-256 `f4d33bd0ebcc0cba76f53e1b6a10ffdd0ecfd9d37f49ebf9d6fedd44978f22fc`) byl sestaven offline z místního wheelhouse. V dočasné uživatelské instalaci prošlo spuštění, kontrola otisků rozhraní a vybraných zdrojů modelové části, zachování testovacích dat i ukončení místního portu. Desktopové dialogy a otevření prohlížeče spouštěčem byly simulované.
+
+Samostatný skutečný prohlížeč pak použil backend i rozhraní tohoto běžícího Flatpaku a dočasnou databázi s fiktivními úlohami. Ověřil starší čekající úlohu za první stránkou historie, filtr, zrušení a odstranění zastaralého stavu při simulovaném výpadku a jeho obnovení. Flatpak byl v externím režimu workeru, žádný model neběžel. Test odmítnutí a potvrzení převodu 0036 → 0039 ověřil také předchozí zálohu a zachování syntetického zdroje. [Evidence](evidence/2026-11-04-packaging-queue.json).
+
+Nešlo o běžnou instalaci, skutečný launcher prohlížeče, GPU, OBS, reálný stream nebo Windows. Licence aplikace je stále nerozhodnutá; NEWSRS-005 a 039 zůstávají OPEN.

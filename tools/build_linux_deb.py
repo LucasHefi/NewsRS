@@ -5,10 +5,12 @@ No system installation, migration, model download or release is performed.
 The application license and third-party distribution review are undecided.
 """
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -17,9 +19,8 @@ import tempfile
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = '0.0.0~prototype20261103.42'
-CONTROL = f'''Package: newsrs-prototype
-Version: {VERSION}
+CONTROL = '''Package: newsrs-prototype
+Version: {version}
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -100,7 +101,22 @@ def safe_tree(root: Path) -> None:
                 raise ValueError(f'Vstup obsahuje nepovolený typ souboru: {path}')
 
 
-def build(wheelhouse: Path, output: Path) -> None:
+def prototype_version(value: str) -> str:
+    """Require an explicit, sortable prototype version and reject control text."""
+    if not isinstance(value, str):
+        raise ValueError('Zadejte verzi prototypu ve tvaru 0.0.0~prototypeRRRRMMDD.N.')
+    match = re.fullmatch(r'0\.0\.0~prototype([0-9]{8})\.([1-9][0-9]{0,5})', value, re.ASCII)
+    if match is None:
+        raise ValueError('Zadejte verzi prototypu ve tvaru 0.0.0~prototypeRRRRMMDD.N.')
+    try:
+        datetime.strptime(match.group(1), '%Y%m%d')
+    except ValueError:
+        raise ValueError('Datum ve verzi prototypu není platné.') from None
+    return value
+
+
+def build(wheelhouse: Path, output: Path, version: str) -> None:
+    version = prototype_version(version)
     if sys.version_info[:2] != (3, 14) or sys.platform != 'linux' or os.uname().machine != 'x86_64':
         raise ValueError('Tento prototyp se sestavuje pouze na Linuxu x86_64 s Pythonem 3.14.')
     os_release = platform.freedesktop_os_release()
@@ -163,7 +179,7 @@ def build(wheelhouse: Path, output: Path) -> None:
         shutil.copytree(source, python_dir / 'newsrs', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         shutil.copytree(web, web_dir)
         shutil.copytree(visual, stage / 'usr/share/newsrs-prototype/visual')
-        (metadata / 'control').write_text(CONTROL, encoding='utf-8')
+        (metadata / 'control').write_text(CONTROL.format(version=version), encoding='utf-8')
         launcher = bin_dir / 'newsrs-prototype'
         launcher.write_text(LAUNCHER, encoding='utf-8')
         launcher.chmod(0o755)
@@ -187,9 +203,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wheelhouse', type=Path, required=True, help='Předem připravené ověřené wheel soubory.')
     parser.add_argument('--output', type=Path, required=True, help='Nový soubor .deb, který ještě neexistuje.')
+    parser.add_argument('--version', required=True, help='Verze prototypu, např. 0.0.0~prototype20261104.6; pro každý build zvolte novou.')
     args = parser.parse_args()
     try:
-        build(args.wheelhouse, args.output)
+        build(args.wheelhouse, args.output, args.version)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'Sestavení se nezdařilo: {error}', file=sys.stderr)
         return 1

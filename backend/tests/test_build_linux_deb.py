@@ -36,7 +36,7 @@ def test_builder_refuses_existing_output_before_installing_anything(builder, tmp
     output.write_bytes(b'leave intact')
     monkeypatch.setattr(builder.subprocess, 'run', lambda *a, **kw: pytest.fail('Unexpected process started'))
     with pytest.raises(ValueError, match='Výstup už existuje'):
-        builder.build(wheels, output)
+        builder.build(wheels, output, '0.0.0~prototype20261104.6')
     assert output.read_bytes() == b'leave intact'
 
 
@@ -54,7 +54,7 @@ def test_builder_rejects_other_operating_system_before_installing(builder, tmp_p
     monkeypatch.setattr(builder.platform, 'freedesktop_os_release', lambda: {'ID': 'ubuntu', 'VERSION_ID': '24.04'})
     monkeypatch.setattr(builder.subprocess, 'run', lambda *a, **kw: pytest.fail('Unexpected process started'))
     with pytest.raises(ValueError, match='Ubuntu 26.04'):
-        builder.build(tmp_path, tmp_path / 'result.deb')
+        builder.build(tmp_path, tmp_path / 'result.deb', '0.0.0~prototype20261104.6')
     assert not (tmp_path / 'result.deb').exists()
 
 
@@ -66,3 +66,30 @@ def test_launcher_does_not_initialize_for_unknown_command(builder, tmp_path):
                             env={'NEWSRS_DATA_DIR': str(tmp_path / 'data'), 'PATH': '/usr/bin:/bin'})
     assert result.returncode == 2 and 'Použití' in result.stderr
     assert not (tmp_path / 'data').exists()
+
+
+@pytest.mark.parametrize('version', ['', '1.0.0', '0.0.0~prototype20261104.0',
+    '0.0.0~prototype20261304.1', '0.0.0~prototype20261104.01',
+    '0.0.0~prototype20261104.1\nDepends: malicious'])
+def test_builder_rejects_invalid_version_before_installing(builder, tmp_path, monkeypatch, version):
+    monkeypatch.setattr(builder.subprocess, 'run', lambda *a, **kw: pytest.fail('Unexpected process started'))
+    with pytest.raises(ValueError, match='verz|Datum'):
+        builder.build(tmp_path, tmp_path / 'result.deb', version)
+    assert not (tmp_path / 'result.deb').exists()
+
+
+def test_explicit_prototype_versions_are_ordered_by_dpkg(builder):
+    old = builder.prototype_version('0.0.0~prototype20261103.42')
+    new = builder.prototype_version('0.0.0~prototype20261104.6')
+    assert subprocess.run(['dpkg', '--compare-versions', new, 'gt', old]).returncode == 0
+    assert subprocess.run(['dpkg', '--compare-versions',
+                           builder.prototype_version('0.0.0~prototype20261104.10'), 'gt', new]).returncode == 0
+
+
+def test_builder_requires_an_explicit_version_before_creating_output(tmp_path):
+    script = Path(__file__).resolve().parents[2] / 'tools/build_linux_deb.py'
+    output = tmp_path / 'result.deb'
+    result = subprocess.run([sys.executable, str(script), '--wheelhouse', str(tmp_path), '--output', str(output)],
+                            capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2 and '--version' in result.stderr
+    assert not output.exists()

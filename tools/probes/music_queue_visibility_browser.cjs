@@ -49,7 +49,7 @@ async function main(){
   assert.equal(state.job,null)
   const history=await (await fetch(config.origin+'/api/v1/music/jobs?status=cancelled&limit=100')).json()
   assert(history.some(job=>job.id===config.job_id))
-  console.log(JSON.stringify({ok:true,actual_backend:true,old_job_found_beyond_first_page:true,filter_and_cancel:true,action_feedback:true,uncertain_start_not_retried:true,failure_drops_stale_state_and_recovers:true,worker_start_simulated:true,no_model_started:true}))
+  console.log(JSON.stringify({ok:true,actual_backend:true,old_job_found_beyond_first_page:true,filter_and_cancel:true,action_feedback:true,uncertain_start_not_retried:true,failure_drops_stale_state_and_recovers:true,worker_start_simulated:true,no_model_started:true,packaged_backend_and_ui:Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT)}))
  }finally{
   if(browser)await browser.close();server.kill('SIGTERM')
   await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})

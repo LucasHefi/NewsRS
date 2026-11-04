@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// Invoked only by the disposable Flatpak test with a synthetic queue.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+async function main() {
+ let data = ''
+ for await (const chunk of process.stdin) data += chunk
+ const config = JSON.parse(data)
+ if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(config.url) || !/^[a-f0-9-]{36}$/.test(config.job_id) || !config.chromium.startsWith('/')) throw new Error('Invalid disposable test configuration')
+ const browser = await chromium.launch({headless:true,executablePath:config.chromium,args:['--no-sandbox']})
+ try {
+  const page = await browser.newPage({viewport:{width:1280,height:800}})
+  let failed=false
+  await page.route('**/api/v1/music/jobs/next',route=>failed ? route.fulfill({status:503,json:{detail:'synthetic failure'}}) : route.continue())
+  await page.goto(config.url); await page.getByRole('button',{name:'Generování',exact:true}).first().click()
+  const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Fronta generování'})})
+  await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor()
+  assert.equal(await panel.getByText('Čeká ve frontě',{exact:true}).count(),0)
+  assert.equal(await panel.getByRole('button',{name:'Spustit čekající úlohu'}).count(),0)
+  failed=true
+  await panel.getByText('Nejbližší čekající hudební úlohu nelze ověřit.').waitFor({timeout:12000})
+  failed=false
+  await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor({timeout:12000})
+  await panel.getByLabel('Zobrazit jen čekající úlohy').check()
+  await panel.getByText('Čeká ve frontě',{exact:true}).waitFor()
+  await panel.getByRole('button',{name:'Zrušit úlohu'}).click()
+  await panel.getByText('Úloha je zrušena.').waitFor()
+  await panel.getByText('Na této stránce nejsou žádné úlohy.').waitFor()
+  const next=await (await fetch(config.url+'/api/v1/music/jobs/next')).json()
+  const history=await (await fetch(config.url+'/api/v1/music/jobs?status=cancelled&limit=100')).json()
+  assert.equal(next.job,null); assert(history.some(job=>job.id===config.job_id))
+  console.log(JSON.stringify({ok:true,packaged_flatpak_backend_and_ui:true,external_worker_mode:true,old_job_found_beyond_first_page:true,
+   filter_and_cancel:true,stale_state_dropped_and_recovered:true,no_model_started:true}))
+ } finally { await browser.close() }
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

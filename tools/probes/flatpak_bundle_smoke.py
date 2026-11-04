@@ -9,9 +9,11 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -19,6 +21,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 
 APP_ID = 'io.github.LucasHefi.NewsRS'
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
@@ -56,10 +59,14 @@ def main():
     parser.add_argument('--check-model-removal', action='store_true')
     parser.add_argument('--expected-playlist-sha256')
     parser.add_argument('--expect-vst3-unavailable', action='store_true')
+    parser.add_argument('--music-queue-browser', action='store_true')
+    parser.add_argument('--chromium', type=Path)
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
+    if args.music_queue_browser and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
+        parser.error('Queue browser test requires an absolute Chromium executable.')
     if args.check_visual_asset_delete and not args.expected_visual_media_sha256:
         parser.error('Visual deletion requires --expected-visual-media-sha256.')
     bundle = args.bundle.resolve(strict=True)
@@ -200,6 +207,28 @@ esac
         for path in commands.iterdir():
             path.chmod(0o755)
         app_data = root / 'newsrs-data'
+        synthetic_job = None
+        if args.music_queue_browser:
+            app_data.mkdir(mode=0o700)
+            seed = subprocess.Popen([sys.executable, str(ROOT / 'tools/probes/music_queue_visibility_server.py'),
+                                     '--disposable-test-data', str(app_data)], stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, start_new_session=True)
+            try:
+                ready, _, _ = select.select([seed.stdout], [], [], 60)
+                if not ready:
+                    raise RuntimeError('Synthetic queue setup timed out.')
+                values = json.loads(seed.stdout.readline())
+                synthetic_job = values['job_id']
+                if not re.fullmatch(r'[a-f0-9-]{36}', synthetic_job):
+                    raise RuntimeError('Invalid synthetic job identifier.')
+            finally:
+                if seed.poll() is None:
+                    seed.terminate()
+                try:
+                    seed.communicate(timeout=15)
+                except subprocess.TimeoutExpired:
+                    seed.kill(); seed.communicate(timeout=5)
+        queue_browser = None
         command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
                    '--share=network', '--nodevice=all', f'--filesystem={root}:rw',
                    f'--env=NEWSRS_DATA_DIR={app_data}', f'--env=TEST_DIR={root}',
@@ -312,6 +341,17 @@ esac
             assert music['worker_mode'] == 'external' and music['external_worker']['state'] != 'recent'
             assert request('/api/v1/feeds', url)[0] == 422
             assert request('/api/v1/feeds', 'https://example.org')[0] == 403
+            if args.music_queue_browser:
+                browser_env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
+                               'NODE_PATH': os.environ.get('NODE_PATH', '')}
+                browser = subprocess.run(['node', str(ROOT / 'tools/probes/flatpak_music_queue_browser.cjs')],
+                    input=json.dumps({'url': url, 'job_id': synthetic_job, 'chromium': str(args.chromium)}) + '\n',
+                    capture_output=True, text=True, env=browser_env, timeout=60)
+                if browser.returncode:
+                    raise RuntimeError('Disposable queue browser failed: ' + browser.stderr[-1500:])
+                queue_browser = json.loads(browser.stdout)
+                if queue_browser.get('ok') is not True:
+                    raise RuntimeError('Disposable queue browser returned an invalid result.')
             (root / 'stop').touch()
             _, stderr = process.communicate(timeout=45)
             assert process.returncode == 0, stderr
@@ -332,6 +372,7 @@ esac
                     os.killpg(process.pid, signal.SIGTERM)
                     process.wait(timeout=10)
         print(json.dumps({'bundle_sha256': digest, 'disposable_user_installation': True,
+                          'music_queue_browser': queue_browser,
                           'linux_metrics_checked': bool(args.expected_system_metrics_sha256),
                           'visual_asset_delete_checked': args.check_visual_asset_delete,
                           'synthetic_model_removal_checked': args.check_model_removal,

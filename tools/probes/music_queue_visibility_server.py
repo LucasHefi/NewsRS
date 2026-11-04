@@ -1,6 +1,6 @@
 """Disposable backend with one old queued job and newer cancelled history."""
 from pathlib import Path
-import json, socket, sys
+import json, os, socket, sys
 from uuid import uuid4
 root=Path(__file__).resolve().parents[2]
 if len(sys.argv)!=3 or sys.argv[1]!='--disposable-test-data':
@@ -8,7 +8,12 @@ if len(sys.argv)!=3 or sys.argv[1]!='--disposable-test-data':
 data=Path(sys.argv[2])
 if not data.is_absolute() or not data.is_dir() or any(data.iterdir()):
     raise SystemExit('Expected an absolute, existing and empty test directory.')
-sys.path[:0]=[str(root/'backend'),str(root/'backend/tests')]
+backend=Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT',str(root/'backend'))).resolve(strict=True)
+web=Path(os.environ.get('NEWSRS_TEST_WEB_ROOT',str(root/'frontend/dist'))).resolve(strict=True)
+sys.path[:0]=[str(backend),str(root/'backend/tests')]
+import newsrs
+if not Path(newsrs.__file__).resolve().is_relative_to(backend) or not (web/'index.html').is_file():
+    raise SystemExit('Expected backend or web build is unavailable.')
 from pytest import MonkeyPatch
 from test_job_queue import fixture_queue
 from newsrs.job_queue import JobSpec
@@ -24,7 +29,7 @@ for _ in range(25):
     queue.cancel(recent.id)
 listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
 origin=f'http://127.0.0.1:{listener.getsockname()[1]}'
-app.state.desktop_origin=origin;mount_web(app,root/'frontend/dist')
+app.state.desktop_origin=origin;mount_web(app,web)
 print(json.dumps({'origin':origin,'job_id':job.id}),flush=True)
 try:uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False)).run(sockets=[listener])
 finally:engine.dispose();patch.undo()
