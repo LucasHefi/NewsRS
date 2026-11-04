@@ -6,6 +6,7 @@ private loopback-only network are used. There is no external streaming.
 """
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 import flatpak_obs_hls_smoke as smoke
 
@@ -31,7 +34,7 @@ def main():
     parser.add_argument('--host-sha256', required=True)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--plugin-sha256', required=True)
-    parser.add_argument('--mode', choices=('dry', 'effect'), required=True)
+    parser.add_argument('--mode', choices=('dry', 'effect', 'bypass'), required=True)
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -66,7 +69,7 @@ def main():
         if runner.count(temp) != 1:
             raise RuntimeError('Unexpected data-directory fixture.')
         runner = runner.replace(temp, "tempfile.TemporaryDirectory(prefix='newsrs-flatpak-hls-data-',dir=os.environ['XDG_DATA_HOME'])", 1)
-        if args.mode == 'effect':
+        if args.mode in ('effect', 'bypass'):
             anchor = "   started=check(client.post('/api/v1/obs/hls-bridge/start',json={'allow_local_clients':True,'ffmpeg_source':selected_source}))"
             if runner.count(anchor) != 1:
                 raise RuntimeError('Unexpected bridge fixture.')
@@ -80,9 +83,36 @@ def main():
             revoke = "    if sys.stdin.readline().strip()!='revoke':raise RuntimeError('Invalid test control')"
             if runner.count(revoke) != 1:
                 raise RuntimeError('Unexpected test control fixture.')
+            if args.mode == 'bypass':
+                toggles = """    import time
+    if sys.stdin.readline().strip()!='prepare-effect-control':raise RuntimeError('Invalid effect control setup')
+    deadline=time.monotonic()+25
+    while time.monotonic()<deadline:
+     control=check(client.get('/api/v1/obs/hls-bridge/live-effect-control'))
+     if control.get('state')=='active':break
+     time.sleep(.05)
+    else:raise RuntimeError('VST3 control did not become active')
+    effect_session=control['session_id']
+    print(json.dumps({'phase':'vst3-ready'}),flush=True)
+    for bypassed in (True,False):
+     command=json.loads(sys.stdin.readline())
+     if command!={'bypassed':bypassed}:raise RuntimeError('Invalid effect toggle command')
+     result=check(client.post('/api/v1/obs/hls-bridge/live-effect-bypass',json={'session_id':effect_session,'bypassed':bypassed}))
+     if result!={'state':'accepted'}:raise RuntimeError('Effect toggle was not accepted')
+     deadline=time.monotonic()+8
+     while time.monotonic()<deadline:
+      control=check(client.get('/api/v1/obs/hls-bridge/live-effect-control'))
+      if control.get('state')=='active' and control.get('session_id')==effect_session and control.get('bypassed') is bypassed and not control.get('pending'):break
+      time.sleep(.05)
+     else:raise RuntimeError('Effect toggle did not complete')
+     print(json.dumps({'phase':'vst3-bypass','bypassed':bypassed}),flush=True)
+"""
+                runner = runner.replace(revoke, toggles + revoke, 1)
             runner = runner.replace(revoke, revoke + "\n    if check(client.get('/api/v1/obs/hls-bridge/live-effect-status'))['state'] not in ('active','ready'):raise RuntimeError('Live effect failed')", 1)
         smoke.hls.RUNNER = runner
         original_popen = subprocess.Popen
+        original_run = subprocess.run
+        processes = {}
         def popen(command, *pos, **kwargs):
             if (isinstance(command, list) and command[:3] == ['flatpak', 'run', '--user']
                     and smoke.hls.APP in command and '--command=python3' in command and '-c' in command):
@@ -91,8 +121,49 @@ def main():
                 command.insert(command.index('--share=network'), '--filesystem=' + str(source) + ':ro')
                 command.insert(command.index('--share=network'), '--filesystem=' + kwargs['env']['XDG_DATA_HOME'] + ':rw')
                 command = ['dbus-run-session', '--'] + command
+                process = original_popen(command, *pos, **kwargs)
+                processes['flatpak'] = process
+                return process
             return original_popen(command, *pos, **kwargs)
         subprocess.Popen = popen
+        if args.mode == 'bypass':
+            def run(command, *pos, **kwargs):
+                if not (isinstance(command, list) and len(command) >= 3 and command[1:3] == ['-c', smoke.OBS_CHILD]):
+                    return original_run(command, *pos, **kwargs)
+                command = list(command)
+                if command[-1].count('   await asyncio.sleep(12)') != 1:
+                    raise RuntimeError('Unexpected OBS recording interval.')
+                command[-1] = command[-1].replace('   await asyncio.sleep(12)', '   await asyncio.sleep(24)', 1).replace('run(),timeout=35', 'run(),timeout=55', 1)
+                errors = []
+                def toggle():
+                    try:
+                        process = processes['flatpak']
+                        process.stdin.write('prepare-effect-control\n'); process.stdin.flush()
+                        if smoke.hls.read_event(process, timeout=35) != {'phase':'vst3-ready'}:
+                            raise RuntimeError('Effect control was not ready.')
+                        for enabled in (True, False):
+                            time.sleep(4 if enabled else 6)
+                            process.stdin.write('{"bypassed":' + ('true' if enabled else 'false') + '}\n'); process.stdin.flush()
+                            if smoke.hls.read_event(process, timeout=12) != {'phase':'vst3-bypass','bypassed':enabled}:
+                                raise RuntimeError('Effect switch did not complete.')
+                    except Exception as error:
+                        errors.append(str(error))
+                thread = threading.Thread(target=toggle, daemon=True); thread.start()
+                result = original_run(command, *pos, **kwargs)
+                thread.join(timeout=10)
+                if thread.is_alive() or errors:
+                    raise RuntimeError('Effect control experiment failed: ' + repr(errors))
+                if result.returncode == 0:
+                    observed = json.loads(result.stdout)['obs_smoke']['integration']['frequency_windows']
+                    low = [i for i, row in enumerate(observed) if 800 < row[0] < 2000 and 800 < row[3] < 2000
+                           and row[0] > 4 * row[1] and row[3] > 4 * row[2]]
+                    high = [i for i, row in enumerate(observed) if 3000 < row[0] < 5000 and 3000 < row[3] < 5000
+                            and row[0] > 4 * row[1] and row[3] > 4 * row[2]]
+                    if (len(high) < 3 or len([i for i in low if i < min(high)]) < 3
+                            or len([i for i in low if i > max(high)]) < 3):
+                        raise RuntimeError('OBS did not record the expected wet/dry/wet stereo pattern.')
+                return result
+            subprocess.run = run
         sys.argv = ['flatpak_obs_hls_smoke.py', '--inner', '--guard-port', str(args.guard_port),
                     '--parent-net', str(args.parent_net), '--bundle', str(args.bundle),
                     '--expected-sha256', args.bundle_sha256, '--run-synthetic-recording', '--live-audio', '--repeat']

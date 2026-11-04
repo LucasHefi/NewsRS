@@ -184,6 +184,9 @@ class HlsServer(BridgeServer):
         self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
         self.effect_client = None
         self.live_effect_status = {'state': 'disabled', 'latency_frames': None, 'clipped_samples': 0}
+        self.effect_session_id = None
+        self.effect_bypassed = False
+        self.effect_pending = None
         self.stopping = threading.Event()
         self.live_done = threading.Event()
         self.live_done.set()
@@ -207,6 +210,48 @@ class HlsServer(BridgeServer):
             if self.live_session is token:
                 self.live_effect_status = {'state': state, 'latency_frames': latency_frames,
                                            'clipped_samples': clipped_samples}
+                if state != 'active':
+                    self.effect_session_id = None
+                    self.effect_pending = None
+
+    def activate_live_effect(self, token, latency_frames):
+        with self.live_lock:
+            if self.live_session is not token or self.stopping.is_set():
+                return False
+            self.live_effect_status = {'state': 'active', 'latency_frames': latency_frames, 'clipped_samples': 0}
+            self.effect_session_id = secrets.token_hex(16)
+            self.effect_bypassed = False
+            self.effect_pending = None
+            return True
+
+    def effect_control_snapshot(self):
+        with self.live_lock:
+            if self.live_session is None or self.effect_session_id is None:
+                return {'state': 'inactive'}
+            return {'state': 'active', 'session_id': self.effect_session_id,
+                    'bypassed': self.effect_bypassed, 'pending': self.effect_pending is not None}
+
+    def request_effect_bypass(self, session_id, bypassed):
+        with self.live_lock:
+            if (self.live_session is None or self.effect_session_id != session_id
+                    or self.effect_pending is not None or self.stopping.is_set()):
+                return {'state': 'changed'}
+            if self.effect_bypassed == bypassed:
+                return {'state': 'unchanged'}
+            self.effect_pending = bypassed
+            return {'state': 'accepted'}
+
+    def effect_target(self, token):
+        with self.live_lock:
+            if self.live_session is not token or self.effect_session_id is None:
+                raise BridgeError(503)
+            return self.effect_bypassed if self.effect_pending is None else self.effect_pending
+
+    def finish_effect_transition(self, token, bypassed):
+        with self.live_lock:
+            if self.live_session is token and self.effect_pending is bypassed:
+                self.effect_bypassed = bypassed
+                self.effect_pending = None
 
     def issued(self, revision):
         with self.snapshot_lock:
@@ -221,6 +266,9 @@ class HlsServer(BridgeServer):
                 return None
             token = object()
             self.live_session = token
+            self.effect_session_id = None
+            self.effect_bypassed = False
+            self.effect_pending = None
             self.live_done.clear()
             self.live_status = {'phase': 'starting', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
             return token
@@ -259,6 +307,8 @@ class HlsServer(BridgeServer):
                 if self.live_status['phase'] not in ('failed', 'busy'):
                     self.live_status = {'phase': 'idle', 'entry_id': None, 'skipped': 0, 'last_skipped_entry_id': None}
                 self.live_session = None
+                self.effect_session_id = None
+                self.effect_pending = None
                 self.live_playback_id = None
                 self.live_skip_pending = False
                 self.live_done.set()
@@ -318,6 +368,12 @@ def serve_control(server, fd):
                     result = server.control_snapshot()
                 elif request == {'op': 'effect'}:
                     result = server.effect_snapshot()
+                elif request == {'op': 'effect-control'}:
+                    result = server.effect_control_snapshot()
+                elif (isinstance(request, dict) and set(request) == {'op', 'session_id', 'bypassed'}
+                      and request['op'] == 'effect-bypass' and isinstance(request['session_id'], str)
+                      and re.fullmatch(r'[0-9a-f]{32}', request['session_id']) and type(request['bypassed']) is bool):
+                    result = server.request_effect_bypass(request['session_id'], request['bypassed'])
                 elif (isinstance(request, dict) and set(request) == {'op', 'playback_id'}
                       and request['op'] == 'skip' and isinstance(request['playback_id'], str)
                       and re.fullmatch(r'[0-9a-f]{32}', request['playback_id'])):

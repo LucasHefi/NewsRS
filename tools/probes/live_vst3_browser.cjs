@@ -24,7 +24,8 @@ async function main() {
     browser = await chromium.launch({ headless:true, executablePath:process.argv[index + 1], args:['--no-sandbox'] })
     const page = await browser.newPage({ viewport:{ width:1280, height:800 } })
     const identifier = '0123456789ABCDEF0123456789ABCDEF', signature = 'a'.repeat(64)
-    let running = false, startPayload
+    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false
+    const effectSession = 'b'.repeat(32)
     await page.route('**/api/v1/vst3/**', route => {
       const path = new URL(route.request().url()).pathname
       if (path.endsWith('/scan')) return route.fulfill({ json:{ classes:[{ class_id:identifier, name:'Testovací efekt', vendor:'Test', version:'1' }], snapshot_signature:signature, compatibility_verified:false } })
@@ -35,6 +36,15 @@ async function main() {
       const path = new URL(route.request().url()).pathname
       if (path.endsWith('/start')) { startPayload = route.request().postDataJSON(); running = true; return route.fulfill({ json:{ status:'running', port:12345 } }) }
       if (path.endsWith('/live-effect-status')) return route.fulfill({ json:{ state:'active', latency_frames:513, clipped_samples:12 } })
+      if (path.endsWith('/live-effect-control')) return route.fulfill({ json:{ state:'active', session_id:effectSession, bypassed, pending:false } })
+      if (path.endsWith('/live-effect-bypass')) {
+        bypassCalls++
+        const body = route.request().postDataJSON()
+        assert.deepEqual(body, { session_id:effectSession, bypassed:!bypassed })
+        if (loseReply) return route.abort()
+        bypassed = body.bypassed
+        return route.fulfill({ json:{ state:'accepted' } })
+      }
       if (path.endsWith('/live-status')) return route.fulfill({ json:{ state:'ready', phase:'waiting', entry_id:null, skipped:0, last_skipped_entry_id:null } })
       if (path === '/api/v1/obs/hls-bridge') return route.fulfill({ json:running ? { status:'running', port:12345 } : { status:'stopped', port:null } })
       return route.continue()
@@ -62,7 +72,20 @@ async function main() {
     assert.deepEqual(startPayload.live_vst3, { host_path:'/tmp/host', plugin_path:'/tmp/effect.vst3', class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, value:0.25 }], confirmed:true })
     await panel.getByText('VST3 efekt zpracovává zvuk.', { exact:false }).waitFor()
     await panel.getByText('omezené přebuzené vzorky: 12', { exact:false }).waitFor()
-    console.log(JSON.stringify({ ok:true, actual_ui:true, simulated_effect_and_bridge:true, explicit_selection:true, parameter_forwarded:true, latency_and_clipping_shown:true }))
+    await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).click()
+    await panel.getByText('Požadavek byl přijat.', { exact:false }).waitFor()
+    await panel.getByRole('button', { name:'Znovu zapnout účinek VST3' }).waitFor({ timeout:10000 })
+    await panel.getByText('Efekt zůstává spuštěný i při poslechu bez jeho účinku', { exact:false }).waitFor()
+    assert.equal(bypassCalls, 1)
+    await panel.getByRole('button', { name:'Znovu zapnout účinek VST3' }).click()
+    assert.equal(bypassCalls, 2)
+    await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).waitFor({ timeout:10000 })
+    loseReply = true
+    await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).click()
+    await panel.getByText('Výsledek nelze potvrdit.', { exact:false }).waitFor()
+    await page.waitForTimeout(250)
+    assert.equal(bypassCalls, 3)
+    console.log(JSON.stringify({ ok:true, actual_ui:true, simulated_effect_and_bridge:true, explicit_selection:true, parameter_forwarded:true, latency_and_clipping_shown:true, bypass_commands_bound_to_session:true, uncertain_result_not_retried:true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

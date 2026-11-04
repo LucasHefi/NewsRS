@@ -1,0 +1,870 @@
+{
+  "date": "2026-11-04",
+  "scope": "Experimentální přepnutí jediného VST3 efektu v průběžném PCM toku; ne automatická obnova po pádu.",
+  "source_sha256": {
+    "backend/newsrs/obs_hls_runtime.py": "5ac4d3ed31677fc382221e1e793856828823a1fe44e7072aa85a3cb115df9954",
+    "backend/newsrs/sandbox_hls_bridge.py": "9e51bb87ffcc0f335850206123363505b6e95e71bd7421d84eb96b7fd6da551b",
+    "backend/newsrs/sandbox_live_audio.py": "3cd9fefc693698eb2eefa864bd3b11aa6988a61d88686b1f697c47538ad27340",
+    "backend/newsrs/sandbox_live_mix.py": "06b3e349021f96807a73619f0147638e7f07fe904b97191639aac501465eafcb",
+    "backend/tests/test_sandbox_live_mix.py": "d318a5f06e60cd132b244ba2ac5016eaa560e466ad9e5ee448848dc0e4cf237c",
+    "backend/tests/test_managed_live_vst3.py": "e4b2c522bfb0a833fd7531a08a784e75f4cbc3fc2a05a13e00b46d2c71c185d9",
+    "frontend/src/ObsHlsBridge.tsx": "c13167199f8d8aa84e0b1834669d8bd5070ab5f828ac375ed0463689f3821723",
+    "tools/probes/live_vst3_browser.cjs": "5a78e6730d473e90d7dcbf0d10ff627b6cd2d7429f6ead2472827e0e3410481d",
+    "tools/probes/vst3_direct_obs.py": "8c23d9190cde2a241bb88c653a0287c18d219a61b9d3a09185e44f3ac10d6782"
+  },
+  "artifacts": {
+    "flatpak": "data/build/newsrs-prototype_20261104.68_x86_64.flatpak",
+    "flatpak_sha256": "895461c57b28d9e50eb3905311532a3c9d3e30ef0688cf98f577395a4d42faa6",
+    "deb": "data/build/newsrs-prototype_20261104.68_amd64.deb",
+    "deb_sha256": "67200195282b5b4d3f4ea0b71fed1c5cc75a51733894e433712b3f67da06f0cc",
+    "external_host_sha256": "53c8f7cef3e5acc7faa3927176b10ea5157b2bac62c11fcc3967946c1368b3bf",
+    "external_lsp_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0"
+  },
+  "settings": {
+    "effect": "LSP Compressor Stereo",
+    "class_id": "647370206B31732020202020756E7363",
+    "parameter": {
+      "id": 536350147,
+      "value": 0.5
+    },
+    "fade_frames": 480,
+    "sample_rate_hz": 48000,
+    "dry_latency_alignment": "Effect-reported latency, bounded to 480000 frames",
+    "effect_continues_in_bypass": true,
+    "failure_stops_stream_even_in_bypass": true,
+    "session_bound_commands": true
+  },
+  "obs_final": {
+    "ok": true,
+    "bundle_sha256": "895461c57b28d9e50eb3905311532a3c9d3e30ef0688cf98f577395a4d42faa6",
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "obs_separate_sandbox": true,
+    "stream_inactive": true,
+    "recording_stopped": true,
+    "obs_exited_cleanly": true,
+    "listener_closed": true,
+    "decoded_frames": 1289216,
+    "sample_rate": 48000,
+    "frequency_windows_05s": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        1099.29,
+        2.95,
+        1.02,
+        1099.51
+      ],
+      [
+        1291.73,
+        0.11,
+        0.02,
+        1288.61
+      ],
+      [
+        1287.59,
+        0.1,
+        0.01,
+        1286.53
+      ],
+      [
+        1290.3,
+        0.06,
+        0.02,
+        1294.43
+      ],
+      [
+        1295.74,
+        0.04,
+        0.02,
+        1291.87
+      ],
+      [
+        1283.44,
+        0.01,
+        0.02,
+        1290.51
+      ],
+      [
+        1292.52,
+        0.02,
+        0.02,
+        1289.88
+      ],
+      [
+        1292.01,
+        0.0,
+        0.05,
+        1290.96
+      ],
+      [
+        1978.55,
+        4.25,
+        2.9,
+        1977.0
+      ],
+      [
+        4095.03,
+        0.09,
+        0.09,
+        4090.46
+      ],
+      [
+        4095.71,
+        0.08,
+        0.18,
+        4091.57
+      ],
+      [
+        4090.92,
+        0.12,
+        0.05,
+        4089.53
+      ],
+      [
+        4089.7,
+        0.2,
+        0.21,
+        4084.95
+      ],
+      [
+        4098.65,
+        0.31,
+        0.13,
+        4087.79
+      ],
+      [
+        4075.0,
+        0.17,
+        0.18,
+        4083.37
+      ],
+      [
+        4094.55,
+        0.07,
+        0.11,
+        4088.23
+      ],
+      [
+        4086.14,
+        0.08,
+        0.06,
+        4081.58
+      ],
+      [
+        4085.57,
+        0.21,
+        0.21,
+        4076.41
+      ],
+      [
+        4083.88,
+        0.08,
+        0.24,
+        4073.36
+      ],
+      [
+        4090.1,
+        0.09,
+        0.15,
+        4077.02
+      ],
+      [
+        3969.02,
+        4.17,
+        3.05,
+        3961.05
+      ],
+      [
+        1291.42,
+        0.04,
+        0.04,
+        1288.64
+      ],
+      [
+        1292.32,
+        0.05,
+        0.04,
+        1291.17
+      ],
+      [
+        1290.64,
+        0.0,
+        0.03,
+        1291.99
+      ],
+      [
+        1288.33,
+        0.04,
+        0.02,
+        1292.03
+      ],
+      [
+        1288.81,
+        0.02,
+        0.02,
+        1288.6
+      ],
+      [
+        1290.24,
+        0.02,
+        0.06,
+        1288.71
+      ],
+      [
+        1286.31,
+        0.04,
+        0.06,
+        1289.03
+      ],
+      [
+        1288.02,
+        0.06,
+        0.02,
+        1289.92
+      ],
+      [
+        1292.58,
+        0.09,
+        0.03,
+        1289.34
+      ],
+      [
+        1289.94,
+        0.06,
+        0.02,
+        1288.44
+      ],
+      [
+        1286.22,
+        0.03,
+        0.03,
+        1289.56
+      ],
+      [
+        1292.48,
+        0.01,
+        0.05,
+        1288.23
+      ],
+      [
+        1290.33,
+        0.02,
+        0.03,
+        1289.61
+      ],
+      [
+        1290.23,
+        0.04,
+        0.05,
+        1289.25
+      ],
+      [
+        1288.89,
+        0.03,
+        0.04,
+        1288.97
+      ],
+      [
+        1290.37,
+        0.02,
+        0.02,
+        1289.25
+      ],
+      [
+        1288.39,
+        0.01,
+        0.02,
+        1289.11
+      ],
+      [
+        1290.01,
+        0.01,
+        0.02,
+        1290.02
+      ],
+      [
+        1290.67,
+        0.01,
+        0.03,
+        1291.26
+      ],
+      [
+        1289.17,
+        0.0,
+        0.01,
+        1289.97
+      ],
+      [
+        1289.99,
+        0.01,
+        0.01,
+        1289.98
+      ],
+      [
+        1291.21,
+        0.01,
+        0.01,
+        1290.12
+      ],
+      [
+        1289.32,
+        0.02,
+        0.02,
+        1289.85
+      ],
+      [
+        1289.94,
+        0.02,
+        0.01,
+        1290.11
+      ],
+      [
+        1291.36,
+        0.01,
+        0.01,
+        1290.11
+      ],
+      [
+        1289.47,
+        0.0,
+        0.01,
+        1289.92
+      ],
+      [
+        1289.49,
+        0.0,
+        0.02,
+        1289.88
+      ],
+      [
+        1290.57,
+        0.01,
+        0.02,
+        1290.04
+      ]
+    ],
+    "phase_indices": {
+      "effect_before": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "bypassed": [
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "effect_after": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ]
+    },
+    "median_tones": {
+      "effect_before": {
+        "left_440_hz": 1291.73,
+        "right_660_hz": 1290.51
+      },
+      "bypassed": {
+        "left_440_hz": 4089.9,
+        "right_660_hz": 4084.16
+      },
+      "effect_after": {
+        "left_440_hz": 1290.0,
+        "right_660_hz": 1289.87
+      }
+    }
+  },
+  "obs_previous_66": {
+    "ok": true,
+    "bundle_sha256": "3bc767176ab9b13ca3864908218c3874f43836a5e45e23526ce8820f1078687f",
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "obs_separate_sandbox": true,
+    "stream_inactive": true,
+    "recording_stopped": true,
+    "obs_exited_cleanly": true,
+    "listener_closed": true,
+    "decoded_frames": 1289216,
+    "sample_rate": 48000,
+    "frequency_windows_05s": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        1188.27,
+        1.83,
+        3.69,
+        1186.91
+      ],
+      [
+        1291.58,
+        0.04,
+        0.04,
+        1289.82
+      ],
+      [
+        1288.74,
+        0.03,
+        0.03,
+        1287.21
+      ],
+      [
+        1289.75,
+        0.03,
+        0.0,
+        1293.39
+      ],
+      [
+        1295.14,
+        0.07,
+        0.02,
+        1291.49
+      ],
+      [
+        1283.79,
+        0.03,
+        0.03,
+        1291.39
+      ],
+      [
+        1293.13,
+        0.01,
+        0.03,
+        1289.97
+      ],
+      [
+        1291.99,
+        0.04,
+        0.02,
+        1290.46
+      ],
+      [
+        2173.98,
+        5.22,
+        4.25,
+        2168.41
+      ],
+      [
+        4095.82,
+        0.17,
+        0.09,
+        4091.23
+      ],
+      [
+        4094.22,
+        0.28,
+        0.12,
+        4090.9
+      ],
+      [
+        4092.97,
+        0.14,
+        0.16,
+        4092.2
+      ],
+      [
+        4089.26,
+        0.11,
+        0.1,
+        4083.12
+      ],
+      [
+        4097.63,
+        0.13,
+        0.13,
+        4089.14
+      ],
+      [
+        4073.87,
+        0.03,
+        0.13,
+        4081.13
+      ],
+      [
+        4095.86,
+        0.11,
+        0.17,
+        4086.45
+      ],
+      [
+        4087.79,
+        0.06,
+        0.12,
+        4079.9
+      ],
+      [
+        4086.87,
+        0.06,
+        0.08,
+        4079.41
+      ],
+      [
+        4083.64,
+        0.11,
+        0.16,
+        4074.33
+      ],
+      [
+        4090.5,
+        0.08,
+        0.29,
+        4075.0
+      ],
+      [
+        3776.35,
+        5.21,
+        4.4,
+        3770.77
+      ],
+      [
+        1290.66,
+        0.05,
+        0.06,
+        1288.45
+      ],
+      [
+        1293.63,
+        0.04,
+        0.06,
+        1290.7
+      ],
+      [
+        1289.28,
+        0.07,
+        0.06,
+        1292.47
+      ],
+      [
+        1288.65,
+        0.02,
+        0.05,
+        1292.18
+      ],
+      [
+        1289.97,
+        0.04,
+        0.04,
+        1288.27
+      ],
+      [
+        1289.08,
+        0.01,
+        0.03,
+        1289.01
+      ],
+      [
+        1286.31,
+        0.04,
+        0.06,
+        1289.16
+      ],
+      [
+        1289.82,
+        0.07,
+        0.07,
+        1288.19
+      ],
+      [
+        1291.62,
+        0.04,
+        0.02,
+        1289.88
+      ],
+      [
+        1288.63,
+        0.03,
+        0.03,
+        1289.58
+      ],
+      [
+        1286.82,
+        0.01,
+        0.04,
+        1288.92
+      ],
+      [
+        1292.0,
+        0.02,
+        0.03,
+        1288.9
+      ],
+      [
+        1291.46,
+        0.02,
+        0.04,
+        1288.4
+      ],
+      [
+        1290.05,
+        0.04,
+        0.05,
+        1289.69
+      ],
+      [
+        1288.51,
+        0.02,
+        0.01,
+        1288.85
+      ],
+      [
+        1290.26,
+        0.01,
+        0.02,
+        1289.11
+      ],
+      [
+        1288.85,
+        0.02,
+        0.02,
+        1289.52
+      ],
+      [
+        1290.39,
+        0.01,
+        0.01,
+        1289.93
+      ],
+      [
+        1290.46,
+        0.01,
+        0.01,
+        1290.68
+      ],
+      [
+        1289.87,
+        0.01,
+        0.01,
+        1290.01
+      ],
+      [
+        1289.65,
+        0.03,
+        0.01,
+        1289.79
+      ],
+      [
+        1291.23,
+        0.02,
+        0.01,
+        1290.18
+      ],
+      [
+        1289.25,
+        0.0,
+        0.01,
+        1289.7
+      ],
+      [
+        1290.08,
+        0.01,
+        0.0,
+        1289.74
+      ],
+      [
+        1291.36,
+        0.0,
+        0.01,
+        1290.11
+      ],
+      [
+        1289.94,
+        0.01,
+        0.02,
+        1289.59
+      ],
+      [
+        1289.3,
+        0.01,
+        0.02,
+        1289.68
+      ],
+      [
+        1291.23,
+        0.01,
+        0.01,
+        1290.08
+      ]
+    ],
+    "phase_indices": {
+      "effect_before": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "bypassed": [
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "effect_after": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ]
+    },
+    "median_tones": {
+      "effect_before": {
+        "left_440_hz": 1290.66,
+        "right_660_hz": 1290.22
+      },
+      "bypassed": {
+        "left_440_hz": 4089.88,
+        "right_660_hz": 4082.12
+      },
+      "effect_after": {
+        "left_440_hz": 1289.95,
+        "right_660_hz": 1289.68
+      }
+    }
+  },
+  "tests": {
+    "regression_before_last_test_expansion": {
+      "passed": 93,
+      "skipped": 2
+    },
+    "final_source_mix_and_managed": {
+      "passed": 23
+    },
+    "extracted_deb_managed": {
+      "passed": 4,
+      "asserted_backend_origin": true
+    },
+    "source_and_extracted_deb_browser": {
+      "passed": true,
+      "simulated_effect_and_bridge": true,
+      "uncertain_command_not_retried": true
+    },
+    "frontend_build": "passed",
+    "synthetic_latency_513": "sample-identical through switching",
+    "owned_plugin_stall": "pidfd SIGSTOP while bypassed; stream reported failed and the owned effect process exited"
+  },
+  "limits": [
+    "Only one effect and synthetic tones. Selected 0.5 s windows do not prove absence of short dropouts or audible clicks.",
+    "Switch completion means encoded input accepted, not listener playback; buffered audio can continue after removal.",
+    "Accurate alignment depends on reported latency. No synchronization to video, automatic crash recovery, physical audio device, sustained production load, Windows 11 or live service was verified."
+  ]
+}

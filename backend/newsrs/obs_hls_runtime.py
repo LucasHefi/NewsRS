@@ -359,7 +359,7 @@ class HlsManager:
                 return {'state': 'changed'}
         return result
 
-    def control(self, operation, playback_id=None):
+    def control(self, operation, playback_id=None, *, session_id=None, bypassed=None):
         # Serialize request/reply pairs and never retry a command after a lost
         # reply: it may already have been accepted by the bridge.
         with self._lock:
@@ -370,6 +370,9 @@ class HlsManager:
             payload = {'op': operation}
             if playback_id is not None:
                 payload['playback_id'] = playback_id
+            if session_id is not None:
+                payload['session_id'] = session_id
+                payload['bypassed'] = bypassed
             try:
                 self._control.sendall(json.dumps(payload, separators=(',', ':')).encode())
                 raw = self._control.recv(1025)
@@ -390,6 +393,14 @@ class HlsManager:
                              and (value['latency_frames'] is None or type(value['latency_frames']) is int
                                   and 0 <= value['latency_frames'] <= 480000)
                              and type(value['clipped_samples']) is int and 0 <= value['clipped_samples'] <= 2**63 - 1)
+                elif operation == 'effect-control':
+                    valid = (value == {'state': 'inactive'} or isinstance(value, dict)
+                             and set(value) == {'state', 'session_id', 'bypassed', 'pending'}
+                             and value['state'] == 'active' and isinstance(value['session_id'], str)
+                             and re.fullmatch(r'[0-9a-f]{32}', value['session_id']) is not None
+                             and type(value['bypassed']) is bool and type(value['pending']) is bool)
+                elif operation == 'effect-bypass':
+                    valid = value in ({'state': 'accepted'}, {'state': 'changed'}, {'state': 'unchanged'})
                 else:
                     valid = value in ({'state': 'accepted'}, {'state': 'changed'})
                 if not valid:
@@ -525,6 +536,12 @@ class LiveSkipInput(BaseModel):
     playback_id: str = Field(pattern=r'^[0-9a-f]{32}$', min_length=32, max_length=32)
 
 
+class LiveEffectBypassInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    session_id: str = Field(pattern=r'^[0-9a-f]{32}$', min_length=32, max_length=32)
+    bypassed: bool
+
+
 @router.get('/live-control')
 def bridge_live_control(request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
@@ -535,6 +552,18 @@ def bridge_live_control(request: Request, response: Response):
 def bridge_live_effect_status(request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
     return manager.control('effect')
+
+
+@router.get('/live-effect-control')
+def bridge_live_effect_control(request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'no-store'
+    return manager.control('effect-control')
+
+
+@router.post('/live-effect-bypass')
+def bridge_live_effect_bypass(data: LiveEffectBypassInput, request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'no-store'
+    return manager.control('effect-bypass', session_id=data.session_id, bypassed=data.bypassed)
 
 
 @router.post('/live-skip')

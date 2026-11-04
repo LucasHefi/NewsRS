@@ -4,6 +4,8 @@ import hashlib
 import math
 import os
 from pathlib import Path
+import select
+import signal
 import struct
 import time
 import wave
@@ -15,7 +17,7 @@ from newsrs.db import create_sqlite_engine
 from newsrs.job_queue import JobQueue, JobSpec
 from newsrs.models import GenerationJob
 from newsrs.vst3_snapshot import stage_vst3
-from test_obs_hls_runtime import configured
+from test_obs_hls_runtime import configured, manager
 from test_sandbox_live_audio import constant_track
 
 
@@ -25,6 +27,23 @@ def assert_backend_origin():
     if expected:
         import newsrs
         assert Path(newsrs.__file__).resolve().is_relative_to(Path(expected).resolve(strict=True))
+
+
+def owned_descendants(root_pid):
+    """Observe only processes descended from this test's own supervisor."""
+    found = set(); pending = [root_pid]
+    while pending:
+        parent = pending.pop()
+        try: threads = list((Path('/proc') / str(parent) / 'task').iterdir())
+        except OSError: continue
+        for thread in threads:
+            try: children = (thread / 'children').read_text().split()
+            except OSError: continue
+            for value in children:
+                pid = int(value)
+                if pid not in found:
+                    found.add(pid); pending.append(pid)
+    return found
 
 
 @pytest.mark.parametrize('variant', [1, 2])
@@ -68,6 +87,19 @@ def test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change
             assert data == bytes(513 * 4) + b'\2\0\2\0' * (4800 - 513)
             status = client.get('/api/v1/obs/hls-bridge/live-effect-status').json()
             assert status == {'state':'active', 'latency_frames':513, 'clipped_samples':0}
+            old_session = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()['session_id']
+            for bypassed in (True, False):
+                assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass',
+                                   json={'session_id':old_session,'bypassed':bypassed}).json() == {'state':'accepted'}
+                # The synthetic delay effect is otherwise transparent; both
+                # paths must stay sample-identical while changing selection.
+                assert response.read(4800 * 4) == b'\2\0\2\0' * 4800
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+                    if control.get('bypassed') is bypassed and not control.get('pending'): break
+                    time.sleep(.05)
+                else: pytest.fail('bypass transition did not finish')
             response.close(); connection.close()
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
@@ -82,6 +114,11 @@ def test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change
             # The new effect starts with empty delay state; an interrupted
             # track is replayed from its beginning by the existing bridge.
             assert response.read(4800 * 4) == bytes(513 * 4) + b'\2\0\2\0' * (4800 - 513)
+            new_control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+            assert new_control['session_id'] != old_session
+            assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass',
+                               json={'session_id':old_session,'bypassed':True}).json() == {'state':'changed'}
+            assert not client.get('/api/v1/obs/hls-bridge/live-effect-control').json()['bypassed']
         else:
             assert response.read() == b''
             deadline = time.monotonic() + 5
@@ -108,6 +145,8 @@ def test_live_effect_configuration_requires_explicit_local_confirmation(configur
     config['parameters'] = []
     assert client.post('/api/v1/obs/hls-bridge/start', json=body, headers={'Origin':'https://untrusted.example'}).status_code == 403
     assert client.get('/api/v1/obs/hls-bridge/live-effect-status', headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
+    assert client.get('/api/v1/obs/hls-bridge/live-effect-control', headers={'X-Forwarded-For':'127.0.0.1'}).status_code == 403
+    assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={'session_id':'bad','bypassed':True}).status_code == 422
     assert client.get('/api/v1/obs/hls-bridge').json()['status'] == 'stopped'
 
 
@@ -137,6 +176,7 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
     assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
     assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
     assert client.post('/api/v1/playlist/entries', json={'artifact_id':job.id,'expected_revision':2}).status_code == 201
+    assert client.put('/api/v1/playlist/rules', json={'repeat':True,'skip_invalid':False,'expected_revision':0}).status_code == 200
     encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
     with stage_vst3(host, plugin) as snap: signature = snap['signature']
     blocks = []
@@ -154,6 +194,62 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
             assert len(block) == 4800 * 4
             blocks.append(struct.unpack('<' + 'h' * 9600, block))
             assert client.get('/api/v1/obs/hls-bridge/live-effect-status').json()['state'] == 'active'
+            if gain == .3:
+                control = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+                assert control['state'] == 'active' and not control['bypassed'] and not control['pending']
+                session = control['session_id']
+                command = {'session_id':session, 'bypassed':True}
+                assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json=command,
+                                   headers={'Origin':'https://untrusted.example'}).status_code == 403
+                assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={**command, 'session_id':'0' * 32}).json() == {'state':'changed'}
+                assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json=command).json() == {'state':'accepted'}
+                low = sum(value * value for value in blocks[-1][::2])
+                for _ in range(40):
+                    audio = struct.unpack('<' + 'h' * 9600, response.read(4800 * 4))
+                    if sum(value * value for value in audio[::2]) > 100 * low: break
+                else: pytest.fail('bypassed audio did not reach listener')
+                state = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+                assert state == {'state':'active','session_id':session,'bypassed':True,'pending':False}
+                assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json=command).json() == {'state':'unchanged'}
+                assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json={**command, 'bypassed':False}).json() == {'state':'accepted'}
+                for _ in range(40):
+                    audio = struct.unpack('<' + 'h' * 9600, response.read(4800 * 4))
+                    energy = sum(value * value for value in audio[::2])
+                    if 0 < energy < low * 10: break
+                else: pytest.fail('effect audio did not return')
+                # While bypassed, the plugin still runs and a stall must stop
+                # the stream rather than silently leaving the dry path on.
+                if hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'):
+                    assert client.post('/api/v1/obs/hls-bridge/live-effect-bypass', json=command).json() == {'state':'accepted'}
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        state = client.get('/api/v1/obs/hls-bridge/live-effect-control').json()
+                        if state.get('bypassed') and not state.get('pending'): break
+                        time.sleep(.05)
+                    else: pytest.fail('second bypass was not applied')
+                    candidates = []
+                    for pid in owned_descendants(manager._process.pid):
+                        try: cmdline = (Path('/proc') / str(pid) / 'cmdline').read_bytes().split(b'\0')
+                        except OSError: continue
+                        if cmdline[0] == b'/work/vst3-host' and any(arg.startswith(b'--realtime-configured=') for arg in cmdline):
+                            candidates.append(pid)
+                    assert len(candidates) == 1
+                    handle = os.pidfd_open(candidates[0])
+                    try:
+                        assert candidates[0] in owned_descendants(manager._process.pid)
+                        signal.pidfd_send_signal(handle, signal.SIGSTOP)
+                        deadline = time.monotonic() + 5
+                        while time.monotonic() < deadline:
+                            status = client.get('/api/v1/obs/hls-bridge/live-effect-status').json()
+                            if status.get('state') == 'failed': break
+                            time.sleep(.05)
+                        assert status.get('state') == 'failed'
+                        assert client.get('/api/v1/obs/hls-bridge/live-effect-control').json() == {'state':'inactive'}
+                        assert select.select([handle], [], [], 5)[0], 'stalled owned plugin remained alive'
+                    finally:
+                        try: signal.pidfd_send_signal(handle, signal.SIGCONT)
+                        except ProcessLookupError: pass
+                        os.close(handle)
         finally:
             connection.close(); client.post('/api/v1/obs/hls-bridge/stop')
     for channel in (0, 1):

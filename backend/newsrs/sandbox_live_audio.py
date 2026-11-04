@@ -13,6 +13,7 @@ import time
 import wave
 
 from sandbox_playback_lease import LeaseProblem
+from sandbox_live_mix import LiveEffectMix
 
 
 FRAMES = 4800  # Write 100 ms at a time; encoder and client buffers add latency.
@@ -141,7 +142,9 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         try:
             if effect is not None:
                 effect.begin()
-                server.update_live_effect(status_token, 'active', effect.latency_frames, 0)
+                mixer = LiveEffectMix(effect.latency_frames)
+                if not server.activate_live_effect(status_token, effect.latency_frames):
+                    raise ValueError('live session stopped')
             while not stop.is_set():
                 now = time.monotonic()
                 if now >= next_check:
@@ -255,7 +258,9 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                 if len(chunk) % 4:
                     raise ValueError('invalid audio frames')
                 if effect is not None:
-                    chunk = effect.process(chunk)
+                    wet = effect.process(chunk)
+                    bypassed = server.effect_target(status_token)
+                    chunk, transition_complete = mixer.process(chunk, wet, bypassed)
                     server.update_live_effect(status_token, 'active', effect.latency_frames, effect.clipped_samples)
                 view = memoryview(chunk)
                 while view and not stop.is_set():
@@ -263,6 +268,8 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     if written <= 0:
                         raise OSError('encoder input closed')
                     view = view[written:]
+                if effect is not None and not stop.is_set() and transition_complete:
+                    server.finish_effect_transition(status_token, bypassed)
                 delay = pacer.after_write(len(chunk) // 4, time.monotonic())
                 if delay > 0:
                     stop.wait(delay)
