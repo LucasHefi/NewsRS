@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--run-synthetic-local', action='store_true')
     parser.add_argument('--simulate-obs-video', action='store_true')
+    parser.add_argument('--check-news-write', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
         parser.error('Pass --run-synthetic-local to run with disposable data.')
@@ -57,6 +58,24 @@ def main():
                        NEWSRS_AGENT_OBS_VIDEO_PORT=str(fake_obs.port), NEWSRS_AGENT_OBS_VIDEO_PASSWORD='test-password')
         python = '/usr/bin/python3.14'
         subprocess.run([python, '-s', '-m', 'newsrs.migrate'], env=env, check=True, capture_output=True, timeout=30)
+        candidate_id = None
+        news_tokens = ()
+        if args.check_news_write:
+            news_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32))
+            env.update(NEWSRS_AGENT_NEWS_TOKEN=news_tokens[0], NEWSRS_AGENT_NEWS_WRITE_TOKEN=news_tokens[1])
+            seed = '''from sqlalchemy.orm import Session
+from newsrs.db import create_sqlite_engine, default_database_path
+from newsrs.models import Feed, Article
+from newsrs.article_revisions import ensure_current_revision
+engine=create_sqlite_engine(default_database_path())
+with Session(engine) as session:
+    feed=Feed(url='https://example.org/rss',title='Testovací zdroj'); session.add(feed); session.flush()
+    article=Article(feed_id=feed.id,identity_key='a'*64,title='Fiktivní zpráva'); session.add(article); session.flush()
+    ensure_current_revision(session,article); print(article.id); session.commit()
+engine.dispose()
+'''
+            candidate_id = subprocess.run([python, '-s', '-c', seed], env=env, check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+            assert re.fullmatch(r'[0-9a-f-]{36}', candidate_id)
         service = subprocess.Popen([python, '-s', '-m', 'newsrs.agent_audio_api', '--port', str(port)],
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
@@ -78,6 +97,14 @@ def main():
             async def exercise():
                 params = StdioServerParameters(command=python, args=['-s', '-m', 'newsrs.mcp_audio_server'], env=env, cwd=str(root))
                 async with Client(params) as client:
+                    if args.check_news_write:
+                        context = await client.call_tool('get_article_decision_context', {'article_id': candidate_id})
+                        assert not context.is_error and context.structured_content['sequence'] == 0
+                        request = {'article_id': candidate_id, 'decision': 'selected',
+                                   'expected_revision_id': context.structured_content['revision_id'], 'expected_sequence': 0}
+                        changed = await client.call_tool('decide_article', request)
+                        assert not changed.is_error and changed.structured_content['context']['origin'] == 'agent'
+                        assert (await client.call_tool('decide_article', request)).is_error
                     result = await client.call_tool('create_stream_profile', {'draft': {'name': 'Zkušební profil', 'platform': 'custom'}})
                     assert not result.is_error
                     profile = result.structured_content
@@ -102,10 +129,11 @@ def main():
         finally:
             service.terminate()
             stdout, stderr = service.communicate(timeout=10)
-            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens)):
+            if any(token in stdout + stderr for token in (read_token, write_token, *obs_tokens, *news_tokens)):
                 raise RuntimeError('Token appeared in service output.')
     print(json.dumps({'package_sha256': digest, 'disposable_data': True, 'packaged_agent_and_mcp': True,
                       'profile_create_validate_update_and_conflict': True, 'simulated_obs_video': args.simulate_obs_video,
+                      'news_decision_and_stale_rejection': args.check_news_write,
                       'obs_started': False, 'system_installation': False}))
 
 

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
 from newsrs.article_revisions import ensure_current_revision
-from newsrs.models import Article, ArticleAutoSelection, ArticleDecision, ArticleRevision, Feed
+from newsrs.models import Article, ArticleAgentDecision, ArticleAutoSelection, ArticleDecision, ArticleRevision, Feed
 from newsrs.selection_rule_schema import decode_terms
 
 router = APIRouter(prefix="/api/v1/articles", tags=["articles"])
@@ -26,7 +26,7 @@ class ArticleView(BaseModel):
     summary: str | None
     published_at: datetime | None
     decision: Decision | None
-    decision_origin: Literal['manual', 'automatic'] | None = None
+    decision_origin: Literal['manual', 'automatic', 'agent'] | None = None
     decision_stale: bool
     current_revision_id: str | None
 
@@ -62,7 +62,7 @@ class DecisionView(BaseModel):
     revision_id: str | None
     decision: Decision
     created_at: datetime
-    origin: Literal['manual', 'automatic'] = 'manual'
+    origin: Literal['manual', 'automatic', 'agent'] = 'manual'
     rule_revision: int | None = None
     terms: list[str] | None = None
     matched_term: str | None = None
@@ -109,10 +109,11 @@ def list_articles(limit: int = Query(default=100, ge=1, le=200), offset: int = Q
                                 .offset(offset).limit(limit)))
     decision_ids = [row[5] for row in rows if row[5] is not None]
     automatic = set(session.scalars(select(ArticleAutoSelection.decision_id).where(ArticleAutoSelection.decision_id.in_(decision_ids))))
+    agent = set(session.scalars(select(ArticleAgentDecision.decision_id).where(ArticleAgentDecision.decision_id.in_(decision_ids))))
     return [ArticleView(id=article.id, feed_id=article.feed_id, feed_title=title, title=article.title,
                         url=article.url, summary=article.summary, published_at=article.published_at,
                         decision=decision, decision_stale=decision is not None and (decided is None or current is None or decided != current),
-                        decision_origin=('automatic' if decision_id in automatic else 'manual') if decision else None,
+                        decision_origin=('automatic' if decision_id in automatic else 'agent' if decision_id in agent else 'manual') if decision else None,
                         current_revision_id=current)
             for article, title, decision, decided, current, decision_id in rows]
 
@@ -129,6 +130,9 @@ def article_history(article_id: str, session: Session = Depends(session_for_requ
     events = {event.decision_id: event for event in session.scalars(
         select(ArticleAutoSelection).join(ArticleDecision, ArticleDecision.id == ArticleAutoSelection.decision_id)
         .where(ArticleDecision.article_id == article_id))}
+    agents = set(session.scalars(select(ArticleAgentDecision.decision_id)
+        .join(ArticleDecision, ArticleDecision.id == ArticleAgentDecision.decision_id)
+        .where(ArticleDecision.article_id == article_id)))
     result = []
     for decision in decisions:
         item = DecisionView.model_validate(decision)
@@ -136,6 +140,8 @@ def article_history(article_id: str, session: Session = Depends(session_for_requ
             item.origin = 'automatic'; item.rule_revision = event.rule_revision
             item.terms = decode_terms(event.terms_json); item.matched_term = event.matched_term
             item.max_age_hours = event.max_age_hours
+        elif decision.id in agents:
+            item.origin = 'agent'
         result.append(item)
     return HistoryView(revisions=revisions, decisions=result)
 
@@ -149,7 +155,7 @@ def decide(article_id: str, data: DecisionInput, session: Session = Depends(sess
     revision = ensure_current_revision(session, article)
     latest = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article_id)
                             .order_by(ArticleDecision.sequence.desc()).limit(1))
-    if latest is None or latest.decision != data.decision or latest.revision_id != revision.id or session.get(ArticleAutoSelection, latest.id) is not None:
+    if latest is None or latest.decision != data.decision or latest.revision_id != revision.id or session.get(ArticleAutoSelection, latest.id) is not None or session.get(ArticleAgentDecision, latest.id) is not None:
         session.add(ArticleDecision(article_id=article_id, sequence=(latest.sequence or 0) + 1 if latest else 1,
                                     revision_id=revision.id, decision=data.decision))
     feed = session.get(Feed, article.feed_id)
@@ -176,7 +182,7 @@ def decide_many(data: BulkDecisionInput, session: Session = Depends(session_for_
         revision = ensure_current_revision(session, found[article_id])
         latest = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article_id)
                                 .order_by(ArticleDecision.sequence.desc()).limit(1))
-        if latest is None or latest.decision != data.decision or latest.revision_id != revision.id or session.get(ArticleAutoSelection, latest.id) is not None:
+        if latest is None or latest.decision != data.decision or latest.revision_id != revision.id or session.get(ArticleAutoSelection, latest.id) is not None or session.get(ArticleAgentDecision, latest.id) is not None:
             session.add(ArticleDecision(article_id=article_id, sequence=(latest.sequence or 0) + 1 if latest else 1,
                                         revision_id=revision.id, decision=data.decision))
             changed += 1

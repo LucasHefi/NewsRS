@@ -50,7 +50,26 @@ async function main() {
     await article.getByRole('button', { name: 'Historie znění a rozhodnutí' }).click()
     await article.getByText('Vybráno ručně', { exact: false }).waitFor()
     await article.getByText('Vybráno pravidlem č. 1', { exact: false }).waitFor()
-    console.log('PASS: opt-in, matching, history, and manual confirmation in the browser')
+    const articleId = (await (await fetch(origin + '/api/v1/articles')).json())[0].id
+    const endpoint = `${origin}/__test-agent/api/v1/articles/${articleId}`
+    const contextResponse = await fetch(endpoint + '/decision-context', { headers: { Authorization: 'Bearer ' + 'n'.repeat(43) } })
+    assert.equal(contextResponse.status, 200)
+    const context = await contextResponse.json()
+    const changed = await fetch(endpoint + '/decision', { method: 'POST', headers: { Authorization: 'Bearer ' + 'w'.repeat(43), 'Content-Type': 'application/json' }, body: JSON.stringify({ decision: 'deferred', expected_revision_id: context.revision_id, expected_sequence: context.sequence }) })
+    assert.equal(changed.status, 200)
+    await page.getByRole('button', { name: 'Přehled', exact: true }).click()
+    await page.getByRole('button', { name: 'Zprávy', exact: true }).click()
+    const updated = page.locator('.article-list li').filter({ hasText: 'Česko a vítr' })
+    await updated.getByText('Rozhodnutí přes agentní API.').waitFor()
+    await updated.getByRole('button', { name: 'Historie znění a rozhodnutí' }).click()
+    await updated.getByText('Odloženo přes agentní API', { exact: false }).waitFor()
+    await updated.getByText('Vybráno pravidlem č. 1', { exact: false }).waitFor()
+    await page.getByRole('button', { name: 'Nastavení', exact: true }).click()
+    const history = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Historie práce' }) })
+    await history.getByRole('button', { name: 'Zobrazit', exact: true }).click()
+    await history.getByText('Zpráva odložena přes agentní API', { exact: false }).waitFor()
+    await history.getByText('Zpráva vybrána pravidlem', { exact: false }).waitFor()
+    console.log('PASS: opt-in, matching, agent decision, and provenance in the browser')
   } finally {
     if (browser) await browser.close()
     if (server.exitCode === null && server.signalCode === null) {

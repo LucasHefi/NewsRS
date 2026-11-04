@@ -46,11 +46,13 @@ from newsrs.vst3_tail_schema import STATEMENTS as VST3_TAIL_SCHEMA
 from newsrs.vst3_parameters import decode_parameters
 from newsrs.vst3_settings_schema import STATEMENTS as VST3_SETTINGS_SCHEMA, MAX_SETTINGS, MAX_PER_EFFECT, clean_name
 from newsrs.selection_rule_schema import STATEMENTS as SELECTION_SCHEMA, decode_terms
+from newsrs.agent_article_schema import STATEMENTS as AGENT_ARTICLE_SCHEMA
 
-SCHEMA = '0037_selection_rules'
+SCHEMA = '0038_agent_decisions'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
+VISUAL_SCHEMAS.add('0037_selection_rules')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -87,6 +89,14 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 38:
+                if db.execute('''SELECT 1 FROM article_agent_decisions a
+                    LEFT JOIN article_decisions d ON d.id=a.decision_id
+                    LEFT JOIN article_revisions r ON r.id=d.revision_id AND r.article_id=d.article_id
+                    LEFT JOIN article_auto_selections s ON s.decision_id=a.decision_id
+                    WHERE d.id IS NULL OR r.id IS NULL OR s.decision_id IS NOT NULL
+                       OR d.decision NOT IN ('selected','rejected','deferred') LIMIT 1''').fetchone():
+                    raise BackupError('Původ rozhodnutí agenta není platný.')
             if int(expected_schema[:4]) >= 37:
                 bad_rule = db.execute('''SELECT 1 FROM feed_selection_rules r LEFT JOIN feeds f ON f.id=r.feed_id
                     WHERE f.id IS NULL OR typeof(r.enabled)!='integer' OR r.enabled NOT IN (0,1)
@@ -567,6 +577,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
         for statement in VST3_SETTINGS_SCHEMA if version < 36 else ():
             db.execute(statement)
         for statement in SELECTION_SCHEMA if version < 37 else ():
+            db.execute(statement)
+        for statement in AGENT_ARTICLE_SCHEMA if version < 38 else ():
             db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()

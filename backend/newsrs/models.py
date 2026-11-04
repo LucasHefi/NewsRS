@@ -183,6 +183,11 @@ class ArticleAutoSelection(Base):
     matched_term: Mapped[str | None] = mapped_column(String(80))
 
 
+class ArticleAgentDecision(Base):
+    __tablename__ = 'article_agent_decisions'
+    decision_id: Mapped[str] = mapped_column(ForeignKey('article_decisions.id', ondelete='RESTRICT'), primary_key=True)
+
+
 class PromptTemplate(Base):
     __tablename__ = "prompt_templates"
     __table_args__ = (CheckConstraint("enabled IN (0, 1)", name="ck_prompt_templates_enabled"),)

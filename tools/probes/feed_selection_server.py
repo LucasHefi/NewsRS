@@ -18,10 +18,16 @@ from newsrs.migrate import upgrade_database
 from newsrs.main import app
 from newsrs.local_ui import mount_web
 from newsrs.rss_fetch import FeedResponse
+from newsrs.agent_audio_api import app as agent_app, TOKENS
 import newsrs.refresh
 import uvicorn
 
 upgrade_database(data / 'newsrs.sqlite3')
+for variable in TOKENS.values():
+    os.environ.pop(variable, None)
+os.environ['NEWSRS_AGENT_NEWS_TOKEN'] = 'n' * 43
+os.environ['NEWSRS_AGENT_NEWS_WRITE_TOKEN'] = 'w' * 43
+app.mount('/__test-agent', agent_app)
 def fetch(url, **_):
     now = format_datetime(datetime.now(timezone.utc) - timedelta(minutes=1))
     xml = f'<rss><channel><item><guid>synthetic</guid><title>Česko a vítr</title><pubDate>{now}</pubDate></item></channel></rss>'

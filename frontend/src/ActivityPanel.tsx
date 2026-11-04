@@ -6,7 +6,7 @@ type Category = 'all' | 'article' | 'lyric' | 'music' | 'playlist'
 type Event = { id: string; at: string; kind: 'article' | 'feed_conflict' | 'feed_assignment' | 'lyric' | 'music_job' | 'music_review' | 'playlist' | 'playback'; subject_id: string | null; action: string; sequence: number | null; title: string | null }
 type Page = { events: Event[]; next_cursor: string | null }
 const actions: Record<Event['kind'], Record<string, string>> = {
-  article: { selected: 'Zpráva vybrána', rejected: 'Zpráva zamítnuta', deferred: 'Zpráva odložena' },
+  article: { selected: 'Zpráva vybrána', rejected: 'Zpráva zamítnuta', deferred: 'Zpráva odložena', auto_selected: 'Zpráva vybrána pravidlem', agent_selected: 'Zpráva vybrána přes agentní API', agent_rejected: 'Zpráva zamítnuta přes agentní API', agent_deferred: 'Zpráva odložena přes agentní API' },
   feed_conflict: { skip: 'Sporná podoba přeskočena', reopen: 'Sporná podoba vrácena k prověření' },
   feed_assignment: { assigned: 'Sporná podoba přiřazena ke zprávě', created: 'Ze sporné podoby vytvořena zpráva' },
   lyric: { draft: 'Uložen návrh textu', approved: 'Text schválen' },

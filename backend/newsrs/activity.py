@@ -10,11 +10,11 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, case, literal, or_, select, text
+from sqlalchemy import and_, case, exists, literal, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
-from newsrs.models import (ArticleDecision, ArticleRevision, FeedConflictAssignment, FeedConflictDecision,
+from newsrs.models import (ArticleAgentDecision, ArticleAutoSelection, ArticleDecision, ArticleRevision, FeedConflictAssignment, FeedConflictDecision,
                            FeedConflictRecord, GenerationJob, GenerationJobEvent,
                            LyricRevision, MusicArtifact, PlaylistEvent, PlaylistPlaybackEvent, TrackDecision)
 from newsrs.tracks import _canonical
@@ -27,7 +27,12 @@ Category = Literal['all', 'article', 'lyric', 'music', 'playlist']
 # the response. A historic article decision can lack a linked revision.
 def _sources():
     return (
-        ('article', ArticleDecision, ArticleDecision.article_id, ArticleDecision.decision,
+        ('article', ArticleDecision, ArticleDecision.article_id,
+         case((exists(select(ArticleAgentDecision.decision_id).where(ArticleAgentDecision.decision_id == ArticleDecision.id)),
+               case((ArticleDecision.decision == 'selected', 'agent_selected'),
+                    (ArticleDecision.decision == 'rejected', 'agent_rejected'), else_='agent_deferred')),
+              (exists(select(ArticleAutoSelection.decision_id).where(ArticleAutoSelection.decision_id == ArticleDecision.id)), 'auto_selected'),
+              else_=ArticleDecision.decision),
          ArticleDecision.sequence, ArticleRevision.title,
          lambda q: q.outerjoin(ArticleRevision, ArticleDecision.revision_id == ArticleRevision.id)),
         ('feed_conflict', FeedConflictDecision, FeedConflictDecision.conflict_id, FeedConflictDecision.action,

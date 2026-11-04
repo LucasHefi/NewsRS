@@ -28,6 +28,7 @@ NEWS_TOKEN = 'n' * 43
 LYRICS_TOKEN = 'l' * 43
 JOBS_TOKEN = 'j' * 43
 WRITE_TOKEN = 'w' * 43
+NEWS_WRITE_TOKEN = 'q' * 43
 STREAM_TOKEN = 's' * 43
 STREAM_WRITE_TOKEN = 't' * 43
 ID = '00000000-0000-0000-0000-000000000001'
@@ -45,6 +46,20 @@ def test_invalid_inputs_and_response_do_not_leak_tokens(monkeypatch):
     monkeypatch.setattr(server.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
     with pytest.raises(ToolError) as error: server.audio_read_chunk(ID)
     assert AUDIO_TOKEN not in str(error.value) and len(seen) == 1 and seen[0].host == '127.0.0.1'
+
+
+def test_agent_news_write_never_retries_or_leaks_token(monkeypatch):
+    monkeypatch.setenv('NEWSRS_AGENT_NEWS_WRITE_TOKEN', NEWS_WRITE_TOKEN)
+    real_client = httpx.Client
+    seen = []
+    def handler(request):
+        seen.append(request)
+        raise httpx.ReadTimeout('secret ' + NEWS_WRITE_TOKEN, request=request)
+    monkeypatch.setattr(server.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    with pytest.raises(ToolError) as error:
+        server.decide_article(ID, 'selected', ID, 0)
+    assert len(seen) == 1 and seen[0].url.host == '127.0.0.1'
+    assert NEWS_WRITE_TOKEN not in str(error.value) and 'ověřte aktuální stav' in str(error.value)
 
 
 def test_news_response_limits_and_validation_do_not_leak_secrets(monkeypatch):
@@ -147,7 +162,14 @@ def test_verified_audio_cache_reuses_hash_and_invalidates_after_same_size_edit(t
 
 def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch, capfd):
     from test_playlist import make_track
+    from sqlalchemy.orm import Session
+    from newsrs.models import Article
+    from newsrs.article_revisions import ensure_current_revision
     _, engine, queue, spec, ordinary, feed, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    with Session(engine) as session:
+        candidate = Article(feed_id=feed['id'], identity_key='b' * 64, title='Výběr agenta')
+        session.add(candidate); session.flush(); ensure_current_revision(session, candidate)
+        candidate_id = candidate.id; session.commit()
     job, _ = queue.enqueue('mcp-audio', JobSpec(spec.lyric_revision_id, 'yue2', 'test-model', 10, 42))
     lease = queue.claim()
     folder = tmp_path / 'music-artifacts'; folder.mkdir(mode=0o700)
@@ -164,7 +186,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
         reservation.bind(('127.0.0.1', 0)); port = reservation.getsockname()[1]
     env = os.environ.copy(); env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN,
         NEWSRS_AGENT_NEWS_TOKEN=NEWS_TOKEN, NEWSRS_AGENT_LYRICS_TOKEN=LYRICS_TOKEN, NEWSRS_AGENT_JOBS_TOKEN=JOBS_TOKEN,
-        NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN=WRITE_TOKEN, NEWSRS_AGENT_STREAM_SETTINGS_TOKEN=STREAM_TOKEN,
+        NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN=WRITE_TOKEN, NEWSRS_AGENT_NEWS_WRITE_TOKEN=NEWS_WRITE_TOKEN, NEWSRS_AGENT_STREAM_SETTINGS_TOKEN=STREAM_TOKEN,
         NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN=STREAM_WRITE_TOKEN)
     backend_dir = Path(__file__).resolve().parents[1]
     process = subprocess.Popen([sys.executable, '-m', 'newsrs.agent_audio_api', '--port', str(port)], cwd=backend_dir,
@@ -181,13 +203,13 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
         async def exercise():
             options = {'NEWSRS_AGENT_PLAYLIST_TOKEN': PLAYLIST_TOKEN, 'NEWSRS_AGENT_AUDIO_TOKEN': AUDIO_TOKEN,
                        'NEWSRS_AGENT_NEWS_TOKEN': NEWS_TOKEN, 'NEWSRS_AGENT_LYRICS_TOKEN': LYRICS_TOKEN, 'NEWSRS_AGENT_JOBS_TOKEN': JOBS_TOKEN,
-                       'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN': WRITE_TOKEN, 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN': STREAM_TOKEN,
+                       'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN': WRITE_TOKEN, 'NEWSRS_AGENT_NEWS_WRITE_TOKEN': NEWS_WRITE_TOKEN, 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN': STREAM_TOKEN,
                        'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN': STREAM_WRITE_TOKEN,
                        'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'list_lyrics', 'get_lyric', 'list_jobs', 'get_job', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_jobs', 'get_job', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
                 edit_tool = next(tool for tool in listed.tools if tool.name == 'update_stream_profile')
                 required = edit_tool.input_schema['$defs']['AgentUpdateDraft']['required']
@@ -195,6 +217,15 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 assert annotations['playlist_list'].read_only_hint is True
                 assert annotations['playlist_remove'].destructive_hint is True
                 assert annotations['playlist_add'].read_only_hint is False
+                assert annotations['get_article_decision_context'].read_only_hint is True
+                assert annotations['decide_article'].read_only_hint is False
+                context = await mcp.call_tool('get_article_decision_context', {'article_id': candidate_id})
+                assert not context.is_error and context.structured_content['sequence'] == 0
+                decision_args = {'article_id': candidate_id, 'decision': 'selected',
+                                 'expected_revision_id': context.structured_content['revision_id'], 'expected_sequence': 0}
+                result = await mcp.call_tool('decide_article', decision_args)
+                assert not result.is_error and result.structured_content['context']['origin'] == 'agent'
+                assert (await mcp.call_tool('decide_article', decision_args)).is_error
                 feeds = await mcp.call_tool('list_feeds', {'limit': 1})
                 assert not feeds.is_error and feeds.structured_content['items'][0]['id'] == feed['id']
                 assert feeds.structured_content['next_offset'] == 1

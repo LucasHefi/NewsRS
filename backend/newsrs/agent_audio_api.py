@@ -25,6 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from newsrs.feeds import FeedView, session_for_request
 from newsrs.articles import ArticleView, DecisionFilter, list_articles
+from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext, read_context, decide as agent_decide
 from newsrs.lyrics import LyricView, _view as lyric_view
 from newsrs.models import Feed, GenerationJob, LyricDocument
 from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
@@ -41,6 +42,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost
 TOKEN_PATTERN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDIO_TOKEN',
           'news': 'NEWSRS_AGENT_NEWS_TOKEN', 'lyrics': 'NEWSRS_AGENT_LYRICS_TOKEN', 'jobs': 'NEWSRS_AGENT_JOBS_TOKEN',
+          'news_write': 'NEWSRS_AGENT_NEWS_WRITE_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
           'playback': 'NEWSRS_AGENT_PLAYBACK_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
@@ -122,6 +124,10 @@ def news_permission(request: Request):
     _authorized(request, 'news')
 
 
+def news_write_permission(request: Request):
+    _authorized(request, 'news_write')
+
+
 def lyrics_permission(request: Request):
     _authorized(request, 'lyrics')
 
@@ -200,6 +206,16 @@ def read_articles(limit: int = Query(default=10, ge=1, le=25), offset: int = Que
                   decision: DecisionFilter | None = None, q: str | None = Query(default=None, max_length=200),
                   session: Session = Depends(session_for_request)):
     return list_articles(limit=limit, offset=offset, decision=decision, feed_id=None, q=q, current_only=False, session=session)
+
+
+@app.get('/api/v1/articles/{article_id}/decision-context', response_model=ArticleDecisionContext, dependencies=[Depends(news_permission)])
+def read_article_decision_context(article_id: str, session: Session = Depends(session_for_request)):
+    return read_context(_canonical_id(article_id), session)
+
+
+@app.post('/api/v1/articles/{article_id}/decision', response_model=AgentDecisionResult, dependencies=[Depends(news_write_permission)])
+def decide_article(article_id: str, data: AgentDecisionInput, session: Session = Depends(session_for_request)):
+    return agent_decide(_canonical_id(article_id), data, session)
 
 
 @app.get('/api/v1/lyrics', response_model=list[LyricListItem], dependencies=[Depends(lyrics_permission)])
