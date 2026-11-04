@@ -71,6 +71,7 @@ function LocalSession() {
   const [busy, setBusy] = useState(false)
   const [signedOut, setSignedOut] = useState(false)
   const [error, setError] = useState('')
+  const [confirmAll, setConfirmAll] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     fetch('/auth/status', { cache: 'no-store', signal: controller.signal })
@@ -79,28 +80,29 @@ function LocalSession() {
       .catch(() => {})
     return () => controller.abort()
   }, [])
-  async function logout() {
+  async function logout(all = false) {
     if (busy) return
     setBusy(true); setError('')
     try {
-      const response = await fetch('/auth/logout', { method:'POST' })
+      const response = await fetch(all ? '/auth/logout-all' : '/auth/logout', { method:'POST' })
       const result: unknown = await response.json().catch(() => null)
       if (response.status === 503 && result && typeof result === 'object' && 'logged_out' in result && result.logged_out === true && 'recorded' in result && result.recorded === false) {
         setSignedOut(true)
-        setError('Byli jste odhlášeni, ale záznam odhlášení se nepodařilo uložit.')
+        setError(all ? 'Přihlášení byla ukončena, ale některé záznamy se nepodařilo uložit.' : 'Byli jste odhlášeni, ale záznam odhlášení se nepodařilo uložit.')
         setBusy(false)
         return
       }
       if (!response.ok || !result || typeof result !== 'object' || !('logged_out' in result) || result.logged_out !== true || !('recorded' in result) || result.recorded !== true) throw new Error('Odhlášení není potvrzeno.')
       window.location.assign('/auth/login')
     } catch {
-      setError('Odhlášení se nepodařilo potvrdit. Zkontrolujte spojení a zkuste to znovu.')
+      setError('Odhlášení se nepodařilo potvrdit. Zkontrolujte spojení a případně se přihlaste znovu.')
       setBusy(false)
     }
   }
   return enabled ? <section className="panel articles-panel"><div className="panel-heading"><h2>Přihlášení</h2></div>
     <p>Přístup k této instanci je chráněn heslem. Po odhlášení bude nutné přihlásit se znovu.</p>
-    {signedOut ? <p><a href="/auth/login">Přejít k přihlášení</a></p> : <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>}
+    {signedOut ? <p><a href="/auth/login">Přejít k přihlášení</a></p> : <><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>{' '}
+      {confirmAll ? <><p>Ukončí se všechna současná přihlášení včetně tohoto. Heslo zůstane platné a lze se jím přihlásit znovu. Již spuštěné operace se mohou dokončit.</p><button type="button" disabled={busy} onClick={() => void logout(true)}>Potvrdit odhlášení všech</button>{' '}<button type="button" disabled={busy} onClick={() => setConfirmAll(false)}>Zrušit</button></> : <button type="button" disabled={busy} onClick={() => setConfirmAll(true)}>Odhlásit všechna přihlášení</button>}</>}
     {error && <p role="alert" className="error-message">{error}</p>}</section> : null
 }
 

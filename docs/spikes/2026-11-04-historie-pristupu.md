@@ -19,3 +19,15 @@ Skutečný Chromium zobrazil historii a propojil dříve uložené odhlášení 
 Nešlo o systémovou instalaci, uživatelská data, skutečný vzdálený počítač, Windows ani nezávislý bezpečnostní audit. NEWSRS-034, 038 a 039 zůstávají OPEN.
 
 Úplná backendová regrese po opravě shody migrační tabulky s datovým modelem prošla: 1 058 úspěšných a 8 přeskočených testů. Byla zahájena před posledními dvěma doplněnými kontrolami; konečná samostatná sada historie a přihlášení měla 22 úspěšných testů. Sestavení rozhraní prošlo.
+
+## Odhlášení všech relací — 4. 11. 2026
+
+V režimu s heslem může přihlášený uživatel po potvrzení ukončit všechna současná přihlášení této instance, včetně vlastního. Přihlášení, jehož ověřování začalo před tímto zrušením a dosud nedostalo relaci, nemůže po zrušení vytvořit platnou relaci. Již zpracovávané požadavky mohou doběhnout. Heslo se nemění a nové přihlášení s platným heslem je nadále možné. Účinnost platí pro jednu běžící instanci; nejde o zrušení relací jiného procesu, odpojení SSH ani ochranu proti přístupu ke stejnému účtu operačního systému.
+
+Pro každou v okamžiku zrušení aktivní relaci se systém pokusí zapsat stávající událost odhlášení. Zápisy nejsou společnou transakcí, nemusejí všechny uspět a historie nerozlišuje hromadné odhlášení od jednotlivých. Při chybě zápisu se relace i tak zruší a stránka na neúplný záznam upozorní. Při ztrátě odpovědi nelze z klienta zaručit, zda operace proběhla.
+
+Automatické testy používají pouze dočasná data a pokrývají dvě relace, nepovolený původ, chybějící historii, nové přihlášení a souběh s právě ověřovaným heslem. Prohlížeč ověřil dvě nezávislé relace a odhlášení v místní zdrojové i rozbalené DEB verzi. Nejde o nezávislý bezpečnostní audit, vzdálené zařízení, skutečný SSH tunel v této zkoušce, Windows ani systémovou instalaci. Úkol NEWSRS-038 zůstává otevřený.
+
+Cílená sada měla 25 úspěšných testů. Základní spuštění dočasného Flatpaku `.83` prošlo; přihlášení ve Flatpaku tato zkouška neověřovala. [Strojová evidence](evidence/2026-11-04-logout-all.json).
+
+Úplná backendová regrese po této změně: **1 273 úspěšných a 22 přeskočených testů**.

@@ -231,7 +231,7 @@ def test_session_expiry_and_reauthentication_revokes_previous(protected):
     now = time.monotonic()
     control._sessions[digest] = (now, now - 1801, 'a' * 32)
     assert not control.authorized(second)
-    third, _ = control.issue()
+    third, _ = control.issue(control.generation())
     digest = hashlib.sha256(third.encode('ascii')).digest()
     control._sessions[digest] = (now - 12 * 3600 - 1, now, 'b' * 32)
     assert not control.authorized(third)
@@ -288,6 +288,66 @@ def test_missing_journal_blocks_login_and_still_revokes_logout(protected):
     assert not control.authorized(token)
 
 
+def test_logout_all_revokes_each_session_and_fences_pending_login(protected):
+    import sqlite3
+    client, control = protected
+    first = cookie(login(client))
+    second, second_ref = control.issue(control.generation())
+    assert control.record('login_accepted', second_ref)
+    generation = control.generation()
+    headers = {'Cookie':f'{_COOKIE}={first}', 'Origin':'http://newsrs.localhost:18765'}
+    assert client.post('/auth/logout-all', headers={**headers, 'Origin':'https://evil.example'}).status_code == 403
+    assert control.authorized(first) and control.authorized(second)
+    response = client.post('/auth/logout-all', headers=headers)
+    assert response.status_code == 200 and response.json() == {'logged_out':True, 'recorded':True}
+    assert not control.authorized(first) and not control.authorized(second)
+    assert control.issue(generation) is None
+    assert client.get('/auth/status', headers={'Cookie':f'{_COOKIE}={second}'}).status_code == 401
+    with sqlite3.connect(control.database) as db:
+        records = db.execute("SELECT action,session_ref FROM access_events ORDER BY id").fetchall()
+    assert len([r for r in records if r[0] == 'logout']) == 2
+    assert {r[1] for r in records if r[0] == 'logout'} == {r[1] for r in records if r[0] == 'login_accepted'}
+    assert first not in str(records) and second not in str(records)
+    assert login(client).status_code == 303
+
+
+def test_logout_all_still_revokes_sessions_when_history_fails(protected, monkeypatch):
+    client, control = protected
+    first = cookie(login(client))
+    second, _ = control.issue(control.generation())
+    monkeypatch.setattr(control, 'record', lambda *_args: False)
+    response = client.post('/auth/logout-all', headers={'Cookie':f'{_COOKIE}={first}', 'Origin':'http://newsrs.localhost:18765'})
+    assert response.status_code == 503 and response.json() == {'logged_out':True, 'recorded':False}
+    assert not control.authorized(first) and not control.authorized(second)
+
+
+def test_logout_all_rejects_login_already_being_verified(protected, monkeypatch):
+    from threading import Event, Thread
+    client, control = protected
+    token = cookie(login(client))
+    entered, release = Event(), Event()
+    def pending(_password):
+        entered.set()
+        assert release.wait(5)
+        return 'accepted'
+    monkeypatch.setattr(control, 'verify', pending)
+    result = []
+    def concurrent_login():
+        result.append(client.post('/auth/login', data={'password':PASSWORD}, headers={'Origin':'http://newsrs.localhost:18765'}))
+    thread = Thread(target=concurrent_login)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        response = client.post('/auth/logout-all', headers={'Cookie':f'{_COOKIE}={token}', 'Origin':'http://newsrs.localhost:18765'})
+        assert response.status_code == 200
+    finally:
+        release.set()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert len(result) == 1 and result[0].status_code == 503
+    assert not control._sessions
+
+
 def test_rate_limited_attempts_produce_one_coalesced_event(protected):
     import sqlite3
     client, control = protected
@@ -313,7 +373,7 @@ def test_unavailable_password_check_is_not_reported_as_wrong_password(protected,
 def test_access_history_pagination_keeps_position_when_new_event_arrives(protected):
     client, control = protected
     for _ in range(35): assert control.record('login_rejected')
-    token, _ = control.issue()
+    token, _ = control.issue(control.generation())
     headers = {'Cookie':f'{_COOKIE}={token}'}
     first = client.get('/api/v1/access-events?limit=30', headers=headers).json()
     assert len(first['events']) == 30 and first['next_before']

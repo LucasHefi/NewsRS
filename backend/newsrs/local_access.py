@@ -121,6 +121,7 @@ class AccessControl:
         self._verify_slot = threading.BoundedSemaphore(1)
         self._attempts: deque[float] = deque()
         self._sessions: dict[bytes, tuple[float, float, str]] = {}
+        self._generation = 0
         self._last_limited_report = None
 
     def record(self, action: str, session_ref: str | None = None) -> bool:
@@ -160,13 +161,17 @@ class AccessControl:
         _log.info('Login %s', 'accepted' if valid else 'rejected')
         return 'accepted' if valid else 'rejected'
 
-    def issue(self) -> tuple[str, str] | None:
+    def generation(self) -> int:
+        with self._lock:
+            return self._generation
+
+    def issue(self, expected_generation: int) -> tuple[str, str] | None:
         token = secrets.token_urlsafe(32)
         session_ref = secrets.token_hex(16)  # Audit correlation only, never an authentication credential.
         now = time.monotonic()
         with self._lock:
             self._purge(now)
-            if len(self._sessions) >= 20:
+            if expected_generation != self._generation or len(self._sessions) >= 20:
                 return None
             self._sessions[hashlib.sha256(token.encode('ascii')).digest()] = (now, now, session_ref)
         return token, session_ref
@@ -195,6 +200,19 @@ class AccessControl:
                 entry = self._sessions.pop(hashlib.sha256(token.encode('ascii')).digest(), None)
                 return entry[2] if entry else None
         return None
+
+    def revoke_all(self, token: str | None) -> list[str] | None:
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            return None
+        digest = hashlib.sha256(token.encode('ascii')).digest()
+        with self._lock:
+            self._purge(time.monotonic())
+            if digest not in self._sessions:
+                return None
+            references = [entry[2] for entry in self._sessions.values()]
+            self._sessions.clear()
+            self._generation += 1
+            return references
 
 
 def _headers():
@@ -234,6 +252,7 @@ async def handle_access(request, control: AccessControl):
             form = parse_qs(chunks.decode('utf-8'), keep_blank_values=True, strict_parsing=True, max_num_fields=1)
             if set(form) != {'password'} or len(form['password']) != 1:
                 raise ValueError
+            generation = control.generation()
             outcome = await asyncio.to_thread(control.verify, form['password'][0])
         except (UnicodeError, ValueError):
             return _login_page('Přihlášení se nezdařilo.', 400)
@@ -245,7 +264,7 @@ async def handle_access(request, control: AccessControl):
                 await asyncio.to_thread(control.record, 'login_rejected' if outcome == 'rejected' else 'login_limited')
             return _login_page('Přihlášení se nezdařilo. Zkontrolujte heslo a zkuste to později.', 429 if outcome == 'limited' else 401)
         control.revoke(request.cookies.get(_COOKIE))
-        issued = control.issue()
+        issued = control.issue(generation)
         if issued is None:
             return _login_page('Přihlášení se nezdařilo. Zkuste to později.', 503)
         token, session_ref = issued
@@ -262,6 +281,18 @@ async def handle_access(request, control: AccessControl):
         return JSONResponse({'detail':'Přihlášení vypršelo nebo chybí. Otevřete přihlašovací stránku.'}, status_code=401, headers={'Cache-Control':'no-store'})
     if path == '/auth/status' and method == 'GET':
         return JSONResponse({'enabled':True}, headers={'Cache-Control':'no-store'})
+    if path == '/auth/logout-all' and method == 'POST':
+        references = control.revoke_all(token)
+        if references is None:
+            return JSONResponse({'detail':'Přihlášení vypršelo nebo chybí.'}, status_code=401, headers={'Cache-Control':'no-store'})
+        recorded = True
+        for reference in references:
+            if not await asyncio.to_thread(control.record, 'logout', reference):
+                recorded = False
+        response = JSONResponse({'logged_out':True, 'recorded':recorded}, status_code=200 if recorded else 503,
+                                headers={'Cache-Control':'no-store'})
+        response.delete_cookie(_COOKIE, path='/', secure=True, httponly=True, samesite='strict')
+        return response
     if path == '/auth/logout' and method == 'POST':
         session_ref = control.revoke(token)
         recorded = bool(session_ref) and await asyncio.to_thread(control.record, 'logout', session_ref)

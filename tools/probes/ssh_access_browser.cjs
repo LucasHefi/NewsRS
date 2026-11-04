@@ -59,6 +59,16 @@ async function main() {
     const history = await page.evaluate(async () => (await fetch('/api/v1/access-events')).json())
     assert(history.events.some(e => e.action === 'logout' && e.session_ref === priorSession))
     assert(!JSON.stringify(history).includes('synteticke-heslo') && !JSON.stringify(history).includes(session.value))
+    const other = await browser.newContext();const otherPage = await other.newPage()
+    await otherPage.goto(base + '/');await otherPage.getByLabel('Heslo').fill('synteticke-heslo-2026-xyz')
+    await otherPage.getByRole('button',{name:'Přihlásit se'}).click();await otherPage.getByRole('button',{name:'Nastavení'}).waitFor()
+    await page.getByRole('button',{name:'Odhlásit všechna přihlášení'}).click()
+    await page.getByRole('button',{name:'Potvrdit odhlášení všech'}).click()
+    await page.getByRole('heading',{name:'Přihlášení do NewsRS'}).waitFor()
+    assert.equal((await other.request.get(base+'/api/v1/feeds')).status(),401)
+    await otherPage.reload();await otherPage.getByRole('heading',{name:'Přihlášení do NewsRS'}).waitFor();await other.close()
+    await page.getByLabel('Heslo').fill('synteticke-heslo-2026-xyz');await page.getByRole('button',{name:'Přihlásit se'}).click()
+    await page.getByRole('button',{name:'Nastavení'}).click()
     // Exercise the uncertain audit-write UI with a simulated response only;
     // the backend's real failure and revocation are separately unit-tested.
     await page.route('**/auth/logout', route => route.fulfill({status:503,json:{logged_out:true,recorded:false}}))
@@ -70,7 +80,7 @@ async function main() {
       unauthenticated_api_rejected:true, alternate_host_rejected:true, foreign_origin_rejected:true,
       secure_http_only_host_cookie:true, other_host_cookie_absent:true, synthetic_feed_created:true,
       protected_m3u_not_offered:true, access_history_displayed:true, logout_linked_to_session:true,
-      history_excludes_secrets:true, logout_invalidated:true, logout_audit_failure_ui_simulated:true})+'\n')
+      history_excludes_secrets:true, logout_invalidated:true, logout_all_two_browser_sessions:true, logout_audit_failure_ui_simulated:true})+'\n')
   } finally { await browser.close() }
 }
 main().catch(e => { console.error(e); process.exitCode = 1 })
