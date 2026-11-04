@@ -1,0 +1,73 @@
+{
+  "recorded_utc": "2026-11-04T20:46:42.131523+00:00",
+  "description": "Previously generated 45-second YuE2 sample, offline LSP Compressor Stereo VST3 in isolated Linux process, default effect parameters",
+  "probe_sha256": "6207da79b94a293404493f98823657690c7ba0b7f3b34896ca81fda40f608aef",
+  "result": {
+    "ok": true,
+    "input_sha256": "4a49727234f18256cea75e3a898d06be700f46ac52b151877f84eae8a6dcc54c",
+    "host_sha256": "53c8f7cef3e5acc7faa3927176b10ea5157b2bac62c11fcc3967946c1368b3bf",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "isolation_negative_control": true,
+    "source_unchanged": true,
+    "render": {
+      "frames": 2159936,
+      "sample_rate": 48000,
+      "channels": 2,
+      "clipped_samples": 0,
+      "effect_class_id": "647370206B31732020202020756E7363",
+      "latency_compensated": true,
+      "latency_samples": 0,
+      "tail_included": false,
+      "tail_seconds": 0,
+      "input_pcm_sha256": "615bffdea79b447f47d335139f9b54b0a1c9a8a37991549b5651445e98b9fb20",
+      "output_pcm_sha256": "6f9f69ae8920d466ba3e96ef5eea90bd191fca1beff5c551085baa7a985699f9"
+    },
+    "input": {
+      "frames": 2159936,
+      "duration_seconds": 44.998666666666665,
+      "channel_rms": [
+        7156.47,
+        7089.56
+      ],
+      "channel_peak": [
+        32767,
+        32767
+      ],
+      "full_scale_samples": [
+        26,
+        18
+      ]
+    },
+    "output": {
+      "frames": 2159936,
+      "duration_seconds": 44.998666666666665,
+      "channel_rms": [
+        6188.86,
+        6117.17
+      ],
+      "channel_peak": [
+        32190,
+        32767
+      ],
+      "full_scale_samples": [
+        0,
+        1
+      ]
+    },
+    "output_temporary": true,
+    "system_configuration_changed": false
+  },
+  "repeat_output_pcm_sha256": "6f9f69ae8920d466ba3e96ef5eea90bd191fca1beff5c551085baa7a985699f9",
+  "repeat_matches": true,
+  "first_run_note": "First run preceded additional input-path rejection; audio processing itself was unchanged.",
+  "targeted_tests": {
+    "passed": 25
+  },
+  "limitations": [
+    "No real-time processing, OBS, physical audio device, livestream or Windows.",
+    "Numerical measurements do not establish intelligibility, loudness suitability, sound quality or absence of audible artifacts.",
+    "Input already contained 44 full-scale sample values; output contained one. Full-scale counts are not by themselves proof of audible clipping.",
+    "No derivative was saved; original file was read-only and verified unchanged.",
+    "Isolation negative controls are limited checks, not an independent security audit."
+  ]
+}
