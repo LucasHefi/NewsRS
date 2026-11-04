@@ -264,7 +264,8 @@ def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured):
         assert 0 < low < high / 100
 
 
-@pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True), ('skip', True), ('previous_removed', False)])
+@pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                               ('skip', True), ('skip_strict', False), ('previous_removed', False)])
 def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
     host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
     if not host or not plugin:
@@ -287,7 +288,7 @@ def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, 
         response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
         assert response.status_code == 201
         entries.append(response.json()['entries'][-1]['id'])
-    assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
     encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
     with stage_vst3(host, plugin) as snap: signature = snap['signature']
     config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),

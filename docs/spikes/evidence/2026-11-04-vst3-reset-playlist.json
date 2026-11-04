@@ -7,7 +7,7 @@
     "backend/newsrs/sandbox_live_mix.py": "2f9d769762d7ea3eab10a66ab49ef5445ed6b168ceae099122cde4b6cbcc5f7e",
     "backend/newsrs/obs_hls_runtime.py": "06af44b484a184e63911bf3a08384ef2d02198a13a96405c99d6d1f3c3382124",
     "backend/tests/fixtures/vst3_delay_fixture.cpp": "3c641e9e5912a89195ead22c8f94a41a7b9ac97748b6221f5ef5a478af6ae2ad",
-    "backend/tests/test_managed_live_vst3.py": "c503d0ae13a50119757581569cd6687ee9f944ecc88441559014988792315a27",
+    "backend/tests/test_managed_live_vst3.py": "68a02ef8192192dfa9509517694e3fcd0383691f4a7e45b1c98077426cfc53ea",
     "backend/tests/test_sandbox_live_mix.py": "9dbcd3c571973fd09b0a1929f104435a3592e7f8d3fbf2faf3a7685bcb3548cd",
     "backend/tests/test_flatpak_obs_hls_probe.py": "4fa3e296a43cb83914163d57303bc92b4b7133bc01be343daa961c04ebbc034d",
     "frontend/src/ObsHlsBridge.tsx": "6af1875367f47753b113d605547c76f81b6c99fdb1c008dc23d1c3090255d948",
@@ -441,7 +441,11 @@
       "effect_responses_simulated": true,
       "reset_state_visible": true
     },
-    "frontend_build": "passed"
+    "frontend_build": "passed",
+    "default_skip_rule_additional": {
+      "source_passed": true,
+      "deb_passed": true
+    }
   },
   "controlled_cases": [
     "current entry removed",
@@ -456,7 +460,70 @@
   ],
   "prior_failed_attempt": "A regression run found a timing mismatch: a client received switched samples while the control state remained pending during pacing. Confirmation was moved immediately after the encoder write and the test waits for asynchronous status; the subsequent suite passed.",
   "windows_fixture_ci": {
-    "status": "not yet run for this revision"
+    "status": "completed",
+    "conclusion": "success",
+    "runner": "GitHub Actions windows-2025",
+    "head_sha": "518d89466737380741ba0c4b67c74c0000254d74",
+    "url": "https://github.com/LucasHefi/NewsRS/actions/runs/41870627764",
+    "started_utc": "2026-11-04T16:45:23Z",
+    "updated_utc": "2026-11-04T16:46:30Z",
+    "synthetic": {
+      "ok": true,
+      "platform": "win32",
+      "fixture_classes": 3,
+      "frames": 1536,
+      "channels": 2,
+      "latency_samples": 513,
+      "exact_delayed_output": true,
+      "invalid_class_rejected": true,
+      "changed_latency_rejected": true,
+      "excessive_latency_rejected": true,
+      "realtime_mode_verified": true,
+      "realtime_offline_rejected": true,
+      "realtime_changed_latency_rejected": true,
+      "realtime_excessive_latency_rejected": true
+    },
+    "third_party_effect": {
+      "ok": true,
+      "name": "3 Band EQ",
+      "vendor": "DISTRHO",
+      "version": "1.0.0",
+      "class_id": "445046206173636C5145334400000000",
+      "frames": 4096,
+      "channels": 2,
+      "latency_samples": 0,
+      "output_rms": [
+        0.1413370456373342,
+        0.14148399975413936
+      ],
+      "finite_bounded_output": true,
+      "parameter_count": 9,
+      "configured_baseline_latency_samples": 0,
+      "repeated_default_matches": true,
+      "adjusted_parameter": {
+        "id": 3,
+        "title": "Low",
+        "value": 0.0,
+        "previous_value": 0.5,
+        "difference_rms": [
+          0.05509585130120765,
+          0.03858345650973636
+        ],
+        "adjusted_latency_samples": 0
+      },
+      "realtime_configured_output_finite": true,
+      "realtime_parameter_difference_rms": [
+        0.05509585130120765,
+        0.03858345650973636
+      ],
+      "realtime_latency_samples": 0,
+      "realtime_changed_latency_samples": 0,
+      "unknown_parameter_rejected": true
+    },
+    "limits": [
+      "Tests only native VST3 host and synthetic and real plugin data via pipes.",
+      "No Windows isolation, Python live bridge, NewsRS UI, OBS, device, Windows 11 or recovery behavior was tested."
+    ]
   },
   "limits": [
     "The source check is periodic; already encoded or buffered audio cannot be recalled.",
