@@ -1,8 +1,10 @@
 """The real-OBS probe must fail closed before its opt-in and isolation checks."""
 import importlib.util
+import hashlib
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+import wave
 
 import pytest
 
@@ -38,6 +40,61 @@ def test_inner_refuses_missing_or_same_network_before_process(probe, monkeypatch
         probe.inner(SimpleNamespace(guard_port=0, parent_net=0))
     with pytest.raises(RuntimeError, match='namespace'):
         probe.inner(SimpleNamespace(guard_port=1234, parent_net=probe.os.stat('/proc/self/ns/net').st_ino))
+
+
+def test_generated_audio_guards_reject_wrong_identity_before_process(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'
+    bundle.write_bytes(b'synthetic bundle')
+    source = tmp_path / 'outside.wav'
+    source.write_bytes(b'not a wave file')
+    monkeypatch.setattr(probe, 'ROOT', tmp_path)
+    (tmp_path / 'data/spikes').mkdir(parents=True)
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    monkeypatch.setattr(probe.subprocess, 'Popen', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    base = ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
+            '--run-synthetic-recording', '--generated-audio', str(source)]
+    for suffix in ([], ['--expected-audio-sha256', '0' * 64],
+                   ['--expected-audio-sha256', hashlib.sha256(source.read_bytes()).hexdigest()],
+                   ['--expected-audio-sha256', '0' * 64, '--live-audio']):
+        monkeypatch.setattr(sys, 'argv', base + suffix)
+        with pytest.raises(SystemExit) as error:
+            probe.main()
+        assert error.value.code == 2
+    malformed = tmp_path / 'data/spikes/malformed.wav'
+    malformed.write_bytes(b'not a wave file')
+    monkeypatch.setattr(sys, 'argv', base[:-1] + [str(malformed), '--expected-audio-sha256', hashlib.sha256(malformed.read_bytes()).hexdigest()])
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+
+
+def test_generated_audio_experiment_reuses_similarity_and_compiles(probe):
+    # Ten seconds of non-constant synthetic PCM; this is not an OBS run.
+    from array import array
+    samples = array('h', (int(1000 * ((i // 400) % 8)) for i in range(80000)))
+    experiment = probe.generated_audio_experiment(probe.OBS_EXPERIMENT, samples.tobytes())
+    assert 'generated_audio_similarity' in experiment
+    assert 'Generated audio did not match OBS recording' in experiment
+    assert 'Unrelated reference falsely matched' in experiment
+    compile(experiment, '<synthetic OBS experiment>', 'exec')
+
+
+def test_generated_reference_is_bounded_pcm_and_downsampled(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    spikes = tmp_path / 'data/spikes'; spikes.mkdir(parents=True)
+    source = spikes / 'generated.wav'
+    with wave.open(str(source), 'wb') as audio:
+        audio.setparams((2, 2, 48000, 0, 'NONE', 'not compressed'))
+        audio.writeframes(b'\xe8\x03\x18\xfc' * 480000)
+    monkeypatch.setattr(probe, 'ROOT', tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
+        '--run-synthetic-recording', '--generated-audio', str(source), '--expected-audio-sha256', hashlib.sha256(source.read_bytes()).hexdigest()])
+    assert probe.arguments().generated_audio == source.resolve()
+    decoded = probe.decode_reference(source)
+    assert len(decoded) == 80000 * 2 and set(decoded) == {0}
+    raw = source.read_bytes(); source.write_bytes(raw[:-4])
+    with pytest.raises(ValueError, match='Incomplete'):
+        probe.decode_reference(source)
 
 
 @pytest.mark.parametrize('flags', [

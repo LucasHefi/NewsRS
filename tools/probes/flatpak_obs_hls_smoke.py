@@ -7,19 +7,25 @@ hardware or external streaming service are used.
 """
 import argparse
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import urllib.request
+import wave
 
 import flatpak_hls_smoke as hls
+import audio_similarity
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -129,6 +135,52 @@ raise SystemExit(probe.main())
 '''
 
 
+def generated_audio_experiment(experiment, reference_pcm):
+    """Compare captured OBS audio against an envelope of the generated input."""
+    envelope = audio_similarity._envelope(reference_pcm)
+    if len(envelope) < 200 or len(envelope) > 1200:
+        raise ValueError('Unexpected generated reference duration.')
+    comparison = inspect.getsource(audio_similarity.similarity)
+    anchor = 'a, b = _envelope(reference), _envelope(captured)'
+    if anchor not in comparison:
+        raise RuntimeError('Audio comparison fixture changed.')
+    comparison = comparison.replace(anchor, 'a, b = reference, _envelope(captured)', 1)
+    code = ('  from array import array\n' +
+            textwrap.indent(inspect.getsource(audio_similarity._envelope), '  ') +
+            textwrap.indent(comparison, '  ') +
+            '  reference_envelope=' + repr([round(value, 3) for value in envelope]) + '\n' +
+            "  captured=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:a:0','-ac','1','-ar','8000','-f','s16le','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout\n" +
+            "  comparison=similarity(reference_envelope,captured)\n" +
+            "  if comparison.get('matched') is not True:raise RuntimeError('Generated audio did not match OBS recording')\n" +
+            "  import random\n  rng=random.Random(72831)\n" +
+            "  unrelated=similarity([rng.uniform(200,10000) for _ in reference_envelope],captured)\n" +
+            "  if unrelated.get('matched') is not False:raise RuntimeError('Unrelated reference falsely matched')\n")
+    start = experiment.index('  windows=[]')
+    end = experiment.index("  return {'ok':True", start)
+    result = experiment[:start] + code + experiment[end:]
+    old = "'matching_stereo_windows':good,'frequency_windows':windows"
+    if old not in result:
+        raise RuntimeError('OBS result fixture changed.')
+    return result.replace(old, "'generated_audio_similarity':comparison,'unrelated_control_similarity':unrelated", 1)
+
+
+def decode_reference(path):
+    """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
+    from array import array
+    with wave.open(str(path), 'rb') as audio:
+        frames = audio.getnframes()
+        if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (2, 2, 48000) or not 480000 <= frames <= 2880000:
+            raise ValueError('Unexpected generated reference format.')
+        raw = audio.readframes(frames)
+    if len(raw) != frames * 4:
+        raise ValueError('Incomplete generated reference.')
+    samples = array('h'); samples.frombytes(raw)
+    if sys.byteorder != 'little': samples.byteswap()
+    downsampled = array('h', (sum(samples[index:index + 12]) // 12 for index in range(0, len(samples) - 11, 12)))
+    if sys.byteorder != 'little': downsampled.byteswap()
+    return downsampled.tobytes()
+
+
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle', type=Path, required=True)
@@ -142,6 +194,8 @@ def arguments():
     parser.add_argument('--reconnect', action='store_true', help='Reconnect the OBS source during the second synthetic track.')
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
+    parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
+    parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -162,6 +216,23 @@ def arguments():
         parser.error('Edit experiment requires live audio without repeat, skip or visual.')
     if args.visual and (not args.live_audio or args.control_audio or args.skip):
         parser.error('Visual experiment requires live audio and excludes skip.')
+    if bool(args.generated_audio) != bool(args.expected_audio_sha256):
+        parser.error('Generated audio and its expected SHA-256 must be provided together.')
+    if args.generated_audio:
+        if any((args.control_audio, args.live_audio, args.repeat, args.skip, args.manual_skip, args.reconnect, args.edit, args.visual)):
+            parser.error('Generated audio uses the dedicated HLS experiment without other scenarios.')
+        source=args.generated_audio.resolve(strict=True)
+        if (not source.is_relative_to((ROOT/'data/spikes').resolve()) or not stat.S_ISREG(source.stat().st_mode)
+                or source.stat().st_size > 20*1024*1024 or not re.fullmatch('[a-f0-9]{64}',args.expected_audio_sha256)
+                or hashlib.sha256(source.read_bytes()).hexdigest()!=args.expected_audio_sha256):
+            parser.error('Generated reference must be the expected bounded local synthetic file.')
+        try:
+            with wave.open(str(source),'rb') as audio:
+                if (audio.getnchannels(),audio.getsampwidth(),audio.getframerate())!=(2,2,48000) or not 480000<=audio.getnframes()<=2880000:
+                    parser.error('Expected 10–60 seconds of stereo 48 kHz PCM WAV.')
+        except (wave.Error, EOFError, OSError):
+            parser.error('Generated reference is not a readable PCM WAV.')
+        args.generated_audio=source
     args.bundle=args.bundle.resolve(strict=True)
     if not re.fullmatch('[a-f0-9]{64}',args.expected_sha256) or hashlib.sha256(args.bundle.read_bytes()).hexdigest()!=args.expected_sha256:
         parser.error('Bundle hash does not match.')
@@ -206,6 +277,24 @@ def inner(args):
         if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):raise RuntimeError('Unsafe test installation.')
         runner=hls.RUNNER.replace('out.writeframes(pcm)','out.writeframes(pcm*6)').replace("'frames':48000,", "'frames':288000,")
         if runner==hls.RUNNER or "'frames':288000," not in runner:raise RuntimeError('Test fixture mismatch.')
+        reference_pcm=None
+        fixture=None
+        if args.generated_audio:
+            fixture=root/'generated-fixture';fixture.mkdir(mode=0o700)
+            copied=fixture/'reference.wav';shutil.copyfile(args.generated_audio,copied);copied.chmod(0o600)
+            if hashlib.sha256(copied.read_bytes()).hexdigest()!=args.expected_audio_sha256:
+                raise RuntimeError('Generated reference changed while copying.')
+            reference_pcm=decode_reference(copied)
+            insertion="   artifact.chmod(0o600);raw=artifact.read_bytes()"
+            if insertion not in runner:raise RuntimeError('Generated artifact fixture mismatch.')
+            replacement=(f"   try: writable=os.open({str(copied)!r},os.O_WRONLY|os.O_NOFOLLOW)\n"
+                         "   except OSError: pass\n"
+                         "   else:\n    os.close(writable);raise RuntimeError('Generated reference is writable')\n"
+                         f"   shutil.copyfile({str(copied)!r},artifact)\n"
+                         "   with wave.open(str(artifact),'rb') as generated: generated_frames=generated.getnframes()\n" + insertion + "\n"
+                         f"   if hashlib.sha256(raw).hexdigest()!={args.expected_audio_sha256!r}:raise RuntimeError('Generated reference hash mismatch')")
+            runner=runner.replace(insertion,replacement,1).replace("'frames':288000,", "'frames':generated_frames,",1)
+            runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','reference_read_only_confirmed':True,'port':port,",1)
         if args.visual:
             anchor="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
             setup="""   import struct,zlib
@@ -294,6 +383,7 @@ def inner(args):
             if anchor not in runner:raise RuntimeError('Edit coordination fixture mismatch.')
             runner=runner.replace(anchor,before+anchor,1)
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
+        if fixture:common.append('--filesystem='+str(fixture)+':ro')
         command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
         process=None
         with tempfile.TemporaryFile(mode='w+t') as errors:
@@ -304,13 +394,14 @@ def inner(args):
                 if (ready.get('phase')!='ready' or type(port) is not int or not 1<=port<=65535 or
                     ready.get('application_name')!=hls.APP or ready.get('marker_regular') is not True or
                     ready.get('runtime_ref')!='runtime/org.freedesktop.Platform/x86_64/26.08' or
-                    ready.get('runtime_choice_status')!=200 or ready.get('selected_source')!='flatpak_runtime'):
+                    ready.get('runtime_choice_status')!=200 or ready.get('selected_source')!='flatpak_runtime' or
+                    (args.generated_audio and ready.get('reference_read_only_confirmed') is not True)):
                     raise RuntimeError('Invalid packaged HLS result.')
                 if args.skip:
                     skip_ready=hls.read_event(process)
                     if skip_ready.get('phase')!='skip_ready' or not re.fullmatch('[0-9a-f-]{36}',str(skip_ready.get('entry_id'))):
                         raise RuntimeError('Skip setup failed.')
-                experiment=OBS_EXPERIMENT
+                experiment=generated_audio_experiment(OBS_EXPERIMENT,reference_pcm) if reference_pcm is not None else OBS_EXPERIMENT
                 if args.visual:
                     visual_port=ready.get('visual_port'); visual_scene=ready.get('visual_scene')
                     if type(visual_port) is not int or not 1<=visual_port<=65535 or not re.fullmatch('[0-9a-f-]{36}',str(visual_scene)):
@@ -459,6 +550,8 @@ def inner(args):
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,'reconnect_test':args.reconnect,
                     'packaged_visual_test':args.visual,
+                    'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
+                    'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
@@ -488,6 +581,7 @@ def main():
         if args.reconnect:command.append('--reconnect')
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
+        if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode
 
 if __name__=='__main__':
