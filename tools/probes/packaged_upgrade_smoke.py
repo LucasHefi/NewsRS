@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--check-vst3-parameters', action='store_true')
     parser.add_argument('--check-vst3-tail', action='store_true')
     parser.add_argument('--check-access-history', action='store_true')
+    parser.add_argument('--check-alert-thresholds', action='store_true')
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local:
@@ -52,6 +53,8 @@ def main():
         parser.error('Invalid schema identifier.')
     if args.check_access_history and (args.old_schema != '0040_agent_playlist' or args.new_schema != '0041_access_events'):
         parser.error('Access-history check requires the 0040 to 0041 upgrade.')
+    if args.check_alert_thresholds and (args.old_schema != '0041_access_events' or args.new_schema != '0042_alert_thresholds'):
+        parser.error('Alert-threshold check requires the 0041 to 0042 upgrade.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
         parser.error('Autofill check requires the 0029 to 0030 upgrade.')
     if args.check_vst3_derivations and (args.old_schema != '0030_playlist_autofill' or args.new_schema != '0031_vst3_derivations'):
@@ -123,6 +126,8 @@ esac
                 if args.check_vst3_publications:
                     assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='vst3_publications'").fetchone() is None
                 stamp = '2026-11-03T00:00:00.000000Z'
+                if args.check_alert_thresholds:
+                    db.execute("INSERT INTO access_events(created_at,action) VALUES (?, 'login_rejected')", (stamp,))
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
                 if args.check_playlist_autofill:
@@ -172,10 +177,23 @@ esac
                 if args.check_access_history:
                     with build_opener(ProxyHandler({})).open(address + '/api/v1/access-events', timeout=5) as response:
                         assert json.load(response) == {'events': [], 'next_before': None}
+                if args.check_alert_thresholds:
+                    http = build_opener(ProxyHandler({}))
+                    with http.open(address + '/api/v1/access-events', timeout=5) as response:
+                        assert json.load(response)['events'][0]['action'] == 'login_rejected'
+                    with http.open(address + '/api/v1/alert-thresholds', timeout=5) as response:
+                        assert json.load(response) == {'revision': 0, 'disk_warning_mib': 1024, 'disk_critical_mib': 256, 'gpu_warning_c': 85, 'gpu_critical_c': 95}
+                    values = {'revision': 0, 'disk_warning_mib': 2048, 'disk_critical_mib': 128, 'gpu_warning_c': 70, 'gpu_critical_c': 90}
+                    req = Request(address + '/api/v1/alert-thresholds', data=json.dumps(values).encode(), method='PUT', headers={'Content-Type': 'application/json', 'Origin': address})
+                    with http.open(req, timeout=5) as response:
+                        assert json.load(response) == {**values, 'revision': 1}
                 with sqlite3.connect(database) as db:
                     assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.new_schema,)
                     if args.check_access_history:
                         assert db.execute('SELECT count(*) FROM access_events').fetchone() == (0,)
+                    if args.check_alert_thresholds:
+                        assert db.execute('SELECT revision,disk_warning_mib FROM alert_thresholds').fetchone() == (1, 2048)
+                        assert db.execute('SELECT count(*) FROM access_events').fetchone() == (1,)
                     if args.check_vst3_derivations:
                         assert db.execute('SELECT count(*) FROM vst3_derivations').fetchone() == (0,)
                     if args.check_vst3_publications:
@@ -246,6 +264,7 @@ esac
             results[kind] = {'decline_preserved_old_version': True, 'confirmed_upgrade': True,
                              'old_backup_available': True, 'backup_listed_and_downloaded': True,
                              'empty_access_history_checked': args.check_access_history,
+                             'alert_thresholds_checked': args.check_alert_thresholds,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
                              'vst3_derivations_checked': args.check_vst3_derivations,
                              'vst3_publications_checked': args.check_vst3_publications,

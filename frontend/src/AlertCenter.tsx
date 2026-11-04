@@ -6,15 +6,56 @@ import type { ObsState } from './obsMonitor'
 import { compareAlertLevels, notificationText, type AlertLevels } from './localNotifications'
 
 type Issue = { key: 'disk' | 'feeds' | 'jobs' | 'gpu_temperature'; severity: 'critical' | 'warning'; count: number; available_bytes?: number; highest_celsius?: number }
-type Snapshot = { observed_at: string; gpu_observed_at: string | null; issues: Issue[]; checks: { disk: 'available' | 'unknown'; obs: 'not_monitored'; gpu: 'available' | 'partial' | 'unknown' } }
+type Thresholds = { revision: number; disk_warning_mib: number; disk_critical_mib: number; gpu_warning_c: number; gpu_critical_c: number }
+type Snapshot = { observed_at: string; gpu_observed_at: string | null; issues: Issue[]; thresholds: Thresholds; checks: { disk: 'available' | 'unknown'; obs: 'not_monitored'; gpu: 'available' | 'partial' | 'unknown' } }
+
+function validThresholds(value: unknown): value is Thresholds {
+  if (!value || typeof value !== 'object') return false
+  const v = value as Thresholds
+  return [v.revision, v.disk_warning_mib, v.disk_critical_mib, v.gpu_warning_c, v.gpu_critical_c].every(Number.isSafeInteger) &&
+    v.revision >= 0 && v.revision <= 2147483647 && v.disk_critical_mib >= 1 && v.disk_critical_mib < v.disk_warning_mib && v.disk_warning_mib <= 1048576 && v.gpu_warning_c >= 30 && v.gpu_warning_c < v.gpu_critical_c && v.gpu_critical_c <= 120
+}
+
+function ThresholdForm({ initial, onSaved, onClose }: { initial: Thresholds; onSaved: () => void; onClose: () => void }) {
+  const [values, setValues] = useState({ disk_warning_mib: String(initial.disk_warning_mib), disk_critical_mib: String(initial.disk_critical_mib), gpu_warning_c: String(initial.gpu_warning_c), gpu_critical_c: String(initial.gpu_critical_c) })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const fields = [
+    ['disk_warning_mib', 'Varování při volném místě pod (MiB)', 2, 1048576],
+    ['disk_critical_mib', 'Kritický stav při volném místě pod (MiB)', 1, 1048575],
+    ['gpu_warning_c', 'Varování při teplotě GPU od (°C)', 30, 119],
+    ['gpu_critical_c', 'Kritický stav při teplotě GPU od (°C)', 31, 120],
+  ] as const
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    if (busy) return
+    const data = { revision: initial.revision, disk_warning_mib: Number(values.disk_warning_mib), disk_critical_mib: Number(values.disk_critical_mib), gpu_warning_c: Number(values.gpu_warning_c), gpu_critical_c: Number(values.gpu_critical_c) }
+    if (Object.values(values).some(value => !/^\d+$/.test(value)) || !validThresholds(data)) { setError('Zkontrolujte hodnoty: kritická hranice místa musí být nižší a kritická teplota vyšší než varovná.'); return }
+    setBusy(true); setError('')
+    try {
+      const response = await apiRequest('/api/v1/alert-thresholds', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
+      const saved: unknown = await response.json()
+      if (!validThresholds(saved) || saved.revision !== initial.revision + 1) throw new Error('Uložení se nepodařilo ověřit. Načtěte aktuální prahy znovu.')
+      onSaved()
+    } catch (err) { setError(err instanceof Error ? err.message : 'Prahy se nepodařilo uložit.') }
+    finally { setBusy(false) }
+  }
+  return <form onSubmit={event => void save(event)}>
+    <p>Limity jsou orientační, nikoli doporučení výrobce. Změna prahu může změnit stav a vyvolat oznámení, aniž by se změnila naměřená hodnota.</p>
+    {fields.map(([key, label, min, max]) => <label key={key} style={{display:'block', margin:'8px 0'}}>{label}<input type="number" required min={min} max={max} step={1} value={values[key]} onChange={event => setValues(current => ({...current, [key]:event.target.value}))} /></label>)}
+    {error && <p role="alert" className="error-message">{error}</p>}
+    <button type="submit" disabled={busy}>Uložit prahy</button>{' '}
+    <button type="button" disabled={busy} onClick={onClose}>Zavřít a znovu načíst</button>
+  </form>
+}
 
 function parseSnapshot(value: unknown): Snapshot {
-  if (!value || typeof value !== 'object' || !('issues' in value) || !Array.isArray(value.issues) || !('checks' in value) || !value.checks || typeof value.checks !== 'object' || !('observed_at' in value) || typeof value.observed_at !== 'string' || !Number.isFinite(Date.parse(value.observed_at))) throw new Error('Neplatná odpověď.')
+  if (!value || typeof value !== 'object' || !('issues' in value) || !Array.isArray(value.issues) || !('thresholds' in value) || !validThresholds(value.thresholds) || !('checks' in value) || !value.checks || typeof value.checks !== 'object' || !('observed_at' in value) || typeof value.observed_at !== 'string' || !Number.isFinite(Date.parse(value.observed_at))) throw new Error('Neplatná odpověď.')
   const checks = value.checks as Record<string, unknown>
   if (!['available', 'unknown'].includes(String(checks.disk)) || checks.obs !== 'not_monitored' || !['available', 'partial', 'unknown'].includes(String(checks.gpu)) || checks.feeds !== 'available' || checks.jobs !== 'available' || !('gpu_observed_at' in value) || (value.gpu_observed_at !== null && (typeof value.gpu_observed_at !== 'string' || !Number.isFinite(Date.parse(value.gpu_observed_at)))) || (checks.gpu !== 'unknown' && value.gpu_observed_at === null)) throw new Error('Neplatná odpověď.')
   const seen = new Set<string>()
   for (const item of value.issues) {
-    if (!item || typeof item !== 'object' || !['disk', 'feeds', 'jobs', 'gpu_temperature'].includes(item.key) || seen.has(item.key) || !['critical', 'warning'].includes(item.severity) || !Number.isSafeInteger(item.count) || item.count < 1 || (item.key === 'disk' && (!Number.isSafeInteger(item.available_bytes) || item.available_bytes < 0)) || (item.key === 'gpu_temperature' && (checks.gpu === 'unknown' || item.count > 32 || typeof item.highest_celsius !== 'number' || !Number.isFinite(item.highest_celsius) || item.highest_celsius < 85 || item.highest_celsius > 150))) throw new Error('Neplatná odpověď.')
+    if (!item || typeof item !== 'object' || !['disk', 'feeds', 'jobs', 'gpu_temperature'].includes(item.key) || seen.has(item.key) || !['critical', 'warning'].includes(item.severity) || !Number.isSafeInteger(item.count) || item.count < 1 || (item.key === 'disk' && (!Number.isSafeInteger(item.available_bytes) || item.available_bytes < 0)) || (item.key === 'gpu_temperature' && (checks.gpu === 'unknown' || item.count > 32 || typeof item.highest_celsius !== 'number' || !Number.isFinite(item.highest_celsius) || item.highest_celsius < value.thresholds.gpu_warning_c || item.highest_celsius > 150))) throw new Error('Neplatná odpověď.')
     seen.add(item.key)
   }
   return value as Snapshot
@@ -27,6 +68,8 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const [notifications, setNotifications] = useState(false)
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationError, setNotificationError] = useState('')
+  const [editingThresholds, setEditingThresholds] = useState(false)
+  const [refresh, setRefresh] = useState(0)
   const previousLevels = useRef<AlertLevels | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -45,7 +88,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
     }
     void poll()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [])
+  }, [refresh])
   const obsMessage = obsAlert(obs)
   useEffect(() => {
     if (!notifications) { previousLevels.current = null; return }
@@ -108,7 +151,9 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       <p>Volitelně zobrazovat změny v prohlížeči. Fungují pouze při otevřené této kartě a povolených oznámeních; počáteční stav se neoznamuje. Upozornění obsahují jen druh stavu, nikoli názvy zdrojů nebo údaje ze zpráv. Doručení řídí prohlížeč a operační systém.</p>
       {notifications ? <button type="button" className="subtle-button enabled-button" onClick={() => { setNotifications(false); setNotificationError('') }}>Vypnout systémová upozornění</button> : <button type="button" className="subtle-button enabled-button" disabled={notificationBusy} onClick={() => void enableNotifications()}>Zapnout systémová upozornění</button>}
       {notifications && <p role="status">Systémová upozornění jsou zapnutá pro tuto kartu.</p>}{notificationError && <p role="alert" className="error-message">{notificationError}</p>}
-      <p className="alerts-meta">Teplota GPU: upozornění od 85 °C, kritické od 95 °C; jde o orientační pevné prahy, ne mez výrobce. OBS sledujeme jen po zapnutí kontroly ve Streamu. Upozornění jsou aktuální přehled, nikoli historie.</p>
+      {state === 'ready' && snapshot && <><h3>Prahy upozornění</h3><p className="alerts-meta">Volné místo pod {snapshot.thresholds.disk_warning_mib} MiB / kriticky pod {snapshot.thresholds.disk_critical_mib} MiB; teplota NVIDIA GPU od {snapshot.thresholds.gpu_warning_c} °C / kriticky od {snapshot.thresholds.gpu_critical_c} °C.</p>
+        {editingThresholds ? <ThresholdForm initial={snapshot.thresholds} onSaved={() => { setEditingThresholds(false); setRefresh(value => value + 1) }} onClose={() => { setEditingThresholds(false); setRefresh(value => value + 1) }} /> : <button type="button" onClick={() => setEditingThresholds(true)}>Upravit prahy</button>}</>}
+      <p className="alerts-meta">OBS sledujeme jen po zapnutí kontroly ve Streamu. Upozornění jsou aktuální přehled, nikoli historie.</p>
     </section>}
   </div>
 }

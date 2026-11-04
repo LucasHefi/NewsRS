@@ -49,9 +49,10 @@ from newsrs.selection_rule_schema import STATEMENTS as SELECTION_SCHEMA, decode_
 from newsrs.agent_article_schema import STATEMENTS as AGENT_ARTICLE_SCHEMA
 from newsrs.agent_playlist_schema import STATEMENTS as AGENT_PLAYLIST_SCHEMA
 from newsrs.access_event_schema import STATEMENTS as ACCESS_EVENT_SCHEMA
+from newsrs.alert_threshold_schema import STATEMENT as ALERT_THRESHOLD_SCHEMA
 from newsrs.vst3_chain import MAX_EFFECTS
 
-SCHEMA = '0041_access_events'
+SCHEMA = '0042_alert_thresholds'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
@@ -59,6 +60,7 @@ VISUAL_SCHEMAS.add('0037_selection_rules')
 VISUAL_SCHEMAS.add('0038_agent_decisions')
 VISUAL_SCHEMAS.add('0039_vst3_chain')
 VISUAL_SCHEMAS.add('0040_agent_playlist')
+VISUAL_SCHEMAS.add('0041_access_events')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -95,6 +97,12 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 42:
+                rows = db.execute('SELECT id,revision,disk_warning_mib,disk_critical_mib,gpu_warning_c,gpu_critical_c FROM alert_thresholds LIMIT 2').fetchall()
+                if len(rows) > 1 or any(type(v) is not int for row in rows for v in row) or any(
+                    not (i == 1 and 1 <= rev <= 2147483647 and 1 <= dc < dw <= 1048576
+                         and 30 <= gw < gc <= 120) for i,rev,dw,dc,gw,gc in rows):
+                    raise BackupError('Nastavení prahů upozornění není platné.')
             if int(expected_schema[:4]) >= 41:
                 for identifier, stamp, action, session_ref in db.execute('SELECT id,created_at,action,session_ref FROM access_events'):
                     try:
@@ -636,6 +644,8 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         for statement in ACCESS_EVENT_SCHEMA if version < 41 else ():
             db.execute(statement)
+        if version < 42:
+            db.execute(ALERT_THRESHOLD_SCHEMA)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 

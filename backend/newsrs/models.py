@@ -19,6 +19,26 @@ class Base(DeclarativeBase):
     pass
 
 
+class AlertThresholds(Base):
+    __tablename__ = 'alert_thresholds'
+    __table_args__ = (
+        CheckConstraint('id=1'),
+        CheckConstraint("typeof(revision)='integer' AND revision BETWEEN 1 AND 2147483647"),
+        CheckConstraint("typeof(disk_warning_mib)='integer' AND disk_warning_mib BETWEEN 2 AND 1048576"),
+        CheckConstraint("typeof(disk_critical_mib)='integer' AND disk_critical_mib BETWEEN 1 AND 1048575"),
+        CheckConstraint("typeof(gpu_warning_c)='integer' AND gpu_warning_c BETWEEN 30 AND 119"),
+        CheckConstraint("typeof(gpu_critical_c)='integer' AND gpu_critical_c BETWEEN 31 AND 120"),
+        CheckConstraint('disk_critical_mib < disk_warning_mib'),
+        CheckConstraint('gpu_warning_c < gpu_critical_c'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    disk_warning_mib: Mapped[int] = mapped_column(Integer, nullable=False)
+    disk_critical_mib: Mapped[int] = mapped_column(Integer, nullable=False)
+    gpu_warning_c: Mapped[int] = mapped_column(Integer, nullable=False)
+    gpu_critical_c: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class AccessEvent(Base):
     __tablename__ = 'access_events'
     __table_args__ = (

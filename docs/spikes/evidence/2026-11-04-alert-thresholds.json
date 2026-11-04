@@ -1,0 +1,145 @@
+{
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "python": "3.14.4",
+    "node": "22.23.1",
+    "browser": "Chrome for Testing 156.0.8078.4"
+  },
+  "source_browser": {
+    "ok": true,
+    "real_api": true,
+    "synthetic_database": true,
+    "settings_saved": true,
+    "restart_page_persisted": true,
+    "stale_second_tab_rejected": true,
+    "lower_gpu_threshold_display_with_simulated_reading": true,
+    "actual": {
+      "revision": 1,
+      "disk_warning_mib": 2048,
+      "disk_critical_mib": 128,
+      "gpu_warning_c": 70,
+      "gpu_critical_c": 90
+    }
+  },
+  "unpacked_deb_browser": {
+    "ok": true,
+    "real_api": true,
+    "synthetic_database": true,
+    "settings_saved": true,
+    "restart_page_persisted": true,
+    "stale_second_tab_rejected": true,
+    "lower_gpu_threshold_display_with_simulated_reading": true,
+    "actual": {
+      "revision": 1,
+      "disk_warning_mib": 2048,
+      "disk_critical_mib": 128,
+      "gpu_warning_c": 70,
+      "gpu_critical_c": 90
+    }
+  },
+  "packaged_upgrade": {
+    "old_deb_sha256": "1d0f04995bd626ef209f84acf5c679228cc12c62d107bec2eff7edc4d301a1de",
+    "new_deb_sha256": "10985b72ec9818e66ee91c0435b68b79b861e23f9db2527886d5eab6f7bdad93",
+    "flatpak_sha256": "4e22f41684ab4290b7a4f3a3e9ee08df56424056604d74a72308e113df35f3a5",
+    "results": {
+      "deb": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": true,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      },
+      "flatpak": {
+        "decline_preserved_old_version": true,
+        "confirmed_upgrade": true,
+        "old_backup_available": true,
+        "backup_listed_and_downloaded": true,
+        "empty_access_history_checked": false,
+        "alert_thresholds_checked": true,
+        "synthetic_feed_preserved": true,
+        "playlist_rules_checked": false,
+        "vst3_derivations_checked": false,
+        "vst3_publications_checked": false,
+        "visual_text_layers_checked": false,
+        "vst3_parameters_checked": false,
+        "vst3_tail_checked": false,
+        "playlist_autofill_checked": false
+      }
+    },
+    "fake_dialogs_and_browser": true,
+    "system_installation": false
+  },
+  "flatpak_start_and_ui_hash": {
+    "bundle_sha256": "4e22f41684ab4290b7a4f3a3e9ee08df56424056604d74a72308e113df35f3a5",
+    "disposable_user_installation": true,
+    "music_queue_browser": null,
+    "linux_metrics_checked": false,
+    "visual_asset_delete_checked": false,
+    "synthetic_model_removal_checked": false,
+    "visual_media_source_hash_checked": false,
+    "visual_bridge_and_shutdown_checked": false,
+    "visual_sources_hash_checked": false,
+    "vst3_library_sources_hash_checked": false,
+    "vst3_recovery_sources_hash_checked": false,
+    "model_sources_and_variant_api_checked": false,
+    "system_installation": false,
+    "local_ui_and_api": true,
+    "ui_asset_hash_checked": true,
+    "ui_css_hash_checked": true,
+    "track_source_hash_checked": false,
+    "agent_source_hash_checked": false,
+    "agent_obs_source_hash_checked": false,
+    "obs_stream_control_source_hash_checked": false,
+    "hls_source_hash_checked": false,
+    "live_source_hash_checked": false,
+    "playback_bridge_hash_checked": false,
+    "supervisor_hash_checked": false,
+    "playback_lease_hash_checked": false,
+    "hls_runtime_hash_checked": false,
+    "obs_scene_hash_checked": false,
+    "obs_scene_control_hash_checked": false,
+    "mcp_source_hash_checked": false,
+    "vst3_unavailable_checked": false,
+    "default_data_in_disposable_directory": true,
+    "default_data_persists_between_runs": true,
+    "default_data_matches_host_companion": true,
+    "studio_directories_read_only": true,
+    "obs_and_other_studio_files_hidden": true,
+    "external_worker_mode": true,
+    "external_worker_running": false,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "fake_dialogs_and_browser": true,
+    "actual_obs_started": false
+  },
+  "frontend_js_sha256": "b49ab3a920b7b08abc5280e9765510bdcb8bfa374abd38e145015e574cc1a0c1",
+  "targeted_backend_tests_passed": [
+    43,
+    81
+  ],
+  "notification_and_obs_frontend_tests_passed": 7,
+  "limits": [
+    "Synthetic database and simulated GPU reading; no real overheating",
+    "Unpacked DEB browser used disposable data, not a system installation",
+    "Flatpak upgrade/start used simulated dialogs, no Flatpak browser test",
+    "No Windows 11 or real remote client",
+    "Alerts remain current snapshots without persistent alert history or background monitoring"
+  ],
+  "protected_mode_endpoint_test_passed": true,
+  "protected_mode_test_note": "The authentication assertions were added after the full regression started and passed separately.",
+  "full_backend_tests": {
+    "passed": 1063,
+    "skipped": 8,
+    "seconds": 333.48,
+    "note": "Started before the additional protected-endpoint assertions, which passed separately."
+  }
+}

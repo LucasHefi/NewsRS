@@ -50,7 +50,7 @@ async function main() {
     }, realNotifications)
     const page = await context.newPage()
     let polls = 0, fail = false, obsFail = false
-    let data = { observed_at: '2026-11-03T12:00:00Z', gpu_observed_at: '2026-11-03T12:00:00Z', issues: [], checks: { disk: 'available', obs: 'not_monitored', gpu: 'available', feeds: 'available', jobs: 'available' } }
+    let data = { observed_at: '2026-11-03T12:00:00Z', gpu_observed_at: '2026-11-03T12:00:00Z', issues: [], thresholds: { revision: 0, disk_warning_mib: 1024, disk_critical_mib: 256, gpu_warning_c: 85, gpu_critical_c: 95 }, checks: { disk: 'available', obs: 'not_monitored', gpu: 'available', feeds: 'available', jobs: 'available' } }
     await page.route('**/api/v1/alerts', route => { polls++; return route.fulfill(fail ? { status: 503, json: { detail: 'SENSITIVE secret https://example.test' } } : { status: 200, json: data }) })
     await page.route('**/api/v1/obs/broker/check', route => route.fulfill(obsFail ? { status: 503, json: { detail: 'SENSITIVE OBS secret' } } : { status: 200, json: {
       port: 4455, obs_version: '33', websocket_version: '5', active: true, reconnecting: false, duration_ms: 1,

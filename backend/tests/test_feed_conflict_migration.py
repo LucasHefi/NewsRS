@@ -117,6 +117,7 @@ def test_0026_upgrade_preserves_existing_assignment_and_replay(tmp_path, monkeyp
     assert client.post(path + '/conflicts/' + conflict['id'] + '/assign',
                        json={'article_id': candidate['id'], 'expected_revision_id': candidate['revision_id']}).status_code == 200
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE alert_thresholds')
         db.execute('DROP TABLE access_events')
         db.execute('DROP TABLE playlist_agent_events')
         db.execute('DROP TABLE article_agent_decisions')
