@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import stat
 import sys
+import tempfile
 from threading import Lock, Thread
 from uuid import UUID, uuid4
 
@@ -97,6 +98,71 @@ class BackupManager:
 manager = BackupManager()
 
 
+class VerificationManager:
+    """One explicit test restore at a time; never publish it as user data."""
+    def __init__(self):
+        self.lock=Lock(); self.thread=None; self.state='idle'; self.backup_id=None; self.error=None; self.result=None
+
+    def status(self):
+        with self.lock:
+            return {'state':self.state,'backup_id':self.backup_id,'error':self.error,'result':self.result,
+                    'running':bool(self.thread and self.thread.is_alive())}
+
+    def start(self, identifier):
+        if not _id(identifier): raise BackupError('Záloha nebyla nalezena.')
+        with self.lock:
+            if self.thread and self.thread.is_alive(): raise BackupError('Kontrola zálohy již probíhá.')
+            directory=_directory('backups'); parent=fd=None
+            try:
+                parent=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+                fd=os.open(f'{identifier}.zip',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+                info=os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077 or info.st_nlink!=1:
+                    raise BackupError('Zálohu nelze bezpečně otevřít.')
+                self.state='running';self.backup_id=identifier;self.error=None;self.result=None
+                self.thread=Thread(target=self._run,args=(directory,identifier,parent,fd,info),name='newsrs-backup-verification',daemon=True)
+                self.thread.start(); parent=fd=None
+            except (OSError, RuntimeError):
+                self.thread=None;self.state='failed';self.backup_id=identifier;self.result=None;self.error='Kontrolu zálohy nelze spustit.'
+                raise BackupError(self.error) from None
+            finally:
+                if fd is not None: os.close(fd)
+                if parent is not None: os.close(parent)
+
+    def _run(self,directory,identifier,parent,fd,before):
+        try:
+            with tempfile.TemporaryDirectory(prefix='.newsrs-verify-',dir=directory) as temporary:
+                result=restore_backup(directory/f'{identifier}.zip',Path(temporary)/'restored',source_fd=fd)
+                current=os.stat(f'{identifier}.zip',dir_fd=parent,follow_symlinks=False)
+                signature=lambda value:(value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns,value.st_ctime_ns,value.st_nlink)
+                if signature(before)!=signature(os.fstat(fd)) or signature(before)!=signature(current):
+                    raise BackupError('Záloha se během kontroly změnila.')
+            with self.lock: self.state='complete';self.result=result
+        except Exception as error:
+            with self.lock:
+                self.state='failed';self.error=str(error) if isinstance(error,BackupError) else 'Zálohu nelze ověřit.'
+        finally:
+            os.close(fd);os.close(parent)
+
+
+verification=VerificationManager()
+
+
+@router.get('/verification')
+def verification_status(response: Response):
+    response.headers['Cache-Control']='private, no-store'
+    return verification.status()
+
+
+@router.post('/{backup_id}/verify',status_code=202)
+def verify_local_backup(backup_id: str):
+    try:
+        verification.start(backup_id)
+        return {'backup_id':backup_id}
+    except BackupError as error:
+        raise HTTPException(409,str(error),headers={'Cache-Control':'no-store'}) from None
+
+
 class DatasetSelectionInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     target: str = Field(min_length=1, max_length=36)
@@ -150,7 +216,7 @@ def list_backups():
             except OSError:
                 continue
         restored.sort(key=lambda item: (-item['modified'], item['id']))
-        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status()}
+        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(), 'verification':verification.status()}
     except BackupError as error:
         raise HTTPException(409, str(error)) from None
 

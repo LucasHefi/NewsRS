@@ -1,0 +1,83 @@
+{
+  "date": "2026-11-04",
+  "scope": "Explicit test restore for existing local backup into disposable directory",
+  "backend_targeted_tests_passed": 31,
+  "additional_symlink_and_permissions_test_passed": 1,
+  "frontend_build": "passed",
+  "browser": {
+    "source": {
+      "ok": true,
+      "synthetic_archives": true,
+      "good_test_restore_passed": true,
+      "corrupt_rejected": true,
+      "no_user_restore_published": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": false
+    },
+    "extracted_deb": {
+      "ok": true,
+      "synthetic_archives": true,
+      "good_test_restore_passed": true,
+      "corrupt_rejected": true,
+      "no_user_restore_published": true,
+      "packaged_flatpak": false,
+      "packaged_backend_and_ui": true
+    },
+    "disposable_flatpak": {
+      "ok": true,
+      "synthetic_archives": true,
+      "good_test_restore_passed": true,
+      "corrupt_rejected": true,
+      "no_user_restore_published": true,
+      "packaged_flatpak": true,
+      "packaged_backend_and_ui": true
+    }
+  },
+  "package_sha256": {
+    "deb": "953f03778b7e57b502aa09eaf216dfb0a7e184711351266ee4ffb56c788a30d1",
+    "flatpak": "49fe3bd55dcd5c6f75555afdd8ef0d0f8aa2a0112b057f198a82d255c97b9e6c"
+  },
+  "source_sha256": {
+    "backup_api": "6018279c95daedfd161a6d1b575517aad1bd61a0640fb48581e93487da904a35",
+    "backup_bundle": "119ad1cd006d4612d0d92ed7b12d6802d4990c2caf196e065cb590dd487cde0d",
+    "ui": "e98024ddbe664f70900769791c4b3decddb86ef1cf541227f3884f6bd0a81030"
+  },
+  "flatpak_source_and_ui_hashes_verified": true,
+  "limits": [
+    "synthetic data only",
+    "no genuine power loss or forced termination",
+    "temporary extracted private data may remain after crash",
+    "local archive contents only; external copies, keyring, models and engine excluded",
+    "format/hash checks do not prove authenticity of a deliberately modified archive",
+    "no system installation or Windows tested"
+  ],
+  "source_dataset_selection_browser_regression": {
+    "ok": true,
+    "disposable_data": true,
+    "launcher_restarts": true,
+    "old_data_preserved": true,
+    "cancellation_unchanged": true,
+    "pending_change_cancelled": true,
+    "lost_response_rechecked": true,
+    "multiple_windows_fenced": true,
+    "common_lock": true,
+    "explicit_recovery_to_original": true,
+    "active_directory_displayed": true,
+    "running_dataset_handoff": true,
+    "stale_record_rejected": true,
+    "host_worker_uses_active_dataset": true,
+    "watcher_survives_desktop_close": true,
+    "narrow_settings_no_overflow": true,
+    "network_change_retries": 0,
+    "packaged_backend_and_ui": false,
+    "packaged_host_backend": false,
+    "packaged_host_launcher": false,
+    "packaged_flatpak": false
+  },
+  "backend_targeted_tests_passed_after_final_fix": 32,
+  "full_backend_before_final_status_fix": {
+    "passed": 1293,
+    "skipped": 22,
+    "seconds": 392.08
+  }
+}

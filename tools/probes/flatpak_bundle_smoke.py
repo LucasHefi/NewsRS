@@ -58,6 +58,8 @@ def main():
     parser.add_argument('--expected-vst3-api-sha256')
     parser.add_argument('--expected-system-metrics-sha256')
     parser.add_argument('--expected-alerts-sha256')
+    parser.add_argument('--expected-backup-api-sha256')
+    parser.add_argument('--expected-backup-bundle-sha256')
     parser.add_argument('--expected-vst3-schema-sha256')
     parser.add_argument('--expected-vst3-publication-sha256')
     parser.add_argument('--expected-vst3-publication-schema-sha256')
@@ -75,6 +77,7 @@ def main():
     parser.add_argument('--partial-recovery-final', action='store_true')
     parser.add_argument('--obs-canvas-browser', action='store_true')
     parser.add_argument('--alerts-freshness-browser', action='store_true')
+    parser.add_argument('--backup-verification-browser', action='store_true')
     parser.add_argument('--playback-start-timeout-browser', action='store_true')
     parser.add_argument('--expect-ace-unavailable', action='store_true')
     parser.add_argument('--chromium', type=Path)
@@ -84,7 +87,7 @@ def main():
         parser.error('Pass --run-synthetic-local to install in a disposable directory and run locally.')
     if args.playback_start_timeout_browser and not args.overview_player_browser:
         parser.error('Playback timeout test requires the overview player fixture.')
-    if (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or args.partial_recovery_browser or args.obs_canvas_browser or args.alerts_freshness_browser) and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
+    if (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or args.partial_recovery_browser or args.obs_canvas_browser or args.alerts_freshness_browser or args.backup_verification_browser) and (args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Browser test requires an absolute Chromium executable.')
     if args.track_search_browser and (args.music_queue_browser or not args.expected_tracks_sha256 or not args.expected_ui_sha256):
         parser.error('Track search requires its own fixture and expected backend and UI hashes.')
@@ -100,6 +103,8 @@ def main():
         parser.error('OBS canvas browser requires its own fixture and backend and UI hashes.')
     if args.alerts_freshness_browser and (not args.expected_alerts_sha256 or not args.expected_system_metrics_sha256 or not args.expected_ui_sha256):
         parser.error('Alerts freshness requires backend and UI hashes.')
+    if args.backup_verification_browser and (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or args.partial_recovery_browser or args.obs_canvas_browser or not args.expected_backup_api_sha256 or not args.expected_backup_bundle_sha256 or not args.expected_ui_sha256):
+        parser.error('Backup verification requires its own fixture and backend and UI hashes.')
     if args.check_lyric_source_filter and (not args.overview_player_browser or not args.expected_lyrics_sha256):
         parser.error('Lyric source filter requires the overview fixture and expected lyric source hash.')
     if args.expect_ace_unavailable and not args.music_queue_browser:
@@ -143,6 +148,8 @@ def main():
                                ('vst3_api.py', args.expected_vst3_api_sha256),
                                ('system_metrics.py', args.expected_system_metrics_sha256),
                                ('alerts.py', args.expected_alerts_sha256),
+                               ('backup_api.py', args.expected_backup_api_sha256),
+                               ('backup_bundle.py', args.expected_backup_bundle_sha256),
                                ('vst3_derivation_schema.py', args.expected_vst3_schema_sha256),
                                ('vst3_publication.py', args.expected_vst3_publication_sha256),
                                ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
@@ -327,6 +334,12 @@ esac
             ready, _, _ = select.select([canvas_server.stdout], [], [], 60)
             if not ready: raise RuntimeError('Synthetic OBS canvas setup timed out.')
             canvas_fixture=json.loads(canvas_server.stdout.readline())
+        elif args.backup_verification_browser:
+            app_data.mkdir(mode=0o700)
+            seed=subprocess.run([sys.executable,str(ROOT/'tools/probes/backup_verification_browser_server.py'),'--seed-only',str(app_data)],capture_output=True,text=True,timeout=60,check=True)
+            backup_fixture=json.loads(seed.stdout)
+            if not all(re.fullmatch(r'[a-f0-9-]{36}',backup_fixture[key]) for key in ('good','bad')):
+                raise RuntimeError('Invalid synthetic backup fixture.')
         queue_browser = None
         track_search_browser = None
         playlist_search_browser = None
@@ -334,6 +347,7 @@ esac
         partial_recovery_browser = None
         obs_canvas_browser = None
         alerts_freshness_browser = None
+        backup_verification_browser = None
         playback_start_timeout_browser = None
         command = ['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
                    '--share=network', '--nodevice=all', f'--filesystem={root}:rw',
@@ -491,6 +505,12 @@ esac
                 playlist_search_browser = json.loads(browser.stdout)
                 if playlist_search_browser.get('ok') is not True or playlist_search_browser.get('packaged_flatpak') is not True:
                     raise RuntimeError('Disposable playlist search browser returned an invalid result.')
+            if args.backup_verification_browser:
+                browser_env={'HOME':str(home),'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','NODE_PATH':os.environ.get('NODE_PATH','')}
+                browser=subprocess.run(['node',str(ROOT/'tools/probes/backup_verification_browser.cjs'),'--run-disposable-browser','--chromium',str(args.chromium),'--flatpak-fixture','--url',url,'--good',backup_fixture['good'],'--bad',backup_fixture['bad']],capture_output=True,text=True,env=browser_env,timeout=120)
+                if browser.returncode: raise RuntimeError('Disposable backup verification browser failed: '+browser.stderr[-2500:])
+                backup_verification_browser=json.loads(browser.stdout)
+                if backup_verification_browser.get('ok') is not True or backup_verification_browser.get('packaged_flatpak') is not True:raise RuntimeError('Invalid backup verification result.')
             if args.alerts_freshness_browser:
                 browser_env={'HOME':str(home),'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','NODE_PATH':os.environ.get('NODE_PATH','')}
                 browser=subprocess.run(['node',str(ROOT / 'tools/probes/alerts_freshness_flatpak_browser.cjs'),
@@ -572,6 +592,8 @@ esac
                           'partial_recovery_browser': partial_recovery_browser,
                           'obs_canvas_browser': obs_canvas_browser,
                           'alerts_freshness_browser': alerts_freshness_browser,
+                          'backup_verification_browser': backup_verification_browser,
+                          'backup_sources_hash_checked': bool(args.expected_backup_api_sha256 and args.expected_backup_bundle_sha256),
                           'alerts_source_hash_checked': bool(args.expected_alerts_sha256),
                           'playback_start_timeout_browser': playback_start_timeout_browser,
                           'lyric_source_filter_checked': args.check_lyric_source_filter,
@@ -611,7 +633,7 @@ esac
                           'external_worker_mode': True, 'external_worker_running': False,
                           'foreign_origin_refused': True, 'port_closed_on_exit': True,
                           'fake_dialogs_and_default_browser_launcher': True,
-                          'explicit_real_browser_tested': bool(queue_browser or track_search_browser or playlist_search_browser or overview_player_browser or partial_recovery_browser or obs_canvas_browser or alerts_freshness_browser),
+                          'explicit_real_browser_tested': bool(queue_browser or track_search_browser or playlist_search_browser or overview_player_browser or partial_recovery_browser or obs_canvas_browser or alerts_freshness_browser or backup_verification_browser),
                           'actual_obs_started': False}, indent=2))
 
 

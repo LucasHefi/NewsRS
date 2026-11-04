@@ -120,6 +120,98 @@ def test_local_backup_api_download_and_isolated_restore(tmp_path, monkeypatch):
     assert not list((tmp_path / 'backup-incoming').iterdir())
 
 
+def test_explicit_backup_verification_restores_temporarily_without_changing_live_data(tmp_path, monkeypatch):
+    from newsrs.backup_api import verification
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        artifact=make_track(tmp_path,queue,spec,'verify-backup')
+        directory=tmp_path/'backups';directory.mkdir(mode=0o700)
+        from uuid import uuid4
+        identifier=str(uuid4());path=directory/f'{identifier}.zip';create_backup(tmp_path,path)
+        before=path.read_bytes()
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==202
+        verification.thread.join(15)
+        status=client.get('/api/v1/backups/verification').json()
+        assert status['state']=='complete' and status['result']['artifacts']==1
+        assert path.read_bytes()==before and client.get('/api/v1/tracks').json()[0]['id']==artifact
+        assert not list(directory.glob('.newsrs-verify-*')) and not (tmp_path/'restores').exists()
+        path.write_bytes(b'broken');path.chmod(0o600)
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==202
+        verification.thread.join(15)
+        assert client.get('/api/v1/backups/verification').json()['state']=='failed'
+        assert not list(directory.glob('.newsrs-verify-*')) and path.read_bytes()==b'broken'
+        missing=str(uuid4())
+        assert client.post(f'/api/v1/backups/{missing}/verify').status_code==409
+        failed=client.get('/api/v1/backups/verification').json()
+        assert failed['state']=='failed' and failed['backup_id']==missing and failed['result'] is None
+    finally:
+        engine.dispose()
+
+
+def test_backup_verification_rejects_replaced_archive_and_concurrent_check(tmp_path, monkeypatch):
+    import threading
+    from uuid import uuid4
+    import newsrs.backup_api as api
+    _, engine, queue, spec, client, *_=fixture_queue(tmp_path,monkeypatch)
+    directory=tmp_path/'backups';directory.mkdir(mode=0o700)
+    identifier=str(uuid4());path=directory/f'{identifier}.zip';create_backup(tmp_path,path)
+    started=threading.Event();resume=threading.Event();real_restore=api.restore_backup
+    def delayed(*args,**kwargs):
+        started.set();assert resume.wait(10)
+        return real_restore(*args,**kwargs)
+    monkeypatch.setattr(api,'restore_backup',delayed)
+    try:
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==202
+        assert started.wait(5)
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==409
+        path.rename(directory/'old.zip');path.write_bytes(b'replacement');path.chmod(0o600)
+        resume.set();api.verification.thread.join(15)
+        assert api.verification.status()['state']=='failed'
+        assert path.read_bytes()==b'replacement' and not list(directory.glob('.newsrs-verify-*'))
+    finally:
+        resume.set()
+        if api.verification.thread: api.verification.thread.join(15)
+        engine.dispose()
+
+
+def test_backup_verification_reports_insufficient_space_without_publishing(tmp_path, monkeypatch):
+    from uuid import uuid4
+    import newsrs.backup_api as api
+    import newsrs.backup_bundle as bundle
+    _, engine, _, _, client, *_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        directory=tmp_path/'backups';directory.mkdir(mode=0o700)
+        identifier=str(uuid4());path=directory/f'{identifier}.zip';create_backup(tmp_path,path)
+        before=path.read_bytes()
+        def no_space(*_args):raise BackupError('Pro bezpečné dokončení není v cílovém úložišti dost místa.')
+        monkeypatch.setattr(bundle,'_require_space',no_space)
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==202
+        api.verification.thread.join(15)
+        state=api.verification.status()
+        assert state['state']=='failed' and 'dost místa' in state['error']
+        assert path.read_bytes()==before and not list(directory.glob('.newsrs-verify-*')) and not (tmp_path/'restores').exists()
+    finally:
+        engine.dispose()
+
+
+def test_backup_verification_rejects_links_and_public_permissions(tmp_path, monkeypatch):
+    from uuid import uuid4
+    _, engine, _, _, client, *_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        directory=tmp_path/'backups';directory.mkdir(mode=0o700)
+        identifier=str(uuid4());path=directory/f'{identifier}.zip';target=tmp_path/'external.zip'
+        create_backup(tmp_path,target)
+        path.symlink_to(target)
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==409
+        path.unlink();os.link(target,path)
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==409
+        path.unlink();target.rename(path);path.chmod(0o644)
+        assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==409
+        assert path.exists() and not list(directory.glob('.newsrs-verify-*'))
+    finally:
+        engine.dispose()
+
+
 def test_symlinked_audio_and_insufficient_space_fail_safely(tmp_path, monkeypatch):
     _, _, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
     artifact_id = make_track(tmp_path, queue, spec, 'linked-track')

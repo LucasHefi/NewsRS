@@ -767,14 +767,14 @@ def _rename_noreplace(source: Path, destination: Path):
         raise BackupError('Obnovenou složku nelze bezpečně zveřejnit.')
 
 
-def restore_backup(archive_path: Path, destination: Path):
+def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | None = None):
     destination = destination.expanduser().absolute()
     if destination.exists() or destination.is_symlink():
         raise BackupError('Cílová složka již existuje; nebyla změněna.')
     if not destination.parent.is_dir():
         raise BackupError('Nadřazená složka pro obnovu neexistuje.')
     try:
-        fd = os.open(archive_path.expanduser(), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(archive_path.expanduser(), os.O_RDONLY | os.O_NOFOLLOW) if source_fd is None else os.dup(source_fd)
         with os.fdopen(fd, 'rb') as input_file:
             before = os.fstat(input_file.fileno())
             if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_TOTAL + MAX_MANIFEST + 128 * 1024**2:
