@@ -1,0 +1,29 @@
+{
+  "date": "2026-11-05",
+  "scope": "Disposable browser and database, synthetic RSS; scheduler executed for a due source. Timers advanced in browser; visibility and network failure simulated. DEB unpacked, Flatpak smoke only.",
+  "tests": {
+    "backend_passed": 12,
+    "backend_scope": "feed scheduler, selection rules and refresh",
+    "browser_source": "PASS: scheduled refresh visibility, preserved pending selection, opt-in, matching, agent decision, and provenance",
+    "browser_deb": "PASS: scheduled refresh visibility, preserved pending selection, opt-in, matching, agent decision, and provenance",
+    "browser_checks": [
+      "scheduled refresh changes source",
+      "30-second status check detects change",
+      "pending bulk selection and open rule editor preserved",
+      "explicit reload reveals new article and clears bulk selection",
+      "monitor failure and recovery reported",
+      "automatic selection and provenance remain available"
+    ],
+    "flatpak": {
+      "local_ui_and_api": true,
+      "ui_asset_hash_checked": true,
+      "system_installation": false,
+      "port_closed_on_exit": true
+    }
+  },
+  "sha256": {
+    "deb": "0b01bcb6af06d7ce7ecefd09dc558949a260f3e42bd1e0b68df7a12c3a512b4d",
+    "flatpak": "3effd3b0c9b069077a7586bd86a9e4a746133581d74286a0c43d06bf9c17d658",
+    "web_js": "7e3504f464a331472199b83f8485e374a298046aa941b5698364384f7908787b"
+  }
+}

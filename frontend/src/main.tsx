@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AudioLines, BarChart3, Box, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { apiRequest as feedRequest } from './api'
@@ -205,19 +205,34 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
   const [fileKey, setFileKey] = useState(0)
   const [importNotice, setImportNotice] = useState('')
   const [importError, setImportError] = useState('')
+  const [newArticlesAvailable, setNewArticlesAvailable] = useState(false)
+  const [monitorError, setMonitorError] = useState(false)
+  const feedRequestNumber = useRef(0)
+  const feedVersions = useRef<Map<string, string | null> | null>(null)
 
-  async function refresh(signal?: AbortSignal) {
+  function acceptFeeds(value: unknown, notify: boolean) {
+    if (!Array.isArray(value) || !value.every(item => typeof item === 'object' && item !== null && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.url === 'string' && typeof item.enabled === 'boolean' && (item.last_fetched_at === null || typeof item.last_fetched_at === 'string'))) throw new Error('Odpověď serveru není platná.')
+    const next = value as Feed[]
+    const versions = new Map(next.map(item => [item.id, item.last_fetched_at]))
+    const previous = feedVersions.current
+    if (notify && previous && (versions.size !== previous.size || [...versions].some(([id, date]) => !previous.has(id) || previous.get(id) !== date))) setNewArticlesAvailable(true)
+    feedVersions.current = versions
+    setFeeds(next); setMonitorError(false)
+  }
+
+  async function refresh(signal?: AbortSignal, notify = true) {
+    const request = ++feedRequestNumber.current
     setLoading(true)
     try {
       const response = await feedRequest('/api/v1/feeds', { signal })
       const result: unknown = await response.json()
-      if (!Array.isArray(result) || !result.every(item => typeof item === 'object' && item !== null && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.url === 'string' && typeof item.enabled === 'boolean')) throw new Error('Odpověď serveru není platná.')
-      setFeeds(result as Feed[])
+      if (signal?.aborted || request !== feedRequestNumber.current) return
+      acceptFeeds(result, notify)
       setError('')
     } catch (err) {
-      if (!signal?.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Backend není dostupný.')
+      if (!signal?.aborted && request === feedRequestNumber.current) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Backend není dostupný.')
     } finally {
-      if (!signal?.aborted) setLoading(false)
+      if (!signal?.aborted && request === feedRequestNumber.current) setLoading(false)
     }
   }
 
@@ -226,6 +241,30 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
     void refresh(controller.signal)
     return () => controller.abort()
   }, [])
+
+  useEffect(() => {
+    if (busy || loading) return
+    const controller = new AbortController()
+    let running = false
+    async function check() {
+      if (running || document.visibilityState !== 'visible') return
+      running = true
+      const request = ++feedRequestNumber.current
+      try {
+        const response = await feedRequest('/api/v1/feeds', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), cache: 'no-store' })
+        const value: unknown = await response.json()
+        if (!controller.signal.aborted && request === feedRequestNumber.current) acceptFeeds(value, true)
+      } catch {
+        if (!controller.signal.aborted && request === feedRequestNumber.current) setMonitorError(true)
+      } finally { running = false }
+    }
+    const timer = window.setInterval(() => void check(), 30000)
+    const visible = () => { if (document.visibilityState === 'visible') void check() }
+    document.addEventListener('visibilitychange', visible)
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', visible) }
+  }, [busy, loading])
+
+  function reloadArticles() { setNewArticlesAvailable(false); setArticleVersion(value => value + 1) }
 
   async function mutate(path: string, options: RequestInit) {
     setBusy(true)
@@ -261,8 +300,9 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
       const response = await feedRequest(`/api/v1/feeds/${encodeURIComponent(feed.id)}/refresh`, { method: 'POST' })
       const result: { added: number; auto_selected: number; updated: number; changed: number; selections_stale: number; conflicts: number; unchanged: boolean } = await response.json()
       setNotice(result.unchanged ? 'Zdroj se od posledního načtení nezměnil.' : `Nové položky: ${result.added}, z toho vybráno pravidlem: ${result.auto_selected}. Již uložené položky: ${result.updated}. Změněné zprávy: ${result.changed}. Nově k potvrzení výběru: ${result.selections_stale}. Nerozhodnuté duplicity: ${result.conflicts}.`)
+      setNewArticlesAvailable(false)
       setArticleVersion(current => current + 1)
-      await refresh()
+      await refresh(undefined, false)
     } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zdroj se nepodařilo načíst.') }
     finally { setBusy(false) }
   }
@@ -312,7 +352,7 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
       {importNotice && <p role="status">{importNotice}</p>}{importError && <p role="alert" className="error-message">{importError}</p>}
       <p>Import přidá nové zdroje a existující přeskočí. Přenášejí se názvy a adresy, nikoli uložené zprávy nebo stav pozastavení.</p>
     </section>
-    <section className="panel articles-panel" aria-labelledby="articles-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="articles-title">Načtené zprávy</h2></div></div><div className="article-content"><ArticleList version={articleVersion} feeds={feeds} onCreateText={onCreateText} /></div></section>
+    <section className="panel articles-panel" aria-labelledby="articles-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="articles-title">Načtené zprávy</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={reloadArticles}>Obnovit zprávy</button></div><div className="article-content">{newArticlesAvailable && <p role="status">Zdroje se mezitím načetly nebo změnily. Pro aktuální zprávy použijte Obnovit zprávy; tím se zruší označení pro hromadné rozhodnutí.</p>}{monitorError && <p role="status">Průběžnou kontrolu zdrojů se nepodařilo načíst. Zkuste obnovit seznam zdrojů.</p>}<ArticleList version={articleVersion} feeds={feeds} onCreateText={onCreateText} /></div></section>
     <p className="footer-note">Výběr se ukládá místně. Texty a experimentální místní hudbu lze připravit v dalších částech.</p>
   </>
 }
