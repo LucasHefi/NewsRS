@@ -73,6 +73,11 @@ def main():
             print(json.dumps({'ok':True,'installer_sha256':installer_hash,'fresh_database':True,'browser_saved_feed':True,
                 'restart_preserved_feed':True,'unsupported_schema_not_migrated':True,'uninstall_preserved_data':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
+        except BaseException:
+            log_path=root/'application.log'
+            if log_path.is_file():
+                print('Application diagnostic tail:\n'+'\n'.join(log_path.read_text(errors='replace').splitlines()[-30:]),file=sys.stderr)
+            raise
         finally:
             if browser:browser.close()
             if process:stop(process,tree=True)
