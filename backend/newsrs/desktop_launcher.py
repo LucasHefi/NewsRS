@@ -95,7 +95,9 @@ def run(web_dir: Path) -> int:
         if not prepare_database(database, allow_upgrade=os.path.lexists(database)):
             return 0
         check_database(database)
-        return serve_web(web_dir)
+        from newsrs.running_dataset import publish_running_dataset
+        with publish_running_dataset(base_database.parent, database.parent):
+            return serve_web(web_dir)
 
     if base_database.parent.is_dir():
         # The shared lock is held before resolving the next selection, so two

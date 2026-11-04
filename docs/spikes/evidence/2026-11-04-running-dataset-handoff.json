@@ -1,0 +1,101 @@
+{
+  "date": "2026-11-04",
+  "scope": "Running Linux desktop hands its active restored dataset to its separate host music watcher; Flatpak/DEB integration with disposable synthetic data.",
+  "sha256": {
+    "backend/newsrs/running_dataset.py": "8252a3125dc799f06381fd77905cc5749afd2d7314c82826d78b892cfd9b5a36",
+    "backend/newsrs/desktop_launcher.py": "20c732ebb87725d694a72820a5fd4f3b14da75427943193dd1e8117303b2fb97",
+    "backend/newsrs/local_ui.py": "7f7d172605be4a0bb1bd854ce170023d7e0adc94767158fa3291163635047888",
+    "backend/newsrs/flatpak_worker_launcher.py": "f77445ca0d81e6a4832e537dc5070271daec28195f480e4979f4bf14fcbbf09f",
+    "backend/tests/test_running_dataset.py": "bc979562772621dc38989747182915098ff1bfd41aefa26ceb142dfb7d3c7fbc",
+    "backend/tests/test_flatpak_worker_launcher.py": "bbe0208050c564950516a753112ed28e8aea6090330fbf20af1150bd0af5912e",
+    "backend/tests/test_dataset_selection.py": "9c9f02aff4c3e266c9a5a5f42b6e6dbdb0cb96edcfe7a3690792507b916540a8",
+    "frontend/src/SettingsPanel.tsx": "31937830d865206fcc4c6eba831c092e4d03a42d97208adbcf4dd6d5834f4d09",
+    "frontend/dist/assets/index-CATmsJca.js": "68917151d84476355aed73f9442657dd6bea890d0d2d206c88ee5ef679457759",
+    "tools/probes/dataset_selection_browser.cjs": "0c46731e6d9bf1c8723339be4bebaeef57386e2c9b7cd7da25cec3d5cee84890",
+    "tools/probes/flatpak_dataset_selection.py": "fa796e4db872ff6452ab385c238937047ed786a04b30a8d5cf5d363fc7ac262b",
+    "data/build/newsrs-prototype_20261104.62_x86_64.flatpak": "e3df4596177b971baffffe08644936f25f0f4b151a74397b4d907ee4548c5db3",
+    "data/build/newsrs-prototype_20261104.62_amd64.deb": "16164a46005fc7b218e1befcce37aee43db0a35887c6916a46228394ff61d4ff"
+  },
+  "final_packaged_test": {
+    "bundle_sha256": "e3df4596177b971baffffe08644936f25f0f4b151a74397b4d907ee4548c5db3",
+    "disposable_installation": true,
+    "system_installation": false,
+    "host_deb_sha256": "16164a46005fc7b218e1befcce37aee43db0a35887c6916a46228394ff61d4ff",
+    "synthetic_data_only": true,
+    "application_data_explicitly_mounted": true,
+    "host_network_shared_for_loopback": true,
+    "browser": {
+      "ok": true,
+      "disposable_data": true,
+      "launcher_restarts": true,
+      "old_data_preserved": true,
+      "cancellation_unchanged": true,
+      "pending_change_cancelled": true,
+      "lost_response_rechecked": true,
+      "multiple_windows_fenced": true,
+      "common_lock": true,
+      "explicit_recovery_to_original": true,
+      "active_directory_displayed": true,
+      "running_dataset_handoff": true,
+      "stale_record_rejected": true,
+      "host_worker_uses_active_dataset": true,
+      "watcher_survives_desktop_close": true,
+      "narrow_settings_no_overflow": true,
+      "network_change_retries": 0,
+      "packaged_backend_and_ui": true,
+      "packaged_host_backend": true,
+      "packaged_host_launcher": true,
+      "packaged_flatpak": true
+    }
+  },
+  "automated_tests": {
+    "command": "PYTHONPATH=backend python -m pytest backend/tests/test_running_dataset.py backend/tests/test_flatpak_worker_launcher.py backend/tests/test_dataset_selection.py backend/tests/test_desktop_launcher.py backend/tests/test_local_ui.py backend/tests/test_backup_bundle.py -q",
+    "passed": 48,
+    "skipped": 0,
+    "frontend_build": "npm --prefix frontend run build passed; existing bundler chunk-size warning"
+  },
+  "intermediate_results": [
+    "Initial focused test run lacked PYTHONPATH for child processes: 30 passed, 2 failed; corrected invocation passed.",
+    "First extended packaged run found horizontal overflow from a long restored-directory path at 390px; fixed wrapping of restored paths.",
+    "The first run after the UI fix stopped on an ambiguous test selector because multiple paths now share a class; test selector was narrowed and the final run passed.",
+    "One attempted test invocation named a non-existent test file and ran no tests.",
+    "After the successful .61 run, an additional cleanup-error case was fixed; .62 was rebuilt and tested, including the watcher continuing after the desktop closed."
+  ],
+  "limits": [
+    "Flatpak used explicitly mounted disposable data and shared host loopback for the browser; dialog and browser launching were simulated.",
+    "Host launcher from the extracted DEB started the real watcher but the disposable queue contained no real generation; GPU, OBS, Windows and system installation were not tested.",
+    "The record and advisory lock coordinate cooperating same-user processes; they do not authenticate same-user processes, and the desktop can stop or restart after verification.",
+    "Direct development API starts do not publish the record; failure to verify falls back to manual selection when a dataset selection exists. Existing watchers are not stopped automatically."
+  ],
+  "earlier_packaged_test_61": {
+    "bundle_sha256": "bbb8da37ea2c5dfc60c4adbece30b662962bac68600f6e8c83dd2dc86a97c928",
+    "disposable_installation": true,
+    "system_installation": false,
+    "host_deb_sha256": "e0c38a1239b054bae83e3f44521ede69ab3b9224001972f5d53f8bc98bc774db",
+    "synthetic_data_only": true,
+    "application_data_explicitly_mounted": true,
+    "host_network_shared_for_loopback": true,
+    "browser": {
+      "ok": true,
+      "disposable_data": true,
+      "launcher_restarts": true,
+      "old_data_preserved": true,
+      "cancellation_unchanged": true,
+      "pending_change_cancelled": true,
+      "lost_response_rechecked": true,
+      "multiple_windows_fenced": true,
+      "common_lock": true,
+      "explicit_recovery_to_original": true,
+      "active_directory_displayed": true,
+      "running_dataset_handoff": true,
+      "stale_record_rejected": true,
+      "host_worker_uses_active_dataset": true,
+      "narrow_settings_no_overflow": true,
+      "network_change_retries": 0,
+      "packaged_backend_and_ui": true,
+      "packaged_host_backend": true,
+      "packaged_host_launcher": true,
+      "packaged_flatpak": true
+    }
+  }
+}

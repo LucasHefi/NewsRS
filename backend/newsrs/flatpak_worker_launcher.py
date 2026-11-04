@@ -22,6 +22,10 @@ def default_data_dir() -> Path:
 def choose_default_data_dir(root: Path) -> Path | None:
     """Never guess the running app's dataset from a next-launch selection."""
     from newsrs.dataset_selection import MARKER
+    from newsrs.running_dataset import running_dataset
+    active = running_dataset(root)
+    if active is not None:
+        return active
     if not os.path.lexists(root / MARKER):
         return root
     if not dialog('question', 'Po výběru obnovených dat zvolte složku, kterou právě používá NewsRS.\n\n'

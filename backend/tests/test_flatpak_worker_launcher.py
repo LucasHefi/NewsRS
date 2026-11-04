@@ -4,6 +4,7 @@ import signal
 import subprocess
 import sys
 import time
+from uuid import uuid4
 
 from newsrs.migrate import upgrade_database
 from newsrs.music_watch_status import observe
@@ -116,6 +117,41 @@ def test_default_launcher_asks_for_current_data_when_selection_exists(tmp_path):
     assert cancelled.returncode == 0
     assert not (tmp_path / 'ready').exists()
     assert observe(root)['state'] == 'offline'
+
+
+def test_default_launcher_uses_running_desktop_dataset_instead_of_next_selection(tmp_path):
+    from newsrs.dataset_selection import MARKER
+    from newsrs.flatpak_worker_launcher import APP_ID
+    from newsrs.running_dataset import publish_running_dataset
+
+    _, env, command = setup_process(tmp_path)
+    base = tmp_path / '.var' / 'app' / APP_ID / 'data' / 'newsrs'
+    base.mkdir(parents=True, mode=0o700)
+    upgrade_database(base / 'newsrs.sqlite3')
+    restores = base / 'restores'
+    restores.mkdir(mode=0o700)
+    active = restores / str(uuid4())
+    active.mkdir(mode=0o700)
+    upgrade_database(active / 'newsrs.sqlite3')
+    # A pending selection must not override the live desktop dataset.
+    (base / MARKER).write_text('{}')
+    env['HOME'] = str(tmp_path)
+    with publish_running_dataset(base, active) as published:
+        assert published
+        process = subprocess.Popen(command[:-2], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            wait_until(lambda: (tmp_path / 'ready').exists(), process)
+            assert not (tmp_path / 'question').exists()
+            assert observe(active)['state'] == 'recent'
+            assert observe(base)['state'] == 'offline'
+            (tmp_path / 'stop').touch()
+            output = process.communicate(timeout=35)
+            assert process.returncode == 0, output
+        finally:
+            (tmp_path / 'stop').touch()
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
 
 
 def test_missing_database_is_not_created(tmp_path):

@@ -2,7 +2,7 @@
 // Disposable desktop restarts, browser state and recovery; no user's data are opened.
 const { chromium } = require('playwright')
 const { spawn, spawnSync } = require('node:child_process')
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const assert = require('node:assert/strict')
@@ -20,22 +20,38 @@ async function main() {
   if (seed.status !== 0) { rmSync(dir, { recursive: true, force: true }); throw Error('Fixture failed: ' + seed.stderr.slice(-1500)) }
   const fixture = JSON.parse(seed.stdout), commands = join(dir, 'bin'), home = join(dir, 'home')
   mkdirSync(commands, { mode: 0o700 }); mkdirSync(home, { mode: 0o700 })
-  writeFileSync(join(commands, 'zenity'), '#!/bin/sh\ncase "$1" in\n --info) while [ ! -e "$TEST_ROOT/stop" ]; do /bin/sleep 0.05; done; exit 0;;\n --question) printf x >> "$TEST_ROOT/questions"; exit 0;;\n --error) printf x >> "$TEST_ROOT/errors"; exit 0;;\n *) exit 1;;\nesac\n', { mode: 0o700 })
+  const data = join(home, '.var/app/io.github.LucasHefi.NewsRS/data/newsrs')
+  mkdirSync(join(home, '.var/app/io.github.LucasHefi.NewsRS/data'), { mode: 0o700, recursive: true })
+  renameSync(join(dir, 'data'), data)
+  writeFileSync(join(commands, 'zenity'), '#!/bin/sh\ncase "$1" in\n --info) case "$*" in *"hudební proces"*) : > "$TEST_ROOT/worker-ready"; while [ ! -e "$TEST_ROOT/worker-stop" ]; do /bin/sleep 0.05; done;; *) while [ ! -e "$TEST_ROOT/stop" ]; do /bin/sleep 0.05; done;; esac; exit 0;;\n --question) printf x >> "$TEST_ROOT/questions"; exit 0;;\n --error) printf x >> "$TEST_ROOT/errors"; exit 0;;\n *) exit 1;;\nesac\n', { mode: 0o700 })
   writeFileSync(join(commands, 'xdg-open'), '#!/bin/sh\nprintf "%s" "$1" > "$TEST_ROOT/url"\n', { mode: 0o700 })
   const env = { ...process.env, HOME: home, XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config'),
-    XDG_CACHE_HOME: join(home, 'cache'), NEWSRS_DATA_DIR: join(dir, 'data'), PYTHONPATH: backend,
+    XDG_CACHE_HOME: join(home, 'cache'), NEWSRS_DATA_DIR: data, PYTHONPATH: backend,
     PATH: commands + ':/usr/bin:/bin', TEST_ROOT: dir }
   delete env.NEWSRS_BASE_DATA_DIR; delete env.NEWSRS_DATASET_SWITCH_LAUNCHER
-  let processHandle = null, browser = null, networkChangeRetries = 0
+  let processHandle = null, workerHandle = null, browser = null, networkChangeRetries = 0
   const waitFor = async (predicate, message, timeout = 30000) => {
     const end = Date.now() + timeout
     while (Date.now() < end) { if (predicate()) return; await new Promise(done => setTimeout(done, 100)) }
     throw Error(message)
   }
+  // A separate host process inspects only the disposable dataset. When the
+  // desktop runs in Flatpak, this also verifies the cross-sandbox file lock.
+  const hostDataset = (choose = false) => {
+    const code = choose
+      ? 'import sys; from pathlib import Path; from newsrs.flatpak_worker_launcher import choose_default_data_dir; p=choose_default_data_dir(Path(sys.argv[1])); print(p or "")'
+      : 'import sys; from pathlib import Path; from newsrs.running_dataset import running_dataset; p=running_dataset(Path(sys.argv[1])); print(p or "")'
+    const result = spawnSync(python, ['-c', code, data], {
+      encoding: 'utf8', timeout: 30000,
+      env: { ...env, PYTHONPATH: process.env.NEWSRS_TEST_HOST_BACKEND_ROOT || join(root, 'backend') }
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trim()
+  }
   const launch = () => flatpak
     ? spawn('/usr/bin/flatpak', ['run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus', '--share=network',
         '--nodevice=all', '--nosocket=wayland', '--nosocket=x11', '--nosocket=fallback-x11', '--nosocket=pulseaudio',
-        '--filesystem=' + dir + ':rw', '--env=NEWSRS_DATA_DIR=' + join(dir, 'data'), '--env=TEST_ROOT=' + dir,
+        '--filesystem=' + dir + ':rw', '--env=NEWSRS_DATA_DIR=' + data, '--env=TEST_ROOT=' + dir,
         '--env=PATH=' + commands + ':/app/bin:/usr/bin', '--env=PYTHONPATH=/app/lib/newsrs/python',
         '--command=python3', 'io.github.LucasHefi.NewsRS', '-m', 'newsrs.desktop_launcher', '--web-dir', '/app/share/newsrs/web'],
       { env, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -85,9 +101,13 @@ async function main() {
       await visit(tab, url)
     }
     let panel = await openSettings(page), other = await openSettings(second)
-    assert.equal(await panel.locator('.dataset-path').textContent(), join(dir, 'data'))
+    assert.equal(await panel.locator('p').filter({ hasText: 'Složka právě používaných dat:' }).locator('code').textContent(), data)
     await page.setViewportSize({ width: 390, height: 844 })
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Settings overflow at 390 px')
+    const overflow = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth,
+      elements: [...document.querySelectorAll('main *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1)
+        .slice(-12).map(el => ({ tag: el.tagName, className: el.className, text: (el.textContent || '').slice(0, 100),
+          left: Math.round(el.getBoundingClientRect().left), right: Math.round(el.getBoundingClientRect().right) })) }))
+    assert(overflow.width <= overflow.viewport, 'Settings overflow at 390 px: ' + JSON.stringify(overflow))
     await page.setViewportSize({ width: 1280, height: 900 })
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.original_feed_count)
     page.once('dialog', dialog => dialog.dismiss())
@@ -126,18 +146,44 @@ async function main() {
 
     url = await start(); await visit(page, url); panel = await openSettings(page)
     await panel.getByText('Právě používaná data: Obnovená složka', { exact: false }).waitFor()
-    assert.equal(await panel.locator('.dataset-path').textContent(), join(dir, 'data', 'restores', fixture.restore_id))
+    const active = join(data, 'restores', fixture.restore_id)
+    assert.equal(await panel.locator('p').filter({ hasText: 'Složka právě používaných dat:' }).locator('code').textContent(), active)
+    assert.equal(hostDataset(true), active)
+    // Start the actual host-side launcher with no --data-dir override.
+    const hostLauncher = process.env.NEWSRS_TEST_HOST_LAUNCHER
+    workerHandle = spawn(hostLauncher || python, hostLauncher ? ['flatpak-worker'] : ['-s', '-m', 'newsrs.flatpak_worker_launcher'], {
+      env: { ...env, PYTHONPATH: process.env.NEWSRS_TEST_HOST_BACKEND_ROOT || join(root, 'backend') },
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    let workerErrors = ''; workerHandle.stderr.on('data', data => { workerErrors += data })
+    await waitFor(() => existsSync(join(dir, 'worker-ready')) || workerHandle.exitCode !== null, 'Worker start timed out')
+    if (workerHandle.exitCode !== null) throw Error('Host worker failed: ' + workerErrors.slice(-1500))
+    const checkWorker = path => {
+      const code = 'import sys; from pathlib import Path; from newsrs.music_watch_status import observe; print(observe(Path(sys.argv[1]))["state"])'
+      const result = spawnSync(python, ['-c', code, path], { encoding: 'utf8', timeout: 30000,
+        env: { ...env, PYTHONPATH: process.env.NEWSRS_TEST_HOST_BACKEND_ROOT || join(root, 'backend') } })
+      assert.equal(result.status, 0, result.stderr); return result.stdout.trim()
+    }
+    assert.equal(checkWorker(active), 'recent')
+    assert.equal(checkWorker(data), 'offline')
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.restored_feed_count)
     await choose(page, panel, 'Při dalším spuštění použít původní data')
+    assert.equal(hostDataset(true), active)
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.restored_feed_count)
-    await stop(); url = await start(); await visit(page, url); panel = await openSettings(page)
+    await stop(); assert.equal(hostDataset(), '')
+    assert.equal(workerHandle.exitCode, null, 'Closing the desktop must not stop its separate music watcher')
+    assert.equal(checkWorker(active), 'recent')
+    writeFileSync(join(dir, 'worker-stop'), 'stop')
+    await waitFor(() => workerHandle.exitCode !== null, 'Worker stop timed out', 45000)
+    assert.equal(workerHandle.exitCode, 0, workerErrors); workerHandle = null
+    url = await start(); await visit(page, url); panel = await openSettings(page)
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.original_feed_count)
 
     // Simulate a missing restored DB after scheduling; the fake dialog chooses
     // the explicitly offered recovery to original data, never touching real files.
     await choose(page, panel, 'Použít při dalším spuštění')
     await panel.getByText('Výběr je připraven pro další spuštění.').waitFor()
-    unlinkSync(join(dir, 'data', 'restores', fixture.restore_id, 'newsrs.sqlite3'))
+    unlinkSync(join(data, 'restores', fixture.restore_id, 'newsrs.sqlite3'))
     await stop(); url = await start(); await visit(page, url)
     assert(existsSync(join(dir, 'questions')))
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.original_feed_count)
@@ -145,9 +191,16 @@ async function main() {
     assert.equal(final.active, ''); assert.equal(final.next, '')
     console.log(JSON.stringify({ ok: true, disposable_data: true, launcher_restarts: true, old_data_preserved: true,
       cancellation_unchanged: true, pending_change_cancelled: true, lost_response_rechecked: true, multiple_windows_fenced: true, common_lock: true, explicit_recovery_to_original: true,
-      active_directory_displayed: true, narrow_settings_no_overflow: true, network_change_retries: networkChangeRetries, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT, packaged_flatpak: flatpak }))
+      active_directory_displayed: true, running_dataset_handoff: true, stale_record_rejected: true, host_worker_uses_active_dataset: true, watcher_survives_desktop_close: true,
+      narrow_settings_no_overflow: true, network_change_retries: networkChangeRetries, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT,
+      packaged_host_backend: !!process.env.NEWSRS_TEST_HOST_BACKEND_ROOT, packaged_host_launcher: !!process.env.NEWSRS_TEST_HOST_LAUNCHER,
+      packaged_flatpak: flatpak }))
   } finally {
     if (browser) await browser.close()
+    if (workerHandle) {
+      writeFileSync(join(dir, 'worker-stop'), 'stop')
+      await waitFor(() => workerHandle.exitCode !== null, 'Worker cleanup timeout', 45000).catch(() => workerHandle.kill('SIGKILL'))
+    }
     if (processHandle) {
       writeFileSync(join(dir, 'stop'), 'stop')
       await waitFor(() => processHandle.exitCode !== null, 'Cleanup timeout', 45000).catch(() => processHandle.kill('SIGKILL'))

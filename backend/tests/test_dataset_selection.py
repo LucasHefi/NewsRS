@@ -206,3 +206,26 @@ def test_flatpak_probe_rejects_unapproved_bundle_before_process(tmp_path, monkey
         with pytest.raises(SystemExit) as error:
             probe.main()
         assert error.value.code == 2
+
+
+def test_flatpak_probe_rejects_unverified_host_package_before_process(tmp_path, monkeypatch):
+    import hashlib
+    from pathlib import Path
+    probe_path = Path(__file__).resolve().parents[2] / 'tools/probes/flatpak_dataset_selection.py'
+    spec = importlib.util.spec_from_file_location('flatpak_dataset_selection_host_probe', probe_path)
+    probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+    bundle = tmp_path / 'fixture.flatpak'; bundle.write_bytes(b'fixture')
+    host = tmp_path / 'fixture.deb'; host.write_bytes(b'host')
+    browser = tmp_path / 'browser'; browser.write_text('fixture')
+    common = ['probe', '--run-disposable-browser', '--bundle', str(bundle),
+              '--expected-sha256', hashlib.sha256(b'fixture').hexdigest(),
+              '--expected-selection-sha256', '0' * 64, '--expected-launcher-sha256', '0' * 64,
+              '--expected-backup-api-sha256', '0' * 64, '--expected-ui-sha256', '0' * 64,
+              '--chromium', str(browser), '--host-deb', str(host)]
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected process'))
+    for suffix in ([], ['--expected-host-sha256', '0' * 64, '--expected-running-sha256', '0' * 64,
+                        '--expected-worker-sha256', '0' * 64]):
+        monkeypatch.setattr(sys, 'argv', common + suffix)
+        with pytest.raises(SystemExit) as error:
+            probe.main()
+        assert error.value.code == 2

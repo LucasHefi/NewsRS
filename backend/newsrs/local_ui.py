@@ -77,7 +77,9 @@ def main() -> int:
                 app.state.access_origin = 'http://newsrs.localhost:18765'
             mount_web(app, args.web_dir)
             import uvicorn
-            uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info', proxy_headers=False, access_log=False)
+            from newsrs.running_dataset import publish_running_dataset
+            with publish_running_dataset(base_database.parent, default_database_path().parent):
+                uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info', proxy_headers=False, access_log=False)
     except (LocalUIError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 2
