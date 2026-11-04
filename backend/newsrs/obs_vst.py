@@ -24,6 +24,16 @@ _allowed = frozenset({'GetInputList', 'GetStreamStatus', 'GetRecordStatus', 'Get
 class InspectInput(CheckInput):
     model_config = ConfigDict(extra='forbid', strict=True)
     source_name: str = Field(min_length=1, max_length=500)
+    expected_source_uuid: str | None = Field(default=None, min_length=36, max_length=36)
+
+    @field_validator('expected_source_uuid')
+    @classmethod
+    def expected_uuid_is_valid(cls, value):
+        if value is None: return None
+        try:
+            if str(UUID(value)) != value: raise ValueError
+        except ValueError: raise ValueError('Neplatný identifikátor zdroje.') from None
+        return value
 
     @field_validator('source_name')
     @classmethod
@@ -98,6 +108,28 @@ async def _source(ws, name):
     return {'source_uuid':source_uuid, 'source_name':name, 'input_kind':_string(row.get('inputKind'),500)}
 
 
+async def _sources(ws):
+    """Return only bounded input identity metadata, never source settings."""
+    rows = (await _call(ws, 'GetInputList')).get('inputs')
+    if not isinstance(rows, list) or len(rows) > 10000:
+        raise ObsProblem('invalid_response')
+    sources = []
+    names, identifiers = set(), set()
+    for row in rows:
+        row = _dictionary(row)
+        name = _string(row.get('inputName'), 500)
+        identifier = _string(row.get('inputUuid'), 36)
+        kind = _string(row.get('inputKind'), 500)
+        try:
+            if str(UUID(identifier)) != identifier: raise ValueError
+        except ValueError: raise ObsProblem('invalid_response') from None
+        if name in names or identifier in identifiers: raise ObsProblem('invalid_response')
+        names.add(name); identifiers.add(identifier)
+        sources.append({'source_name': name, 'source_uuid': identifier, 'input_kind': kind})
+    sources.sort(key=lambda item: (item['source_name'].casefold(), item['source_uuid']))
+    return {'sources': sources[:500], 'truncated': len(sources) > 500}
+
+
 async def _outputs(ws):
     return {'stream_active':_boolean((await _call(ws,'GetStreamStatus')).get('outputActive')),
             'recording_active':_boolean((await _call(ws,'GetRecordStatus')).get('outputActive'))}
@@ -124,7 +156,7 @@ async def _filter(ws, source_uuid, name):
     return _view_filter(name, data)
 
 
-async def exchange(data: InspectInput, toggle: bool, open_filters: bool = False):
+async def exchange(data: CheckInput, toggle: bool, open_filters: bool = False, list_sources: bool = False):
     sent = False
     try:
         async with asyncio.timeout(15):
@@ -139,7 +171,11 @@ async def exchange(data: InspectInput, toggle: bool, open_filters: bool = False)
                 try: identified=await _receive(ws)
                 except ConnectionClosed: raise ObsProblem('authentication') from None
                 if identified.get('op')!=2 or _dictionary(identified.get('d')).get('negotiatedRpcVersion')!=1: raise ObsProblem('authentication')
+                if list_sources:
+                    return await _sources(ws)
                 source=await _source(ws,data.source_name)
+                if not toggle and not open_filters and data.expected_source_uuid is not None and source['source_uuid'] != data.expected_source_uuid:
+                    raise ObsProblem('source_changed')
                 if open_filters:
                     if source['source_uuid'] != data.source_uuid: return {'outcome':'conflict'}
                     sent=True
@@ -184,15 +220,22 @@ async def exchange(data: InspectInput, toggle: bool, open_filters: bool = False)
         raise ObsProblem('invalid_response') from None
 
 
-async def _run(data, request, response, toggle, open_filters=False):
+async def _run(data, request, response, toggle, open_filters=False, list_sources=False):
     _local(request); response.headers['Cache-Control']='no-store'
     if not _lock.acquire(blocking=False): raise HTTPException(409,'Jiné ovládání efektů právě probíhá.')
     try:
-        try: return await exchange(data,toggle,open_filters)
+        try: return await exchange(data,toggle,open_filters,list_sources)
         except ObsProblem as error:
+            if error.code == 'source_changed':
+                raise HTTPException(status_code=409, detail='Zdroj se mezitím změnil. Načtěte seznam zdrojů znovu.', headers={'Cache-Control':'no-store'}) from None
             raise HTTPException(status_code=409 if error.code=='authentication_required' else 502,
                                 detail=MESSAGES[error.code],headers={'Cache-Control':'no-store'}) from None
     finally: _lock.release()
+
+
+@router.post('/sources')
+async def sources(data: CheckInput, request: Request, response: Response):
+    return await _run(data,request,response,False,list_sources=True)
 
 
 @router.post('/inspect')

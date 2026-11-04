@@ -2,6 +2,7 @@
 import base64
 from hashlib import sha256
 import json
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from websockets.exceptions import ConnectionClosed
@@ -16,7 +17,7 @@ class FakeVstObs(FakeObs):
     def __init__(self, *, disconnect=False, reject=False, mismatch=False):
         super().__init__(); self.source_id=SOURCE_ID; self.enabled=True; self.index=0
         self.stream=False; self.record=False; self.settings={'plugin_path':'/fake/compressor.so','secret':'private-state'}
-        self.kind='vst_filter'; self.disconnect=disconnect; self.reject=reject; self.mismatch=mismatch
+        self.kind='vst_filter'; self.disconnect=disconnect; self.reject=reject; self.mismatch=mismatch; self.inputs=None
 
     async def handler(self, ws):
         try:
@@ -27,7 +28,7 @@ class FakeVstObs(FakeObs):
             await ws.send(json.dumps({'op':2,'d':{'negotiatedRpcVersion':1}}))
             async for raw in ws:
                 data=json.loads(raw)['d']; name=data['requestType']; self.requests.append(name)
-                values={'GetInputList':{'inputs':[{'inputName':'Test audio','inputUuid':self.source_id,'inputKind':'ffmpeg_source'}]},
+                values={'GetInputList':{'inputs':self.inputs if self.inputs is not None else [{'inputName':'Test audio','inputUuid':self.source_id,'inputKind':'ffmpeg_source'}]},
                         'GetStreamStatus':{'outputActive':self.stream},'GetRecordStatus':{'outputActive':self.record},
                         'GetSourceFilterList':{'filters':[{'filterName':'Kompresor','filterKind':self.kind}]},
                         'GetSourceFilter':{'filterKind':self.kind,'filterEnabled':self.enabled,'filterIndex':self.index,'filterSettings':self.settings}}
@@ -136,3 +137,34 @@ def test_open_filters_rejects_stale_source_or_missing_confirmation():
         obs.source_id='7d9fdd79-2544-48cc-a5b9-3414fc730c44'
         assert c.post('/api/v1/obs/vst/open-filters',json=data).json()=={'outcome':'conflict'}
         assert 'OpenInputFiltersDialog' not in obs.requests
+
+
+def test_sources_are_read_only_and_selected_identity_must_still_match():
+    with FakeVstObs() as obs:
+        c=client(); response=c.post('/api/v1/obs/vst/sources',json={'port':obs.port,'password':'test-password'})
+        assert response.status_code==200 and response.headers['cache-control']=='no-store'
+        assert response.json()=={'sources':[{'source_name':'Test audio','source_uuid':SOURCE_ID,'input_kind':'ffmpeg_source'}], 'truncated':False}
+        assert obs.requests==['GetInputList'] and 'test-password' not in response.text
+        body={'port':obs.port,'password':'test-password','source_name':'Test audio','expected_source_uuid':SOURCE_ID}
+        assert c.post('/api/v1/obs/vst/inspect',json=body).json()['source_uuid']==SOURCE_ID
+        obs.source_id=str(uuid4()); obs.requests.clear()
+        conflict=c.post('/api/v1/obs/vst/inspect',json=body)
+        assert conflict.status_code==409 and conflict.headers['cache-control']=='no-store' and 'změnil' in conflict.text
+        assert obs.requests==['GetInputList']
+
+
+def test_sources_reject_malformed_duplicates_and_allow_local_access_only():
+    with FakeVstObs() as obs:
+        c=client(); body={'port':obs.port,'password':'test-password'}
+        assert c.post('/api/v1/obs/vst/sources',json=body,headers={'X-Forwarded-For':'127.0.0.1'}).status_code==403
+        assert c.post('/api/v1/obs/vst/sources',json=body,headers={'Origin':'https://evil.invalid'}).status_code==403
+        assert c.post('/api/v1/obs/vst/sources',json={**body,'password':'wrong'}).status_code==502
+        row={'inputName':'Test audio','inputUuid':SOURCE_ID,'inputKind':'ffmpeg_source','secret':'private-state'}
+        for rows in ([row,row], [{**row,'inputUuid':'not-a-uuid'}]):
+            obs.inputs=rows
+            response=c.post('/api/v1/obs/vst/sources',json=body)
+            assert response.status_code==502 and 'private-state' not in response.text
+        obs.inputs=[{**row,'inputName':f'Source {i:04}','inputUuid':str(uuid4())} for i in range(501)]
+        response=c.post('/api/v1/obs/vst/sources',json=body)
+        assert response.status_code==200 and response.json()['truncated'] is True and len(response.json()['sources'])==500
+        assert 'private-state' not in response.text
