@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-05",
+  "scope": "Isolated OBS with disposable profile and test-only local relay; packaged Flatpak .106 UI controlled synthetic scene in a browser. No normal OBS profile, physical audio, graphics devices, production stream or Windows.",
+  "ok": true,
+  "flatpak_sha256": "1c2d0e5d54f8ad1a6e485da5008cf2db49c810ac62cfeca6d55e60c937c33881",
+  "negative_control_pass": true,
+  "browser": {
+    "ok": true,
+    "real_obs": true,
+    "packaged_flatpak": true,
+    "confirmed_resize": true,
+    "confirmed_fit": true,
+    "readback_confirmed": true,
+    "app_listener_closed": true
+  },
+  "obs": {
+    "version": "33.0.1",
+    "websocket_version": "5.7.6",
+    "output_active": false,
+    "obs_exit_code": 0,
+    "relay_exit_code": 0,
+    "relay_socket_removed": true,
+    "private_home": true,
+    "host_network_listener_unreachable": true,
+    "graphics_devices_hidden": true
+  },
+  "api_check": {
+    "status": 200,
+    "wrong_status": 502,
+    "wrong_code": "authentication",
+    "resize": {
+      "detected_mismatch": true,
+      "confirmed_change": true,
+      "readback": [
+        640,
+        360
+      ]
+    }
+  }
+}

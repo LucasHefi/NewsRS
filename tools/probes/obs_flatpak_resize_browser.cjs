@@ -26,7 +26,25 @@ async function main(){
   await control.getByRole('button',{name:'Zkontrolovat scénu v OBS'}).click()
   await control.getByText('Rozměry obrazového zdroje odpovídají plátnu.',{exact:false}).waitFor()
   assert.match(await control.innerText(),/Zdroj 640 × 480, plátno 640 × 480/)
-  console.log(JSON.stringify({ok:true,real_obs:true,packaged_flatpak:true,confirmed_resize:true,readback_confirmed:true}))
+  await control.getByLabel('Umístit obrazový zdroj přes celé plátno').check()
+  for(let attempt=0;attempt<6;attempt++){
+   await control.getByRole('button',{name:'Zkontrolovat scénu v OBS'}).click()
+   await control.getByText('Její dosavadní umístění, natočení, ořez',{exact:false}).waitFor()
+   await control.getByLabel('Potvrzuji tuto změnu v OBS.').check()
+   await control.getByRole('button',{name:'Umístit přes celé plátno',exact:true}).click()
+   const result=control.getByText(/OBS potvrdilo změnu|Požadovaný stav už v OBS platil|Stav OBS se od náhledu změnil/)
+   await result.waitFor();const message=await result.innerText()
+   if(message.includes('OBS potvrdilo změnu'))break
+   if(!message.includes('Stav OBS se od náhledu změnil'))throw Error('Fit did not perform a change')
+   if(attempt===5)throw Error('OBS transform kept changing')
+   await control.getByLabel('Heslo OBS pro ovládání scény').fill(config.password)
+  }
+  await control.getByLabel('Heslo OBS pro ovládání scény').fill(config.password)
+  await control.getByRole('button',{name:'Zkontrolovat scénu v OBS'}).click()
+  await control.getByLabel('Potvrzuji tuto změnu v OBS.').check()
+  await control.getByRole('button',{name:'Umístit přes celé plátno',exact:true}).click()
+  await control.getByText('Požadovaný stav už v OBS platil; nic se neměnilo.').waitFor()
+  console.log(JSON.stringify({ok:true,real_obs:true,packaged_flatpak:true,confirmed_resize:true,confirmed_fit:true,readback_confirmed:true}))
  }finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
