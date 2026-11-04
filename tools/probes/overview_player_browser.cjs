@@ -34,6 +34,12 @@ async function main(){
   const workflow=page.locator('section').filter({has:page.getByRole('heading',{name:'Průběh tvorby'})})
   for(const label of ['Vybraných zpráv: 1','Schválených textů: 1','Záznamů skladeb: 1','Položek playlistu: 1','Stav OBS není známý'])await workflow.getByText(label,{exact:true}).waitFor()
   await page.locator('.news-panel .article-list h3').first().waitFor()
+  await page.locator('.news-panel').getByRole('button',{name:/^Zobrazit texty ke zprávě /}).click()
+  await page.waitForFunction(()=>document.activeElement?.id==='lyrics-list')
+  assert.equal(await page.locator('#lyrics-list').getByRole('checkbox',{name:'Jen texty k předané zprávě'}).isChecked(),true)
+  await page.getByRole('button',{name:'Přehled',exact:true}).first().click()
+  await workflow.getByText('Vybraných zpráv: 1',{exact:true}).waitFor()
+  await page.locator('.news-panel .article-list h3').first().waitFor()
   const typography=await page.evaluate(()=>{
    const status=document.querySelector('.stage p'),action=document.querySelector('.stage button'),stage=document.querySelector('.stage'),heading=document.querySelector('.news-panel h2'),article=document.querySelector('.news-panel .article-list h3'),metric=document.querySelector('.stream-panel .metrics div')
    const s=getComputedStyle(status),a=getComputedStyle(action),container=getComputedStyle(stage)
@@ -154,7 +160,7 @@ async function main(){
   await solo.getByRole('button',{name:'Načíst pravidla znovu'}).click();await solo.getByRole('alert').waitFor()
   await solo.locator('summary').click();assert.equal(await solo.getByRole('alert').isVisible(),true)
   await page.unroute('**/api/v1/playlist/rules',fail)
-  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,workflow_counts_and_failure_recovery:true,empty_workflow_suggests_news:true,draft_only_has_no_inferred_priority:true,nonempty_and_unavailable_have_no_inferred_priority:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,workflow_counts_and_failure_recovery:true,empty_workflow_suggests_news:true,draft_suggests_text_review:true,playlist_suggests_review:true,unavailable_has_no_priority:true,article_lyrics_navigation:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

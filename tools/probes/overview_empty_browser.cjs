@@ -45,6 +45,23 @@ async function main() {
     })
     await workflow.getByText('Máte vybrané zprávy a zatím žádné uložené texty.',{exact:false}).waitFor({timeout:12000})
     assert.equal(await workflow.locator('.stage-first button').innerText(),'Spravovat texty')
+    await page.getByText('K této zprávě zatím není uložený text.').waitFor()
+    await page.evaluate(async () => {
+      const articles=await (await fetch('/api/v1/articles')).json(), article=articles[0]
+      const result=await fetch('/api/v1/lyrics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({article_id:article.id,article_revision_id:article.current_revision_id,title:'Fiktivní text',body:'Fiktivní sloka'})})
+      if (result.status!==201) throw Error('Cannot create synthetic lyric: '+result.status)
+    })
+    await page.reload()
+    await page.route('**/api/v1/workflow/articles/*/lyrics',route=>route.fulfill({status:503}))
+    await page.reload();await page.getByText('Stav souvisejících textů není dostupný.').waitFor()
+    assert.equal(await page.getByRole('button',{name:'Zobrazit texty ke zprávě Fiktivni zprava'}).count(),0)
+    await page.unroute('**/api/v1/workflow/articles/*/lyrics');await page.reload()
+    await page.getByRole('button',{name:'Zobrazit texty ke zprávě Fiktivni zprava'}).click()
+    await page.waitForFunction(()=>document.activeElement?.id==='lyrics-list')
+    const lyrics=page.locator('#lyrics-list')
+    await lyrics.getByText('Fiktivní text',{exact:false}).first().waitFor()
+    assert.equal(await lyrics.getByRole('checkbox',{name:'Jen texty k předané zprávě'}).isChecked(),true)
+    await page.getByRole('button',{name:'Přehled',exact:true}).first().click()
     let response = null
     await page.route('**/api/v1/workflow/status', route => response ? route.fulfill({json:response}) : route.fulfill({status:503}))
     const scenarios = [
@@ -63,13 +80,13 @@ async function main() {
     response=null;await page.reload();await workflow.getByText('Stav není dostupný').first().waitFor()
     assert.equal(await workflow.locator('.stage-first').count(),0)
     await page.unroute('**/api/v1/workflow/status');await page.reload()
-    await workflow.getByText('Máte vybrané zprávy a zatím žádné uložené texty.',{exact:false}).waitFor()
+    await workflow.getByText('Zkontrolujte uložené texty a jejich zdroje.',{exact:false}).waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.equal(await workflow.getByRole('button', { name: 'Vybrat zprávy' }).isVisible(), true)
     await workflow.getByRole('button', { name: 'Vybrat zprávy' }).click()
     await page.getByRole('heading', { name: 'Zprávy', level: 1 }).waitFor()
-    console.log(JSON.stringify({ ok: true, actual_empty_database: true, empty_recommendation: true, actual_selected_synthetic_news:true, news_navigation: true,
+    console.log(JSON.stringify({ ok: true, actual_empty_database: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
       no_horizontal_overflow_390: true, simulated_workflow_scenarios: scenarios.length, no_recommendation_on_error:true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()

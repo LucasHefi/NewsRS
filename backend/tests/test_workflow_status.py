@@ -57,3 +57,32 @@ def test_draft_still_counts_when_there_is_no_selected_news(tmp_path, monkeypatch
     assert client.get('/api/v1/workflow/status').json() == {
         'selected_articles': 0, 'approved_lyrics': 0, 'lyric_documents': 1, 'track_records': 0, 'playlist_entries': 0,
     }
+
+
+def test_article_lyrics_existence_includes_extra_and_historical_sources(tmp_path, monkeypatch):
+    from test_lyrics import _manual_multi_fixture
+    from newsrs.rss_fetch import FeedResponse
+    from uuid import uuid4
+    client, feed, articles = _manual_multi_fixture(tmp_path, monkeypatch)
+    first, second = articles
+    url = lambda article: f"/api/v1/workflow/articles/{article['id']}/lyrics"
+    assert client.get(url(first)).json() == {'related_lyrics_exist': False}
+    assert client.get(url(second)).json() == {'related_lyrics_exist': False}
+    result = client.post('/api/v1/lyrics', json={
+        'article_id':first['id'], 'article_revision_id':first['current_revision_id'],
+        'title':'Soukromý zkušební text', 'body':'Testovací sloka',
+        'additional_sources':[{'article_id':second['id'], 'article_revision_id':second['current_revision_id']}],
+    })
+    assert result.status_code == 201
+    for article in articles:
+        response = client.get(url(article))
+        assert response.json() == {'related_lyrics_exist': True}
+        assert response.headers['cache-control'] == 'private, no-store'
+        assert 'Soukromý' not in response.text and 'sloka' not in response.text
+    changed = b'<rss><channel><item><guid>1</guid><title>Zmena 1</title></item><item><guid>2</guid><title>Zmena 2</title></item></channel></rss>'
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, changed, None, None, url))
+    assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 200
+    assert client.get(url(first)).json() == {'related_lyrics_exist': True}
+    assert client.get(url(second)).json() == {'related_lyrics_exist': True}
+    assert client.get('/api/v1/workflow/articles/not-a-uuid/lyrics').status_code == 404
+    assert client.get(f'/api/v1/workflow/articles/{uuid4()}/lyrics').status_code == 404

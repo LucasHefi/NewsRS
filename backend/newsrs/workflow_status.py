@@ -1,15 +1,37 @@
 """Read-only, aggregate overview of stored workflow records."""
-from fastapi import APIRouter, Depends, Response
-from sqlalchemy import func, select, text
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
 from newsrs.models import (
     Article, ArticleDecision, ArticleRevision, Feed, GenerationJob, LyricDocument,
-    LyricRevision, MusicArtifact, PlaylistEntry,
+    LyricDocumentSource, LyricRevision, MusicArtifact, PlaylistEntry,
 )
 
 router = APIRouter(prefix="/api/v1/workflow", tags=["workflow"])
+
+
+@router.get('/articles/{article_id}/lyrics')
+def article_lyrics_status(article_id: str, response: Response, session: Session = Depends(session_for_request)):
+    """Report existence only, including historical primary and additional sources."""
+    response.headers['Cache-Control'] = 'private, no-store'
+    try:
+        if str(UUID(article_id)) != article_id:
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(404, 'Zpráva nebyla nalezena.') from None
+    session.execute(text('BEGIN'))
+    if session.get(Article, article_id) is None:
+        raise HTTPException(404, 'Zpráva nebyla nalezena.')
+    revisions = select(ArticleRevision.id).where(ArticleRevision.article_id == article_id)
+    extra = exists(select(LyricDocumentSource.id).where(
+        LyricDocumentSource.document_id == LyricDocument.id,
+        LyricDocumentSource.article_revision_id.in_(revisions)))
+    related = session.scalar(select(exists(select(LyricDocument.id).where(
+        or_(LyricDocument.article_revision_id.in_(revisions), extra)))))
+    return {'related_lyrics_exist': bool(related)}
 
 
 @router.get("/status")

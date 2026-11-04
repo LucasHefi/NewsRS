@@ -91,6 +91,9 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
   }
 
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [])
+  useEffect(() => {
+    if (handoff?.focusLyrics && handoffState === 'ready') document.getElementById('lyrics-list')?.focus()
+  }, [handoff?.focusLyrics, handoffState])
 
   async function mutate(path: string, method: string, payload: object) {
     setBusy(true); setError('')

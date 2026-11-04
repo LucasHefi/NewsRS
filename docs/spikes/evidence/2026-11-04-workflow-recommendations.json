@@ -35,8 +35,6 @@
       "real_api_and_silent_audio": true,
       "workflow_counts_and_failure_recovery": true,
       "empty_workflow_suggests_news": true,
-      "draft_only_has_no_inferred_priority": true,
-      "nonempty_and_unavailable_have_no_inferred_priority": true,
       "workflow_keyboard_focus_visible": true,
       "workflow_news_action_navigation": true,
       "priority_contrast_dark": {
@@ -142,5 +140,12 @@
     "Aggregate counts do not prove a shared lineage, source validity or readiness for streaming.",
     "No actual screen reader, browser zoom, user acceptance, Windows or system installation.",
     "Initial Flatpak browser attempt used outdated expectation about the highlight and failed; updated test subsequently passed."
-  ]
+  ],
+  "metadata_correction": {
+    "original_misleading_output": {
+      "draft_only_has_no_inferred_priority": true,
+      "nonempty_and_unavailable_have_no_inferred_priority": true
+    },
+    "explanation": "The test assertions checked a text-review recommendation for a draft, a playlist-review recommendation when nonempty, and no highlighted step when unavailable. The old output field names were not updated when those assertions changed."
+  }
 }

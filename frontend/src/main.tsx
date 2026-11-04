@@ -69,7 +69,30 @@ function ArticleHistory({ articleId }: { articleId: string }) {
   </div>
 }
 
-function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }: { version: number; selectedOnly?: boolean; feeds?: Feed[]; onCreateText: (article: Article) => void }) {
+function RelatedLyrics({ article, open }: { article: Article; open: (article: Article, focusLyrics?: boolean) => void }) {
+  const [state, setState] = useState<'loading' | 'present' | 'absent' | 'error'>('loading')
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number | undefined
+    async function poll() {
+      try {
+        const response = await feedRequest(`/api/v1/workflow/articles/${encodeURIComponent(article.id)}/lyrics`, { cache:'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) })
+        const value: unknown = await response.json()
+        if (!value || typeof value !== 'object' || !('related_lyrics_exist' in value) || typeof value.related_lyrics_exist !== 'boolean') throw new Error()
+        if (!controller.signal.aborted) setState(value.related_lyrics_exist ? 'present' : 'absent')
+      } catch { if (!controller.signal.aborted) setState('error') }
+      finally { if (!controller.signal.aborted) timer = window.setTimeout(poll, 15000) }
+    }
+    void poll()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [article.id])
+  if (state === 'loading') return <p role="status">Zjišťuji související texty…</p>
+  if (state === 'error') return <p>Stav souvisejících textů není dostupný.</p>
+  if (state === 'absent') return <p>K této zprávě zatím není uložený text.</p>
+  return <div><p>K této zprávě jsou uložené texty, včetně případných starších znění. Zkontrolujte jejich aktuálnost.</p><button type="button" className="subtle-button enabled-button" aria-label={'Zobrazit texty ke zprávě ' + article.title} onClick={() => open(article, true)}>Zobrazit související texty</button></div>
+}
+
+function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }: { version: number; selectedOnly?: boolean; feeds?: Feed[]; onCreateText: (article: Article, focusLyrics?: boolean) => void }) {
   const [articles, setArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -85,10 +108,15 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
   const pageSize = 25
 
   useEffect(() => {
+    if (!selectedOnly) return
+    const timer = window.setInterval(() => setRevision(value => value + 1), 5000)
+    return () => window.clearInterval(timer)
+  }, [selectedOnly])
+
+  useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    setArticles([])
-    setChecked([])
+    if (!selectedOnly) { setArticles([]); setChecked([]) }
     const params = new URLSearchParams(selectedOnly ? { decision: 'selected', current_only: 'true', limit: '5' } : { limit: String(pageSize + 1), offset: String(page * pageSize) })
     if (!selectedOnly && filter) params.set('decision', filter)
     if (!selectedOnly && feedId) params.set('feed_id', feedId)
@@ -99,7 +127,7 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
         if (!Array.isArray(result)) throw new Error('Odpověď serveru není platná.')
         setArticles(result as Article[]); setError('')
       })
-      .catch(err => { if (!controller.signal.aborted) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') })
+      .catch(err => { if (!controller.signal.aborted) { setArticles([]); setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [version, selectedOnly, query, filter, feedId, page, revision])
@@ -141,7 +169,7 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
       {([['selected', 'Vybrat označené'], ['deferred', 'Odložit označené'], ['rejected', 'Zamítnout označené']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy || checked.length === 0} onClick={() => void decideMany(value)}>{label}</button>)}
     </div></>}
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}
-    {loading ? <p role="status">Načítání zpráv…</p> : visible.length === 0 ? !error && <p>{selectedOnly ? 'Žádná vybraná zpráva nemá potvrzené aktuální znění.' : 'Žádné zprávy neodpovídají výběru.'}</p> : <ul className="article-list">{visible.map(article => <li key={article.id}>
+    {loading && (!selectedOnly || !visible.length) ? <p role="status">Načítání zpráv…</p> : visible.length === 0 ? !error && <p>{selectedOnly ? 'Žádná vybraná zpráva nemá potvrzené aktuální znění.' : 'Žádné zprávy neodpovídají výběru.'}</p> : <ul className="article-list">{visible.map(article => <li key={article.id}>
     {!selectedOnly && <label className="article-check"><input type="checkbox" checked={checked.includes(article.id)} disabled={busy} onChange={event => setChecked(current => event.target.checked ? [...current, article.id] : current.filter(id => id !== article.id))} /> <span>Označit pro hromadnou akci<span className="sr-only">: {article.title}</span></span></label>}
     <div className="article-meta"><span>{article.feed_title}</span>{article.published_at && <time dateTime={article.published_at}>{new Date(article.published_at).toLocaleString('cs-CZ')}</time>}</div>
     <h3>{safeArticleUrl(article.url) ? <a href={safeArticleUrl(article.url)!} target="_blank" rel="noopener noreferrer">{article.title}</a> : article.title}</h3>
@@ -153,13 +181,14 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
       {([['selected', 'Vybrat'], ['deferred', 'Odložit'], ['rejected', 'Zamítnout']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy} aria-pressed={article.decision === value && !article.decision_stale} onClick={() => void decide(article, value)}>{label}</button>)}
     </div>}
     {article.decision === "selected" && !article.decision_stale && article.current_revision_id && <button type="button" className="subtle-button enabled-button" disabled={busy} aria-label={"Vytvořit text ke zprávě " + article.title} onClick={() => onCreateText(article)}>Vytvořit text</button>}
+    {selectedOnly && article.decision === 'selected' && !article.decision_stale && article.current_revision_id && <RelatedLyrics article={article} open={onCreateText} />}
     {!selectedOnly && <ArticleHistory key={`${article.id}-${article.decision}-${article.decision_stale}-${article.decision_origin}`} articleId={article.id} />}
   </li>)}</ul>}
     {!selectedOnly && <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={loading || busy || page === 0} onClick={() => setPage(current => current - 1)}>Předchozí</button><span>Strana {page + 1}</span><button className="subtle-button enabled-button" type="button" disabled={loading || busy || articles.length <= pageSize} onClick={() => setPage(current => current + 1)}>Další</button></div>}
   </>
 }
 
-function SourcesPanel({ onCreateText }: { onCreateText: (article: Article) => void }) {
+function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focusLyrics?: boolean) => void }) {
   const [feeds, setFeeds] = useState<Feed[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -304,9 +333,9 @@ function App() {
     if (next !== 'music') setMusicHandoff(null)
     setPage(next)
   }
-  function openText(article: Article) {
+  function openText(article: Article, focusLyrics = false) {
     if (!article.current_revision_id || article.decision !== 'selected' || article.decision_stale) return
-    setArticleHandoff({ id: article.id, revisionId: article.current_revision_id })
+    setArticleHandoff({ id: article.id, revisionId: article.current_revision_id, focusLyrics })
     navigate('prompts')
   }
   function openMusic(value: MusicHandoff) {
