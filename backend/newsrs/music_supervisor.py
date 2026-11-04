@@ -16,7 +16,7 @@ import tempfile
 import time
 
 from newsrs.job_queue import JobConflict, JobQueue, LeaseLost
-from newsrs.yue_worker import (MAX_WAV_BYTES, WorkerError, YueRequest, YueRuntime, inspect_wav_fd,
+from newsrs.yue_worker import (MAX_WAV_BYTES, SandboxExitUnconfirmed, WorkerError, YueRequest, YueRuntime, inspect_wav_fd,
                                start_verified, verified_files, verify_unchanged)
 
 
@@ -178,6 +178,11 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime, data_dir: Path, files, t
         _publish(queue, job.id, lease.token, staging / "song.wav", artifacts)
         shutil.rmtree(staging)
         return RunOutcome("succeeded", job.id)
+    except SandboxExitUnconfirmed:
+        # Once bwrap started but its namespace process could not be pinned,
+        # leave the lease to expire; neither cancellation nor a terminal
+        # failure is confirmed while its descendants may still be alive.
+        return RunOutcome('unknown', job.id, True)
     except LeaseLost:
         if running:
             running.stop()

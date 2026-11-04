@@ -39,3 +39,19 @@ def test_variant_download_requires_explicit_opt_in(probe, monkeypatch):
     with pytest.raises(SystemExit) as error:
         probe.main()
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize('flags', [
+    ['--cancel-during-generation'],
+    ['--cancel-during-generation', '--long-run', '--reject-source-during-generation'],
+    ['--cancel-during-generation', '--long-run', '--kill-companion-during-generation'],
+    ['--cancel-during-generation', '--long-run', '--verify-gpu-telemetry'],
+])
+def test_cancellation_probe_rejects_conflicting_modes_before_process(probe, monkeypatch, flags):
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *a, **kw: pytest.fail('must not start a process'))
+    monkeypatch.setattr(probe.signal, 'signal', lambda *a: None)
+    monkeypatch.setattr('sys.argv', ['probe', '--bundle', 'unused', '--bundle-sha256', '0'*64,
+                                    '--deb', 'unused', '--deb-sha256', '0'*64, '--run-synthetic-gpu', *flags])
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2

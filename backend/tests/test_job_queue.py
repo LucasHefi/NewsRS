@@ -604,3 +604,57 @@ def test_dashboard_uses_actual_active_and_waiting_jobs(tmp_path, monkeypatch):
     assert status['active'][0]['progress'] is None
     queue.cancel(first.id)
     assert client.get('/api/v1/music/jobs/active').json()['active'][0]['status'] == 'cancel_requested'
+
+
+def test_cancellation_is_not_acknowledged_when_sandbox_exit_cannot_be_confirmed(tmp_path, monkeypatch):
+    from pathlib import Path
+    from newsrs.music_supervisor import run_one
+    from newsrs.yue_worker import WorkerError, YueRuntime
+
+    _, _, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue('cancel-unconfirmed-sandbox',
+                           JobSpec(spec.lyric_revision_id, 'yue2', 'yue2-3b-q8_0', 10, 42))
+    monkeypatch.setattr('newsrs.music_supervisor.verified_files', lambda _: nullcontext({}))
+    monkeypatch.setattr('newsrs.music_supervisor.verify_unchanged', lambda _: None)
+    monkeypatch.setattr('newsrs.music_supervisor._gpu_free_mib', lambda: 5000)
+    class StillUnknown:
+        class Process:
+            def poll(self): return None
+        process = Process()
+        def nar_step(self, _steps): return None
+        def stop(self): raise WorkerError('Cannot confirm sandbox exit')
+    def fake_start(_files, _request, _directory):
+        assert queue.cancel(job.id).status == 'cancel_requested'
+        return StillUnknown()
+    monkeypatch.setattr('newsrs.music_supervisor.start_verified', fake_start)
+    with pytest.raises(WorkerError):
+        run_one(queue, YueRuntime(Path('/unused'), Path('/unused'), Path('/unused'), {}), tmp_path)
+    assert queue.get(job.id).status == 'cancel_requested'
+    assert not list((tmp_path / 'music-artifacts').glob('*.wav'))
+
+
+def test_unidentified_sandbox_cannot_report_a_confirmed_cancellation(tmp_path, monkeypatch):
+    from datetime import timedelta
+    from pathlib import Path
+    from newsrs.music_supervisor import run_one
+    from newsrs.yue_worker import SandboxExitUnconfirmed, YueRuntime
+
+    _, _, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue('cancel-unconfirmed-start',
+                           JobSpec(spec.lyric_revision_id, 'yue2', 'yue2-3b-q8_0', 10, 42))
+    monkeypatch.setattr('newsrs.music_supervisor.verified_files', lambda _: nullcontext({}))
+    monkeypatch.setattr('newsrs.music_supervisor.verify_unchanged', lambda _: None)
+    monkeypatch.setattr('newsrs.music_supervisor._gpu_free_mib', lambda: 5000)
+    def cannot_identify(_files, _request, _directory):
+        assert queue.cancel(job.id).status == 'cancel_requested'
+        raise SandboxExitUnconfirmed('sandbox identity unavailable')
+    monkeypatch.setattr('newsrs.music_supervisor.start_verified', cannot_identify)
+    outcome = run_one(queue, YueRuntime(Path('/unused'), Path('/unused'), Path('/unused'), {}), tmp_path)
+    assert outcome.status == 'unknown' and outcome.staging_retained
+    assert queue.get(job.id).status == 'cancel_requested'
+    now = queue.clock()
+    monkeypatch.setattr(queue, 'clock', lambda: now + timedelta(seconds=31))
+    assert queue.recover_expired() == 1
+    assert queue.get(job.id).status == 'interrupted'
+    assert queue.get(job.id).failure_code == 'cancel_unconfirmed'
+    assert not list((tmp_path / 'music-artifacts').glob('*.wav'))

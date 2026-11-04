@@ -2,9 +2,12 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import selectors
+import select
+import json
 import signal
 import subprocess
 import sys
+import threading
 import time
 from uuid import uuid4
 import wave
@@ -93,16 +96,76 @@ def test_request_validation(kwargs):
         YueRequest(**values)
 
 
+@pytest.mark.skipif(sys.platform != 'linux' or not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'), reason='Linux pidfd required')
 def test_worker_runs_separately_and_can_be_stopped(tmp_path, monkeypatch):
     runtime = runtime_fixture(tmp_path)
     work = tmp_path / "staging"; work.mkdir()
     monkeypatch.setattr("newsrs.yue_worker.build_command", lambda files, directory, request:
                         [sys.executable, "-c", "import time; time.sleep(60)"])
+    original_popen = subprocess.Popen
+    def launch_without_bwrap_options(command, **kwargs):
+        assert command[1] == '--info-fd'
+        return original_popen([command[0], *command[3:]], **kwargs)
+    monkeypatch.setattr('newsrs.yue_worker.subprocess.Popen', launch_without_bwrap_options)
+    monkeypatch.setattr('newsrs.yue_worker._sandbox_reaper', lambda process, _fd: os.pidfd_open(process.pid))
     process = start(runtime, YueRequest("Text", "", 10), work)
     assert process.process.pid != os.getpid() and process.process.poll() is None
     assert (work / "request.json").stat().st_mode & 0o777 == 0o600
     process.stop()
     assert process.process.poll() is not None
+
+
+@pytest.mark.skipif(sys.platform != 'linux' or not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
+def test_stop_waits_for_sandbox_child_even_after_bwrap_leader_exited(tmp_path):
+    from newsrs.yue_worker import RunningYue
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True)
+    class ExitedLeader:
+        def poll(self): return 0
+    log = (tmp_path / 'worker.log').open('w+b')
+    running = RunningYue(ExitedLeader(), log, os.pidfd_open(child.pid))
+    finished = threading.Event()
+    errors = []
+    def stop():
+        try: running.stop()
+        except Exception as error: errors.append(error)
+        finally: finished.set()
+    thread = threading.Thread(target=stop)
+    thread.start()
+    try:
+        assert not finished.wait(.2), 'Stop returned while the sandbox child was still alive'
+        child.terminate(); child.wait(timeout=5)
+        assert finished.wait(5) and not errors
+        assert running._reaper_fd is None and log.closed
+    finally:
+        if child.poll() is None: child.kill(); child.wait(timeout=5)
+        thread.join(timeout=6)
+
+
+@pytest.mark.skipif(sys.platform != 'linux' or not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'), reason='Linux pidfd required')
+def test_sandbox_metadata_pins_only_the_direct_child():
+    from newsrs.yue_worker import _sandbox_reaper
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+    class Parent:
+        pid = os.getpid()
+        def poll(self): return None
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(write_fd, json.dumps({'child-pid': child.pid}).encode())
+        handle = _sandbox_reaper(Parent(), read_fd)
+        try:
+            assert not select.select([handle], [], [], 0)[0]
+        finally:
+            os.close(handle)
+        class WrongParent:
+            pid = os.getpid() + 100000
+            def poll(self): return None
+        os.write(write_fd, json.dumps({'child-pid': child.pid}).encode())
+        with pytest.raises(WorkerError):
+            _sandbox_reaper(WrongParent(), read_fd)
+        assert child.poll() is None
+    finally:
+        os.close(read_fd); os.close(write_fd)
+        if child.poll() is None: child.terminate(); child.wait(timeout=5)
 
 
 def test_wav_validation_rejects_truncation_and_symlinks(tmp_path):
@@ -181,6 +244,7 @@ time.sleep(30)
                 pass
 
 
+@pytest.mark.skipif(sys.platform != 'linux' or not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'), reason='Linux pidfd required')
 def test_worker_passes_lock_descriptor_to_bwrap_monitor(tmp_path, monkeypatch):
     import fcntl
     from newsrs.yue_worker import start_verified
@@ -195,6 +259,7 @@ def test_worker_passes_lock_descriptor_to_bwrap_monitor(tmp_path, monkeypatch):
         captured.update(command=command, kwargs=kwargs)
         return DummyProcess()
     monkeypatch.setattr('newsrs.yue_worker.subprocess.Popen', fake_popen)
+    monkeypatch.setattr('newsrs.yue_worker._sandbox_reaper', lambda _process, _fd: os.open('/dev/null', os.O_RDONLY))
     try:
         with verified_files(runtime) as files:
             handle = start_verified(files, YueRequest('Text', '', 10), work, worker_lock_fd=lock_fd)
@@ -202,6 +267,8 @@ def test_worker_passes_lock_descriptor_to_bwrap_monitor(tmp_path, monkeypatch):
             assert captured['command'][1:3] == ['--sync-fd', str(lock_fd)]
             assert lock_fd in captured['kwargs']['pass_fds']
             assert set(files.descriptors.values()).issubset(captured['kwargs']['pass_fds'])
+            assert '--info-fd' in captured['command']
+            handle._close_reaper()
             handle._log.close()
     finally:
         os.close(lock_fd)
@@ -273,3 +340,32 @@ def test_real_gpu_probes_require_explicit_flag(tmp_path):
                                     capture_output=True, text=True, timeout=5)
             assert result.returncode == 2 and '--run-synthetic-gpu' in result.stderr
             assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != 'linux' or not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'), reason='Linux pidfd required')
+def test_started_but_unidentified_sandbox_is_reported_unconfirmed(tmp_path, monkeypatch):
+    from newsrs.yue_worker import SandboxExitUnconfirmed
+    runtime = runtime_fixture(tmp_path)
+    work = tmp_path / 'work'; work.mkdir()
+    class FakeProcess:
+        pid = 12345
+        def poll(self): return None
+        def wait(self, timeout): return -9
+    signals = []
+    monkeypatch.setattr('newsrs.yue_worker.subprocess.Popen', lambda *_a, **_kw: FakeProcess())
+    monkeypatch.setattr('newsrs.yue_worker.os.killpg', lambda pid, sig: signals.append((pid, sig)))
+    monkeypatch.setattr('newsrs.yue_worker._sandbox_reaper', lambda *_a: (_ for _ in ()).throw(WorkerError('bad metadata')))
+    with pytest.raises(SandboxExitUnconfirmed):
+        start(runtime, YueRequest('Text', '', 10), work)
+    assert signals == [(12345, signal.SIGKILL)]
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux worker required')
+def test_worker_without_pidfd_support_fails_before_starting_process(tmp_path, monkeypatch):
+    runtime = runtime_fixture(tmp_path)
+    work = tmp_path / 'work'; work.mkdir()
+    monkeypatch.delattr('newsrs.yue_worker.signal.pidfd_send_signal', raising=False)
+    monkeypatch.setattr('newsrs.yue_worker.subprocess.Popen', lambda *_a, **_kw: pytest.fail('unexpected process'))
+    with pytest.raises(WorkerError, match='sledování'):
+        start(runtime, YueRequest('Text', '', 10), work)
+    assert not list(work.iterdir())

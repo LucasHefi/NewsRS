@@ -33,6 +33,7 @@ def test_current_removal_between_snapshot_and_audio_check_continues(tmp_path, mo
         stopping = threading.Event()
         phases = []
         def update_live(self, _token, phase, *_args, **_kw): self.phases.append(phase)
+        def consume_skip(self, _token): return False
 
     server = Server()
     class Writer:

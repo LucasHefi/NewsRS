@@ -11,10 +11,12 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import signal
 import stat
 import subprocess
 import sys
+import time
 import wave
 
 
@@ -24,6 +26,10 @@ MAX_WAV_BYTES = 512 * 1024 * 1024
 
 class WorkerError(Exception):
     pass
+
+
+class SandboxExitUnconfirmed(WorkerError):
+    """A spawned sandbox could not be identified and its exit is not proven."""
 
 
 @dataclass(frozen=True)
@@ -143,10 +149,61 @@ def build_command(files: VerifiedFiles, work: Path, request: YueRequest) -> list
     return command
 
 
+def _sandbox_reaper(process: subprocess.Popen, info_fd: int) -> int:
+    """Pin bwrap's PID-namespace init before it can be reused by another process."""
+    if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+        raise WorkerError('Bezpečné sledování hudebního procesu není dostupné.')
+    deadline = time.monotonic() + 10
+    content = b''
+    value = None
+    while time.monotonic() < deadline and len(content) <= 8192:
+        ready, _, _ = select.select([info_fd], [], [], min(.2, max(0, deadline - time.monotonic())))
+        if not ready:
+            continue
+        chunk = os.read(info_fd, 8193 - len(content))
+        if not chunk:
+            break
+        content += chunk
+        try:
+            value = json.loads(content)
+            break
+        except (ValueError, UnicodeError):
+            continue
+    if (not isinstance(value, dict) or type(value.get('child-pid')) is not int
+            or value['child-pid'] < 2 or value['child-pid'] == process.pid):
+        raise WorkerError('Izolovaný hudební proces se nepodařilo ověřit.')
+    pid = value['child-pid']
+    try:
+        fd = os.pidfd_open(pid)
+    except OSError:
+        raise WorkerError('Izolovaný hudební proces se nepodařilo ověřit.') from None
+    try:
+        # bwrap reports the direct child in our PID namespace. Pin the PID
+        # before checking its parent so a reused PID can never be signalled.
+        raw = (Path('/proc') / str(pid) / 'stat').read_text()
+        fields = raw[raw.rfind(')') + 2:].split()
+        if (len(fields) < 2 or int(fields[1]) != process.pid or process.poll() is not None
+                or select.select([fd], [], [], 0)[0]):
+            raise WorkerError('Izolovaný hudební proces se nepodařilo ověřit.')
+        return fd
+    except (OSError, ValueError, IndexError, WorkerError):
+        os.close(fd)
+        raise WorkerError('Izolovaný hudební proces se nepodařilo ověřit.') from None
+
+
 class RunningYue:
-    def __init__(self, process: subprocess.Popen, log):
+    def __init__(self, process: subprocess.Popen, log, reaper_fd: int | None = None):
         self.process = process
         self._log = log
+        self._reaper_fd = reaper_fd
+
+    def _wait_reaper(self, timeout: float) -> bool:
+        return self._reaper_fd is None or bool(select.select([self._reaper_fd], [], [], timeout)[0])
+
+    def _close_reaper(self) -> None:
+        if self._reaper_fd is not None:
+            os.close(self._reaper_fd)
+            self._reaper_fd = None
 
     def nar_step(self, expected_steps: int) -> int | None:
         """Read bounded complete NAR step lines without moving the writer's offset."""
@@ -175,7 +232,12 @@ class RunningYue:
         if not isinstance(timeout_seconds, (int, float)) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("Neplatný časový limit.")
         try:
-            return self.process.wait(timeout=timeout_seconds)
+            result = self.process.wait(timeout=timeout_seconds)
+            if not self._wait_reaper(5):
+                self.stop()
+                raise WorkerError('Ukončení izolovaného hudebního procesu nelze potvrdit.')
+            self._close_reaper()
+            return result
         except subprocess.TimeoutExpired:
             self.stop()
             raise WorkerError("Hudební proces překročil časový limit.") from None
@@ -184,20 +246,30 @@ class RunningYue:
                 self._log.close()
 
     def stop(self) -> None:
-        if self.process.poll() is None:
-            try:
-                os.killpg(self.process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                self.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
+        try:
+            if self.process.poll() is None:
                 try:
-                    os.killpg(self.process.pid, signal.SIGKILL)
+                    os.killpg(self.process.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-                self.process.wait(timeout=5)
-        self._log.close()
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(self.process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    self.process.wait(timeout=5)
+            if not self._wait_reaper(5):
+                try:
+                    signal.pidfd_send_signal(self._reaper_fd, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                if not self._wait_reaper(5):
+                    raise WorkerError('Ukončení izolovaného hudebního procesu nelze potvrdit.')
+            self._close_reaper()
+        finally:
+            self._log.close()
 
 
 def start(runtime: YueRuntime, request: YueRequest, work_dir: Path) -> RunningYue:
@@ -207,6 +279,8 @@ def start(runtime: YueRuntime, request: YueRequest, work_dir: Path) -> RunningYu
 
 def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path, *, worker_lock_fd: int | None = None) -> RunningYue:
     """Start files just validated by this process; internal supervisor use only."""
+    if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+        raise WorkerError('Bezpečné sledování hudebního procesu není dostupné.')
     work = work_dir.resolve(strict=True)
     if not work.is_dir() or any(work.iterdir()):
         raise WorkerError("Pracovní složka musí být prázdná.")
@@ -217,9 +291,13 @@ def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path, *,
     _write_request(work, request)
     log_fd = os.open(work / "worker.log", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     log = os.fdopen(log_fd, "w+b")
+    info_read = info_write = None
+    process = None
     try:
+        info_read, info_write = os.pipe2(os.O_CLOEXEC)
         command = build_command(files, work, request)
-        passed_fds = tuple(files.descriptors.values())
+        command[1:1] = ['--info-fd', str(info_write)]
+        passed_fds = tuple(files.descriptors.values()) + (info_write,)
         if worker_lock_fd is not None:
             # Caller owns an exclusive flock; bwrap keeps this same open file
             # description until its sandbox ends, including after our death.
@@ -230,10 +308,29 @@ def start_verified(files: VerifiedFiles, request: YueRequest, work_dir: Path, *,
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                                    pass_fds=passed_fds)
-    except Exception:
+        os.close(info_write); info_write = None
+        reaper_fd = _sandbox_reaper(process, info_read)
+    except Exception as error:
+        if process is not None:
+            try:
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait(timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
         log.close()
+        if process is not None:
+            raise SandboxExitUnconfirmed('Ukončení izolovaného hudebního procesu nelze potvrdit.') from error
         raise
-    return RunningYue(process, log)
+    finally:
+        if info_read is not None:
+            os.close(info_read)
+        if info_write is not None:
+            os.close(info_write)
+    return RunningYue(process, log, reaper_fd)
 
 
 def inspect_wav_fd(fd: int) -> dict[str, int]:

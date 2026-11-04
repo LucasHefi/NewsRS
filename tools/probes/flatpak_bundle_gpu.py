@@ -132,6 +132,17 @@ if not result['created'] or result['worker_started'] or result['worker_mode']!='
 print(json.dumps(result),flush=True)
 '''
 
+CANCEL_JOB = r'''
+import json, sys
+from fastapi.testclient import TestClient
+from newsrs.main import app
+with TestClient(app) as client:
+    response=client.post('/api/v1/music/jobs/'+sys.argv[1]+'/cancel')
+    if response.status_code != 200:
+        raise RuntimeError('Cancellation was refused: '+str(response.status_code))
+    print(json.dumps({'status':response.json()['status']}),flush=True)
+'''
+
 REJECTED_READ = r'''
 import json, sys
 from fastapi.testclient import TestClient
@@ -229,6 +240,8 @@ def main():
                         help='After crash recovery, explicitly retry with the real local GPU.')
     parser.add_argument('--reject-source-during-generation', action='store_true',
                         help='Reject only the synthetic source while the owned engine is running.')
+    parser.add_argument('--cancel-during-generation', action='store_true',
+                        help='Cancel the synthetic job through the packaged Flatpak API.')
     args = parser.parse_args()
     if not args.run_synthetic_gpu:
         parser.error('Explicitní --run-synthetic-gpu je nutný pro spuštění modelu na GPU.')
@@ -238,7 +251,9 @@ def main():
         parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
     if args.reject_source_during_generation and (args.kill_companion_during_generation or not args.long_run):
         parser.error('Změna zdroje vyžaduje --long-run a nelze ji spojit se zkouškou pádu.')
-    if args.verify_gpu_telemetry and (not args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation):
+    if args.cancel_during_generation and (not args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation):
+        parser.error('Storno vyžaduje --long-run bez zkoušky pádu nebo změny zdroje.')
+    if args.verify_gpu_telemetry and (not args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation or args.cancel_during_generation):
         parser.error('Ověření metrik vyžaduje --long-run bez zkoušky pádu nebo změny zdroje.')
     if args.verify_gpu_ui and (not args.verify_gpu_telemetry or args.chromium is None or not args.chromium.is_absolute()):
         parser.error('Ověření UI vyžaduje --verify-gpu-telemetry a absolutní cestu --chromium.')
@@ -391,6 +406,8 @@ esac
                 kill_time = None
                 source_rejected = False
                 source_stop_seconds = None
+                cancelled_from_flatpak = False
+                cancel_pid_exited_at_terminal = None
                 gpu_memory = []
                 next_gpu_sample = 0.0
                 observed_vulkan = False
@@ -490,6 +507,45 @@ esac
                                 source_stop_seconds = round(time.monotonic() - changed_at, 2)
                             finally:
                                 os.close(pidfd)
+                    if args.cancel_during_generation and job['status'] == 'running' and saw_working and not cancelled_from_flatpak:
+                        logs = list((test_data / 'music-staging').glob(f'{job_id}-*/worker.log'))
+                        if len(logs) != 1:
+                            time.sleep(.1)
+                            continue
+                        log = logs[0].read_bytes()
+                        if b'[Load] LM backend: Vulkan0' not in log or b'[AR] Semantic 100/' not in log:
+                            time.sleep(.1)
+                            continue
+                        engine_pid = engine_descendant(watcher.pid)
+                        if engine_pid is None:
+                            continue
+                        try:
+                            pidfd = os.pidfd_open(engine_pid)
+                        except ProcessLookupError:
+                            continue
+                        try:
+                            if engine_descendant(watcher.pid) != engine_pid or select.select([pidfd], [], [], 0)[0]:
+                                continue
+                            cancel = subprocess.run([*base, CANCEL_JOB, job_id], env=flatpak_env,
+                                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40, check=True)
+                            reply = json.loads(cancel.stdout)
+                            if reply.get('status') not in ('cancel_requested', 'cancelled'):
+                                raise RuntimeError('Flatpak nepotvrdil přijetí storna.')
+                            cancelled_from_flatpak = True
+                            stop_deadline = time.monotonic() + 30
+                            while time.monotonic() < stop_deadline:
+                                job = next(item for item in client.get('/api/v1/music/jobs').json() if item['id'] == job_id)
+                                if job['status'] not in ('running', 'cancel_requested'):
+                                    break
+                                time.sleep(.1)
+                            if job['status'] != 'cancelled':
+                                raise RuntimeError('Storno neskončilo očekávaným stavem.')
+                            cancel_pid_exited_at_terminal = bool(select.select([pidfd], [], [], 0)[0])
+                            if not cancel_pid_exited_at_terminal:
+                                raise RuntimeError('Storno bylo potvrzeno před ukončením enginu.')
+                        finally:
+                            os.close(pidfd)
+                        break
                     if job['status'] == 'succeeded':
                         break
                     if job['status'] in ('failed', 'cancelled', 'interrupted'):
@@ -559,6 +615,20 @@ esac
                                         'retry_status': child['status'], 'published_tracks': len(tracks),
                                         'retry_audio_sha256': audio_hash,
                                         'elapsed_seconds': round(time.monotonic() - start, 2)})
+                elif args.cancel_during_generation:
+                    if not cancelled_from_flatpak or not cancel_pid_exited_at_terminal or job['result_id'] is not None:
+                        raise RuntimeError('Storno nedoložilo očekávané ukončení.')
+                    reread = subprocess.run([*base, REJECTED_READ, job_id], env=flatpak_env,
+                                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40, check=True)
+                    result = json.loads(reread.stdout)
+                    if (result['status'] != 'cancelled' or result['result_id'] is not None or result['track_published']
+                            or list((test_data / 'music-artifacts').glob('*.wav'))):
+                        raise RuntimeError('Stornovaná úloha vytvořila neočekávaný výsledek.')
+                    summary = {'ok':True, 'bundle_sha256':args.bundle_sha256, 'deb_sha256':args.deb_sha256,
+                               'flatpak_queued':True, 'host_worker_separate':True, 'cancel_requested_from_flatpak':True,
+                               'semantic_inference_on_vulkan_observed':True, 'engine_exited_when_cancelled_observed':True,
+                               'job_status':result['status'], 'track_published':result['track_published'],
+                               'flatpak_verified_status':True, 'elapsed_seconds':round(time.monotonic()-start, 2)}
                 elif args.reject_source_during_generation:
                     if not source_rejected or job['failure_code'] != 'source_changed' or job['result_id'] is not None:
                         raise RuntimeError('Odmítnutý zdroj nevedl k očekávanému ukončení.')
