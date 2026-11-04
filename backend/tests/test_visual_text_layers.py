@@ -49,6 +49,7 @@ def test_previous_schema_upgrade_and_backup_keep_scene(visual_client, tmp_path, 
         db.execute('ALTER TABLE vst3_publications DROP COLUMN tail_seconds')
         db.execute('ALTER TABLE vst3_derivations DROP COLUMN parameters_json')
         db.execute('ALTER TABLE vst3_publications DROP COLUMN parameters_json')
+        db.execute('DROP TABLE playlist_agent_events')
         db.execute('DROP TABLE article_agent_decisions')
         db.execute('DROP TABLE article_auto_selections')
         db.execute('DROP TABLE feed_selection_rules')

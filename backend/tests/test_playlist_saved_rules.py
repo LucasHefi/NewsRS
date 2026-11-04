@@ -60,6 +60,7 @@ def test_backup_restores_saved_rules_and_old_database_upgrades(tmp_path, monkeyp
         assert db.execute('SELECT repeat, skip_invalid, revision FROM playlist_rules').fetchall() == [(1, 1, 1)]
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE playlist_agent_events')
         db.execute('DROP TABLE article_agent_decisions')
         db.execute('DROP TABLE article_auto_selections')
         db.execute('DROP TABLE feed_selection_rules')
@@ -97,6 +98,7 @@ def test_desktop_upgrade_from_0027_backs_up_before_creating_defaults(tmp_path, m
     database, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE playlist_agent_events')
         db.execute('DROP TABLE article_agent_decisions')
         db.execute('DROP TABLE article_auto_selections')
         db.execute('DROP TABLE feed_selection_rules')
@@ -125,6 +127,7 @@ def test_downgrade_refuses_to_discard_saved_rules(tmp_path, monkeypatch):
                       json={'repeat': True, 'skip_invalid': False, 'expected_revision': 0}).status_code == 200
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE playlist_agent_events')
         db.execute('DROP TABLE article_agent_decisions')
         db.execute('DROP TABLE article_auto_selections')
         db.execute('DROP TABLE feed_selection_rules')

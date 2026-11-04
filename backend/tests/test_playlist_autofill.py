@@ -148,6 +148,7 @@ def test_backup_and_previous_database_upgrade_preserve_rule_and_events(tmp_path,
         assert db.execute('SELECT origin FROM playlist_events').fetchone() == ('approval',)
     engine.dispose()
     with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE playlist_agent_events')
         db.execute('DROP TABLE article_agent_decisions')
         db.execute('DROP TABLE article_auto_selections')
         db.execute('DROP TABLE feed_selection_rules')

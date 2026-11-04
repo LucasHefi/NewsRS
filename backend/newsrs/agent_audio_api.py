@@ -29,8 +29,8 @@ from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, Artic
 from newsrs.lyrics import LyricView, _view as lyric_view
 from newsrs.models import Feed, GenerationJob, LyricDocument
 from newsrs.music_api import MusicJobView, _view as job_view, list_jobs
-from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, add_entry, get_playlist, get_rules,
-                             playlist_audio, remove_entry, reorder)
+from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, get_rules,
+                             playlist_audio, _add_entry, _remove_entry, _reorder)
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
                                    heartbeat as heartbeat_playback, release as release_playback, current_report)
 from newsrs.visual_media import _scene, asset_content
@@ -342,14 +342,14 @@ class PlaylistChangeResult(BaseModel):
 @app.post('/api/v1/playlist/entries', response_model=PlaylistChangeResult, dependencies=[Depends(playlist_write_permission)])
 def agent_add_entry(data: AddEntry, session: Session = Depends(session_for_request)):
     _canonical_id(data.artifact_id)
-    result = add_entry(data, session)
+    result = _add_entry(data, session, agent=True)
     return PlaylistChangeResult(revision=result['revision'], changed=True)
 
 
 @app.post('/api/v1/playlist/entries/{entry_id}/remove', response_model=PlaylistChangeResult, dependencies=[Depends(playlist_write_permission)])
 def agent_remove_entry(entry_id: str, data: ExpectedRevision, session: Session = Depends(session_for_request)):
     _canonical_id(entry_id)
-    result = remove_entry(entry_id, data, session)
+    result = _remove_entry(entry_id, data, session, agent=True)
     return PlaylistChangeResult(revision=result['revision'], changed=True)
 
 
@@ -357,7 +357,7 @@ def agent_remove_entry(entry_id: str, data: ExpectedRevision, session: Session =
 def agent_reorder(data: Reorder, session: Session = Depends(session_for_request)):
     for entry_id in data.entry_ids:
         _canonical_id(entry_id)
-    result = reorder(data, session)
+    result = _reorder(data, session, agent=True)
     return PlaylistChangeResult(revision=result['revision'], changed=result['revision'] != data.expected_revision)
 
 

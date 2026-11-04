@@ -513,6 +513,11 @@ class PlaylistEvent(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class PlaylistAgentEvent(Base):
+    __tablename__ = 'playlist_agent_events'
+    event_id: Mapped[str] = mapped_column(ForeignKey('playlist_events.id', ondelete='RESTRICT'), primary_key=True)
+
+
 class MusicModelPreference(Base):
     __tablename__ = 'music_model_preferences'
     __table_args__ = (CheckConstraint("id = 'main' AND source IN ('local_studio', 'managed') AND revision >= 0", name='ck_music_model_preferences'),)

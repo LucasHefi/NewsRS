@@ -2,6 +2,7 @@
 
 
 def remove_feed_assignment_schema(database):
+    database.execute('DROP TABLE playlist_agent_events')
     database.execute('DROP TABLE article_agent_decisions')
     database.execute('DROP TABLE article_auto_selections')
     database.execute('DROP TABLE feed_selection_rules')

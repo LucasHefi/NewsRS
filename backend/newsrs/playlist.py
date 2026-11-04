@@ -15,7 +15,7 @@ from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
-                           PlaylistEntry, PlaylistEvent, PlaylistRules, PlaylistState)
+                           PlaylistEntry, PlaylistEvent, PlaylistAgentEvent, PlaylistRules, PlaylistState)
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
@@ -111,13 +111,17 @@ def _view(session: Session, state: PlaylistState, limit: int | None = None, afte
 
 
 def _record(session: Session, state: PlaylistState, action: Literal["added", "removed", "reordered"], artifact_id: str | None,
-            origin: Literal['manual', 'approval'] = 'manual'):
+            origin: Literal['manual', 'approval'] = 'manual', *, agent: bool = False):
     session.flush()
     order = [{"entry_id": e.id, "artifact_id": e.artifact_id} for e in _entries(session)]
     state.revision += 1
-    session.add(PlaylistEvent(revision=state.revision, action=action, artifact_id=artifact_id,
-                              order_json=json.dumps(order, separators=(",", ":")), origin=origin))
+    event = PlaylistEvent(revision=state.revision, action=action, artifact_id=artifact_id,
+                          order_json=json.dumps(order, separators=(",", ":")), origin=origin)
+    session.add(event)
     session.flush()
+    if agent:
+        session.add(PlaylistAgentEvent(event_id=event.id))
+        session.flush()
 
 
 @router.get("")
@@ -221,6 +225,10 @@ def playlist_audio(entry_id: str, request: Request, session: Session = Depends(s
 
 @router.post("/entries", status_code=201)
 def add_entry(data: AddEntry, session: Session = Depends(session_for_request)):
+    return _add_entry(data, session, agent=False)
+
+
+def _add_entry(data: AddEntry, session: Session, *, agent: bool):
     artifact, _ = _track(session, data.artifact_id)
     file_metadata = (artifact.id, artifact.sha256, artifact.size_bytes)
     fd = _open_artifact(artifact)
@@ -250,7 +258,7 @@ def add_entry(data: AddEntry, session: Session = Depends(session_for_request)):
         if any(entry.artifact_id == artifact.id for entry in entries):
             raise HTTPException(409, "Skladba už v playlistu je.")
         session.add(PlaylistEntry(artifact_id=artifact.id, position=entries[-1].position + 1 if entries else 0))
-        _record(session, state, "added", artifact.id)
+        _record(session, state, "added", artifact.id, agent=agent)
         result = _view(session, state)
         session.commit()
         return result
@@ -260,6 +268,10 @@ def add_entry(data: AddEntry, session: Session = Depends(session_for_request)):
 
 @router.post("/entries/{entry_id}/remove")
 def remove_entry(entry_id: str, data: ExpectedRevision, session: Session = Depends(session_for_request)):
+    return _remove_entry(entry_id, data, session, agent=False)
+
+
+def _remove_entry(entry_id: str, data: ExpectedRevision, session: Session, *, agent: bool):
     if not _canonical(entry_id):
         raise HTTPException(404, "Položka nebyla nalezena.")
     session.execute(text("BEGIN IMMEDIATE"))
@@ -269,7 +281,7 @@ def remove_entry(entry_id: str, data: ExpectedRevision, session: Session = Depen
         raise HTTPException(404, "Položka nebyla nalezena.")
     artifact_id = entry.artifact_id
     session.delete(entry)
-    _record(session, state, "removed", artifact_id)
+    _record(session, state, "removed", artifact_id, agent=agent)
     result = _view(session, state)
     session.commit()
     return result
@@ -277,6 +289,10 @@ def remove_entry(entry_id: str, data: ExpectedRevision, session: Session = Depen
 
 @router.put("/order")
 def reorder(data: Reorder, session: Session = Depends(session_for_request)):
+    return _reorder(data, session, agent=False)
+
+
+def _reorder(data: Reorder, session: Session, *, agent: bool):
     session.execute(text("BEGIN IMMEDIATE"))
     state = _state(session, data.expected_revision)
     entries = _entries(session)
@@ -291,7 +307,7 @@ def reorder(data: Reorder, session: Session = Depends(session_for_request)):
         session.flush()
         for index, entry_id in enumerate(data.entry_ids):
             existing[entry_id].position = index
-        _record(session, state, "reordered", None)
+        _record(session, state, "reordered", None, agent=agent)
     result = _view(session, state)
     session.commit()
     return result
