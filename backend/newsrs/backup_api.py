@@ -8,11 +8,13 @@ import sys
 from threading import Lock, Thread
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from newsrs.backup_bundle import BackupError, create_backup, restore_backup
 from newsrs.db import default_database_path
+from newsrs.dataset_selection import DatasetSelectionError, select_dataset, selection_state
 
 router = APIRouter(prefix='/api/v1/backups', tags=['backups'])
 MAX_UPLOAD = 100 * 1024**3
@@ -93,6 +95,30 @@ class BackupManager:
 
 
 manager = BackupManager()
+
+
+class DatasetSelectionInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    target: str = Field(min_length=1, max_length=36)
+    expected_revision: str | None
+
+
+@router.get('/selection')
+def get_dataset_selection(response: Response):
+    response.headers['Cache-Control'] = 'private, no-store'
+    try:
+        return selection_state()
+    except DatasetSelectionError as error:
+        raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
+
+
+@router.post('/selection')
+def update_dataset_selection(data: DatasetSelectionInput, response: Response):
+    response.headers['Cache-Control'] = 'private, no-store'
+    try:
+        return select_dataset(data.target, data.expected_revision)
+    except DatasetSelectionError as error:
+        raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
 
 
 @router.get('')

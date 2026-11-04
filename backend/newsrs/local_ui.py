@@ -1,6 +1,7 @@
 """Serve the built UI and API together on loopback for local development."""
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -45,28 +46,37 @@ def main() -> int:
                         help='Složka sestaveného rozhraní; výchozí je frontend/dist v projektu.')
     parser.add_argument('--access-file', type=Path,
                         help='Volitelné heslo pro experimentální SSH přístup: soukromý soubor vytvořený local_access.')
+    parser.add_argument('--use-original-data', action='store_true', help='Výslovně zrušit výběr obnovy a použít původní data.')
     args = parser.parse_args()
+    base_database = default_database_path()
     try:
-        check_database(default_database_path())
-        # Import only after the read-only preflight; no scheduler starts here.
-        from newsrs.main import app
-        if args.access_file is not None:
-            from newsrs.local_access import AccessControl, load_access_file
-            app.state.access_control = AccessControl(*load_access_file(args.access_file), database=default_database_path())
-            app.state.access_origin = 'http://newsrs.localhost:18765'
-        mount_web(app, args.web_dir)
-    except (LocalUIError, OSError) as error:
-        print(str(error), file=sys.stderr)
-        return 2
-    import uvicorn
-    try:
+        from newsrs.dataset_selection import MARKER
+        if not base_database.parent.is_dir() or (not base_database.is_file() and not os.path.lexists(base_database.parent / MARKER)):
+            check_database(base_database)
         if sys.platform.startswith('linux') or sys.platform == 'win32':
             from newsrs.app_lock import desktop_lock
-            with desktop_lock(default_database_path()):
-                check_database(default_database_path())
-                uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info', proxy_headers=False, access_log=False)
+            lock = desktop_lock(base_database)
         else:
             # Other systems have not yet been given a verified desktop lock.
+            lock = nullcontext()
+        with lock:
+            from newsrs.dataset_selection import DatasetSelectionError, configure_launcher, reset_to_original
+            try:
+                if args.use_original_data:
+                    os.environ.pop('NEWSRS_BASE_DATA_DIR', None)
+                    reset_to_original()
+                configure_launcher()
+            except (DatasetSelectionError, OSError) as error:
+                raise LocalUIError('Vybraná obnovená data nelze bezpečně otevřít. Původní data nebyla změněna.') from error
+            check_database(default_database_path())
+            # Import only after the read-only preflight; no scheduler starts here.
+            from newsrs.main import app
+            if args.access_file is not None:
+                from newsrs.local_access import AccessControl, load_access_file
+                app.state.access_control = AccessControl(*load_access_file(args.access_file), database=default_database_path())
+                app.state.access_origin = 'http://newsrs.localhost:18765'
+            mount_web(app, args.web_dir)
+            import uvicorn
             uvicorn.run(app, host='127.0.0.1', port=18765, log_level='info', proxy_headers=False, access_log=False)
     except (LocalUIError, OSError) as error:
         print(str(error), file=sys.stderr)

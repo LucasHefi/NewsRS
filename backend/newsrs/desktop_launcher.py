@@ -77,17 +77,36 @@ def run(web_dir: Path) -> int:
     # Validate the build before asking to create or opening any user data.
     if not (web_dir / 'index.html').is_file():
         raise LocalUIError('Sestavené rozhraní není dostupné.')
-    database = default_database_path()
-    if os.path.lexists(database):
-        with desktop_lock(database):
-            if not prepare_database(database, allow_upgrade=True):
+    base_database = default_database_path()
+
+    def prepare_and_serve() -> int:
+        from newsrs.dataset_selection import DatasetSelectionError, configure_launcher, reset_to_original
+        try:
+            configure_launcher()
+        except (DatasetSelectionError, OSError):
+            if not dialog('question', 'Vybraná obnovená data nelze bezpečně otevřít. Původní data nebyla změněna.\n\nChcete zrušit výběr obnovených dat a spustit původní data?', ok_label='Spustit původní data'):
                 return 0
-            return serve_web(web_dir)
-    if not prepare_database(database):
-        return 0
-    with desktop_lock(database):
+            try:
+                reset_to_original()
+                configure_launcher()
+            except (DatasetSelectionError, OSError) as recovery_error:
+                raise LocalUIError('Původní data nelze bezpečně otevřít. Před opravou zkontrolujte zálohu.') from recovery_error
+        database = default_database_path()
+        if not prepare_database(database, allow_upgrade=os.path.lexists(database)):
+            return 0
         check_database(database)
         return serve_web(web_dir)
+
+    if base_database.parent.is_dir():
+        # The shared lock is held before resolving the next selection, so two
+        # launchers cannot start different datasets from the same installation.
+        with desktop_lock(base_database):
+            return prepare_and_serve()
+    # Preserve first-run cancellation without creating a directory or lock.
+    if not prepare_database(base_database):
+        return 0
+    with desktop_lock(base_database):
+        return prepare_and_serve()
 
 
 def serve_web(web_dir: Path) -> int:

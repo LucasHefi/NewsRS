@@ -1,0 +1,95 @@
+{
+  "date": "2026-11-04",
+  "scope": "Linux next-launch selection of an isolated restored dataset",
+  "sha256": {
+    "backend/newsrs/dataset_selection.py": "f4aa232abeeb118149dbfae053fc7232d9761be19c1f65503b09447c3b7ff9ca",
+    "backend/newsrs/desktop_launcher.py": "88cf07ea7dab635a5cf1928de030b5a71713e283e6e5dc655b713462c2a58a42",
+    "backend/newsrs/local_ui.py": "d4ee63dd94769285392f0c7d77b8d45ce5c9da00429880270b7ee41b6a5f1e94",
+    "backend/newsrs/backup_api.py": "376f340041ea8b6a54f795b233d0a063dd4531d71e26f06a9236b2713fee3a40",
+    "backend/tests/test_dataset_selection.py": "1b96a899a2b8c9fd286320eb131abb1e3c5c5983edf8e6530a22edff6e02d509",
+    "backend/tests/test_local_access.py": "63be08936e5d5ee26e55cd3d7ab131613466509d4c8adc5fc4817ec52bb0ca1f",
+    "frontend/src/SettingsPanel.tsx": "0f42ad0cd90717ec0791d7073b6224322561254b1974d24fa00263f7f4a71682",
+    "tools/probes/dataset_selection_browser.cjs": "44bd8188d0e3ba88a71c82ecb7e0108632c61dc16fd222ab6ca2311c3f981a57",
+    "tools/probes/dataset_selection_fixture.py": "e0ed692cda6660d4c03210e0ca26e380c8aa86995038997a1a45580e4ef6d24d",
+    "tools/probes/flatpak_dataset_selection.py": "681c0fcbdb3a945eb0acf51f286e1ce6b085f882e061964d7085e66f2a68db3d",
+    "frontend/dist/assets/index-DCSjLybO.js": "a6e763f33f8b6d4070ed9da23030dbd4302d100d1ded590733712e1f1602ddad",
+    "data/build/newsrs-prototype_20261104.52_amd64.deb": "fc30659be3932e76a04e7861940f95c8fdd026cdfe72a17fc2cc145e1c6594c7",
+    "data/build/newsrs-prototype_20261104.52_x86_64.flatpak": "d612c2ce592435ed59ff9f8b717665aaab2145cfea9ca195691515f1a339ec42"
+  },
+  "automated_tests": {
+    "result": "60 passed",
+    "files": [
+      "test_dataset_selection.py",
+      "test_backup_bundle.py",
+      "test_desktop_launcher.py",
+      "test_desktop_upgrade.py",
+      "test_local_ui.py",
+      "test_local_access.py"
+    ]
+  },
+  "browser_runs": {
+    "source": {
+      "ok": true,
+      "disposable_data": true,
+      "launcher_restarts": true,
+      "old_data_preserved": true,
+      "cancellation_unchanged": true,
+      "pending_change_cancelled": true,
+      "lost_response_rechecked": true,
+      "multiple_windows_fenced": true,
+      "common_lock": true,
+      "explicit_recovery_to_original": true,
+      "narrow_settings_no_overflow": true,
+      "network_change_retries": 0,
+      "packaged_backend_and_ui": false,
+      "packaged_flatpak": false
+    },
+    "deb": {
+      "ok": true,
+      "disposable_data": true,
+      "launcher_restarts": true,
+      "old_data_preserved": true,
+      "cancellation_unchanged": true,
+      "pending_change_cancelled": true,
+      "lost_response_rechecked": true,
+      "multiple_windows_fenced": true,
+      "common_lock": true,
+      "explicit_recovery_to_original": true,
+      "narrow_settings_no_overflow": true,
+      "network_change_retries": 0,
+      "packaged_backend_and_ui": true,
+      "packaged_flatpak": false
+    },
+    "flatpak": {
+      "bundle_sha256": "d612c2ce592435ed59ff9f8b717665aaab2145cfea9ca195691515f1a339ec42",
+      "disposable_installation": true,
+      "system_installation": false,
+      "synthetic_data_only": true,
+      "application_data_explicitly_mounted": true,
+      "host_network_shared_for_loopback": true,
+      "browser": {
+        "ok": true,
+        "disposable_data": true,
+        "launcher_restarts": true,
+        "old_data_preserved": true,
+        "cancellation_unchanged": true,
+        "pending_change_cancelled": true,
+        "lost_response_rechecked": true,
+        "multiple_windows_fenced": true,
+        "common_lock": true,
+        "explicit_recovery_to_original": true,
+        "narrow_settings_no_overflow": true,
+        "network_change_retries": 0,
+        "packaged_backend_and_ui": true,
+        "packaged_flatpak": true
+      }
+    }
+  },
+  "limitations": [
+    "Synthetic data and simulated desktop dialogs only.",
+    "DEB was extracted; Flatpak used a temporary per-user installation and explicit fixture mount plus host network for loopback.",
+    "External music worker must be stopped and restarted for the selected data directory.",
+    "No real screen-reader, Windows, power-loss or independent security audit testing.",
+    "Selection does not merge changes or restore keychain, models or other files outside the backup."
+  ]
+}

@@ -106,6 +106,73 @@ function LocalSession() {
 type Backup = { id: string; size: number; modified: number }
 type BackupList = { backups: Backup[]; restores: { id: string; directory: string; modified: number }[]; status: { state: string; backup_id: string | null; error: string | null; running: boolean } }
 type RestoreResult = { directory: string; artifacts: number; visual_assets: number; music_jobs_interrupted: number; lyric_requests_interrupted: number }
+type DatasetState = { supported: boolean; active: string | null; next: string | null; revision: string | null }
+
+function validDatasetState(value: unknown): value is DatasetState {
+  if (!value || typeof value !== 'object') return false
+  const state = value as DatasetState
+  return typeof state.supported === 'boolean' && (state.active === null || typeof state.active === 'string') &&
+    (state.next === null || typeof state.next === 'string') && (state.revision === null || typeof state.revision === 'string') &&
+    (!state.supported || (state.active !== null && state.next !== null))
+}
+
+function datasetName(relative: string | null) {
+  return relative ? `Obnovená složka ${relative.split('/').at(-1)?.slice(0, 8)}` : 'Původní data'
+}
+
+function DatasetSelection({ restores, disabled }: { restores: BackupList['restores']; disabled: boolean }) {
+  const [state, setState] = useState<DatasetState | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const sequence = useRef(0)
+  const active = useRef(false)
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const request = ++sequence.current; setLoading(true)
+    try {
+      const response = await apiRequest('/api/v1/backups/selection', { signal, cache: 'no-store' })
+      const value: unknown = await response.json()
+      if (!validDatasetState(value)) throw new Error('Stav výběru není platný.')
+      if (!signal?.aborted && request === sequence.current) { setState(value); setError('') }
+    } catch (err) {
+      if (!signal?.aborted && request === sequence.current) { setState(null); setError(err instanceof TypeError ? 'Spojení se nezdařilo.' : err instanceof Error ? err.message : 'Stav výběru nelze načíst.') }
+    } finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
+  }, [])
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [load])
+
+  async function choose(target: string) {
+    if (!state?.supported || active.current || disabled) return
+    if (!window.confirm('Změna se projeví až po ukončení NewsRS, hudebních procesů a dalším spuštění. Současná data zůstanou zachována, ale pozdější změny se do vybrané kopie nepřenesou. Pokračovat?')) return
+    active.current = true; sequence.current++; setBusy(true); setError(''); setNotice('')
+    try {
+      const response = await apiRequest('/api/v1/backups/selection', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, expected_revision: state.revision }) })
+      const value: unknown = await response.json()
+      if (!validDatasetState(value)) throw new Error('Odpověď není platná.')
+      setState(value); setNotice(value.active === value.next ? 'Další spuštění použije současná data.' : 'Výběr je připraven pro další spuštění.')
+    } catch (err) {
+      setState(null)
+      setError(`${err instanceof TypeError ? 'Spojení se přerušilo.' : err instanceof Error ? err.message : 'Výběr nelze potvrdit.'} Změna mohla být uložena; před dalším pokusem obnovte stav.`)
+    } finally { active.current = false; setBusy(false) }
+  }
+
+  return <div>
+    <h3>Obnovené složky</h3>
+    {restores.length ? <ul>{restores.map(item => <li key={item.id}>{new Date(item.modified * 1000).toLocaleString('cs-CZ')} · <code>{item.directory}</code>{state?.supported && <>{' '}<button type="button" className="subtle-button enabled-button" aria-label={`Použít obnovená data ${new Date(item.modified * 1000).toLocaleString('cs-CZ')} (${item.id.slice(0, 8)}) při dalším spuštění`} disabled={disabled || busy || loading} onClick={() => void choose(item.id)}>Použít při dalším spuštění</button></>}</li>)}</ul> : <p>Zatím nejsou žádné obnovené složky.</p>}
+    <p>Zobrazuje se nejvýše 200 posledních obnovených složek. Po spuštění obnovených dat se mohou znovu načítat uložené RSS zdroje. Externí hudební dohled je třeba znovu spustit pro právě používanou datovou složku.</p>
+    {loading && <p role="status">Načítání výběru dat…</p>}
+    {error && <><p role="alert" className="error-message">{error}</p><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit stav výběru</button></>}
+    {state && !state.supported && <p>Výběr dat pro další spuštění není v tomto způsobu spuštění dostupný. Obnovenou složku lze spustit samostatně.</p>}
+    {state?.supported && <><p>Právě používaná data: <strong>{datasetName(state.active)}</strong>.</p>
+      {state.active !== state.next && <p role="status">Při dalším spuštění: <strong>{datasetName(state.next)}</strong>. Nejprve ukončete NewsRS a hudební procesy.</p>}
+      {state.active !== state.next && <button type="button" className="subtle-button enabled-button" disabled={disabled || busy || loading} onClick={() => void choose('current')}>Zrušit připravenou změnu</button>}
+      {state.active !== '' && <button type="button" className="subtle-button enabled-button" disabled={disabled || busy || loading} onClick={() => void choose('original')}>Při dalším spuštění použít původní data</button>}
+    </>}
+    {notice && <p role="status">{notice}</p>}
+  </div>
+}
 const maxUpload = 100 * 1024 ** 3
 function bytes(size: number) { return size >= 1024 ** 3 ? `${(size / 1024 ** 3).toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} GiB` : `${(size / 1024 ** 2).toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} MiB` }
 
@@ -172,7 +239,7 @@ export function SettingsPanel() {
         <h3>Obnovit zálohu</h3><p>Vyberte soubor ZIP do 100 GiB. Databáze, skladby a obrazová média se zkontrolují; načítání i obnova mohou trvat. Rozpracované úlohy budou v obnovených datech označeny jako přerušené. Klíče a modely je třeba připravit zvlášť.</p>
         <form className="feed-form" onSubmit={event => void restore(event)}><label htmlFor="restore-file">Soubor zálohy NewsRS</label><input id="restore-file" type="file" accept=".zip,application/zip" disabled={busy} onChange={event => setFile(event.target.files?.[0] ?? null)} /><button type="submit" className="subtle-button enabled-button" disabled={busy || !file}>Obnovit do nové složky</button></form>
         {busy && <p role="status">Probíhá načítání nebo ověřování, vyčkejte…</p>}{restored && <div><p>Obnovená data: <code>{restored.directory}</code></p><p>Skladby: {restored.artifacts} · obrázky a videa: {restored.visual_assets} · přerušené hudební úlohy: {restored.music_jobs_interrupted} · přerušené textové požadavky: {restored.lyric_requests_interrupted}.</p></div>}
-        {Boolean(data?.restores?.length) && <><h3>Obnovené složky</h3><ul>{data?.restores?.map(item => <li key={item.id}>{new Date(item.modified * 1000).toLocaleString('cs-CZ')} · <code>{item.directory}</code></li>)}</ul><p>Zobrazuje se nejvýše 200 posledních obnovených složek. Pro práci s obnovou spusťte aplikaci samostatně s vybranou datovou složkou; uložené plány RSS se mohou po spuštění začít obnovovat.</p></>}
+        <DatasetSelection restores={data?.restores ?? []} disabled={busy} />
         <p>Další provozní nastavení se připravuje.</p>
       </div></section>
   </>
