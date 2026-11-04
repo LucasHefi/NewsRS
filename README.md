@@ -18,6 +18,8 @@ Pro vývoj existuje také [experimentální izolovaný VST3 hostitel](docs/spike
 
 Při přerušení ukládání VST3 kopie lze v Generování zkontrolovat rozpracovaný výsledek a po ověření jej výslovně obnovit jako návrh, případně známý bezpečný zbytek odstranit. Obnovenou skladbu je třeba poslechnout a samostatně schválit. Záloha neobsahuje nedokončený zvuk, takže po její obnově může zůstat pouze záznam o chybějícím souboru.
 
+V části Stream lze na výslovný pokyn porovnat některé hodnoty návrhu s konfigurací aktuálního OBS profilu. Neznámé položky jsou označeny; načtení nic nemění. Při změně hodnot v profilu během vysílání mohou zjištěné hodnoty popisovat až příští přenos, zatímco běžící používá předchozí nastavení. [Zkouška na izolovaném OBS](docs/spikes/2026-11-02-integrace.md).
+
 Licence projektu zatím nebyla určena. Licence použitých nástrojů, modelů a dalších externích materiálů se posuzují samostatně.
 
 ## Místní vývoj na Linuxu

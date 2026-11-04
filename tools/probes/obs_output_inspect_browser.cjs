@@ -22,6 +22,7 @@ async function main() {
     const page=await browser.newPage({viewport:{width:1280,height:720}})
     await page.goto(config.origin); await page.getByRole('button',{name:'Stream',exact:true}).first().click()
     const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Porovnat kvalitu s profilem OBS'})})
+    await panel.getByText('Při změně hodnot v profilu během vysílání může běžící přenos nadále používat předchozí hodnoty.', {exact: false}).waitFor()
     await panel.getByLabel('Port OBS pro porovnání kvality').fill(String(config.obs_port))
     await panel.getByLabel('Heslo OBS pro porovnání kvality').fill('test-password')
     await panel.getByRole('button',{name:'Načíst kvalitu z OBS'}).click()
@@ -33,7 +34,7 @@ async function main() {
     await panel.getByText(/Video datový tok: návrh 5000 kb\/s; profil OBS 6000 kb\/s — Liší se/).waitFor()
     await panel.getByLabel('Port OBS pro porovnání kvality').fill('4455')
     assert.equal(await panel.getByText(/Video datový tok: návrh/).count(),0)
-    console.log(JSON.stringify({ok:true,actual_backend:true,synthetic_obs:true,match_difference_unknown:true,draft_change_recompared:true,password_cleared:true,stale_port_cleared:true}))
+    console.log(JSON.stringify({ok:true,actual_backend:true,synthetic_obs:true,match_difference_unknown:true,draft_change_recompared:true,live_profile_warning:true,password_cleared:true,stale_port_cleared:true}))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM'); await new Promise(done => { if (server.exitCode !== null) return done(); server.once('exit',done); setTimeout(done,5000) })

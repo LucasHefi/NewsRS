@@ -58,7 +58,7 @@ export function ObsOutputInspect({ target, initialPort }: { target: Target; init
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Porovnat kvalitu s profilem OBS</h2></div>
     <div className="feed-form">
       <p>Načtou se vybrané hodnoty aktuálního profilu OBS a porovnají se s právě zobrazeným návrhem, včetně neuložených úprav. Do OBS se nic nezapisuje.</p>
-      <p>Jde o konfiguraci profilu, která sama nepotvrzuje skutečně použitý enkodér, datový tok ani kvalitu vysílání. Služba může hodnoty změnit; některé hodnoty OBS tímto způsobem neposkytuje. Profil OBS se po načtení může změnit.</p>
+      <p>Jde o konfiguraci profilu, která sama nepotvrzuje skutečně použitý enkodér, datový tok ani kvalitu vysílání. Služba může hodnoty změnit; některé hodnoty OBS tímto způsobem neposkytuje. Profil OBS se po načtení může změnit. Při změně hodnot v profilu během vysílání může běžící přenos nadále používat předchozí hodnoty.</p>
       <label htmlFor="obs-output-port">Port OBS pro porovnání kvality</label><input id="obs-output-port" type="number" min={1} max={65535} value={port} disabled={busy} onChange={event => { reset(); setPort(event.target.value) }} />
       <label htmlFor="obs-output-password">Heslo OBS pro porovnání kvality</label><input id="obs-output-password" type="password" autoComplete="off" maxLength={1024} value={password} disabled={busy} onChange={event => { reset(); setPassword(event.target.value) }} />
       <p>Heslo se předá místní aplikaci a po dokončení načítání se z formuláře vymaže. Ověřte, že zadaný port patří vašemu OBS.</p>
