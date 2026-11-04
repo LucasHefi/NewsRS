@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -272,6 +273,36 @@ def main():
                 if len(selected) != 1:
                     raise RuntimeError('Browser did not select exactly one article')
                 selected_id = selected[0]['id']
+                # Make only this disposable source due now. The application
+                # scheduler itself performs the next public RSS request.
+                feed_id = feeds[0]['id']
+                status, _ = request(BASE + f'/api/v1/feeds/{feed_id}', 'PATCH', {'refresh_interval_minutes': 5})
+                if status != 200: raise RuntimeError('Could not configure the synthetic schedule')
+                baseline = json.loads(request(BASE + '/api/v1/feeds')[1])[0]['last_fetched_at']
+                if not baseline: raise RuntimeError('First feed refresh was not recorded')
+                with sqlite3.connect(root / 'Data česká' / 'newsrs.sqlite3', timeout=10) as database:
+                    updated = database.execute("UPDATE feeds SET next_refresh_at = ? WHERE id = ?",
+                                               ('2000-01-01T00:00:00.000000Z', feed_id)).rowcount
+                    if updated != 1: raise RuntimeError('Expected one disposable feed')
+                    database.commit()
+                bulk = browser.element('.articles-panel .bulk-actions input[type="checkbox"]')
+                browser.run('POST', f'/element/{bulk}/click', {})
+                def scheduled():
+                    feed = json.loads(request(BASE + '/api/v1/feeds')[1])[0]
+                    if feed['last_refresh_error']: raise RuntimeError('Scheduled public RSS failed')
+                    return feed['last_fetched_at'] != baseline
+                wait_for(scheduled, timeout=75)
+                browser.run('POST', '/execute/sync', {'script': "document.dispatchEvent(new Event('visibilitychange'))", 'args': []})
+                wait_for(lambda: browser.run('POST', '/elements', {'using':'xpath', 'value':
+                    '//section[@aria-labelledby="articles-title"]//p[contains(.,"Zdroje se mezitím načetly nebo změnily.")]'}) or None)
+                if browser.run('GET', f'/element/{bulk}/property/checked') is not True:
+                    raise RuntimeError('Scheduled check lost the pending bulk selection')
+                browser.run('POST', '/element/' + wait_for(lambda: browser.run('POST', '/elements', {'using':'xpath', 'value':
+                    '//section[@aria-labelledby="articles-title"]//button[normalize-space(.)="Obnovit zprávy"]'}) or None)[0]['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
+                def reloaded():
+                    current = browser.element('.articles-panel .bulk-actions input[type="checkbox"]')
+                    return browser.run('GET', f'/element/{current}/property/checked') is False
+                wait_for(reloaded)
                 browser.close(); browser = None
                 stop(application, tree=True); application = None
             with log_path.open('ab') as log:
@@ -284,6 +315,8 @@ def main():
                 print(json.dumps({'ok': True, 'database_preflight_read_only': True,
                     'explicit_migration': True, 'browser_source_created': True, 'public_rss_loaded': True,
                     'article_count': len(articles), 'browser_article_selected': True,
+                    'scheduled_public_rss_refreshed': True, 'browser_scheduled_notice': True,
+                    'bulk_selection_preserved_then_cleared_on_reload': True,
                     'same_directory_second_instance_rejected': True, 'case_alias_rejected': True,
                     'migration_while_running_rejected': True,
                     'different_directory_lock_available': True, 'lock_released_after_forced_stop': True,
