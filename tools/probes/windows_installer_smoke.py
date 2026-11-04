@@ -25,7 +25,8 @@ def main():
     installer_hash = hashlib.sha256(installer.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-installer-', dir=runner) as temporary:
         root = Path(temporary).resolve(); installed = root / 'installed'; data = root / 'Data česká'
-        env = os.environ.copy(); env.update({'NEWSRS_DATA_DIR': str(data), 'PYTHONUTF8':'1'})
+        env = os.environ.copy(); env.update({'NEWSRS_DATA_DIR': str(data), 'PYTHONUTF8':'1',
+            'PYTHONHOME': str(root/'nonexistent-python'), 'PYTHONPATH': str(root/'untrusted-pythonpath')})
         subprocess.run([str(installer), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/DIR='+str(installed)],
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=180)
         python = installed / 'runtime' / 'python.exe'; launcher = installed / 'launch.py'; shortcut = installed / 'NewsRS.cmd'
@@ -72,7 +73,7 @@ def main():
                 if database.execute('SELECT COUNT(*) FROM feeds').fetchone()[0]!=1:raise RuntimeError('Uninstall changed user data.')
             print(json.dumps({'ok':True,'installer_sha256':installer_hash,'fresh_database':True,'browser_saved_feed':True,
                 'restart_preserved_feed':True,'unsupported_schema_not_migrated':True,'uninstall_preserved_data':True,
-                'network_rss_used':False,'windows_11_tested':False}),flush=True)
+                'unrelated_python_environment_ignored':True,'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
             if log_path.is_file():
