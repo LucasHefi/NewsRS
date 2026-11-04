@@ -45,7 +45,7 @@ async function main(){
   assert.equal(await panel.getByLabel('Heslo OBS pro efekty').inputValue(),'')
   assert.equal(await panel.getByLabel('Vybrat zdroj z OBS').count(),0)
   console.log(JSON.stringify({ok:true,actual_backend:true,synthetic_obs:true,source_selection:true,cancel_selection_clears_password:true,stale_identity_rejected:true,
-   reload_and_toggle:true,password_and_source_list_cleared:true,no_real_obs_or_stream:true}))
+   reload_and_toggle:true,password_and_source_list_cleared:true,no_real_obs_or_stream:true,packaged_backend_and_ui:Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT)}))
  }finally{
   if(browser)await browser.close();server.kill('SIGTERM')
   await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})

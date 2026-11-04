@@ -7,7 +7,12 @@ if len(sys.argv)!=3 or sys.argv[1]!='--disposable-test-data':raise SystemExit('E
 data=Path(sys.argv[2])
 if not data.is_absolute() or not data.is_dir() or any(data.iterdir()):raise SystemExit('Expected an absolute, existing and empty test directory.')
 os.environ['NEWSRS_DATA_DIR']=str(data)
-sys.path[:0]=[str(root/'backend'),str(root/'backend/tests')]
+backend=Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT',str(root/'backend'))).resolve(strict=True)
+web=Path(os.environ.get('NEWSRS_TEST_WEB_ROOT',str(root/'frontend/dist'))).resolve(strict=True)
+sys.path[:0]=[str(backend),str(root/'backend/tests')]
+import newsrs
+if not Path(newsrs.__file__).resolve().is_relative_to(backend) or not (web/'index.html').is_file():
+    raise SystemExit('Expected backend or web build is unavailable.')
 from newsrs.migrate import upgrade_database
 from newsrs.main import app
 from newsrs.local_ui import mount_web
@@ -21,6 +26,6 @@ with FakeVstObs() as obs:
         return {'source_id':obs.source_id}
     listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
     origin=f'http://127.0.0.1:{listener.getsockname()[1]}'
-    app.state.desktop_origin=origin;mount_web(app,root/'frontend/dist')
+    app.state.desktop_origin=origin;mount_web(app,web)
     print(json.dumps({'origin':origin,'obs_port':obs.port,'source_id':obs.source_id}),flush=True)
     uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False)).run(sockets=[listener])

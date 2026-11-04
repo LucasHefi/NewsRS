@@ -82,3 +82,5 @@ Nový neinstalovaný Flatpak `data/build/newsrs-prototype_20261104.6_x86_64.flat
 Samostatný skutečný prohlížeč pak použil backend i rozhraní tohoto běžícího Flatpaku a dočasnou databázi s fiktivními úlohami. Ověřil starší čekající úlohu za první stránkou historie, filtr, zrušení a odstranění zastaralého stavu při simulovaném výpadku a jeho obnovení. Flatpak byl v externím režimu workeru, žádný model neběžel. Test odmítnutí a potvrzení převodu 0036 → 0039 ověřil také předchozí zálohu a zachování syntetického zdroje. [Evidence](evidence/2026-11-04-packaging-queue.json).
 
 Nešlo o běžnou instalaci, skutečný launcher prohlížeče, GPU, OBS, reálný stream nebo Windows. Licence aplikace je stále nerozhodnutá; NEWSRS-005 a 039 zůstávají OPEN.
+
+Doplnění 2026-11-04: novější neinstalovaný Flatpak `.7` prošel ve vlastní dočasné instalaci testem výběru VST2 zdroje ve skutečném prohlížeči a odděleném OBS s načteným testovacím LSP pluginem. [Evidence a otisk](evidence/2026-11-04-packaged-vst-sources.json); test nepoužil běžný OBS profil, fyzické audio, stream ani Windows.

@@ -31,6 +31,7 @@ def main():
     parser.add_argument('--expected-supervisor-sha256')
     parser.add_argument('--expected-playback-lease-sha256')
     parser.add_argument('--expected-hls-runtime-sha256')
+    parser.add_argument('--expected-obs-vst-sha256')
     parser.add_argument('--expected-obs-scene-sha256')
     parser.add_argument('--expected-obs-scene-control-sha256')
     parser.add_argument('--expected-mcp-sha256')
@@ -101,6 +102,7 @@ def main():
                                ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
                                ('playlist.py', args.expected_playlist_sha256),
                                ('obs_hls_runtime.py', args.expected_hls_runtime_sha256),
+                               ('obs_vst.py', args.expected_obs_vst_sha256),
                                ('obs_scene.py', args.expected_obs_scene_sha256),
                                ('obs_scene_control.py', args.expected_obs_scene_control_sha256),
                                ('mcp_audio_server.py', args.expected_mcp_sha256)):
@@ -254,6 +256,7 @@ esac
                           'supervisor_hash_checked': bool(args.expected_supervisor_sha256),
                           'playback_lease_hash_checked': bool(args.expected_playback_lease_sha256),
                           'hls_runtime_hash_checked': bool(args.expected_hls_runtime_sha256),
+                          'obs_vst_hash_checked': bool(args.expected_obs_vst_sha256),
                           'obs_scene_hash_checked': bool(args.expected_obs_scene_sha256),
                           'obs_scene_control_hash_checked': bool(args.expected_obs_scene_control_sha256),
                           'mcp_source_hash_checked': bool(args.expected_mcp_sha256),

@@ -32,12 +32,15 @@ async function main() {
     await page.waitForResponse(response => response.url() === settings.url + '/api/v1/obs/check' && response.status() === 200, { timeout: 15000 })
     await panel.getByRole('button', { name: 'Zastavit sledování' }).click()
     assert.equal(await panel.getByRole('heading', { name: 'Údaje z poslední kontroly' }).count(), 0)
-    let vstDialogRequested = false
+    let vstDialogRequested = false, vstSourceSelected = false
     if (settings.vst_dialog) {
       const vst = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'VST2 efekty v OBS', exact: true }) })
       await vst.getByLabel('Port OBS pro efekty').fill(String(settings.port))
       await vst.getByLabel('Heslo OBS pro efekty').fill(settings.password)
-      await vst.getByLabel('Přesný název zdroje v OBS').fill('NewsRS synthetic VST dialog')
+      await vst.getByRole('button', { name: 'Načíst zdroje OBS' }).click()
+      await vst.getByLabel('Vybrat zdroj z OBS').selectOption({ label: 'NewsRS synthetic VST dialog' })
+      assert.equal(await vst.getByLabel('Přesný název zdroje v OBS').inputValue(), 'NewsRS synthetic VST dialog')
+      vstSourceSelected = true
       await vst.getByRole('button', { name: 'Načíst efekty zdroje' }).click()
       await vst.getByText('Synthetic VST filter', { exact: false }).waitFor({ timeout: 15000 })
       if (settings.load_vst_fixture) await vst.getByText('compressor-stereo.so', { exact: false }).waitFor()
@@ -47,7 +50,7 @@ async function main() {
       assert.equal(await vst.getByRole('button', { name: 'Otevřít filtry zdroje v OBS' }).count(), 0)
       vstDialogRequested = true
     }
-    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true, vst_dialog_requested: vstDialogRequested, vst_plugin_listed: !!settings.load_vst_fixture }))
+    console.log(JSON.stringify({ ok: true, real_flatpak_ui: true, real_isolated_obs: true, wrong_password_rejected: true, one_shot_read: true, repeated_monitoring: true, monitoring_stopped: true, password_field_cleared: true, vst_dialog_requested: vstDialogRequested, vst_source_selected: vstSourceSelected, vst_plugin_listed: !!settings.load_vst_fixture }))
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

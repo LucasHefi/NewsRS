@@ -1,0 +1,184 @@
+{
+  "application_source_commit": "2e1375e",
+  "date": "2026-11-04",
+  "deb": {
+    "path": "data/build/newsrs-prototype_20261104.7_amd64.deb",
+    "sha256": "c3084434d860659732c4ba84f0f6a5e87b1d205c26c24b3ed4d178f8a965b73d",
+    "version": "0.0.0~prototype20261104.7",
+    "launcher_test": {
+      "package_sha256": "c3084434d860659732c4ba84f0f6a5e87b1d205c26c24b3ed4d178f8a965b73d",
+      "desktop_file_valid": true,
+      "visual_bridge_and_shutdown_checked": false,
+      "visual_sources_hash_checked": false,
+      "vst3_library_sources_hash_checked": false,
+      "vst3_recovery_sources_hash_checked": false,
+      "model_sources_and_variant_api_checked": false,
+      "ui_asset_hash_checked": true,
+      "ui_css_hash_checked": true,
+      "track_source_hash_checked": false,
+      "agent_source_hash_checked": false,
+      "agent_obs_source_hash_checked": false,
+      "hls_source_hash_checked": false,
+      "live_source_hash_checked": false,
+      "playback_bridge_hash_checked": false,
+      "supervisor_hash_checked": false,
+      "playback_lease_hash_checked": false,
+      "hls_runtime_hash_checked": false,
+      "obs_vst_hash_checked": true,
+      "obs_scene_hash_checked": false,
+      "obs_scene_control_hash_checked": false,
+      "mcp_source_hash_checked": false,
+      "vst3_scan_checked": false,
+      "linux_metrics_checked": false,
+      "decline_creates_no_data": true,
+      "first_run_creates_database": true,
+      "packaged_web_and_api": true,
+      "foreign_origins_refused": true,
+      "second_instance_refused": true,
+      "desktop_stop_closes_port": true,
+      "old_database_not_migrated": true,
+      "real_zenity_or_browser": false,
+      "system_installation": false
+    },
+    "browser_test": {
+      "package_sha256": "c3084434d860659732c4ba84f0f6a5e87b1d205c26c24b3ed4d178f8a965b73d",
+      "system_installation": false,
+      "browser": {
+        "ok": true,
+        "actual_backend": true,
+        "synthetic_obs": true,
+        "source_selection": true,
+        "cancel_selection_clears_password": true,
+        "stale_identity_rejected": true,
+        "reload_and_toggle": true,
+        "password_and_source_list_cleared": true,
+        "no_real_obs_or_stream": true,
+        "packaged_backend_and_ui": true
+      }
+    }
+  },
+  "flatpak": {
+    "path": "data/build/newsrs-prototype_20261104.7_x86_64.flatpak",
+    "sha256": "e2911ab843a855a5c377a98f7d696037f757914869fba1cfb01c7168eddb1f65",
+    "isolated_obs_browser_test": {
+      "ok": true,
+      "bundle_sha256": "e2911ab843a855a5c377a98f7d696037f757914869fba1cfb01c7168eddb1f65",
+      "negative_control_pass": true,
+      "client": {
+        "status": 200,
+        "snapshot": {
+          "port": 39307,
+          "obs_version": "33.0.1",
+          "websocket_version": "5.7.6",
+          "active": false,
+          "reconnecting": false,
+          "duration_ms": 0,
+          "output_bytes": 0,
+          "skipped_frames": 0,
+          "total_frames": 0,
+          "current_scene": "Scene",
+          "scenes": [
+            "Scene"
+          ],
+          "scenes_truncated": false,
+          "width": 640,
+          "height": 480,
+          "fps_numerator": 30,
+          "fps_denominator": 1,
+          "checked_at": "2026-11-04T01:49:13.404787+00:00"
+        },
+        "wrong_status": 502,
+        "wrong_code": "authentication"
+      },
+      "browser": {
+        "ok": true,
+        "real_flatpak_ui": true,
+        "real_isolated_obs": true,
+        "wrong_password_rejected": true,
+        "one_shot_read": true,
+        "repeated_monitoring": true,
+        "monitoring_stopped": true,
+        "password_field_cleared": true,
+        "vst_dialog_requested": true,
+        "vst_source_selected": true,
+        "vst_plugin_listed": true,
+        "app_listener_closed": true,
+        "source_filter_window_visible": true,
+        "window_title": "Filters for 'NewsRS synthetic VST dialog'",
+        "verified_vst_mapped": true,
+        "temporary_input_removed": true
+      },
+      "obs": {
+        "alternate_profile_visible": false,
+        "app_exists": true,
+        "application_writable": false,
+        "display": ":87",
+        "document_portal_visible": false,
+        "env_leak": false,
+        "etc_writable": false,
+        "extra_fds": [],
+        "flatpak_profile_visible": false,
+        "graphics_device_visible": false,
+        "home_is_disposable": true,
+        "home_writable": true,
+        "host_test_listener_reachable": false,
+        "mesa_exists": true,
+        "mesa_writable": false,
+        "normal_profile_visible": false,
+        "obs_smoke": {
+          "browser_acceleration_log": [
+            "info: Browser Hardware Acceleration: true"
+          ],
+          "browser_source_available": true,
+          "client_ok": true,
+          "direct_test": {
+            "client_finished": true,
+            "verified_vst_mapped": true
+          },
+          "ffmpeg_source_available": true,
+          "input_count": 0,
+          "launched": true,
+          "log_tail": [],
+          "obs_exit_code": 0,
+          "obs_version": "33.0.1",
+          "output_active": false,
+          "relay_exit_code": 0,
+          "relay_socket_removed": true,
+          "scene_count": 1,
+          "socket_ready": true,
+          "vlc_source_available": false,
+          "vst_filters": [
+            "vst_filter"
+          ],
+          "websocket_version": "5.7.6"
+        },
+        "pass": true,
+        "pipewire_visible": false,
+        "private_display_responded": true,
+        "runtime_writable": false,
+        "session_bus_visible": false,
+        "system_bus_visible": false,
+        "test_leak_visible": false,
+        "uid": 0,
+        "user_home_visible": false,
+        "vst_mounts_valid": true,
+        "x_entries": [
+          "X87"
+        ]
+      }
+    }
+  },
+  "limitations": [
+    "prototype only",
+    "no system installation",
+    "launcher dialogs simulated",
+    "no real account or stream",
+    "no physical audio",
+    "no Windows 11",
+    "new source selection did not measure audio"
+  ],
+  "targeted_tests": {
+    "passed": 127,
+    "scope": "OBS VST2, isolated OBS guards and Windows VST2 probe guards on Linux"
+  }
+}
