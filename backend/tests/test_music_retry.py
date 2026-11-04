@@ -49,6 +49,9 @@ def test_retry_preserves_provenance_and_is_idempotent(tmp_path, monkeypatch):
         assert result['created'] and result['status'] == 'queued' and not result['worker_started']
         child = queue.get(result['job_id'])
         assert child.id != parent.id and child.retry_of_job_id == parent.id
+        parent_input=client.get(f'/api/v1/music/jobs/{parent.id}/input').json()
+        child_input=client.get(f'/api/v1/music/jobs/{child.id}/input').json()
+        assert {k:v for k,v in parent_input.items() if k!='job_id'} == {k:v for k,v in child_input.items() if k!='job_id'}
         assert (child.lyric_revision_id, child.style, child.seed, child.steps, child.duration_seconds) == (
             spec.lyric_revision_id, spec.style, spec.seed, spec.steps, spec.duration_seconds)
         assert queue.get(parent.id).status == 'interrupted'
@@ -174,3 +177,29 @@ def test_0024_backup_and_database_upgrade_without_inventing_retry(tmp_path, monk
             assert database.execute('SELECT retry_of_job_id FROM generation_jobs WHERE id=?', (parent.id,)).fetchone() == (None,)
             assert database.execute('PRAGMA foreign_key_check').fetchall() == []
             assert database.execute('SELECT version_num FROM alembic_version').fetchone() == (latest,)
+
+
+def test_interrupted_job_input_retains_lyric_and_flags_changed_sources(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, article, parent = interrupted_fixture(tmp_path, monkeypatch)
+    try:
+        url=f'/api/v1/music/jobs/{parent.id}/input'
+        response=client.get(url)
+        assert response.status_code==200 and response.headers['cache-control']=='private, no-store'
+        original=response.json()
+        assert original['job_id']==parent.id and original['lyric_revision_id']==spec.lyric_revision_id
+        assert original['style']=='melodický pop' and original['seed']==spec.seed
+        assert original['duration_seconds']==10 and original['steps']==8 and original['lyric_current'] and original['sources_current']
+        lyrics=client.get('/api/v1/lyrics').json()
+        lyric=next(item for item in lyrics if item['current']['id']==spec.lyric_revision_id)
+        assert original['lyric_title']==lyric['current']['title'] and original['lyric_body']==lyric['current']['body']
+        changed=client.post(f"/api/v1/lyrics/{lyric['id']}/revisions",json={'expected_revision_id':spec.lyric_revision_id,
+            'title':'Pozdější text','body':'Zcela jiné znění'})
+        assert changed.status_code==200
+        assert client.post(f"/api/v1/articles/{article['id']}/decision",json={'decision':'rejected'}).status_code==200
+        stale=client.get(url).json()
+        assert not stale['lyric_current'] and not stale['sources_current']
+        assert stale['lyric_title']==original['lyric_title'] and stale['lyric_body']==original['lyric_body']
+        assert client.post(f'/api/v1/music/jobs/{parent.id}/retry',json={'request_key':str(uuid4())}).status_code==409
+        assert client.get(f'/api/v1/music/jobs/{uuid4()}/input').status_code==404
+    finally:
+        engine.dispose()

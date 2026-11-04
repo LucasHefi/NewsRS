@@ -15,14 +15,24 @@ async function main() {
   await page.goto(config.url); await page.getByRole('button',{name:'Generování',exact:true}).first().click()
   const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Fronta generování'})})
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor()
-  assert.equal(await panel.getByText('Čeká ve frontě',{exact:true}).count(),0)
+  assert.equal(await panel.getByText('Čeká ve frontě',{exact:false}).count(),0)
   assert.equal(await panel.getByRole('button',{name:'Spustit čekající úlohu'}).count(),0)
   failed=true
   await panel.getByText('Nejbližší čekající hudební úlohu nelze ověřit.').waitFor({timeout:12000})
   failed=false
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor({timeout:12000})
   await panel.getByLabel('Zobrazit jen čekající úlohy').check()
-  await panel.getByText('Čeká ve frontě',{exact:true}).waitFor()
+  await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor()
+  await panel.getByRole('button',{name:'Zobrazit zadání úlohy'}).click()
+  await panel.getByText('Text při zařazení:',{exact:false}).waitFor()
+  const original=await (await page.request.get(config.url+`/api/v1/music/jobs/${config.job_id}/input`)).json()
+  assert.equal(await panel.getByText(original.lyric_body,{exact:true}).count(),1)
+  const lyrics=await (await page.request.get(config.url+'/api/v1/lyrics')).json()
+  const lyric=lyrics.find(item=>item.current.id===original.lyric_revision_id)
+  const edited=await page.request.post(config.url+`/api/v1/lyrics/${lyric.id}/revisions`,{data:{expected_revision_id:original.lyric_revision_id,title:'Pozdější znění',body:'Nová sloka'}})
+  assert.equal(edited.status(),200)
+  await panel.getByRole('button',{name:'Znovu ověřit zadání'}).click()
+  await panel.getByText('Při poslední kontrole původní text nebo některý zdroj nebyl aktuálně schválený.',{exact:false}).waitFor()
   await panel.getByRole('button',{name:'Zrušit úlohu'}).click()
   await panel.getByText('Úloha je zrušena.').waitFor()
   await panel.getByText('Na této stránce nejsou žádné úlohy.').waitFor()
@@ -41,7 +51,7 @@ async function main() {
    assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isDisabled(),true)
   }
   console.log(JSON.stringify({ok:true,packaged_flatpak_backend_and_ui:true,external_worker_mode:true,old_job_found_beyond_first_page:true,
-   filter_and_cancel:true,stale_state_dropped_and_recovered:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
+   filter_and_cancel:true,original_job_input_and_stale_warning:true,stale_state_dropped_and_recovered:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
  } finally { await browser.close() }
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

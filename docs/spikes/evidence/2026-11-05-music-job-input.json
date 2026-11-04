@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-05",
+  "scope": "Synthetic queue, lyrics and model; source, unpacked DEB and disposable Flatpak browser. No actual music engine, GPU, audio playback, OBS, live stream, system installation or Windows.",
+  "checks": {
+    "backend_passed": 42,
+    "backend_scope": "retry, job queue, waiting queue and agent jobs",
+    "subsequent_retry_input_comparison_passed": true,
+    "source_browser": {
+      "ok": true,
+      "actual_backend": true,
+      "old_job_found_beyond_first_page": true,
+      "filter_and_cancel": true,
+      "original_job_input_and_stale_warning": true,
+      "action_feedback": true,
+      "agent_origin_and_history_visible": true,
+      "agent_track_decision_visible": true,
+      "uncertain_start_not_retried": true,
+      "failure_drops_stale_state_and_recovers": true,
+      "worker_start_simulated": true,
+      "no_model_started": true,
+      "packaged_backend_and_ui": false
+    },
+    "deb_browser": {
+      "ok": true,
+      "actual_backend": true,
+      "old_job_found_beyond_first_page": true,
+      "filter_and_cancel": true,
+      "original_job_input_and_stale_warning": true,
+      "action_feedback": true,
+      "agent_origin_and_history_visible": true,
+      "agent_track_decision_visible": true,
+      "uncertain_start_not_retried": true,
+      "failure_drops_stale_state_and_recovers": true,
+      "worker_start_simulated": true,
+      "no_model_started": true,
+      "packaged_backend_and_ui": true
+    },
+    "flatpak_browser": {
+      "ok": true,
+      "packaged_flatpak_backend_and_ui": true,
+      "external_worker_mode": true,
+      "old_job_found_beyond_first_page": true,
+      "filter_and_cancel": true,
+      "original_job_input_and_stale_warning": true,
+      "stale_state_dropped_and_recovered": true,
+      "no_model_started": true,
+      "ace_unavailable_ui_checked": false
+    },
+    "flatpak_music_api_hash_checked": true,
+    "flatpak_ui_hash_checked": true,
+    "first_flatpak_attempt": "Test waited for an obsolete label without the agent origin; test selector corrected and repeated."
+  },
+  "sha256": {
+    "music_api": "f9d9e7488ca699aa159d6ee8c6b6757cf158ae123b8ccc63a93698cb03e69a7c",
+    "ui_js": "26dc19cbc25c8a5231482df8a1b3153256c34e258b5d9ac140848c64fec1922b",
+    "deb": "57c24f2f1b68794e7a65b22749421d855edaaf7cf918940664ce455ac1def7a4",
+    "flatpak": "67a65f6e409534e13be474446cb3b5389d8eb47f59c2c92a13292f312f0cfe0f"
+  }
+}

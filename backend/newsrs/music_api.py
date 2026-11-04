@@ -80,6 +80,21 @@ class MusicJobView(BaseModel):
     queue_origin: Literal['agent', 'unknown'] = 'unknown'
 
 
+class MusicJobInputView(BaseModel):
+    job_id: str
+    lyric_revision_id: str
+    lyric_title: str
+    lyric_body: str
+    lyric_current: bool
+    sources_current: bool
+    style: str
+    seed: int
+    duration_seconds: int
+    steps: int
+    model: str
+    prevent_early_end: bool
+
+
 class RetryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     request_key: str = Field(min_length=36, max_length=36)
@@ -280,6 +295,23 @@ def get_job_by_request(request_key: str, session: Session = Depends(session_for_
         raise HTTPException(status_code=404, detail="Požadavek nebyl nalezen.")
     child = session.scalar(select(GenerationJob.id).where(GenerationJob.retry_of_job_id == job.id))
     return _view(session, job, child)
+
+
+@router.get('/jobs/{job_id}/input', response_model=MusicJobInputView)
+def job_input(job_id: str, response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    session.execute(text('BEGIN'))
+    job = session.get(GenerationJob, job_id)
+    if job is None:
+        raise HTTPException(404, 'Úloha nebyla nalezena.', headers={'Cache-Control': 'private, no-store'})
+    if job.engine == 'vst3':
+        raise HTTPException(409, 'U upravené kopie není zadání generování dostupné.', headers={'Cache-Control': 'private, no-store'})
+    lyric = session.get(LyricRevision, job.lyric_revision_id)
+    document = session.get(LyricDocument, lyric.document_id)
+    return MusicJobInputView(job_id=job.id, lyric_revision_id=lyric.id, lyric_title=lyric.title, lyric_body=lyric.body,
+        lyric_current=lyric.status == 'approved' and _current(session, document.id).id == lyric.id,
+        sources_current=_document_sources_confirmed(session, document), style=job.style, seed=job.seed,
+        duration_seconds=job.duration_seconds, steps=job.steps, model=job.model, prevent_early_end=job.prevent_early_end)
 
 
 @router.post("/jobs")
