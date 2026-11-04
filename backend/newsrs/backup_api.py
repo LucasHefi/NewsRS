@@ -9,11 +9,12 @@ import tempfile
 from threading import Lock, Thread
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from newsrs.backup_bundle import BackupError, create_backup, restore_backup
+from newsrs import backup_verify_cleanup as cleanup
 from newsrs.db import default_database_path
 from newsrs.dataset_selection import DatasetSelectionError, select_dataset, selection_state
 
@@ -131,16 +132,18 @@ class VerificationManager:
 
     def _run(self,directory,identifier,parent,fd,before):
         try:
-            with tempfile.TemporaryDirectory(prefix='.newsrs-verify-',dir=directory) as temporary:
-                result=restore_backup(directory/f'{identifier}.zip',Path(temporary)/'restored',source_fd=fd)
-                current=os.stat(f'{identifier}.zip',dir_fd=parent,follow_symlinks=False)
-                signature=lambda value:(value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns,value.st_ctime_ns,value.st_nlink)
-                if signature(before)!=signature(os.fstat(fd)) or signature(before)!=signature(current):
-                    raise BackupError('Záloha se během kontroly změnila.')
+            with cleanup.operation_lock(directory):
+                with tempfile.TemporaryDirectory(prefix='.newsrs-verify-',dir=directory) as temporary:
+                    cleanup.mark(Path(temporary),uuid4().hex)
+                    result=restore_backup(directory/f'{identifier}.zip',Path(temporary)/'restored',source_fd=fd)
+                    current=os.stat(f'{identifier}.zip',dir_fd=parent,follow_symlinks=False)
+                    signature=lambda value:(value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns,value.st_ctime_ns,value.st_nlink)
+                    if signature(before)!=signature(os.fstat(fd)) or signature(before)!=signature(current):
+                        raise BackupError('Záloha se během kontroly změnila.')
             with self.lock: self.state='complete';self.result=result
         except Exception as error:
             with self.lock:
-                self.state='failed';self.error=str(error) if isinstance(error,BackupError) else 'Zálohu nelze ověřit.'
+                self.state='failed';self.error=str(error) if isinstance(error,BackupError) else 'Jiná kontrola nebo úklid právě probíhá.' if isinstance(error,cleanup.Busy) else 'Zálohu nelze ověřit.'
         finally:
             os.close(fd);os.close(parent)
 
@@ -152,6 +155,32 @@ verification=VerificationManager()
 def verification_status(response: Response):
     response.headers['Cache-Control']='private, no-store'
     return verification.status()
+
+
+class VerificationCleanupInput(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    name: str=Field(min_length=23,max_length=23)
+    token: str=Field(min_length=32,max_length=32)
+    revision: str=Field(min_length=64,max_length=64,pattern=r'^[a-f0-9]{64}$')
+    confirmed: bool
+
+
+@router.get('/verification/leftovers')
+def verification_leftovers(response: Response,offset: int=Query(default=0,ge=0,le=100000)):
+    response.headers['Cache-Control']='private, no-store'
+    try:return cleanup.list_candidates(_directory('backups'),offset)
+    except cleanup.Busy:raise HTTPException(409,'Kontrola zálohy nebo úklid právě probíhá.') from None
+    except (OSError,BackupError,cleanup.Unsafe):raise HTTPException(409,'Dočasné složky nelze bezpečně zkontrolovat.') from None
+
+
+@router.post('/verification/leftovers/remove')
+def remove_verification_leftover(data: VerificationCleanupInput,response: Response):
+    response.headers['Cache-Control']='private, no-store'
+    if not data.confirmed:raise HTTPException(422,'Potvrďte odstranění dočasné složky.')
+    try:cleanup.remove_candidate(_directory('backups'),data.name,data.token,data.revision)
+    except cleanup.Busy:raise HTTPException(409,'Kontrola zálohy nebo úklid právě probíhá.') from None
+    except (OSError,BackupError,cleanup.Unsafe):raise HTTPException(409,'Dočasnou složku nelze bezpečně odstranit.') from None
+    return {'removed':True}
 
 
 @router.post('/{backup_id}/verify',status_code=202)

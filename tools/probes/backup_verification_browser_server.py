@@ -15,6 +15,7 @@ from pytest import MonkeyPatch
 from test_job_queue import fixture_queue
 from test_playlist import make_track
 from newsrs.backup_bundle import create_backup
+from newsrs import backup_verify_cleanup as cleanup
 from newsrs.main import app
 from newsrs.local_ui import mount_web
 import newsrs,uvicorn
@@ -26,6 +27,9 @@ try:
     good,bad=str(uuid4()),str(uuid4())
     create_backup(data,folder/f'{good}.zip')
     corrupt=folder/f'{bad}.zip';corrupt.write_bytes(b'synthetic broken zip');corrupt.chmod(0o600)
+    leftover=folder/'.newsrs-verify-12345678';leftover.mkdir(mode=0o700);cleanup.mark(leftover,'a'*32)
+    payload=leftover/'synthetic';payload.write_bytes(b'disposable data');payload.chmod(0o600)
+    (folder/'.newsrs-verify-abcdefgh').mkdir(mode=0o700)
     if seed:print(json.dumps({'good':good,'bad':bad}),flush=True)
     else:
         listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)

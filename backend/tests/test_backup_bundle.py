@@ -164,6 +164,7 @@ def test_backup_verification_rejects_replaced_archive_and_concurrent_check(tmp_p
         assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==202
         assert started.wait(5)
         assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==409
+        assert client.get('/api/v1/backups/verification/leftovers').status_code==409
         path.rename(directory/'old.zip');path.write_bytes(b'replacement');path.chmod(0o600)
         resume.set();api.verification.thread.join(15)
         assert api.verification.status()['state']=='failed'
@@ -172,6 +173,119 @@ def test_backup_verification_rejects_replaced_archive_and_concurrent_check(tmp_p
         resume.set()
         if api.verification.thread: api.verification.thread.join(15)
         engine.dispose()
+
+
+def test_explicit_cleanup_only_removes_marked_safe_verification_tree(tmp_path, monkeypatch):
+    from newsrs import backup_verify_cleanup as cleanup
+    _,engine,_,_,client,*_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        root=tmp_path/'backups';root.mkdir(mode=0o700)
+        marked=root/'.newsrs-verify-12345678';marked.mkdir(mode=0o700)
+        cleanup.mark(marked,'a'*32)
+        child=marked/'restored';child.mkdir(mode=0o700)
+        content=child/'newsrs.sqlite3';content.write_bytes(b'synthetic private data');content.chmod(0o600)
+        unmarked=root/'.newsrs-verify-abcdefgh';unmarked.mkdir(mode=0o700)
+        backup=root/'keep.zip';backup.write_bytes(b'do-not-delete');backup.chmod(0o600)
+        listing=client.get('/api/v1/backups/verification/leftovers').json()
+        ready=next(row for row in listing['items'] if row['name']==marked.name)
+        manual=next(row for row in listing['items'] if row['name']==unmarked.name)
+        assert ready['state']=='ready' and ready['token']=='a'*32 and manual['state']=='manual'
+        endpoint='/api/v1/backups/verification/leftovers/remove'
+        assert client.post(endpoint,json={'name':marked.name,'token':'a'*32,'revision':ready['revision'],'confirmed':False}).status_code==422
+        assert client.post(endpoint,json={'name':marked.name,'token':'b'*32,'revision':ready['revision'],'confirmed':True}).status_code==409
+        assert marked.exists() and backup.exists()
+        added=child/'new';added.write_bytes(b'new');added.chmod(0o600)
+        assert client.post(endpoint,json={'name':marked.name,'token':'a'*32,'revision':ready['revision'],'confirmed':True}).status_code==409
+        ready=next(row for row in client.get('/api/v1/backups/verification/leftovers').json()['items'] if row['name']==marked.name)
+        assert client.post(endpoint,json={'name':marked.name,'token':'a'*32,'revision':ready['revision'],'confirmed':True}).json()=={'removed':True}
+        assert not marked.exists() and unmarked.exists() and backup.read_bytes()==b'do-not-delete'
+    finally:engine.dispose()
+
+
+def test_cleanup_refuses_symlinks_hardlinks_and_modified_marker(tmp_path,monkeypatch):
+    from newsrs import backup_verify_cleanup as cleanup
+    _,engine,_,_,client,*_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        root=tmp_path/'backups';root.mkdir(mode=0o700)
+        folder=root/'.newsrs-verify-abcdefgh';folder.mkdir(mode=0o700);cleanup.mark(folder,'b'*32)
+        revision=client.get('/api/v1/backups/verification/leftovers').json()['items'][0]['revision']
+        outside=tmp_path/'important';outside.write_bytes(b'untouched');outside.chmod(0o600)
+        link=folder/'link';link.symlink_to(outside)
+        assert client.get('/api/v1/backups/verification/leftovers').json()['items'][0]['state']=='manual'
+        endpoint='/api/v1/backups/verification/leftovers/remove';body={'name':folder.name,'token':'b'*32,'revision':revision,'confirmed':True}
+        assert client.post(endpoint,json=body).status_code==409 and outside.read_bytes()==b'untouched'
+        link.unlink();os.link(outside,link)
+        assert client.post(endpoint,json=body).status_code==409 and outside.exists()
+        link.unlink();(folder/cleanup.MARKER).write_text('c'*32)
+        assert client.post(endpoint,json=body).status_code==409 and folder.exists()
+    finally:engine.dispose()
+
+
+def test_verification_and_cleanup_use_same_cross_process_lock(tmp_path,monkeypatch):
+    from uuid import uuid4
+    from newsrs import backup_verify_cleanup as cleanup
+    from newsrs.backup_api import verification
+    _,engine,_,_,client,*_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        root=tmp_path/'backups';root.mkdir(mode=0o700)
+        identifier=str(uuid4());create_backup(tmp_path,root/f'{identifier}.zip')
+        with cleanup.operation_lock(root):
+            assert client.get('/api/v1/backups/verification/leftovers').status_code==409
+            assert client.post(f'/api/v1/backups/{identifier}/verify').status_code==202
+            verification.thread.join(15)
+            assert verification.status()['state']=='failed' and 'právě probíhá' in verification.status()['error']
+            assert not list(root.glob('.newsrs-verify-*'))
+        assert client.get('/api/v1/backups/verification/leftovers').json()['items']==[]
+    finally:engine.dispose()
+
+
+def test_crashed_verification_process_leaves_removable_marked_copy(tmp_path,monkeypatch):
+    import subprocess,sys
+    _,engine,_,_,client,*_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        root=tmp_path/'backups';root.mkdir(mode=0o700)
+        script='''import os,sys,tempfile
+from pathlib import Path
+from newsrs.backup_verify_cleanup import operation_lock,mark
+root=Path(sys.argv[1])
+with operation_lock(root):
+ p=Path(tempfile.mkdtemp(prefix='.newsrs-verify-',dir=root));mark(p,'d'*32)
+ (p/'synthetic').write_bytes(b'private test data');(p/'synthetic').chmod(0o600)
+ os._exit(0)
+'''
+        result=subprocess.run([sys.executable,'-c',script,str(root)],timeout=10,check=True)
+        assert result.returncode==0
+        rows=client.get('/api/v1/backups/verification/leftovers').json()['items']
+        assert len(rows)==1 and rows[0]['state']=='ready'
+        response=client.post('/api/v1/backups/verification/leftovers/remove',json={'name':rows[0]['name'],'token':rows[0]['token'],'revision':rows[0]['revision'],'confirmed':True})
+        assert response.json()=={'removed':True} and not list(root.glob('.newsrs-verify-*'))
+    finally:engine.dispose()
+
+
+def test_cleanup_paginates_unmarked_candidates_without_deleting_them(tmp_path,monkeypatch):
+    _,engine,_,_,client,*_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        root=tmp_path/'backups';root.mkdir(mode=0o700)
+        for index in range(21):(root/f'.newsrs-verify-{index:08d}').mkdir(mode=0o700)
+        first=client.get('/api/v1/backups/verification/leftovers?offset=0').json()
+        second=client.get('/api/v1/backups/verification/leftovers?offset=20').json()
+        assert len(first['items'])==20 and first['next_offset']==20
+        assert len(second['items'])==1 and second['next_offset'] is None
+        assert all(row['state']=='manual' for row in first['items']+second['items'])
+        assert len(list(root.glob('.newsrs-verify-*')))==21
+    finally:engine.dispose()
+
+
+def test_cleanup_limits_directory_scan_without_deleting(tmp_path,monkeypatch):
+    from newsrs import backup_verify_cleanup as cleanup
+    _,engine,_,_,client,*_=fixture_queue(tmp_path,monkeypatch)
+    try:
+        root=tmp_path/'backups';root.mkdir(mode=0o700)
+        folder=root/'.newsrs-verify-12345678';folder.mkdir(mode=0o700);cleanup.mark(folder,'e'*32)
+        monkeypatch.setattr(cleanup,'MAX_DIRECTORY_ENTRIES',0)
+        assert client.get('/api/v1/backups/verification/leftovers').status_code==409
+        assert folder.exists()
+    finally:engine.dispose()
 
 
 def test_backup_verification_reports_insufficient_space_without_publishing(tmp_path, monkeypatch):

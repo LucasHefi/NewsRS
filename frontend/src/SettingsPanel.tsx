@@ -111,6 +111,42 @@ type BackupList = { backups: Backup[]; restores: { id: string; directory: string
 type RestoreResult = { directory: string; artifacts: number; visual_assets: number; music_jobs_interrupted: number; lyric_requests_interrupted: number }
 type DatasetState = { supported: boolean; active: string | null; next: string | null; revision: string | null; active_directory: string | null }
 
+type Leftover = { name: string; state: 'ready' | 'manual'; token: string | null; revision: string | null; bytes: number | null }
+function BackupVerificationLeftovers({ disabled }: { disabled: boolean }) {
+  const [items,setItems]=useState<Leftover[]|null>(null),[offset,setOffset]=useState(0),[next,setNext]=useState<number|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('')
+  async function check(page=0) {
+    if(busy)return
+    setBusy(true);setError('');setMessage('');setItems(null)
+    try {
+      const response=await apiRequest(`/api/v1/backups/verification/leftovers?offset=${page}`,{cache:'no-store'});const value:unknown=await response.json()
+      if(!value||typeof value!=='object'||!('items' in value)||!Array.isArray(value.items)||value.items.length>20||!('offset' in value)||value.offset!==page||!('next_offset' in value)||!(value.next_offset===null||value.next_offset===page+20)||!value.items.every((item:unknown)=>{
+        if(!item||typeof item!=='object')return false
+        const row=item as Record<string,unknown>
+        return typeof row.name==='string'&&/^\.newsrs-verify-[a-z0-9_]{8}$/.test(row.name)&&((row.state==='manual'&&row.token===null&&row.revision===null&&row.bytes===null)||(row.state==='ready'&&typeof row.token==='string'&&/^[a-f0-9]{32}$/.test(row.token)&&typeof row.revision==='string'&&/^[a-f0-9]{64}$/.test(row.revision)&&Number.isSafeInteger(row.bytes)&&Number(row.bytes)>=0))
+      }))throw new Error('Přehled dočasných složek není platný.')
+      setItems(value.items);setOffset(page);setNext(value.next_offset as number|null)
+    } catch(err) { setError(err instanceof TypeError?'Backend není dostupný.':err instanceof Error?err.message:'Dočasné složky nelze zkontrolovat.') }
+    finally {setBusy(false)}
+  }
+  async function remove(item: Leftover) {
+    if(busy||item.state!=='ready'||!item.token||!item.revision||!window.confirm('Odstranit tuto dočasnou kopii po kontrole zálohy? Samotná záloha zůstane zachována.'))return
+    setBusy(true);setError('');setMessage('');setItems(null)
+    try {
+      const response=await apiRequest('/api/v1/backups/verification/leftovers/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:item.name,token:item.token,revision:item.revision,confirmed:true})})
+      const value:unknown=await response.json()
+      if(!value||typeof value!=='object'||!('removed' in value)||value.removed!==true)throw new Error('Odstranění nebylo potvrzeno.')
+      setMessage('Dočasná kopie byla odstraněna. Zkontrolujte seznam znovu.')
+    } catch(err) {setError(`${err instanceof TypeError?'Spojení se přerušilo.':err instanceof Error?err.message:'Dočasnou kopii nelze odstranit.'} Část obsahu už mohla být odstraněna; před opakováním zkontrolujte seznam.`)}
+    finally {setBusy(false)}
+  }
+  return <div><h3>Dočasné kopie po přerušení kontroly</h3><p>Po pádu mohou ve složce záloh zůstat rozbalená soukromá data. Aplikace nabízí odstranění pouze u označených a ověřených dočasných kopií; nejasné složky je nutné prověřit ručně. Ve správci souborů může být nutné zapnout zobrazení skrytých složek. Během kontroly zálohy nelze seznam ani úklid spustit.</p>
+    <button type="button" disabled={disabled||busy} onClick={()=>void check()}>Zkontrolovat dočasné kopie</button>
+    {busy&&<p role="status">Kontroluji dočasné kopie…</p>}{error&&<p role="alert" className="error-message">{error}</p>}{message&&<p role="status">{message}</p>}
+    {items&&(items.length?<ul className="article-list">{items.map(item=><li key={item.name}><strong>{item.name}</strong> · {item.state==='ready'?<>{bytes(item.bytes ?? 0)} <button type="button" disabled={disabled||busy} onClick={()=>void remove(item)}>Odstranit dočasnou kopii</button></>:'Nelze bezpečně určit původ nebo obsah; zkontrolujte ručně ve složce záloh.'}</li>)}</ul>:<p>Žádné možné dočasné kopie nebyly nalezeny.</p>)}
+    {items&&<div className="article-pagination"><button type="button" disabled={disabled||busy||offset===0} onClick={()=>void check(Math.max(0,offset-20))}>Předchozí složky</button><span>Strana {Math.floor(offset/20)+1}</span><button type="button" disabled={disabled||busy||next===null} onClick={()=>{if(next!==null)void check(next)}}>Další složky</button></div>}
+  </div>
+}
+
 function validDatasetState(value: unknown): value is DatasetState {
   if (!value || typeof value !== 'object') return false
   const state = value as DatasetState
@@ -253,6 +289,7 @@ export function SettingsPanel() {
         {!data?.verification?.running && data?.verification?.state==='complete' && <p role="status">Zkušební obnova zálohy {data.verification.backup_id?.slice(0,8)} byla úspěšná. Výsledek platí pro soubor v době kontroly.</p>}
         {!data?.verification?.running && data?.verification?.state==='failed' && <p role="alert" className="error-message">Kontrola zálohy {data.verification.backup_id?.slice(0,8)} se nezdařila: {data.verification.error || 'Zálohu nelze ověřit.'}</p>}
         {loading && !data ? <p>Načítání…</p> : !data?.backups?.length ? <p>Zatím nejsou žádné zálohy.</p> : <><ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> <button type="button" disabled={busy || Boolean(data.verification?.running)} onClick={() => void verify(item.id)} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button></li>)}</ul><p>Zobrazuje se nejvýše 200 posledních místních záloh.</p></>}
+        <BackupVerificationLeftovers disabled={busy || Boolean(data?.verification?.running)} />
         <h3>Obnovit zálohu</h3><p>Vyberte soubor ZIP do 100 GiB. Databáze, skladby a obrazová média se zkontrolují; načítání i obnova mohou trvat. Rozpracované úlohy budou v obnovených datech označeny jako přerušené. Klíče a modely je třeba připravit zvlášť.</p>
         <form className="feed-form" onSubmit={event => void restore(event)}><label htmlFor="restore-file">Soubor zálohy NewsRS</label><input id="restore-file" type="file" accept=".zip,application/zip" disabled={busy} onChange={event => setFile(event.target.files?.[0] ?? null)} /><button type="submit" className="subtle-button enabled-button" disabled={busy || !file}>Obnovit do nové složky</button></form>
         {busy && <p role="status">Probíhá načítání nebo ověřování, vyčkejte…</p>}{restored && <div><p>Obnovená data: <code className="dataset-path">{restored.directory}</code></p><p>Skladby: {restored.artifacts} · obrázky a videa: {restored.visual_assets} · přerušené hudební úlohy: {restored.music_jobs_interrupted} · přerušené textové požadavky: {restored.lyric_requests_interrupted}.</p></div>}

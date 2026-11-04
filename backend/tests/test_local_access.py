@@ -178,6 +178,8 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     assert client.get('/api/v1/alert-thresholds').status_code == 401
     assert client.get('/api/v1/alert-history').status_code == 401
     assert client.get('/api/v1/backups/verification').status_code == 401
+    assert client.get('/api/v1/backups/verification/leftovers').status_code == 401
+    assert client.post('/api/v1/backups/verification/leftovers/remove',json={'name':'.newsrs-verify-12345678','token':'a'*32,'revision':'b'*64,'confirmed':True}).status_code == 401
     assert client.post('/api/v1/backups/00000000-0000-0000-0000-000000000000/verify').status_code == 401
     assert client.get('/api/v1/text-plugin-registry').status_code == 401
     assert client.post('/api/v1/text-plugin-registry/inspect', json={'path':'/tmp/manifest.json'}).status_code == 401

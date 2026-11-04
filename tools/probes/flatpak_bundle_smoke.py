@@ -60,6 +60,7 @@ def main():
     parser.add_argument('--expected-alerts-sha256')
     parser.add_argument('--expected-backup-api-sha256')
     parser.add_argument('--expected-backup-bundle-sha256')
+    parser.add_argument('--expected-backup-cleanup-sha256')
     parser.add_argument('--expected-vst3-schema-sha256')
     parser.add_argument('--expected-vst3-publication-sha256')
     parser.add_argument('--expected-vst3-publication-schema-sha256')
@@ -103,7 +104,7 @@ def main():
         parser.error('OBS canvas browser requires its own fixture and backend and UI hashes.')
     if args.alerts_freshness_browser and (not args.expected_alerts_sha256 or not args.expected_system_metrics_sha256 or not args.expected_ui_sha256):
         parser.error('Alerts freshness requires backend and UI hashes.')
-    if args.backup_verification_browser and (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or args.partial_recovery_browser or args.obs_canvas_browser or not args.expected_backup_api_sha256 or not args.expected_backup_bundle_sha256 or not args.expected_ui_sha256):
+    if args.backup_verification_browser and (args.music_queue_browser or args.track_search_browser or args.playlist_search_browser or args.overview_player_browser or args.partial_recovery_browser or args.obs_canvas_browser or not args.expected_backup_api_sha256 or not args.expected_backup_bundle_sha256 or not args.expected_backup_cleanup_sha256 or not args.expected_ui_sha256):
         parser.error('Backup verification requires its own fixture and backend and UI hashes.')
     if args.check_lyric_source_filter and (not args.overview_player_browser or not args.expected_lyrics_sha256):
         parser.error('Lyric source filter requires the overview fixture and expected lyric source hash.')
@@ -150,6 +151,7 @@ def main():
                                ('alerts.py', args.expected_alerts_sha256),
                                ('backup_api.py', args.expected_backup_api_sha256),
                                ('backup_bundle.py', args.expected_backup_bundle_sha256),
+                               ('backup_verify_cleanup.py', args.expected_backup_cleanup_sha256),
                                ('vst3_derivation_schema.py', args.expected_vst3_schema_sha256),
                                ('vst3_publication.py', args.expected_vst3_publication_sha256),
                                ('vst3_publication_schema.py', args.expected_vst3_publication_schema_sha256),
@@ -593,7 +595,7 @@ esac
                           'obs_canvas_browser': obs_canvas_browser,
                           'alerts_freshness_browser': alerts_freshness_browser,
                           'backup_verification_browser': backup_verification_browser,
-                          'backup_sources_hash_checked': bool(args.expected_backup_api_sha256 and args.expected_backup_bundle_sha256),
+                          'backup_sources_hash_checked': bool(args.expected_backup_api_sha256 and args.expected_backup_bundle_sha256 and args.expected_backup_cleanup_sha256),
                           'alerts_source_hash_checked': bool(args.expected_alerts_sha256),
                           'playback_start_timeout_browser': playback_start_timeout_browser,
                           'lyric_source_filter_checked': args.check_lyric_source_filter,
