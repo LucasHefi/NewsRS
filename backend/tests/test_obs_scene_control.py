@@ -19,6 +19,7 @@ class SceneControlObs(FakeObs):
         self.current='Původní';self.collection='Testovací';self.profile='Test';self.stream=False;self.record=False
         self.enabled=False;self.kind='ffmpeg_source';self.settings={'is_local_file':False,'input':'http://127.0.0.1:19321/hls/index.m3u8','input_format':'hls'}
         self.visual_uuid=str(uuid4());self.visual_size=None;self.canvas=(1920,1080)
+        self.visual_settings={'is_local_file':False,'url':f'http://127.0.0.1:12345/?newsrs_visual_scene={uuid4()}'}
         self.drop=drop;self.reject=reject;self.after_write=None
 
     async def handler(self,ws):
@@ -39,12 +40,15 @@ class SceneControlObs(FakeObs):
                     values['GetSceneItemList']['sceneItems'].append({'sourceName':'NewsRS obraz '+self.scene.removeprefix('NewsRS scéna '),'sourceUuid':self.visual_uuid,'sceneItemId':41,'sceneItemEnabled':True})
                     values['GetVideoSettings']={'baseWidth':self.canvas[0],'baseHeight':self.canvas[1]}
                     if name=='GetInputSettings' and request['requestData']['inputUuid']==self.visual_uuid:
-                        values['GetInputSettings']={'inputKind':'browser_source','inputSettings':{'width':self.visual_size[0],'height':self.visual_size[1]}}
-                if name in ('SetCurrentProgramScene','SetSceneItemEnabled'):
+                        values['GetInputSettings']={'inputKind':'browser_source','inputSettings':{**self.visual_settings,'width':self.visual_size[0],'height':self.visual_size[1]}}
+                if name in ('SetCurrentProgramScene','SetSceneItemEnabled','SetInputSettings'):
                     result=not self.reject
                     if result:
                         if name=='SetCurrentProgramScene':self.current=self.scene
-                        else:self.enabled=request['requestData']['sceneItemEnabled']
+                        elif name=='SetSceneItemEnabled':self.enabled=request['requestData']['sceneItemEnabled']
+                        else:
+                            assert request['requestData']['inputUuid']==self.visual_uuid and request['requestData']['overlay'] is True
+                            sizes=request['requestData']['inputSettings'];self.visual_size=(sizes['width'],sizes['height'])
                         if self.after_write:self.after_write()
                     if self.drop:await ws.close();return
                 await ws.send(json.dumps({'op':7,'d':{'requestType':name,'requestId':request['requestId'],
@@ -74,6 +78,44 @@ def test_visual_canvas_mismatch_and_change_between_preview_and_apply(tmp_path, m
         result=client.post('/api/v1/obs/scene-control/execute',json={**data(obs,'scene'),'ticket':initial['ticket'],'confirmed':True})
         assert result.json()['outcome']=='conflict' and 'SetCurrentProgramScene' not in obs.requests
         assert preview(client,obs,'scene')['visual']['state']=='match'
+
+
+def test_resize_visual_requires_verified_source_and_explicit_fresh_confirmation(tmp_path, monkeypatch):
+    client,_,_ = fixture_playlist_scene(tmp_path, monkeypatch)
+    with SceneControlObs() as obs:
+        obs.visual_size=(640,480);obs.canvas=(640,360)
+        p=preview(client,obs,'resize_visual')
+        assert p['visual']['state']=='mismatch' and 'visual_binding' not in p
+        obs.visual_settings['url']='http://example.org/other'
+        assert execute(client,obs,'resize_visual',p).json()['outcome']=='unrecognized_visual'
+        assert 'SetInputSettings' not in obs.requests
+        obs.visual_settings['url']=f'http://127.0.0.1:12345/?newsrs_visual_scene={uuid4()}'
+        p=preview(client,obs,'resize_visual')
+        obs.visual_settings['reroute_audio']=True
+        assert execute(client,obs,'resize_visual',p).json()['outcome']=='conflict'
+        assert 'SetInputSettings' not in obs.requests
+        p=preview(client,obs,'resize_visual')
+        obs.canvas=(800,600)
+        assert execute(client,obs,'resize_visual',p).json()['outcome'] == 'conflict'
+        assert 'SetInputSettings' not in obs.requests
+        p=preview(client,obs,'resize_visual')
+        assert client.post('/api/v1/obs/scene-control/execute',json={**data(obs,'resize_visual'),'ticket':p['ticket'],'confirmed':False}).status_code==422
+        assert execute(client,obs,'resize_visual',p).json()['outcome']=='changed'
+        assert obs.visual_size==(800,600) and obs.current=='Původní' and not obs.enabled
+        assert execute(client,obs,'resize_visual',p).status_code==409
+        p=preview(client,obs,'resize_visual')
+        assert execute(client,obs,'resize_visual',p).json()['outcome']=='unchanged'
+        assert obs.requests.count('SetInputSettings')==1
+
+
+def test_resize_visual_lost_reply_requires_manual_recheck(tmp_path, monkeypatch):
+    client,_,_ = fixture_playlist_scene(tmp_path, monkeypatch)
+    with SceneControlObs(drop=True) as obs:
+        obs.visual_size=(640,480);obs.canvas=(640,360)
+        p=preview(client,obs,'resize_visual')
+        assert execute(client,obs,'resize_visual',p).json()['outcome']=='uncertain'
+        assert obs.visual_size==(640,360) and obs.requests.count('SetInputSettings')==1
+        assert execute(client,obs,'resize_visual',p).status_code==409
 
 
 def execute(client,obs,action,p):

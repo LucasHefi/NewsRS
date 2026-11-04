@@ -24,7 +24,14 @@ async function main(){
   await control.getByText('Pozor: rozměry zdroje a plátna se liší.',{exact:false}).waitFor()
   assert.match(await control.innerText(),/Zdroj 640 × 480, plátno 640 × 360/)
   assert.equal((await (await page.request.get((config.testOrigin||config.origin)+'/__test/scene-changes')).json()).count,0)
-  console.log(JSON.stringify({ok:true,synthetic_obs:true,mismatch_visible:true,scene_not_switched:true,packaged_flatpak:external}))
+  await control.getByLabel('Přizpůsobit rozměry obrazového zdroje plátnu').check()
+  await control.getByRole('button',{name:'Zkontrolovat scénu v OBS'}).click()
+  await control.getByText('Stejný zdroj může být použit i v jiných scénách',{exact:false}).waitFor()
+  await control.getByLabel('Potvrzuji tuto změnu v OBS.').check()
+  await control.getByRole('button',{name:'Přizpůsobit rozměry',exact:true}).click()
+  await control.getByText('OBS potvrdilo změnu a následná kontrola odpovídá.',{exact:false}).waitFor()
+  assert.deepEqual(await (await page.request.get((config.testOrigin||config.origin)+'/__test/scene-changes')).json(),{count:0,resizes:1,size:[640,360]})
+  console.log(JSON.stringify({ok:true,synthetic_obs:true,mismatch_visible:true,explicit_resize_confirmed:true,scene_not_switched:true,packaged_flatpak:external}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

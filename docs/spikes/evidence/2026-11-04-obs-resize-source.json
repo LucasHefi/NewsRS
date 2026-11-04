@@ -1,0 +1,115 @@
+{
+  "date": "2026-11-04",
+  "scope": "Explicit confirmed resizing of NewsRS browser source to OBS base canvas",
+  "backend_sha256": "1185fb00b81da9186f8b8162ac0a5082b7d78a09fd31467ee500733b767ec58d",
+  "ui_sha256": "9dd89ccf0a8fcc5c2df5695ff57468721d682eca640c8cb8b8330fdbf714bc11",
+  "targeted_backend_tests_passed": 29,
+  "frontend_build": "passed",
+  "browser": {
+    "source": {
+      "ok": true,
+      "synthetic_obs": true,
+      "mismatch_visible": true,
+      "explicit_resize_confirmed": true,
+      "scene_not_switched": true,
+      "packaged_flatpak": false
+    },
+    "extracted_deb": {
+      "ok": true,
+      "synthetic_obs": true,
+      "mismatch_visible": true,
+      "explicit_resize_confirmed": true,
+      "scene_not_switched": true,
+      "packaged_flatpak": false
+    },
+    "flatpak": {
+      "ok": true,
+      "synthetic_obs": true,
+      "mismatch_visible": true,
+      "explicit_resize_confirmed": true,
+      "scene_not_switched": true,
+      "packaged_flatpak": true
+    }
+  },
+  "bundle_sha256": "453fd54f43a07a268a48c99114abe086aff6a303e7d9ede18d02b8953ab9afca",
+  "flatpak_hashes_verified": true,
+  "deb_sha256": "76a26e1ceeb3b368c87c1112cff6e7472ab9b41312ae2c64e17fa89b454d9fba",
+  "actual_isolated_obs": {
+    "resized_source_from": [
+      640,
+      480
+    ],
+    "resized_source_to": [
+      640,
+      360
+    ],
+    "confirmed_by_obs_readback": true,
+    "separate_synthetic_stream": {
+      "audio_off_control": "changed",
+      "audio_on_control": "changed",
+      "av_capture": {
+        "audio_order_ok": true,
+        "audio_seconds": 10.97,
+        "frequency_windows": [
+          [
+            1338.86,
+            0.41
+          ],
+          [
+            4082.38,
+            0.06
+          ],
+          [
+            4087.35,
+            0.02
+          ],
+          [
+            4085.39,
+            0.04
+          ],
+          [
+            2745.16,
+            1207.35
+          ],
+          [
+            0.04,
+            4082.95
+          ],
+          [
+            0.02,
+            4083.94
+          ],
+          [
+            0.1,
+            4084.32
+          ],
+          [
+            0.91,
+            2879.97
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "red_pixels": 2304,
+        "video_ok": true
+      },
+      "received_frames": 166,
+      "receiver_exit": 0,
+      "scene_control": "changed",
+      "start": "observed",
+      "stop": "observed",
+      "stream_inactive_after": true
+    },
+    "normal_profile_visible": false
+  },
+  "limits": [
+    "actual OBS resize used source backend, packaged applications used synthetic OBS",
+    "resized scene was not used for the recorded stream",
+    "source may be shared among scenes",
+    "scene-item transform and crop not modified",
+    "database and OBS do not provide atomic cross-client locking",
+    "no normal OBS profile, real platform, physical GPU, system installation or Windows"
+  ]
+}

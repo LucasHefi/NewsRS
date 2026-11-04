@@ -31,13 +31,13 @@ _tickets = {}
 _secret = secrets.token_bytes(32)
 _scene = re.compile(r'NewsRS scéna ([0-9a-f]{32})\Z',re.ASCII)
 _allowed = frozenset({'GetSceneList','GetSceneCollectionList','GetProfileList','GetStreamStatus','GetRecordStatus',
-                      'GetSceneItemList','GetInputSettings','GetVideoSettings','SetCurrentProgramScene','SetSceneItemEnabled'})
+                      'GetSceneItemList','GetInputSettings','GetVideoSettings','SetCurrentProgramScene','SetSceneItemEnabled','SetInputSettings'})
 
 
 class Intent(CheckInput):
     model_config = ConfigDict(extra='forbid',strict=True)
     scene_name: str = Field(min_length=45,max_length=45)
-    action: Literal['scene','audio_on','audio_off']
+    action: Literal['scene','audio_on','audio_off','resize_visual']
     audio_name: str | None = None
     audio_port: int | None = Field(default=None,ge=1,le=65535)
     audio_kind: Literal['hls','vlc','live'] | None = None
@@ -50,7 +50,7 @@ class Intent(CheckInput):
         if any(x is not None for x in evidence):
             if self.audio_name!='NewsRS zvuk '+match.group(1) or self.audio_port is None or self.audio_kind is None:
                 raise ValueError('Neplatný zvukový zdroj scény.')
-        elif self.action!='scene': raise ValueError('Chybí zvukový zdroj.')
+        elif self.action in ('audio_on','audio_off'): raise ValueError('Chybí zvukový zdroj.')
         return self
 
 
@@ -116,8 +116,19 @@ async def _snapshot(ws,data,playlist):
                 raise ObsProblem('invalid_response')
             result['visual']={'state':'match' if (width,height)==(base_width,base_height) else 'mismatch',
                               'width':width,'height':height,'base_width':base_width,'base_height':base_height}
+            if data.action=='resize_visual':
+                url=settings.get('url')
+                match=re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/\?newsrs_visual_scene=([0-9a-f-]{36})(?:&now_playing=1)?',url) if isinstance(url,str) else None
+                if (settings.get('is_local_file') is not False or not match or not 1<=int(match.group(1))<=65535
+                        or not _canonical(match.group(2))):
+                    return {'outcome':'unrecognized_visual'}
+                item_id=_integer(visual[0].get('sceneItemId'),2**31-1)
+                result['visual_binding']={'source_uuid':visual_uuid,'item_id':item_id,'settings_hash':_digest(settings),
+                    'other_settings_hash':_digest({k:v for k,v in settings.items() if k not in ('width','height')})}
         except (Rejected,ObsProblem):
             pass
+    if data.action=='resize_visual' and 'visual_binding' not in result:
+        return {'outcome':'unrecognized_visual'}
     expected_audio='NewsRS zvuk '+_scene.fullmatch(data.scene_name).group(1)
     if data.audio_name is None and any(_dictionary(item).get('sourceName')==expected_audio for item in items):
         return {'outcome':'audio_details_required'}
@@ -185,6 +196,11 @@ async def exchange(data,session,playlist,prior=None,expires=None):
                 if data.action=='scene':
                     if before['current_scene']==data.scene_name: return {'outcome':'unchanged'}
                     command='SetCurrentProgramScene'; arguments={'sceneUuid':before['scene_uuid']}
+                elif data.action=='resize_visual':
+                    visual=before['visual']; binding=before['visual_binding']
+                    if visual['state']=='match': return {'outcome':'unchanged'}
+                    command='SetInputSettings'; arguments={'inputUuid':binding['source_uuid'],'overlay':True,
+                        'inputSettings':{'width':visual['base_width'],'height':visual['base_height']}}
                 else:
                     desired=data.action=='audio_on'; audio=before['audio']
                     if audio['enabled']==desired: return {'outcome':'unchanged'}
@@ -197,6 +213,13 @@ async def exchange(data,session,playlist,prior=None,expires=None):
                 if 'outcome' in after or after['scene_uuid']!=before['scene_uuid'] or after['collection']!=before['collection']:
                     return {'outcome':'uncertain'}
                 if data.action=='scene': valid=after['current_scene']==data.scene_name
+                elif data.action=='resize_visual':
+                    visual_after=after.get('visual',{}); binding_after=after.get('visual_binding',{})
+                    valid=(visual_after.get('state')=='match' and visual_after.get('width')==before['visual']['base_width']
+                           and visual_after.get('height')==before['visual']['base_height']
+                           and binding_after.get('source_uuid')==before['visual_binding']['source_uuid']
+                           and binding_after.get('item_id')==before['visual_binding']['item_id']
+                           and compare_digest(binding_after.get('other_settings_hash',''),before['visual_binding']['other_settings_hash']))
                 else:
                     valid=(after['audio']['source_uuid']==before['audio']['source_uuid'] and
                            after['audio']['scene_item_id']==before['audio']['scene_item_id'] and after['audio']['enabled']==desired and
@@ -243,7 +266,7 @@ async def preview(data: Intent,request: Request,response: Response,session: Sess
             if len(_tickets)>=128:raise HTTPException(503,'Příliš mnoho náhledů; zkuste později.')
             ticket=secrets.token_urlsafe(32)
             _tickets[ticket]={'expires':now+60,'identity':_identity(data),'snapshot':{k:v for k,v in result.items() if k!='outcome'},'playlist':playlist}
-            result={**result,'ticket':ticket,'expires_in_seconds':60,'playlist_revision':playlist['revision'] if playlist else None}
+            result={**{k:v for k,v in result.items() if k!='visual_binding'},'ticket':ticket,'expires_in_seconds':60,'playlist_revision':playlist['revision'] if playlist else None}
         return result
     finally:_lock.release()
 

@@ -808,6 +808,14 @@ try:
       'scene_name':mismatch_scene.json()['scene_name'],'action':'scene','audio_name':None,'audio_port':None,'audio_kind':None})
   if mismatch.status_code!=200 or mismatch.json().get('visual')!={'state':'mismatch','width':640,'height':480,'base_width':640,'base_height':360}:
    raise RuntimeError('actual OBS canvas mismatch not detected')
+  resize_body={'port':config['port'],'password':config['password'],'scene_name':mismatch_scene.json()['scene_name'],
+      'action':'resize_visual','audio_name':None,'audio_port':None,'audio_kind':None}
+  resize_preview=client.post('/api/v1/obs/scene-control/preview',json=resize_body)
+  if resize_preview.status_code!=200 or resize_preview.json().get('visual',{}).get('state')!='mismatch':raise RuntimeError('resize preview failed')
+  resize_result=client.post('/api/v1/obs/scene-control/execute',json={**resize_body,'ticket':resize_preview.json()['ticket'],'confirmed':True})
+  if resize_result.status_code!=200 or resize_result.json().get('outcome')!='changed':raise RuntimeError('actual OBS resize failed: '+str(resize_result.json().get('outcome')))
+  resize_check=client.post('/api/v1/obs/scene-control/preview',json=resize_body)
+  if resize_check.status_code!=200 or resize_check.json().get('visual')!={'state':'match','width':640,'height':360,'base_width':640,'base_height':360}:raise RuntimeError('actual OBS resized source not verified')
  body=payload(scene,config['port']);body['password']=config['password'];body['page_port']=page_port;body['show_current']=False
  audio=client.post('/api/v1/obs/create-visual-scene',json={**body,'include_playlist_audio':True,'audio_port':19321})
  audio_value=audio.json()
