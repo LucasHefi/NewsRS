@@ -1,0 +1,111 @@
+{
+  "date": "2026-11-04",
+  "scope": "OBS scene browser source dimensions versus base canvas before explicit scene control",
+  "source_sha256": "421036ba19d2cf6faa34305169543f7d6fea84680f53019f3c1c0b279b00b2ff",
+  "ui_sha256": "ca5eb0986de9b6d605a91394ff5586d5b9411b07fde4894debce4aa8662733b7",
+  "targeted_tests_passed": 22,
+  "frontend_build": "passed",
+  "browser_synthetic_obs": {
+    "source": {
+      "ok": true,
+      "synthetic_obs": true,
+      "mismatch_visible": true,
+      "scene_not_switched": true
+    },
+    "extracted_deb": {
+      "ok": true,
+      "synthetic_obs": true,
+      "mismatch_visible": true,
+      "scene_not_switched": true
+    }
+  },
+  "isolated_actual_obs": {
+    "expected_dimensions_checked_by_probe": {
+      "source": [
+        640,
+        360
+      ],
+      "canvas": [
+        640,
+        360
+      ]
+    },
+    "product_stream": {
+      "audio_off_control": "changed",
+      "audio_on_control": "changed",
+      "av_capture": {
+        "audio_order_ok": true,
+        "audio_seconds": 11.03,
+        "frequency_windows": [
+          [
+            1126.61,
+            4.8
+          ],
+          [
+            4082.69,
+            0.04
+          ],
+          [
+            4087.15,
+            0.09
+          ],
+          [
+            4083.34,
+            0.11
+          ],
+          [
+            2962.64,
+            991.93
+          ],
+          [
+            0.08,
+            4082.97
+          ],
+          [
+            0.08,
+            4081.71
+          ],
+          [
+            0.08,
+            4082.94
+          ],
+          [
+            6.94,
+            3095.36
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "red_pixels": 2304,
+        "video_ok": true
+      },
+      "received_frames": 167,
+      "receiver_exit": 0,
+      "scene_control": "changed",
+      "start": "observed",
+      "stop": "observed",
+      "stream_inactive_after": true
+    },
+    "host_obs_profile_visible": false,
+    "graphics_device_visible": false
+  },
+  "flatpak_smoke": {
+    "bundle_sha256": "b118db3092c9019c9bdd78a2668984415729f1b41e507958ed8b613356f1a152",
+    "ui_asset_hash_checked": true,
+    "scene_control_hash_checked": true,
+    "browser_feature_tested": false
+  },
+  "deb_sha256": "fb60c5c642166d4874cb49c4afdb88739e1413b39789ca54132de3109946d78f",
+  "limits": [
+    "Mismatch and dimension changes tested against synthetic OBS, not real OBS",
+    "Matching dimensions do not establish scene-item transform, source visibility, correct content or real OBS output",
+    "No automatic resizing",
+    "No normal OBS profile, public service, physical GPU, system install or Windows tested"
+  ]
+}

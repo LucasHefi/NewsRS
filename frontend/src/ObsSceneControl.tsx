@@ -3,7 +3,8 @@ import { apiRequest } from './api'
 
 export type ObsSceneTarget = { sceneName: string; audioName: string | null; audioPort: number | null; audioKind: 'vlc' | 'hls' | 'live' | null; obsPort: number }
 type Action = 'scene' | 'audio_on' | 'audio_off'
-type Preview = { ticket: string; profile: string; collection: string; current_scene: string | null; scene_name: string; stream_active: boolean; recording_active: boolean; audio: { enabled: boolean; name: string } | null; playlist_revision: number | null }
+type Visual = {state:'unknown'} | {state:'match'|'mismatch'; width:number; height:number; base_width:number; base_height:number}
+type Preview = { ticket: string; profile: string; collection: string; current_scene: string | null; scene_name: string; stream_active: boolean; recording_active: boolean; audio: { enabled: boolean; name: string } | null; playlist_revision: number | null; visual: Visual }
 const messages: Record<string,string> = {
   changed:'OBS potvrdilo změnu a následná kontrola odpovídá.', unchanged:'Požadovaný stav už v OBS platil; nic se neměnilo.',
   conflict:'Stav OBS se od náhledu změnil. Příkaz nebyl odeslán; načtěte nový náhled.', expired:'Náhled vypršel; příkaz nebyl odeslán.',
@@ -16,12 +17,14 @@ const messages: Record<string,string> = {
 
 function validPreview(value: unknown): value is Preview {
   if (!value || typeof value!=='object') return false
-  const v=value as Record<string,unknown>; const a=v.audio as Record<string,unknown> | null
+  const v=value as Record<string,unknown>; const a=v.audio as Record<string,unknown> | null; const image=v.visual as Record<string,unknown> | null
   return typeof v.ticket==='string' && /^[A-Za-z0-9_-]{43}$/.test(v.ticket) && typeof v.profile==='string' &&
     typeof v.collection==='string' && typeof v.scene_name==='string' && (v.current_scene===null || typeof v.current_scene==='string') &&
     typeof v.stream_active==='boolean' && typeof v.recording_active==='boolean' &&
     (a===null || (!!a && typeof a.name==='string' && typeof a.enabled==='boolean')) &&
-    (v.playlist_revision===null || Number.isInteger(v.playlist_revision))
+    (v.playlist_revision===null || Number.isInteger(v.playlist_revision)) && !!image &&
+    (image.state==='unknown' || ((image.state==='match' || image.state==='mismatch') &&
+      ['width','height','base_width','base_height'].every(key=>typeof image[key]==='number' && Number.isInteger(image[key]) && (image[key] as number)>0 && (image[key] as number)<=8192)))
 }
 
 export function ObsSceneControl({ target }: { target: ObsSceneTarget | null }) {
@@ -81,6 +84,7 @@ export function ObsSceneControl({ target }: { target: ObsSceneTarget | null }) {
     <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy||!valid||!password} onClick={()=>void check()}>Zkontrolovat scénu v OBS</button>
       {preview&&<button type="button" className="subtle-button enabled-button" disabled={busy} onClick={()=>{reset();setPassword('')}}>Zrušit ovládání scény</button>}</div>
     {preview&&<div aria-live="polite"><p>Profil {preview.profile} · kolekce {preview.collection} · aktuální scéna {preview.current_scene??'nezjištěna'} · cílová scéna {preview.scene_name}. Vysílání: {preview.stream_active?'aktivní':'neaktivní'}; nahrávání: {preview.recording_active?'aktivní':'neaktivní'}.</p>
+      {preview.visual.state==='unknown' ? <p>Rozměry obrazového zdroje NewsRS se nepodařilo zjistit. Zkontrolujte obraz přímo v OBS.</p> : <p>{preview.visual.state==='mismatch' ? 'Pozor: rozměry zdroje a plátna se liší. Upravte zdroj nebo jeho umístění v OBS a znovu zkontrolujte obraz.' : 'Rozměry obrazového zdroje odpovídají plátnu.'} Zdroj {preview.visual.width} × {preview.visual.height}, plátno {preview.visual.base_width} × {preview.visual.base_height}. Umístění a vzhled zkontrolujte přímo v OBS.</p>}
       {preview.audio&&<p>Zvukový zdroj {preview.audio.name}: položka je {preview.audio.enabled?'zapnutá':'vypnutá'}.{preview.playlist_revision!==null&&` Ověřená verze playlistu: ${preview.playlist_revision}.`}</p>}
       <p>Náhled je jednorázový a platí nejvýše 60 sekund. Kontrola obsahu všech zdrojů a cíle přenosu zůstává na obsluze.</p>
       <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)} /> Potvrzuji tuto změnu v OBS.</label>

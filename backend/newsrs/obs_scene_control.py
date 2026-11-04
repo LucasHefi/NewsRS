@@ -31,7 +31,7 @@ _tickets = {}
 _secret = secrets.token_bytes(32)
 _scene = re.compile(r'NewsRS scéna ([0-9a-f]{32})\Z',re.ASCII)
 _allowed = frozenset({'GetSceneList','GetSceneCollectionList','GetProfileList','GetStreamStatus','GetRecordStatus',
-                      'GetSceneItemList','GetInputSettings','SetCurrentProgramScene','SetSceneItemEnabled'})
+                      'GetSceneItemList','GetInputSettings','GetVideoSettings','SetCurrentProgramScene','SetSceneItemEnabled'})
 
 
 class Intent(CheckInput):
@@ -98,6 +98,26 @@ async def _snapshot(ws,data,playlist):
             'scene_uuid':scene_uuid,'stream_active':active,'recording_active':recording,'audio':None}
     items=(await _call(ws,'GetSceneItemList',{'sceneUuid':scene_uuid})).get('sceneItems')
     if not isinstance(items,list) or len(items)>10000: raise ObsProblem('invalid_response')
+    # A browser input created before a canvas resize retains its original size.
+    # Dimensions alone do not describe scene-item transforms or visual output.
+    result['visual']={'state':'unknown'}
+    visual_name='NewsRS obraz '+_scene.fullmatch(data.scene_name).group(1)
+    visual=[_dictionary(item) for item in items if _dictionary(item).get('sourceName')==visual_name]
+    if len(visual)==1:
+        try:
+            visual_uuid=_string(visual[0].get('sourceUuid'),36)
+            if not _canonical(visual_uuid): raise ObsProblem('invalid_response')
+            source=await _call(ws,'GetInputSettings',{'inputUuid':visual_uuid})
+            settings=_dictionary(source.get('inputSettings'))
+            canvas=await _call(ws,'GetVideoSettings')
+            width=_integer(settings.get('width'),8192); height=_integer(settings.get('height'),8192)
+            base_width=_integer(canvas.get('baseWidth'),8192); base_height=_integer(canvas.get('baseHeight'),8192)
+            if source.get('inputKind')!='browser_source' or not all((width,height,base_width,base_height)):
+                raise ObsProblem('invalid_response')
+            result['visual']={'state':'match' if (width,height)==(base_width,base_height) else 'mismatch',
+                              'width':width,'height':height,'base_width':base_width,'base_height':base_height}
+        except (Rejected,ObsProblem):
+            pass
     expected_audio='NewsRS zvuk '+_scene.fullmatch(data.scene_name).group(1)
     if data.audio_name is None and any(_dictionary(item).get('sourceName')==expected_audio for item in items):
         return {'outcome':'audio_details_required'}

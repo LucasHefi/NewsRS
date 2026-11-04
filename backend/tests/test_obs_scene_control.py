@@ -18,6 +18,7 @@ class SceneControlObs(FakeObs):
         self.scene_uuid=str(uuid4());self.input_uuid=str(uuid4());self.item_id=42
         self.current='Původní';self.collection='Testovací';self.profile='Test';self.stream=False;self.record=False
         self.enabled=False;self.kind='ffmpeg_source';self.settings={'is_local_file':False,'input':'http://127.0.0.1:19321/hls/index.m3u8','input_format':'hls'}
+        self.visual_uuid=str(uuid4());self.visual_size=None;self.canvas=(1920,1080)
         self.drop=drop;self.reject=reject;self.after_write=None
 
     async def handler(self,ws):
@@ -34,6 +35,11 @@ class SceneControlObs(FakeObs):
                     'GetStreamStatus':{'outputActive':self.stream},'GetRecordStatus':{'outputActive':self.record},
                     'GetSceneItemList':{'sceneItems':[{'sourceName':self.audio,'sourceUuid':self.input_uuid,'sceneItemId':self.item_id,'sceneItemEnabled':self.enabled}]},
                     'GetInputSettings':{'inputKind':self.kind,'inputSettings':self.settings}}
+                if self.visual_size is not None:
+                    values['GetSceneItemList']['sceneItems'].append({'sourceName':'NewsRS obraz '+self.scene.removeprefix('NewsRS scéna '),'sourceUuid':self.visual_uuid,'sceneItemId':41,'sceneItemEnabled':True})
+                    values['GetVideoSettings']={'baseWidth':self.canvas[0],'baseHeight':self.canvas[1]}
+                    if name=='GetInputSettings' and request['requestData']['inputUuid']==self.visual_uuid:
+                        values['GetInputSettings']={'inputKind':'browser_source','inputSettings':{'width':self.visual_size[0],'height':self.visual_size[1]}}
                 if name in ('SetCurrentProgramScene','SetSceneItemEnabled'):
                     result=not self.reject
                     if result:
@@ -56,6 +62,18 @@ def preview(client,obs,action):
     assert result.status_code==200 and result.json()['outcome']=='preview'
     assert 'test-password' not in result.text and '127.0.0.1:19321' not in result.text
     return result.json()
+
+
+def test_visual_canvas_mismatch_and_change_between_preview_and_apply(tmp_path, monkeypatch):
+    client,_,_ = fixture_playlist_scene(tmp_path, monkeypatch)
+    with SceneControlObs() as obs:
+        obs.visual_size=(640,480);obs.canvas=(640,360)
+        initial=preview(client,obs,'scene')
+        assert initial['visual']=={'state':'mismatch','width':640,'height':480,'base_width':640,'base_height':360}
+        obs.canvas=(640,480)
+        result=client.post('/api/v1/obs/scene-control/execute',json={**data(obs,'scene'),'ticket':initial['ticket'],'confirmed':True})
+        assert result.json()['outcome']=='conflict' and 'SetCurrentProgramScene' not in obs.requests
+        assert preview(client,obs,'scene')['visual']['state']=='match'
 
 
 def execute(client,obs,action,p):

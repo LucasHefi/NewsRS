@@ -619,6 +619,8 @@ def product_scene_control(action):
               'audio_name':visual_value['audio_name'],'audio_port':int(base.rsplit(':',1)[1]),'audio_kind':'live' if os.environ.get('RUN_NEWSRS_AUDIO_LIVE')=='1' else 'hls'}
  preview=client.post('/api/v1/obs/scene-control/preview',json=credentials)
  if preview.status_code!=200 or not preview.json().get('ticket'):raise RuntimeError('scene control preview failed: '+str(preview.status_code)+' '+str(preview.json().get('outcome')))
+ if os.environ.get('RUN_NEWSRS_AV_STREAM')=='1' and preview.json().get('visual')!={'state':'match','width':640,'height':360,'base_width':640,'base_height':360}:
+  raise RuntimeError('scene canvas dimensions not confirmed')
  response=client.post('/api/v1/obs/scene-control/execute',json={**credentials,'ticket':preview.json()['ticket'],'confirmed':True})
  if response.status_code!=200 or response.json().get('outcome') not in ('changed','unchanged'):
   raise RuntimeError('scene control failed: '+str(response.status_code)+' '+str(response.json().get('outcome')))
