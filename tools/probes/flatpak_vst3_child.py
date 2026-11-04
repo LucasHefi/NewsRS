@@ -330,10 +330,13 @@ def main():
     parser.add_argument('--plugin-sha256')
     parser.add_argument('--probe-newsrs-api', action='store_true')
     parser.add_argument('--probe-browser', action='store_true')
+    parser.add_argument('--test-pinned-selection', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--child-source', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--child-port', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.test_pinned_selection and not args.probe_browser:
+        parser.error('Pinned selection test requires --probe-browser.')
     if args.child_source is not None:
         if args.child_port is None or not Path('/.flatpak-info').is_file():
             parser.error('Child must run inside the disposable Flatpak.')
@@ -397,6 +400,7 @@ def main():
                 if config.get('browser_ready') is not True:
                     raise RuntimeError('Unexpected Flatpak browser fixture output.')
                 config['chromium'] = str(args.chromium.resolve(strict=True))
+                config['test_pinned_selection'] = args.test_pinned_selection
                 browser_env = os.environ.copy()
                 browser = subprocess.run(['node', str(Path(__file__).with_name('flatpak_vst3_browser.cjs'))],
                     env=browser_env, input=json.dumps(config), capture_output=True, text=True, timeout=180)

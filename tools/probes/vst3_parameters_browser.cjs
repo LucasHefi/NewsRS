@@ -49,6 +49,49 @@ async function main() {
     await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check()
     await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
     await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout: 60000 })
+    if (process.argv.includes('--test-pinned-selection')) {
+      const library = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Knihovna skladeb' }) })
+      await library.getByLabel('Název skladby, zprávy, zdroje nebo modelu').fill('syntetický neexistující název')
+      await library.getByRole('button', { name: 'Hledat skladby' }).click()
+      await library.getByText('Na této stránce nejsou žádné odpovídající skladby.').waitFor()
+      assert.equal(await panel.getByLabel('Skladba pro náhled').inputValue(), data.track)
+      assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 1)
+      await library.getByRole('button', { name: 'Zrušit filtr' }).click()
+      await library.getByText('Píseň', { exact: true }).waitFor()
+      let releaseCheck
+      const held = new Promise(resolve => { releaseCheck = resolve })
+      const hold = async route => {
+        if (new URL(route.request().url()).searchParams.get('artifact_id') === data.track) await held
+        await route.continue()
+      }
+      await page.route('**/api/v1/tracks?**', hold)
+      await page.waitForTimeout(500)
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await panel.getByText('Ověřuji vybranou skladbu…').waitFor({ timeout:15000 })
+      assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 0)
+      releaseCheck()
+      await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout:15000 })
+      await page.unroute('**/api/v1/tracks?**', hold)
+      const failure = route => new URL(route.request().url()).searchParams.get('artifact_id') === data.track
+        ? route.fulfill({ status:503, json:{ detail:'synthetic unavailable' } }) : route.continue()
+      await page.route('**/api/v1/tracks?**', failure)
+      await panel.getByText('Vybranou skladbu se nepodařilo ověřit;', { exact: false }).waitFor({ timeout: 20000 })
+      assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 0)
+      assert.equal(await panel.getByRole('button', { name: 'Vytvořit náhled' }).isDisabled(), true)
+      await page.unroute('**/api/v1/tracks?**', failure)
+      await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check({ timeout: 20000 })
+      await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
+      await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout: 60000 })
+      const reject = await page.request.post(data.origin + '/api/v1/tracks/' + data.track + '/decisions', { data:{ decision:'rejected', expected_sequence:1 } })
+      assert.equal(reject.status(), 201)
+      await panel.getByText('Vybraná skladba už není dostupná nebo schválená', { exact:false }).waitFor({ timeout:20000 })
+      assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 0)
+      const reapprove = await page.request.post(data.origin + '/api/v1/tracks/' + data.track + '/decisions', { data:{ decision:'approved', expected_sequence:2 } })
+      assert.equal(reapprove.status(), 201)
+      await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check({ timeout:20000 })
+      await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
+      await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout:60000 })
+    }
     await panel.getByLabel('Délka dozvuku za koncem skladby').selectOption('1')
     assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 0)
     await gain.fill('0.7')
@@ -111,7 +154,11 @@ async function main() {
     console.log(JSON.stringify({ ok: true, synthetic_track: true, actual_vst3_effect: true, parameter_list_loaded: true, changed_value: .7,
       preview_invalidated_on_change: true, saved_copy_is_draft: true, parameter_provenance_saved: true, tail_seconds_saved: 1,
       artistic_delay_parameters: 598, bounded_page_size: 25, search_and_pagination: true, hidden_changes_preserved: true, chained_two_different_classes: true,
-      source_unchanged: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
+      source_unchanged: true, pinned_selection_tested: process.argv.includes('--test-pinned-selection'),
+      pinned_survives_filter: process.argv.includes('--test-pinned-selection'),
+      visibility_recheck_hides_then_restores_preview: process.argv.includes('--test-pinned-selection'),
+      unavailable_and_revoked_invalidate_preview: process.argv.includes('--test-pinned-selection'),
+      packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

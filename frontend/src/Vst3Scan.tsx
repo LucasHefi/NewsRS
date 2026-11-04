@@ -30,6 +30,8 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   const [parameterQuery, setParameterQuery] = useState('')
   const [parameterPage, setParameterPage] = useState(0)
   const [trackId, setTrackId] = useState('')
+  const [selectedTrack, setSelectedTrack] = useState<PreviewTrack | null>(null)
+  const [trackCheck, setTrackCheck] = useState<'idle' | 'checking' | 'ready' | 'changed' | 'unavailable'>('idle')
   const [tailSeconds, setTailSeconds] = useState(0)
   const [previewConfirmed, setPreviewConfirmed] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -55,23 +57,70 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
     return () => { status.abort(); controller.current?.abort(); if (previewUrl.current) URL.revokeObjectURL(previewUrl.current) }
   }, [])
   useEffect(() => {
-    if (preview && !tracks.some(track => track.id === preview.trackId && track.decision_sequence === preview.sequence && eligible(track))) {
+    if (!trackId) { setSelectedTrack(null); setTrackCheck('idle'); return }
+    const controller = new AbortController()
+    let timer: number | undefined
+    let waiting = false
+    let generation = 0
+    setSelectedTrack(null); setTrackCheck('checking')
+    async function poll() {
+      if (controller.signal.aborted || waiting) return
+      waiting = true
+      const requestGeneration = generation
+      const requestedAt = performance.now()
+      try {
+        const response = await apiRequest('/api/v1/tracks?' + new URLSearchParams({ artifact_id: trackId, limit: '1' }),
+          { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]), cache: 'no-store' })
+        const rows: unknown = await response.json()
+        if (requestGeneration !== generation) return
+        if (performance.now() - requestedAt > 7000) throw new Error('stale track response')
+        if (!Array.isArray(rows) || rows.length > 1) throw new Error('invalid track')
+        if (!rows.length) { if (!controller.signal.aborted) { setSelectedTrack(null); setTrackCheck('changed') }; return }
+        const track = rows[0] as PreviewTrack
+        if (!track || track.id !== trackId || typeof track.title !== 'string' || !['draft','approved','rejected'].includes(track.status)
+            || !Number.isSafeInteger(track.decision_sequence) || track.decision_sequence < 0
+            || typeof track.file_present !== 'boolean' || typeof track.source_current !== 'boolean' || typeof track.lyric_current !== 'boolean') throw new Error('invalid track')
+        if (!controller.signal.aborted) {
+          if (eligible(track) && canAppend(track)) { setSelectedTrack(track); setTrackCheck('ready') }
+          else { setSelectedTrack(null); setTrackCheck('changed') }
+        }
+      } catch {
+        if (!controller.signal.aborted && requestGeneration === generation) { setSelectedTrack(null); setTrackCheck('unavailable') }
+      } finally {
+        waiting = false
+        if (!controller.signal.aborted) {
+          if (requestGeneration !== generation) void poll()
+          else timer = window.setTimeout(poll, 5000)
+        }
+      }
+    }
+    const visible = () => {
+      if (document.visibilityState !== 'visible') return
+      generation++; setTrackCheck('checking'); window.clearTimeout(timer)
+      if (!waiting) void poll()
+    }
+    document.addEventListener('visibilitychange', visible)
+    void poll()
+    return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible) }
+  }, [trackId])
+  useEffect(() => {
+    if (preview && (!selectedTrack || selectedTrack.id !== preview.trackId || selectedTrack.decision_sequence !== preview.sequence || !eligible(selectedTrack) || !canAppend(selectedTrack))) {
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
       previewUrl.current = null; setPreview(null); setPreviewConfirmed(false)
     }
-  }, [tracks, preview])
+  }, [selectedTrack, preview])
 
   function clearPreview() {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
     previewUrl.current = null; setPreview(null); setPreviewConfirmed(false); setSaveConfirmed(false); setSavedMessage(''); saveRequest.current = null
   }
-  function clear() { clearPreview(); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0); setError(''); setConfirmed(false) }
+  function clear() { clearPreview(); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setSelectedTrack(null); setTrackCheck('idle'); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0); setError(''); setConfirmed(false) }
   async function scan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (phase || !confirmed) return
     const request = new AbortController()
     controller.current = request
-    clearPreview(); setPhase('scanning'); setError(''); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0)
+    clearPreview(); setPhase('scanning'); setError(''); setClasses(null); setSignature(''); setSelected(''); setTrackId(''); setSelectedTrack(null); setTrackCheck('idle'); setParameters(null); setParameterValues({}); setParameterQuery(''); setParameterPage(0)
     try {
       const response = await apiRequest('/api/v1/vst3/scan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
@@ -113,8 +162,8 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   const parameterPageSize = 25
   const visibleParameters = matchingParameters.slice(parameterPage * parameterPageSize, (parameterPage + 1) * parameterPageSize)
   async function renderPreview() {
-    const track = tracks.find(item => item.id === trackId && eligible(item))
-    if (phase || !previewConfirmed || !track || !selected || !signature) return
+    const track = selectedTrack?.id === trackId && eligible(selectedTrack) && canAppend(selectedTrack) ? selectedTrack : null
+    if (phase || trackCheck !== 'ready' || !previewConfirmed || !track || !selected || !signature) return
     const request = new AbortController()
     controller.current = request
     clearPreview(); setPhase('rendering'); setError('')
@@ -145,8 +194,8 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   }
   async function saveCopy() {
     if (!preview) return
-    const track = tracks.find(item => item.id === preview.trackId && item.decision_sequence === preview.sequence && eligible(item) && canAppend(item))
-    if (phase || !saveConfirmed || !track || !selected || !signature) return
+    const track = selectedTrack?.id === preview.trackId && selectedTrack.decision_sequence === preview.sequence && eligible(selectedTrack) && canAppend(selectedTrack) ? selectedTrack : null
+    if (phase || trackCheck !== 'ready' || !saveConfirmed || !track || !selected || !signature) return
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže vytvořit identifikátor pokusu.'); return }
     const id = saveRequest.current ?? globalThis.crypto.randomUUID()
     saveRequest.current = id; setLastSaveId(id); setPhase('saving'); setError(''); setSavedMessage('')
@@ -182,7 +231,8 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
   }
   const current = classes?.find(item => item.class_id === selected)
   const availableTracks = tracks.filter(track => eligible(track) && canAppend(track))
-  const currentTrack = availableTracks.find(item => item.id === trackId)
+  const currentTrack = trackCheck === 'ready' && selectedTrack?.id === trackId ? selectedTrack : null
+  if (currentTrack && !availableTracks.some(track => track.id === currentTrack.id)) availableTracks.unshift(currentTrack)
   return <section className="panel articles-panel">
     <div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>VST3 efekty · experiment</h2></div></div>
     {availability === 'checking' && <p className="article-content" role="status">Ověřuji dostupnost…</p>}
@@ -207,7 +257,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
           {classes.map(item => <option key={item.class_id} value={item.class_id}>{item.name}{item.vendor ? ` · ${item.vendor}` : ''}</option>)}
         </select>
         {current && <p>Identifikátor: <code>{current.class_id}</code>{current.version && <> · verze {current.version}</>}</p>}
-        <p>Seznam sám neověřuje kompatibilitu. Vybraný stereo efekt lze použít na schválenou skladbu nebo schválenou upravenou kopii z této stránky knihovny. Postupně lze použít nejvýše čtyři efekty; každý krok vytvoří samostatnou kopii ke kontrole a schválení.</p>
+        <p>Seznam sám neověřuje kompatibilitu. Vybraný stereo efekt lze použít na schválenou skladbu nebo schválenou upravenou kopii ze zobrazené stránky knihovny. Zvolená skladba zůstává vybraná i při změně stránky nebo filtru, dokud ji lze ověřit. Její stav se kontroluje přibližně po pěti sekundách; při samotném zpracování se schválení a soubor ověřují znovu. Postupně lze použít nejvýše čtyři efekty; každý krok vytvoří samostatnou kopii ke kontrole a schválení.</p>
         <button type="button" className="subtle-button enabled-button" disabled={!!phase || !current || !confirmed} onClick={() => void loadParameters()}>Načíst parametry efektu</button>
         {phase === 'parameters' && <p role="status">Načítám parametry v odděleném procesu…</p>}
         {parameters && <details><summary>Parametry efektu ({editableParameters.length} upravitelných)</summary>
@@ -226,11 +276,15 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
           parameters={parameters} overrides={changedParameters} tailSeconds={tailSeconds} disabled={!!phase}
           onApply={(values, tail) => { setParameterValues(values); setTailSeconds(tail); clearPreview(); setError('') }} />}
         <label htmlFor="vst3-track">Skladba pro náhled</label>
-        <select id="vst3-track" value={trackId} disabled={!!phase} onChange={event => { setTrackId(event.target.value); clearPreview() }}>
+        <select id="vst3-track" value={trackId} disabled={!!phase} onChange={event => { setSelectedTrack(null); setTrackCheck(event.target.value ? 'checking' : 'idle'); setTrackId(event.target.value); clearPreview() }}>
           <option value="">Vyberte skladbu</option>
+          {trackId && !availableTracks.some(track => track.id === trackId) && <option value={trackId} disabled>Vybraná skladba se ověřuje nebo není dostupná</option>}
           {availableTracks.map(track => <option key={track.id} value={track.id}>{track.title} · {track.vst3_derivation ? 'VST3 kopie' : 'původní skladba'} · {track.id.slice(0, 8)}</option>)}
         </select>
         {!availableTracks.length && <p>Na této stránce knihovny není schválená skladba s aktuálním textem a zdrojem.</p>}
+        {trackCheck === 'checking' && <p role="status">Ověřuji vybranou skladbu…</p>}
+        {trackCheck === 'unavailable' && <p role="status">Vybranou skladbu se nepodařilo ověřit; náhled a další zpracování jsou pozastavené.</p>}
+        {trackCheck === 'changed' && <p role="status">Vybraná skladba už není dostupná nebo schválená, případně se změnil její zdroj. Vyberte jinou skladbu.</p>}
         <label htmlFor="vst3-tail">Délka dozvuku za koncem skladby</label>
         <select id="vst3-tail" value={tailSeconds} disabled={!!phase} onChange={event => { setTailSeconds(Number(event.target.value)); clearPreview(); setError('') }}>
           <option value={0}>Bez dozvuku navíc</option>
@@ -240,7 +294,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
         <p>Náhled vyrovná zpoždění nahlášené efektem. Volitelný dozvuk přidá na vstup efektu ticho; jeho délku zvolte podle efektu a zkontrolujte poslechem. Výsledek včetně dozvuku může mít nejvýše 10 minut. Údaj o zpoždění závisí na správném hlášení efektu a jeho změna během zpracování se odmítne. Starší hostitel je nutné znovu sestavit. Náhled se sám neukládá do knihovny ani do playlistu. Po zavření stránky zmizí z přehrávače; pokud jej uložíte jako soubor, zůstane vám. Zpracování může po zavření stránky pokračovat ještě několik minut.</p>
         <button className="subtle-button enabled-button" type="button" disabled={!!phase || !previewConfirmed || !currentTrack || !current || changedParameters.length > 128} onClick={() => void renderPreview()}>Vytvořit náhled</button>
         {phase === 'rendering' && <p role="status">Připravuji náhled v odděleném procesu…</p>}
-        {preview && <div><p role="status">Náhled: {preview.title} · vyrovnané zpoždění: {preview.latency.toLocaleString('cs-CZ')} vzorků · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
+        {preview && trackCheck === 'ready' && <div><p role="status">Náhled: {preview.title} · vyrovnané zpoždění: {preview.latency.toLocaleString('cs-CZ')} vzorků · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
           <audio controls preload="none" aria-label={`Náhled efektu: ${preview.title}`} src={preview.url} />
           <p><a className="subtle-button enabled-button" href={preview.url} download="NewsRS-VST3-nahled.wav">Uložit náhled WAV</a></p>
           <p>Pro uložení do knihovny se skladba znovu zpracuje stejným efektem; výsledek se proto může od náhledu lišit. Vznikne nový návrh s vazbou na původní skladbu; po odvolání jejího schválení nebude kopie připravená k přehrání v playlistu. Nejde o efekt v reálném čase.</p>

@@ -52,6 +52,24 @@ async function main() {
     await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check()
     await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
     await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout: 60000 })
+    if (data.test_pinned_selection) {
+      const lib = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Knihovna skladeb' }) })
+      await lib.getByLabel('Název skladby, zprávy, zdroje nebo modelu').fill('syntetický neexistující název')
+      await lib.getByRole('button', { name: 'Hledat skladby' }).click()
+      await lib.getByText('Na této stránce nejsou žádné odpovídající skladby.').waitFor()
+      assert.equal(await panel.getByLabel('Skladba pro náhled').inputValue(), data.track)
+      assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 1)
+      await lib.getByRole('button', { name: 'Zrušit filtr' }).click()
+      const fail = route => new URL(route.request().url()).searchParams.get('artifact_id') === data.track
+        ? route.fulfill({ status:503, json:{detail:'synthetic failure'} }) : route.continue()
+      await page.route('**/api/v1/tracks?**', fail)
+      await panel.getByText('Vybranou skladbu se nepodařilo ověřit;', { exact:false }).waitFor({ timeout:20000 })
+      assert.equal(await panel.getByRole('link', { name: 'Uložit náhled WAV' }).count(), 0)
+      await page.unroute('**/api/v1/tracks?**', fail)
+      await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check({ timeout:20000 })
+      await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
+      await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout:60000 })
+    }
     await panel.getByLabel('Souhlasím s novým zpracováním a uložením kopie do knihovny.').check()
     await panel.getByRole('button', { name: 'Uložit upravenou kopii do knihovny' }).click()
     await panel.getByText('Kopie je uložená v knihovně.', { exact: false }).waitFor({ timeout: 60000 })
@@ -89,7 +107,8 @@ async function main() {
     assert.equal(await remove.count(), 0)
     console.log(JSON.stringify({ ok: true, browser_scan: true, parameter_changed: true, preview_created: true,
       draft_saved: true, tail_seconds: 1, real_effect: true, synthetic_track: true, crash_snapshot_removed_in_ui: true,
-      settings_persisted_after_reload: true, settings_applied_before_preview: true, two_stage_chain_in_flatpak: true }))
+      settings_persisted_after_reload: true, settings_applied_before_preview: true, two_stage_chain_in_flatpak: true,
+      pinned_survives_filter_and_failure_invalidates: !!data.test_pinned_selection }))
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

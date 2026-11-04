@@ -148,6 +148,7 @@ class FdResponse(StreamingResponse):
 def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
                 q: str | None = Query(default=None, max_length=200),
                 status: Literal['draft', 'approved', 'rejected'] | None = None,
+                artifact_id: str | None = Query(default=None, max_length=36),
                 session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'private, no-store'
     session.execute(text("BEGIN"))
@@ -166,6 +167,10 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
         latest = (select(TrackDecision.decision).where(TrackDecision.artifact_id == MusicArtifact.id)
                   .order_by(TrackDecision.sequence.desc()).limit(1).scalar_subquery())
         query = query.where(func.coalesce(latest, 'draft') == status)
+    if artifact_id is not None:
+        if not _canonical(artifact_id):
+            raise HTTPException(422, 'Identifikátor skladby není platný.')
+        query = query.where(MusicArtifact.id == artifact_id)
     rows = session.execute(query.order_by(MusicArtifact.created_at.desc(), MusicArtifact.id).offset(offset).limit(limit))
     result = []
     from newsrs.playlist import _valid_source

@@ -23,11 +23,17 @@ def test_search_and_status_filter_before_paging_with_literal_unicode_query(tmp_p
     assert len(client.get('/api/v1/tracks', params={'q':'   '}).json()) == 24
     assert client.get('/api/v1/tracks', params={'q':'x'*201}).status_code == 422
     assert client.get('/api/v1/tracks', params={'status':'unexpected'}).status_code == 422
+    selected = client.get('/api/v1/tracks', params={'artifact_id':old, 'limit':1})
+    assert selected.status_code == 200 and [row['id'] for row in selected.json()] == [old]
+    assert client.get('/api/v1/tracks', params={'artifact_id':'not-a-valid-id'}).status_code == 422
+    assert client.get('/api/v1/tracks', params={'artifact_id':'00000000-0000-4000-8000-000000000001'}).json() == []
+    assert client.get('/api/v1/tracks', params={'artifact_id':old, 'q':'neshoduje se'}).json() == []
     assert client.post(f'/api/v1/tracks/{old}/decisions',json={'decision':'approved','expected_sequence':0}).status_code == 201
     assert [row['id'] for row in client.get('/api/v1/tracks',params={'q':'příliš','status':'approved'}).json()] == [old]
     assert client.get('/api/v1/tracks',params={'q':'příliš','status':'draft'}).json() == []
     assert client.post(f'/api/v1/tracks/{old}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
     assert [row['id'] for row in client.get('/api/v1/tracks',params={'status':'rejected'}).json()] == [old]
+    assert client.get('/api/v1/tracks',params={'artifact_id':old}).json()[0]['status'] == 'rejected'
     assert client.post(f'/api/v1/tracks/{old}/decisions',json={'decision':'draft','expected_sequence':2}).status_code == 201
     drafts = client.get('/api/v1/tracks',params={'status':'draft','limit':10,'offset':20}).json()
     assert len(drafts) == 4 and old in {row['id'] for row in drafts}
