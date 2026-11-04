@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OBS = ROOT / 'tools/probes/obs_runtime_isolation.py'
 APP_ID = 'io.github.LucasHefi.NewsRS'
 CLIENT = r'''
-import asyncio, json, sys
+import asyncio, json, sys, os, tempfile
+from uuid import uuid4
 from fastapi.testclient import TestClient
 from newsrs.main import app
 settings=json.loads(sys.stdin.readline())
@@ -34,13 +35,17 @@ async def fixture(operation):
         await _send(ws,{'op':1,'d':{'rpcVersion':1,'authentication':_token(settings['password'],auth['salt'],auth['challenge']),'eventSubscriptions':0}})
         if (await _receive(ws)).get('op') != 2: raise RuntimeError('Test authentication failed')
         async def call(kind,data=None):
-            if kind not in ('GetStreamStatus','GetRecordStatus','CreateInput','CreateSourceFilter','RemoveInput'): raise RuntimeError('Unexpected test operation')
+            if kind not in ('GetStreamStatus','GetRecordStatus','CreateInput','CreateSourceFilter','RemoveInput','SetVideoSettings'): raise RuntimeError('Unexpected test operation')
             req={'requestType':kind,'requestId':kind}
             if data is not None: req['requestData']=data
             await _send(ws,{'op':6,'d':req}); reply=await _receive(ws); body=_dictionary(reply.get('d'))
             if reply.get('op')!=7 or body.get('requestId')!=kind or _dictionary(body.get('requestStatus')).get('result') is not True: raise RuntimeError('Fixture operation failed: '+kind)
             return _dictionary(body.get('responseData',{}))
         if (await call('GetStreamStatus'))['outputActive'] or (await call('GetRecordStatus'))['outputActive']: raise RuntimeError('Unexpected active output')
+        if operation in ('canvas480','canvas360'):
+            height=480 if operation=='canvas480' else 360
+            await call('SetVideoSettings',{'baseWidth':640,'baseHeight':height,'outputWidth':640,'outputHeight':360,'fpsNumerator':15,'fpsDenominator':1})
+            return
         if operation=='create':
             await call('CreateInput',{'sceneName':'Scene','inputName':'NewsRS synthetic VST dialog','inputKind':'ffmpeg_source','inputSettings':{},'sceneItemEnabled':False})
             plugin_settings={'plugin_path':'/work/vst/compressor-stereo.so'} if settings.get('load_vst_fixture') else {}
@@ -51,11 +56,40 @@ if settings.get('fixture_operation'):
     asyncio.run(fixture(settings['fixture_operation']))
     print(json.dumps({'ok':True}))
     raise SystemExit(0)
+resize_test=settings.pop('resize_test',False)
+browser_resize=settings.pop('browser_resize',False)
+if resize_test:
+    from newsrs.db import default_database_path
+    from newsrs.migrate import upgrade_database
+    temp=tempfile.TemporaryDirectory(prefix='newsrs-obs-resize-')
+    os.environ['NEWSRS_DATA_DIR']=temp.name
+    upgrade_database(default_database_path())
 client=TestClient(app,client=('127.0.0.1',1234))
 response=client.post('/api/v1/obs/check',json=settings)
 wrong=client.post('/api/v1/obs/check',json={'port':settings['port'],'password':'intentionally-wrong-test-password'})
+resize=None
+if resize_test:
+    asyncio.run(fixture('canvas480'))
+    visual=client.post('/api/v1/visual/scenes',json={'name':'Syntetická scéna'})
+    if visual.status_code!=201:raise RuntimeError('Synthetic scene data failed')
+    body={**settings,'visual_scene_id':visual.json()['id'],'operation_id':str(uuid4()),'page_port':12345,'show_current':False,'include_playlist_audio':False,'audio_port':None,'audio_kind':'vlc'}
+    created=client.post('/api/v1/obs/create-visual-scene',json=body)
+    if created.status_code!=200 or created.json().get('outcome')!='created':raise RuntimeError('Synthetic OBS scene failed')
+    asyncio.run(fixture('canvas360'))
+    control={**settings,'scene_name':created.json()['scene_name'],'action':'resize_visual','audio_name':None,'audio_port':None,'audio_kind':None}
+    p=client.post('/api/v1/obs/scene-control/preview',json=control)
+    if p.status_code!=200 or p.json().get('visual',{}).get('state')!='mismatch':raise RuntimeError('Synthetic mismatch missing')
+    changed=client.post('/api/v1/obs/scene-control/execute',json={**control,'ticket':p.json()['ticket'],'confirmed':True})
+    if changed.status_code!=200 or changed.json().get('outcome')!='changed':raise RuntimeError('Packaged resize failed')
+    after=client.post('/api/v1/obs/scene-control/preview',json=control)
+    if after.status_code!=200 or after.json().get('visual')!={'state':'match','width':640,'height':360,'base_width':640,'base_height':360}:raise RuntimeError('OBS readback failed')
+    resize={'detected_mismatch':True,'confirmed_change':True,'readback':[640,360]}
+    if browser_resize:
+        asyncio.run(fixture('canvas480'))
+        resize['browser_scene']=created.json()['scene_name']
 print(json.dumps({'status':response.status_code,'snapshot':response.json(),
-                  'wrong_status':wrong.status_code,'wrong_code':wrong.headers.get('x-newsrs-obs-error')}))
+                  'wrong_status':wrong.status_code,'wrong_code':wrong.headers.get('x-newsrs-obs-error'),'resize':resize}))
+if resize_test: client.close(); temp.cleanup()
 '''
 
 
@@ -86,7 +120,7 @@ class Handler(socketserver.BaseRequestHandler):
                     peers[source].sendall(data)
 
 
-def browser_check(root, env, port, password, chromium, vst_dialog=False, load_vst_fixture=False, check_render_stats=False):
+def browser_check(root, env, port, password, chromium, vst_dialog=False, load_vst_fixture=False, check_render_stats=False, resize_scene=None):
     """Exercise the packaged desktop launcher and real local API in a disposable home."""
     commands = root / 'bin'; commands.mkdir(mode=0o700)
     (commands / 'zenity').write_text('''#!/bin/sh
@@ -118,11 +152,11 @@ esac
         if not re.fullmatch(r'http://127\.0\.0\.1:\d+', url):
             url = None
             raise RuntimeError('Unexpected disposable NewsRS address.')
-        browser = subprocess.Popen(['node', str(ROOT / 'tools/probes/obs_flatpak_status_browser.cjs')],
+        browser = subprocess.Popen(['node', str(ROOT / ('tools/probes/obs_flatpak_resize_browser.cjs' if resize_scene else 'tools/probes/obs_flatpak_status_browser.cjs'))],
             env=os.environ.copy(), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, start_new_session=True)
         try:
-            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium), 'vst_dialog':vst_dialog, 'load_vst_fixture':load_vst_fixture, 'check_render_stats':check_render_stats}) + '\n', timeout=40)
+            stdout, stderr = browser.communicate(json.dumps({'url':url, 'port':port, 'password':password, 'chromium':str(chromium), 'vst_dialog':vst_dialog, 'load_vst_fixture':load_vst_fixture, 'check_render_stats':check_render_stats, 'resize_scene':resize_scene}) + '\n', timeout=60)
         except BaseException:
             if browser.poll() is None:
                 os.killpg(browser.pid, signal.SIGTERM)
@@ -192,6 +226,8 @@ def main():
     parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--browser-ui',action='store_true')
     parser.add_argument('--check-render-stats',action='store_true')
+    parser.add_argument('--check-resize',action='store_true')
+    parser.add_argument('--browser-resize',action='store_true')
     parser.add_argument('--browser-vst-dialog',action='store_true')
     parser.add_argument('--load-vst-fixture',action='store_true')
     parser.add_argument('--chromium',type=Path)
@@ -200,6 +236,8 @@ def main():
         parser.error('Explicit isolated OBS opt-in is required.')
     if args.browser_vst_dialog and not args.browser_ui:
         parser.error('The VST dialog fixture requires --browser-ui.')
+    if args.browser_resize and (not args.check_resize or not args.browser_ui or args.browser_vst_dialog or args.check_render_stats):
+        parser.error('Resize UI requires --check-resize and --browser-ui without other browser modes.')
     if args.check_render_stats and not args.browser_ui:
         parser.error('The rendering statistics check requires --browser-ui.')
     if args.load_vst_fixture and not args.browser_vst_dialog:
@@ -269,7 +307,7 @@ def main():
                              '--share=network','--nosocket=x11','--nosocket=wayland','--nosocket=pulseaudio',
                              '--nodevice=all','--env=PYTHONPATH=/app/lib/newsrs/python',
                              '--command=python3',APP_ID,'-c',CLIENT]
-                    client=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password})+'\n',
+                    client=subprocess.run(command,env=env,input=json.dumps({'port':port,'password':password,'resize_test':args.check_resize,'browser_resize':args.browser_resize})+'\n',
                                           stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=35,check=True)
                     if password in client.stdout or password in client.stderr:
                         raise RuntimeError('Test credential leaked into output.')
@@ -278,6 +316,10 @@ def main():
                     ok=(result['status']==200 and snapshot['active'] is False and snapshot['port']==port
                         and snapshot['obs_version']=='33.0.1' and result['wrong_status']==502
                         and result['wrong_code']=='authentication')
+                    if args.check_resize:
+                        resize=result.get('resize') or {}
+                        ok=ok and resize.get('detected_mismatch') is True and resize.get('confirmed_change') is True and resize.get('readback')==[640,360]
+                        if args.browser_resize: ok=ok and bool(re.fullmatch(r'NewsRS scéna [a-f0-9]{32}',resize.get('browser_scene','')))
                     if args.check_render_stats:
                         stats=snapshot.get('render_stats')
                         ok=ok and isinstance(stats,dict) and isinstance(stats.get('active_fps'),(int,float)) and stats['active_fps']>=0
@@ -286,7 +328,7 @@ def main():
                             stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=20,check=True)
                         if password in fixture.stdout or password in fixture.stderr or json.loads(fixture.stdout).get('ok') is not True:
                             raise RuntimeError('VST fixture creation failed.')
-                    browser_result = browser_check(root, env, port, password, args.chromium, args.browser_vst_dialog, args.load_vst_fixture, args.check_render_stats) if ok and args.browser_ui else None
+                    browser_result = browser_check(root, env, port, password, args.chromium, args.browser_vst_dialog, args.load_vst_fixture, args.check_render_stats, resize.get('browser_scene') if args.browser_resize else None) if ok and args.browser_ui else None
                     if args.browser_ui and browser_result is None: raise RuntimeError('Browser check did not run.')
                     if args.browser_vst_dialog:
                         browser_result.update(inspect_private_filter_window(shared))

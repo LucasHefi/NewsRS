@@ -1,0 +1,41 @@
+{
+  "date": "2026-11-04",
+  "scope": "Packaged NewsRS Flatpak and actual isolated OBS scene resize, both API and browser UI",
+  "bundle_sha256": "453fd54f43a07a268a48c99114abe086aff6a303e7d9ede18d02b8953ab9afca",
+  "isolation_negative_control_passed": true,
+  "api": {
+    "detected_mismatch": true,
+    "confirmed_change": true,
+    "obs_readback": [
+      640,
+      360
+    ]
+  },
+  "browser": {
+    "ok": true,
+    "real_obs": true,
+    "packaged_flatpak": true,
+    "confirmed_resize": true,
+    "readback_confirmed": true,
+    "app_listener_closed": true
+  },
+  "browser_after_confirmation": {
+    "source": [
+      640,
+      480
+    ],
+    "canvas": [
+      640,
+      480
+    ]
+  },
+  "obs_probe_pass": true,
+  "obs_exit_code": 0,
+  "transport": "test-only host TCP relay to isolated OBS Unix socket; Flatpak network shared for loopback",
+  "limits": [
+    "actual OBS launched in manually constructed isolated environment, not the user profile or normal launcher",
+    "test-only relay is not production integration",
+    "synthetic scene only, no public stream or physical audio",
+    "no GPU, production installation or Windows"
+  ]
+}

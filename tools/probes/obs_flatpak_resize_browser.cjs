@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Invoked only with the isolated OBS and disposable packaged application fixture.
+const {chromium}=require('playwright'), readline=require('node:readline'),assert=require('node:assert/strict')
+async function main(){
+ const input=readline.createInterface({input:process.stdin,crlfDelay:Infinity});let line;for await(const item of input){line=item;break}
+ const config=JSON.parse(line)
+ if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(config.url)||!/^NewsRS scéna [a-f0-9]{32}$/.test(config.resize_scene)||!Number.isInteger(config.port)||config.port<1||config.port>65535||typeof config.password!=='string'||!config.chromium?.startsWith('/'))throw Error('Invalid isolated test fixture')
+ const browser=await chromium.launch({headless:true,executablePath:config.chromium,args:['--no-sandbox']})
+ try{
+  const page=await browser.newPage();await page.goto(config.url);await page.getByRole('button',{name:'Stream',exact:true}).click()
+  const scenes=page.locator('section').filter({has:page.getByRole('heading',{name:'Obrázky, videa a návrhy scén'})})
+  await scenes.getByLabel('Název scény',{exact:true}).fill('Syntetická testovací scéna')
+  await scenes.getByRole('button',{name:'Uložit scénu',exact:true}).click()
+  const control=scenes.locator('div.feed-form').filter({has:page.getByRole('heading',{name:'Ovládání vytvořené OBS scény'})})
+  await control.getByLabel('Název vytvořené scény v OBS').fill(config.resize_scene)
+  await control.getByLabel('Port OBS pro ovládání scény').fill(String(config.port))
+  await control.getByLabel('Heslo OBS pro ovládání scény').fill(config.password)
+  await control.getByLabel('Přizpůsobit rozměry obrazového zdroje plátnu').check()
+  await control.getByRole('button',{name:'Zkontrolovat scénu v OBS'}).click()
+  await control.getByText('Pozor: rozměry zdroje a plátna se liší.',{exact:false}).waitFor()
+  assert.match(await control.innerText(),/Zdroj 640 × 360, plátno 640 × 480/)
+  await control.getByLabel('Potvrzuji tuto změnu v OBS.').check()
+  await control.getByRole('button',{name:'Přizpůsobit rozměry',exact:true}).click()
+  await control.getByText('OBS potvrdilo změnu a následná kontrola odpovídá.',{exact:false}).waitFor()
+  await control.getByLabel('Heslo OBS pro ovládání scény').fill(config.password)
+  await control.getByRole('button',{name:'Zkontrolovat scénu v OBS'}).click()
+  await control.getByText('Rozměry obrazového zdroje odpovídají plátnu.',{exact:false}).waitFor()
+  assert.match(await control.innerText(),/Zdroj 640 × 480, plátno 640 × 480/)
+  console.log(JSON.stringify({ok:true,real_obs:true,packaged_flatpak:true,confirmed_resize:true,readback_confirmed:true}))
+ }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})
