@@ -1,0 +1,51 @@
+{
+  "recorded_utc": "2026-11-04T07:01:47+00:00",
+  "environment": "Ubuntu 26.04.1; RTX 3070 8 GiB; driver 595.99.02; disposable Flatpak .32; separately extracted DEB .32",
+  "scope": "synthetic Flatpak browser queue -> external YuE2 worker -> browser approval and playlist -> independent database-backed API check",
+  "source_sha256": {
+    "tools/probes/flatpak_bundle_gpu.py": "80a3be297bca0d80cb7fc038c33e4dd81df63f021ee849916167b3a59f3cb7ec",
+    "tools/probes/flatpak_music_gpu_browser.cjs": "59612fa084bac567b801c271f46a68e29e6f88c199276c68a40cebc69128394a"
+  },
+  "result": {
+    "ok": true,
+    "bundle_sha256": "bfa0db3e1ab48cef6479c91073f7f377629b3ded9e728d226e1c189cf7c01e69",
+    "deb_sha256": "5fe62dfba6c383cc5657d86c60654e5c6506853f49bfae8a4ff48662d58b61ab",
+    "prevent_early_end": false,
+    "flatpak_queued": true,
+    "host_worker_separate": true,
+    "companion_started_from_deb": true,
+    "model": "yue2-3b-q8_0",
+    "variant_downloaded_in_disposable_data": false,
+    "engine_reported_vulkan0": true,
+    "owned_gpu_memory_reported_mb_samples": [],
+    "saw_working": true,
+    "audio_sha256": "c633f598d532488a55626b779fce0ab03e55dca983fbac3a79fb1cefc5b4cb43",
+    "audio_bytes": 1919788,
+    "elapsed_seconds": 43.53,
+    "channels": 2,
+    "sample_rate": 48000,
+    "sample_width": 2,
+    "frames": 479936,
+    "music_browser": {
+      "ok": true,
+      "job_id": "5fe6372a-3fb8-4367-9172-aba1ac6371a2",
+      "ui_queued": true,
+      "audio_metadata_seconds": 9.998667,
+      "offline_decoded": {
+        "frames": 479936,
+        "rate": 48000,
+        "nonzero": true
+      },
+      "ui_approved": true,
+      "approved_track_in_playlist": true,
+      "physical_audio_used": false
+    },
+    "companion_stopped": true
+  },
+  "limitations": [
+    "Synthetic data and model-card acknowledgement do not establish user license acceptance.",
+    "No physical audio, OBS, external platform, real stream, clean system installation, Windows or sustained operation was tested.",
+    "The worker reported Vulkan0; GPU memory was not separately sampled in this particular run.",
+    "Earlier .25 browser runs lacked a reliable playlist assertion; their original evidence is retained with an explicit correction."
+  ]
+}

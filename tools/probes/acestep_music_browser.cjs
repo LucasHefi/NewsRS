@@ -60,8 +60,15 @@ async function main() {
     const add = page.getByRole('button', { name: 'Přidat skladbu Fiktivní píseň do playlistu' })
     await add.waitFor()
     const playlist = await page.evaluate(async () => (await fetch('/api/v1/playlist')).json())
-    if (!playlist.entries.length) await add.click()
-    await page.waitForFunction(async id => (await (await fetch('/api/v1/playlist')).json()).entries.some(x => x.artifact_id === id && x.approved), job.result_id)
+    if (!playlist.entries.some(x => x.artifact_id === job.result_id && x.approved)) {
+      const [added] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/api/v1/playlist/entries') && r.request().method() === 'POST'),
+        add.click(),
+      ])
+      assert.equal(added.status(), 201)
+    }
+    const confirmed = await page.evaluate(async () => (await (await fetch('/api/v1/playlist')).json()).entries)
+    assert(confirmed.some(x => x.artifact_id === job.result_id && x.approved))
     console.log(JSON.stringify({ok:true,model:'acestep-v15-turbo',job_id:job.id,ui_configured_and_verified:true,individual_model_confirmation:true,
       yue_confirmation_unchanged:true,worker_mode:expectedMode,local_worker_started:created.worker_started,
       approved_track_in_playlist:true,offline_audio:audio,physical_audio_used:false}))

@@ -110,5 +110,12 @@
     "The screenshot inspection used synthetic data; actual Czech singing quality was not evaluated in this run."
   ],
   "tests": "Full backend suite: 1087 passed, 8 skipped in 352.85s before final checkout-layout guard; afterwards 41 related tests passed in 7.65s. Frontend build passed.",
-  "visual_review": "Inspected a synthetic screenshot from DEB .29; .30 contains the identical frontend JavaScript and stylesheet hashes."
+  "visual_review": "Inspected a synthetic screenshot from DEB .29; .30 contains the identical frontend JavaScript and stylesheet hashes.",
+  "integrity_correction_2026_11_04": {
+    "affected_field": "approved_track_in_playlist",
+    "status": "not established by this run",
+    "reason": "The browser probe passed an async function to Playwright waitForFunction; the promise could resolve false without polling again. Closing the browser could interrupt the add request. An independent database check was not made in this run.",
+    "unaffected": "Audio generation and browser decoding do not depend on this assertion.",
+    "note": "Original observations remain for audit; see subsequent corrected independent playlist checks."
+  }
 }

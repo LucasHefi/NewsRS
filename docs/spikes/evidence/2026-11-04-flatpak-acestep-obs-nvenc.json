@@ -148,5 +148,12 @@
     "This one recording and local browser test do not establish actual playback, live streaming, real OBS profiles, platform accounts, clean installation or Windows support.",
     "Test data, model-card confirmation and track approval are synthetic and do not constitute user rights or license acceptance."
   ],
-  "targeted_tests": "49 passed: process ownership, OBS probe guards, ACE-Step integration; local tests permitted temporary Unix sockets"
+  "targeted_tests": "49 passed: process ownership, OBS probe guards, ACE-Step integration; local tests permitted temporary Unix sockets",
+  "integrity_correction_2026_11_04": {
+    "affected_field": "approved_track_in_playlist",
+    "status": "not established by this run",
+    "reason": "The browser probe passed an async function to Playwright waitForFunction; the promise could resolve false without polling again. Closing the browser could interrupt the add request. An independent database check was not made in this run.",
+    "unaffected": "Audio generation, browser decoding, engine observations and any independently measured OBS/NVENC observations do not rely on this playlist assertion.",
+    "note": "Original observations remain for audit; see subsequent corrected independent playlist checks."
+  }
 }

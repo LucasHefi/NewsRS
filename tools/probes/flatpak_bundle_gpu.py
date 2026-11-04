@@ -715,6 +715,9 @@ esac
                         browser_result = json.loads(output)
                         if not browser_result.get('ok') or browser_result.get('job_id') != job_id:
                             raise RuntimeError('Výsledek hudebního prohlížeče nesouhlasí.')
+                        playlist = client.get('/api/v1/playlist')
+                        if playlist.status_code != 200 or not any(entry['artifact_id'] == job_id and entry['approved'] for entry in playlist.json()['entries']):
+                            raise RuntimeError('Schválená skladba se neuložila do playlistu.')
                         summary['music_browser'] = browser_result
                         music_ui.communicate(input='done\n', timeout=25)
                         if music_ui.returncode: raise RuntimeError('Hudební UI se neukončilo.')

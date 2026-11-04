@@ -104,5 +104,12 @@
     "No playback to speakers, listening assessment, real OBS, streaming account, standard desktop launcher, clean installation or Windows tested.",
     "Only two successful 10-second runs on one hardware configuration; memory samples do not establish peak use."
   ],
-  "related_tests": "9 passed in 1.60s (test_flatpak_variant_probe.py and test_build_linux_flatpak.py)"
+  "related_tests": "9 passed in 1.60s (test_flatpak_variant_probe.py and test_build_linux_flatpak.py)",
+  "integrity_correction_2026_11_04": {
+    "affected_field": "approved_track_in_playlist",
+    "status": "not established by this run",
+    "reason": "The browser probe passed an async function to Playwright waitForFunction; the promise could resolve false without polling again. Closing the browser could interrupt the add request. An independent database check was not made in this run.",
+    "unaffected": "Audio generation, browser decoding, engine observations and any independently measured OBS/NVENC observations do not rely on this playlist assertion.",
+    "note": "Original observations remain for audit; see subsequent corrected independent playlist checks."
+  }
 }

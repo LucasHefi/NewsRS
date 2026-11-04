@@ -55,12 +55,17 @@ async function main() {
     const add = page.getByRole('button', { name: 'Přidat skladbu Zkušební píseň do playlistu' })
     await add.waitFor()
     let playlist = await page.evaluate(async () => (await fetch('/api/v1/playlist')).json())
-    if (!playlist.entries.length) await add.click()
-    await page.waitForFunction(async id => {
-      const [jobs, playlist] = await Promise.all([(await fetch('/api/v1/music/jobs')).json(), (await fetch('/api/v1/playlist')).json()])
-      const job = jobs.find(item => item.id === id)
-      return job?.status === 'succeeded' && playlist.entries.some(entry => entry.artifact_id === job.result_id && entry.approved)
-    }, created.job_id, { timeout: 30000 })
+    const job = (await page.evaluate(async () => (await fetch('/api/v1/music/jobs')).json())).find(item => item.id === created.job_id)
+    assert.equal(job?.status, 'succeeded')
+    if (!playlist.entries.some(entry => entry.artifact_id === job.result_id && entry.approved)) {
+      const [added] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/api/v1/playlist/entries') && r.request().method() === 'POST'),
+        add.click(),
+      ])
+      assert.equal(added.status(), 201)
+    }
+    playlist = await page.evaluate(async () => (await fetch('/api/v1/playlist')).json())
+    assert(playlist.entries.some(entry => entry.artifact_id === job.result_id && entry.approved))
     console.log(JSON.stringify({ ok: true, job_id: created.job_id, ui_queued: true, audio_metadata_seconds: duration, offline_decoded: decoded,
       ui_approved: true, approved_track_in_playlist: true, physical_audio_used: false }))
   } finally { await browser.close() }

@@ -9,6 +9,7 @@ import re
 import select
 import signal
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -36,6 +37,41 @@ def checked(path,digest):
     return path
 
 
+def approved_playlist_entry(data,client,result):
+    """Independently verify the browser's changes in this disposable database."""
+    response=client.get('/api/v1/playlist')
+    if response.status_code!=200:raise RuntimeError('Playlist unavailable')
+    entries=response.json()['entries']
+    if len(entries)!=1 or not entries[0]['approved'] or entries[0]['artifact_id']!=result['job_id']:
+        with sqlite3.connect(data/'newsrs.sqlite3') as database:
+            database_count=database.execute('SELECT count(*) FROM playlist_entries').fetchone()[0]
+        raise RuntimeError('Unexpected synthetic playlist: '+json.dumps({'count':len(entries),
+            'approved':[entry.get('approved') for entry in entries],
+            'matched_job':[entry.get('artifact_id')==result['job_id'] for entry in entries],
+            'database_count':database_count,'data_directory_matches_environment':os.environ.get('NEWSRS_DATA_DIR')==str(data)}))
+    entry=entries[0]
+    if not re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',entry['artifact_id']):
+        raise RuntimeError('Invalid synthetic artifact identifier')
+    return entry
+
+
+def test_generated_audio_in_isolated_obs(data,client,result):
+    """Copy only this probe's synthetic, approved playlist into a private OBS test."""
+    from rss_music_pipeline import test_isolated_obs
+    entry=approved_playlist_entry(data,client,result)
+    audio=client.get('/api/v1/playlist/entries/'+entry['id']+'/audio')
+    if audio.status_code!=200:raise RuntimeError('Approved playlist audio unavailable')
+    digest=hashlib.sha256(audio.content).hexdigest()
+    artifact=data/'music-artifacts'/(entry['artifact_id']+'.wav')
+    if hashlib.sha256(artifact.read_bytes()).hexdigest()!=digest:raise RuntimeError('Playlist audio differs from generated artifact')
+    with tempfile.TemporaryDirectory(prefix='newsrs-rss-music-') as temporary:
+        root=Path(temporary)
+        with sqlite3.connect(data/'newsrs.sqlite3') as source,sqlite3.connect(root/'newsrs.sqlite3') as target:
+            source.backup(target)
+        reference=root/'reference.wav';reference.write_bytes(audio.content);reference.chmod(0o600)
+        return test_isolated_obs(root,reference,entry['artifact_id'],entry['id'],digest)
+
+
 def main():
     signal.signal(signal.SIGTERM,terminate_with_cleanup)
     parser=argparse.ArgumentParser(description=__doc__)
@@ -44,6 +80,7 @@ def main():
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--upstream',type=Path,required=True);parser.add_argument('--chromium',type=Path,required=True)
     parser.add_argument('--long-run',action='store_true',help='Use a longer synthetic task for concurrent integration measurements.')
+    parser.add_argument('--test-isolated-obs',action='store_true',help='Also use isolated OBS with a local-only receiver and synthetic data.')
     args=parser.parse_args()
     if not args.run_synthetic_gpu or not args.upstream.is_absolute() or not args.chromium.is_absolute():
         parser.error('Explicit GPU flag and absolute upstream and Chromium paths required')
@@ -152,12 +189,15 @@ esac
                 (root/'companion-stop').touch();worker.wait(timeout=35)
                 if worker.returncode!=0 or observe(data)['state']!='offline' or list(data.glob('.ace-*.sock')):
                     raise RuntimeError('Watcher or its socket did not stop cleanly')
+                approved_playlist_entry(data,client,result)
+                isolated_obs=test_generated_audio_in_isolated_obs(data,client,result) if args.test_isolated_obs else None
                 result.update(bundle_sha256=args.bundle_sha256,deb_sha256=args.deb_sha256,
                     disposable_installation=True,system_installed=False,synthetic_data=True,
                     host_checkout_hidden_from_flatpak=True,watcher_required_for_settings=True,invalid_host_path_rejected=True,
                     host_worker_separate=True,cuda_diffusion_marker_observed=True,watcher_stopped=True,
                     long_data_path=True,requested_duration_seconds=45 if args.long_run else 10,
-                    requested_steps=32 if args.long_run else 8,user_license_acknowledgment=False,real_obs_or_stream=False)
+                    requested_steps=32 if args.long_run else 8,user_license_acknowledgment=False,
+                    isolated_obs_local_only=isolated_obs,real_obs_or_stream=bool(isolated_obs))
                 print(json.dumps(result,indent=2,ensure_ascii=False))
             finally:
                 if ui and ui.poll() is None:
