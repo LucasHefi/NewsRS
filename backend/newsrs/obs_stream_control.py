@@ -1,5 +1,7 @@
 """Explicit, one-shot control of the stream configured in local OBS."""
 import asyncio
+import hmac
+import json
 import secrets
 import threading
 import time
@@ -19,7 +21,9 @@ router = APIRouter(prefix='/api/v1/obs/stream-control', tags=['obs'])
 _lock = threading.Lock()
 _tickets = {}
 _ttl = 60
-_allowed = frozenset({'GetVersion', 'GetProfileList', 'GetSceneCollectionList', 'GetSceneList', 'GetStreamStatus', 'StartStream', 'StopStream'})
+_service_fingerprint_key = secrets.token_bytes(32)
+_allowed = frozenset({'GetVersion', 'GetProfileList', 'GetSceneCollectionList', 'GetSceneList', 'GetStreamStatus',
+                      'GetStreamServiceSettings', 'StartStream', 'StopStream'})
 
 
 def _now():
@@ -61,6 +65,22 @@ async def _status(ws):
             'output_bytes':_integer(status.get('outputBytes'))}
 
 
+async def _service_fingerprint(ws):
+    # The response may include stream keys, URLs and account credentials. Keep
+    # only an in-memory keyed digest and never reflect any of the raw settings.
+    value = await _call(ws, 'GetStreamServiceSettings')
+    service_type = _string(value.get('streamServiceType'), 500)
+    settings = _dictionary(value.get('streamServiceSettings'))
+    try:
+        encoded = json.dumps([service_type, settings], sort_keys=True, ensure_ascii=False,
+                             separators=(',', ':'), allow_nan=False).encode('utf-8')
+        if len(encoded) > MAX_MESSAGE:
+            raise ValueError()
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        raise ObsProblem('invalid_response') from None
+    return hmac.digest(_service_fingerprint_key, encoded, 'sha256')
+
+
 async def _snapshot(ws, action):
     version = await _call(ws,'GetVersion'); available = version.get('availableRequests')
     if not isinstance(available,list) or len(available)>10000 or not all(isinstance(x,str) and len(x)<=500 for x in available):
@@ -70,13 +90,23 @@ async def _snapshot(ws, action):
     scene = (await _call(ws,'GetSceneList')).get('currentProgramSceneName')
     if scene is not None: scene = _string(scene,500)
     status = await _status(ws)
-    return {'profile':profile,'collection':collection,'scene':scene,'supported':('StartStream' if action=='start' else 'StopStream') in available, **status}
+    supported = ('StartStream' if action=='start' else 'StopStream') in available
+    needs_service = (action == 'start' and supported and not status['active']
+                     and not status['reconnecting'] and scene is not None)
+    service_available = needs_service and 'GetStreamServiceSettings' in available
+    fingerprint = await _service_fingerprint(ws) if service_available else None
+    return {'profile':profile,'collection':collection,'scene':scene,'supported':supported,
+            'destination_checked': service_available if needs_service else None,
+            '_service_fingerprint': fingerprint, **status}
 
 
 def _compatible(previous, current, action):
     if not current['supported'] or any(current[key]!=previous[key] for key in ('profile','collection','scene')):
         return False
     if current['active']!=previous['active'] or current['reconnecting']!=previous['reconnecting']:
+        return False
+    if action == 'start' and (not current['destination_checked'] or not previous['destination_checked']
+            or not hmac.compare_digest(current['_service_fingerprint'], previous['_service_fingerprint'])):
         return False
     if action=='stop' and (current['duration_ms']<previous['duration_ms'] or current['output_bytes']<previous['output_bytes']):
         return False
@@ -145,7 +175,7 @@ async def preview(data: PreviewInput, request: Request, response: Response):
     try:
         try: result=await exchange(data)
         except ObsProblem as error: raise _error(error) from None
-        eligible = (result['supported'] and ((data.action=='start' and not result['active'] and not result['reconnecting'] and result['scene'] is not None)
+        eligible = (result['supported'] and ((data.action=='start' and result['destination_checked'] and not result['active'] and not result['reconnecting'] and result['scene'] is not None)
                                               or (data.action=='stop' and result['active'])))
         if eligible:
             now=_now(); _purge(now)
@@ -153,7 +183,7 @@ async def preview(data: PreviewInput, request: Request, response: Response):
             ticket=secrets.token_urlsafe(32)
             _tickets[ticket]={'expires':now+_ttl,'port':data.port,'action':data.action,'snapshot':result}
             result={**result,'ticket':ticket,'expires_in_seconds':_ttl}
-        return result
+        return {key:value for key,value in result.items() if key != '_service_fingerprint'}
     finally: _lock.release()
 
 

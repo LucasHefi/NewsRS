@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Opt-in UI test against synthetic OBS and disposable data.
+const {chromium}=require('playwright')
+const {spawn}=require('node:child_process')
+const {mkdtempSync,rmSync}=require('node:fs')
+const {tmpdir}=require('node:os')
+const {join,resolve}=require('node:path')
+const assert=require('node:assert/strict')
+async function main(){
+ const i=process.argv.indexOf('--chromium')
+ if(!process.argv.includes('--run-disposable-browser')||i<0||!process.argv[i+1]?.startsWith('/'))throw Error('Expected --run-disposable-browser --chromium /absolute/path')
+ const root=resolve(__dirname,'../..'),dir=mkdtempSync(join(tmpdir(),'newsrs-stream-ui-'))
+ const server=spawn(join(root,'.venv/bin/python'),[join(__dirname,'obs_stream_destination_server.py'),'--disposable-test-data',dir])
+ let browser
+ try{
+  const config=await new Promise((ok,fail)=>{let text='',errors='';const timer=setTimeout(()=>fail(Error('Server timeout')),60000)
+   server.stdout.on('data',v=>{text+=v;if(text.includes('\n')){clearTimeout(timer);try{ok(JSON.parse(text.split('\n')[0]))}catch(e){fail(e)}}})
+   server.stderr.on('data',v=>{errors+=v});server.on('exit',code=>{clearTimeout(timer);fail(Error('Server exited '+code+' '+errors.slice(-500)))})})
+  browser=await chromium.launch({headless:true,executablePath:process.argv[i+1],args:['--no-sandbox']})
+  const page=await browser.newPage({viewport:{width:1920,height:1080}});await page.goto(config.origin)
+  await page.getByRole('button',{name:'Stream',exact:true}).click()
+  const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Ovládání vysílání OBS',exact:true})})
+  await panel.getByLabel('Port OBS pro vysílání').fill(String(config.obs_port))
+  await panel.getByLabel('Heslo OBS pro vysílání').fill('test-password')
+  await panel.getByRole('button',{name:'Zkontrolovat před akcí'}).click()
+  await panel.getByText('Zjištěná změna nastavení cíle zruší tento náhled.',{exact:false}).waitFor()
+  await panel.getByLabel('Potvrzuji zahájení skutečného vysílání podle nastavení OBS.').check()
+  assert.equal((await page.request.post(config.origin+'/__test/change-destination')).status(),200)
+  await panel.getByRole('button',{name:'Zahájit vysílání',exact:true}).click()
+  await panel.getByText('Stav OBS, profil, kolekce scén, aktivní scéna nebo nastavení cíle se změnily.',{exact:false}).waitFor()
+  assert.equal(await panel.getByLabel('Heslo OBS pro vysílání').inputValue(),'')
+  let counts=await (await page.request.get(config.origin+'/__test/counts')).json();assert.equal(counts.starts,0)
+  await page.request.post(config.origin+'/__test/unsupported')
+  await panel.getByLabel('Heslo OBS pro vysílání').fill('test-password')
+  await panel.getByRole('button',{name:'Zkontrolovat před akcí'}).click()
+  await panel.getByText('OBS neposkytuje kontrolu nastavení cíle.',{exact:false}).waitFor()
+  assert.equal(await panel.getByRole('button',{name:'Zahájit vysílání',exact:true}).count(),0)
+  await page.request.post(config.origin+'/__test/activate')
+  await panel.getByLabel('Zastavit vysílání',{exact:true}).check()
+  await panel.getByRole('button',{name:'Zkontrolovat před akcí'}).click()
+  await panel.getByLabel('Potvrzuji zastavení aktuálního vysílání v OBS.').check()
+  await panel.getByRole('button',{name:'Zastavit vysílání',exact:true}).click()
+  await panel.getByText('OBS nyní hlásí zastavené vysílání.').waitFor()
+  counts=await (await page.request.get(config.origin+'/__test/counts')).json();assert.deepEqual(counts,{starts:0,stops:1})
+  assert(!((await panel.innerText()).includes('private-test-stream-key')))
+  console.log(JSON.stringify({ok:true,synthetic_obs:true,changed_destination_refused:true,unsupported_start_refused:true,stop_remains_available:true,password_cleared:true}))
+ }finally{
+  if(browser)await browser.close()
+  if(server.exitCode===null&&server.signalCode===null){const stopped=new Promise(done=>server.once('exit',done));server.kill('SIGTERM');await stopped}
+  rmSync(dir,{recursive:true,force:true})
+ }
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

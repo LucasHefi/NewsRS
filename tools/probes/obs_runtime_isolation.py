@@ -499,8 +499,8 @@ async def record_synthetic_audio(call,scene_name,audio_url,kinds,product_audio_n
          'recording_active_initial':active_initial,'recording_active_later':active_later,
          'recording_active_initial_monotonic':active_initial_time,'recording_active_later_monotonic':active_later_time}
 
-async def configure_synthetic_stream(port,password,receiver_port):
- if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')!='1' or not 1024<=receiver_port<=65535:raise RuntimeError('stream isolation required')
+async def configure_synthetic_stream(port,password,receiver_port,key='newsrs-synthetic'):
+ if os.environ.get('RUN_NEWSRS_STREAM_CONTROL')!='1' or not 1024<=receiver_port<=65535 or key not in ('newsrs-synthetic','newsrs-synthetic-changed'):raise RuntimeError('stream isolation required')
  async with connect(f'ws://127.0.0.1:{port}',proxy=None,compression=None,max_size=1048576,open_timeout=3,close_timeout=1,ping_interval=None) as ws:
   hello=await _receive(ws);auth=_dictionary(_dictionary(hello.get('d')).get('authentication'))
   token=_token(password,auth['salt'],auth['challenge'])
@@ -517,7 +517,7 @@ async def configure_synthetic_stream(port,password,receiver_port):
   await call('SetVideoSettings',{'baseWidth':640,'baseHeight':360,'outputWidth':640,'outputHeight':360,'fpsNumerator':15,'fpsDenominator':1})
   for category,name,value in [('Output','Mode','Simple'),('SimpleOutput','StreamEncoder','x264'),('SimpleOutput','VBitrate','400'),('SimpleOutput','ABitrate','96')]:
    await call('SetProfileParameter',{'parameterCategory':category,'parameterName':name,'parameterValue':value})
-  server=f'rtmp://127.0.0.1:{receiver_port}/live';key='newsrs-synthetic'
+  server=f'rtmp://127.0.0.1:{receiver_port}/live'
   await call('SetStreamServiceSettings',{'streamServiceType':'rtmp_custom','streamServiceSettings':{'server':server,'key':key}})
   service=await call('GetStreamServiceSettings'); settings=_dictionary(service.get('streamServiceSettings'))
   if service.get('streamServiceType')!='rtmp_custom' or settings.get('server')!=server or settings.get('key')!=key:raise RuntimeError('synthetic stream settings mismatch')
@@ -890,12 +890,22 @@ try:
   else:raise RuntimeError('synthetic receiver unavailable')
   asyncio.run(configure_synthetic_stream(config['port'],config['password'],receiver_port))
   credentials={'port':config['port'],'password':config['password']}
+  first=client.post('/api/v1/obs/stream-control/preview',json={**credentials,'action':'start'})
+  if first.status_code!=200 or not first.json().get('ticket') or first.json().get('destination_checked') is not True:
+   raise RuntimeError('Destination preview failed')
+  asyncio.run(configure_synthetic_stream(config['port'],config['password'],receiver_port,'newsrs-synthetic-changed'))
+  refused=client.post('/api/v1/obs/stream-control/execute',json={**credentials,'action':'start','ticket':first.json()['ticket'],'confirmed':True})
+  if refused.status_code!=200 or refused.json().get('outcome')!='conflict':raise RuntimeError('Changed destination was not rejected')
+  if any(secret in first.text+refused.text for secret in ('newsrs-synthetic','newsrs-synthetic-changed')):
+   raise RuntimeError('Synthetic stream key was returned')
+  asyncio.run(configure_synthetic_stream(config['port'],config['password'],receiver_port))
   def control(action):
    preview=client.post('/api/v1/obs/stream-control/preview',json={**credentials,'action':action})
    if preview.status_code!=200 or not preview.json().get('ticket'):raise RuntimeError('stream preview failed: '+str(preview.status_code))
    result=client.post('/api/v1/obs/stream-control/execute',json={**credentials,'action':action,'ticket':preview.json()['ticket'],'confirmed':True})
    if result.status_code!=200:raise RuntimeError('stream operation failed: '+str(result.status_code))
    return result.json()
+  destination_change_rejected=True
   started=control('start')
   if started.get('outcome')!='observed' or started.get('status',{}).get('active') is not True:raise RuntimeError('synthetic stream did not start: '+str(started.get('outcome'))+' windows: '+str([w for w in private_window_titles() if w]))
   if av_stream:
@@ -947,7 +957,7 @@ try:
   managed_visual_started=False
  print(json.dumps({'ok':setup_ok and render_ok and audio_ok and (managed_stopped is not False) and (managed_visual_stopped is not False),'setup_ok':setup_ok,'status_check_ok':status_check_ok,'product_video':product_video,'product_stream':product_stream,'render_ok':render_ok,'audio_test_ok':audio_ok,'audio_bridge_matches':audio_bridge_matches,'audio_outcome':audio_value.get('outcome'),'visual_outcome':visual_value.get('outcome'),
                    'playlist_entries':len(playlist['entries']),'decoder_self_test':decoder_self_test['red_pixels'],'text_layers':text_observation,
-                   'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_append_result':product_append_result,'live_source_control':live_source_control,'product_trace':product_trace,'managed_stopped':managed_stopped,'managed_visual_stopped':managed_visual_stopped,
+                   'bridge_image_matches':bridge_image_matches,'playlist_test_requests':requested_paths,'playlist_denials':playlist_denials,'product_revoked_status':product_revoked_status,'product_append_result':product_append_result,'live_source_control':live_source_control,'product_trace':product_trace,'destination_change_rejected':locals().get('destination_change_rejected'), 'managed_stopped':managed_stopped,'managed_visual_stopped':managed_visual_stopped,
                    'playlist_request_offsets':[[path,round(when-audio_activation,3)] for path,when in playlist_requests] if audio_activation is not None else [],**observed},sort_keys=True))
 except Exception as error:
  message=str(error).replace(config['password'],'[redacted]').replace(visual_token,'[redacted]').replace(audio_token,'[redacted]').replace(playlist_token,'[redacted]').replace(playback_token,'[redacted]')

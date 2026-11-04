@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { apiRequest } from './api'
 
 type Action = 'start' | 'stop'
-type Preview = { profile: string; collection: string; scene: string | null; active: boolean; reconnecting: boolean; supported: boolean; ticket?: string; expires_in_seconds?: number }
+type Preview = { profile: string; collection: string; scene: string | null; active: boolean; reconnecting: boolean; supported: boolean; destination_checked: boolean | null; ticket?: string; expires_in_seconds?: number }
 const messages: Record<string, string> = {
-  conflict: 'Stav OBS, profil, kolekce scén nebo aktivní scéna se změnily. Příkaz nebyl odeslán; zkontrolujte OBS a načtěte nový náhled.',
+  conflict: 'Stav OBS, profil, kolekce scén, aktivní scéna nebo nastavení cíle se změnily. Příkaz nebyl odeslán; zkontrolujte OBS a načtěte nový náhled.',
   unsupported: 'Tato verze OBS požadavek nepodporuje.',
   expired: 'Náhled vypršel ještě před odesláním příkazu. Zkontrolujte OBS znovu.',
   pending: 'OBS přijalo požadavek, ale požadovaný stav se zatím nepotvrdil. Zkontrolujte stav přímo v OBS.',
@@ -16,6 +16,7 @@ function validPreview(value: unknown): value is Preview {
   const v = value as Record<string, unknown>
   return typeof v.profile === 'string' && v.profile.length > 0 && typeof v.collection === 'string' && v.collection.length > 0 && (v.scene === null || typeof v.scene === 'string') &&
     typeof v.active === 'boolean' && typeof v.reconnecting === 'boolean' && typeof v.supported === 'boolean' &&
+    (v.destination_checked === null || typeof v.destination_checked === 'boolean') &&
     (v.ticket === undefined || (typeof v.ticket === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v.ticket))) &&
     (v.expires_in_seconds === undefined || (Number.isInteger(v.expires_in_seconds) && Number(v.expires_in_seconds) > 0))
 }
@@ -36,7 +37,8 @@ export function ObsStreamControl() {
     try {
       const response = await apiRequest('/api/v1/obs/stream-control/preview', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({port:Number(port),password,action})})
       const value: unknown = await response.json()
-      if (!validPreview(value)) throw new Error('Odpověď OBS není platná.')
+      if (!validPreview(value) || (action === 'start' && value.ticket && value.destination_checked !== true))
+        throw new Error('Odpověď OBS není platná.')
       setPreview(value)
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Stav OBS nelze načíst.') }
     finally { setBusy(false) }
@@ -56,7 +58,7 @@ export function ObsStreamControl() {
   }
 
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Ovládání vysílání OBS</h2></div><div className="feed-form">
-    <p>Experimentální přímé ovládání používá cíl, klíč, scénu a zdroje nastavené v OBS. Spuštění může zahájit skutečné vysílání; před potvrzením ověřte v OBS správný účet, cíl, obraz a zvuk. Náhled změnu cíle ani obsahu zdrojů nezjistí.</p>
+    <p>Experimentální přímé ovládání používá cíl, klíč, scénu a zdroje nastavené v OBS. Spuštění může zahájit skutečné vysílání; před potvrzením ověřte v OBS správný účet, cíl, obraz a zvuk. Před příkazem se porovná nastavení cíle vrácené OBS. Kontrola není současná se spuštěním a nemusí zachytit změnu účtu mimo tato nastavení ani obsah zdrojů.</p>
     <p>Heslo WebSocketu se přechodně předá místnímu backendu a do dokončení nebo zrušení zůstává v paměti této obrazovky; aplikace ho trvale neukládá. Ověřte, že port patří vašemu OBS.</p>
     <label htmlFor="obs-stream-port">Port OBS pro vysílání</label><input id="obs-stream-port" type="number" min={1} max={65535} value={port} disabled={busy} onChange={e=>{reset();setPort(e.target.value)}} />
     <label htmlFor="obs-stream-password">Heslo OBS pro vysílání</label><input id="obs-stream-password" type="password" autoComplete="off" maxLength={1024} value={password} disabled={busy} onChange={e=>{reset();setPassword(e.target.value)}} />
@@ -68,8 +70,8 @@ export function ObsStreamControl() {
     <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || !password || !validPort} onClick={()=>void check()}>Zkontrolovat před akcí</button>
       {preview && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={()=>{reset();setPassword('')}}>Zrušit akci</button>}</div>
     {preview && <div aria-live="polite"><p>Profil OBS: {preview.profile} · kolekce scén: {preview.collection} · aktivní scéna: {preview.scene ?? 'nezjištěna'} · vysílání: {preview.active ? preview.reconnecting ? 'aktivní, opětovně se připojuje' : 'aktivní' : 'neaktivní'}.</p>
-      {!preview.supported ? <p>OBS tento příkaz nepodporuje.</p> : !preview.ticket ? <p>Požadovanou akci nelze podle aktuálního stavu provést. Zkontrolujte OBS.</p> : <>
-        <p>Náhled platí nejvýše {preview.expires_in_seconds} sekund a slouží pro jeden pokus. Před příkazem se stav znovu ověří.</p>
+      {!preview.supported ? <p>OBS tento příkaz nepodporuje.</p> : action === 'start' && preview.destination_checked === false ? <p>OBS neposkytuje kontrolu nastavení cíle. Vysílání lze případně zahájit přímo v OBS.</p> : !preview.ticket ? <p>Požadovanou akci nelze podle aktuálního stavu provést. Zkontrolujte OBS.</p> : <>
+        <p>Náhled platí nejvýše {preview.expires_in_seconds} sekund a slouží pro jeden pokus. Před příkazem se stav znovu ověří.{action === 'start' && ' Zjištěná změna nastavení cíle zruší tento náhled.'}</p>
         <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)} /> {action==='start' ? 'Potvrzuji zahájení skutečného vysílání podle nastavení OBS.' : 'Potvrzuji zastavení aktuálního vysílání v OBS.'}</label>
         <button type="button" className="primary-button" disabled={busy || !confirmed} onClick={()=>void execute()}>{action==='start' ? 'Zahájit vysílání' : 'Zastavit vysílání'}</button>
       </>}</div>}

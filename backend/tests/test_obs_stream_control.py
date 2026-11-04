@@ -3,6 +3,8 @@ import base64
 from hashlib import sha256
 import json
 
+import pytest
+
 from fastapi.testclient import TestClient
 from websockets.exceptions import ConnectionClosed
 
@@ -15,6 +17,7 @@ class FakeStreamObs(FakeObs):
     def __init__(self, *, active=False, disconnect=False, reject=False, pending=False):
         super().__init__(); self.active=active; self.disconnect=disconnect; self.reject=reject; self.pending=pending
         self.reconnecting=False; self.profile='Test'; self.collection='Test collection'; self.scene='Synthetic'; self.duration=1000 if active else 0; self.bytes=5000 if active else 0
+        self.service_supported=True; self.service={'streamServiceType':'rtmp_custom', 'streamServiceSettings':{'server':'rtmp://synthetic.invalid/live', 'key':'private-test-stream-key', 'nested':{'account':'private-test-account'}}}
 
     async def handler(self, ws):
         try:
@@ -25,7 +28,8 @@ class FakeStreamObs(FakeObs):
             await ws.send(json.dumps({'op':2,'d':{'negotiatedRpcVersion':1}}))
             async for raw in ws:
                 request=json.loads(raw)['d']; name=request['requestType']; self.requests.append(name)
-                values={'GetVersion':{'availableRequests':['StartStream','StopStream']},
+                values={'GetVersion':{'availableRequests':['StartStream','StopStream'] + (['GetStreamServiceSettings'] if self.service_supported else [])},
+                        'GetStreamServiceSettings':self.service,
                         'GetProfileList':{'currentProfileName':self.profile},
                         'GetSceneCollectionList':{'currentSceneCollectionName':self.collection},
                         'GetSceneList':{'currentProgramSceneName':self.scene},
@@ -119,7 +123,62 @@ def test_accepted_start_without_active_output_stays_pending():
 def test_wrong_credentials_origin_and_ineligible_state_do_not_send():
     with FakeStreamObs(active=True) as obs:
         c=client(); state=preview(c,obs,'start'); assert 'ticket' not in state
+        assert state['destination_checked'] is None and 'GetStreamServiceSettings' not in obs.requests
         assert c.post('/api/v1/obs/stream-control/preview',json={'port':obs.port,'password':'bad','action':'start'}).status_code==502
         assert c.post('/api/v1/obs/stream-control/preview',json={'port':obs.port,'password':'test-password','action':'stop'},headers={'Origin':'https://evil.invalid'}).status_code==403
         assert c.post('/api/v1/obs/stream-control/preview',json={'port':obs.port,'password':'test-password','action':'stop'},headers={'X-Forwarded-For':'127.0.0.1'}).status_code==403
         assert 'StartStream' not in obs.requests and 'StopStream' not in obs.requests
+
+
+@pytest.mark.parametrize('field', ['server', 'key', 'account', 'service_type', 'extra'])
+def test_changed_destination_invalidates_start_without_leaking_settings(field):
+    with FakeStreamObs() as obs:
+        c=client(); state=preview(c,obs,'start')
+        assert state['destination_checked'] is True and state.get('ticket')
+        assert all(value not in repr(state) and value not in repr(_tickets)
+                   for value in ('private-test-stream-key', 'private-test-account', 'synthetic.invalid'))
+        if field=='server': obs.service['streamServiceSettings']['server']='rtmp://different.invalid/live'
+        elif field=='key': obs.service['streamServiceSettings']['key']='other-secret-key'
+        elif field=='account': obs.service['streamServiceSettings']['nested']['account']='other-account'
+        elif field=='service_type': obs.service['streamServiceType']='rtmp_common'
+        else: obs.service['streamServiceSettings']['new_option']={'value':'changed'}
+        result=c.post('/api/v1/obs/stream-control/execute',json=payload(obs,state,'start'))
+        assert result.status_code==200 and result.json()['outcome']=='conflict'
+        assert all(secret not in result.text for secret in ('private-test-stream-key','other-secret-key','private-test-account','other-account'))
+        assert 'StartStream' not in obs.requests
+
+
+def test_destination_key_order_does_not_change_fingerprint():
+    with FakeStreamObs() as obs:
+        c=client(); state=preview(c,obs,'start')
+        obs.service={'streamServiceSettings':{'nested':{'account':'private-test-account'}, 'key':'private-test-stream-key',
+                         'server':'rtmp://synthetic.invalid/live'}, 'streamServiceType':'rtmp_custom'}
+        assert c.post('/api/v1/obs/stream-control/execute',json=payload(obs,state,'start')).json()['outcome']=='observed'
+        assert obs.requests.count('StartStream')==1
+
+
+def test_missing_destination_capability_blocks_start_but_does_not_block_stop():
+    with FakeStreamObs() as obs:
+        obs.service_supported=False
+        c=client(); state=preview(c,obs,'start')
+        assert state['supported'] is True and state['destination_checked'] is False and 'ticket' not in state
+        assert 'GetStreamServiceSettings' not in obs.requests and 'StartStream' not in obs.requests
+        obs.active=True; obs.duration=1000; obs.bytes=5000
+        state=preview(c,obs,'stop')
+        assert state['destination_checked'] is None and state.get('ticket')
+        assert c.post('/api/v1/obs/stream-control/execute',json=payload(obs,state,'stop')).json()['outcome']=='observed'
+        assert obs.requests.count('StopStream')==1 and 'GetStreamServiceSettings' not in obs.requests
+
+
+def test_lost_destination_capability_or_malformed_service_cannot_start():
+    with FakeStreamObs() as obs:
+        c=client(); state=preview(c,obs,'start'); obs.service_supported=False
+        assert c.post('/api/v1/obs/stream-control/execute',json=payload(obs,state,'start')).json()['outcome']=='conflict'
+        assert 'StartStream' not in obs.requests
+    for value in (None, {'streamServiceType':'rtmp_custom','streamServiceSettings':None},
+                  {'streamServiceType':'','streamServiceSettings':{'key':'secret'}},
+                  {'streamServiceType':'rtmp_custom','streamServiceSettings':{'key':'secret', 'float':float('nan')}}):
+        with FakeStreamObs() as obs:
+            obs.service=value
+            response=client().post('/api/v1/obs/stream-control/preview',json={'port':obs.port,'password':'test-password','action':'start'})
+            assert response.status_code==502 and 'secret' not in response.text and 'StartStream' not in obs.requests

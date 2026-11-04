@@ -33,6 +33,7 @@ def main():
     parser.add_argument('--expected-tracks-sha256')
     parser.add_argument('--expected-agent-sha256')
     parser.add_argument('--expected-agent-obs-sha256')
+    parser.add_argument('--expected-obs-stream-control-sha256')
     parser.add_argument('--expected-hls-sha256')
     parser.add_argument('--expected-live-sha256')
     parser.add_argument('--expected-playback-bridge-sha256')
@@ -94,6 +95,7 @@ def main():
         for name, expected in (('visual_media.py', args.expected_visual_media_sha256),
                                ('agent_audio_api.py', args.expected_agent_sha256),
                                ('agent_obs_video.py', args.expected_agent_obs_sha256),
+                               ('obs_stream_control.py', args.expected_obs_stream_control_sha256),
                                ('sandbox_hls_bridge.py', args.expected_hls_sha256),
                                ('sandbox_live_audio.py', args.expected_live_sha256),
                                ('sandbox_playback_lease.py', args.expected_playback_bridge_sha256),
@@ -388,6 +390,7 @@ esac
                           'track_source_hash_checked': bool(args.expected_tracks_sha256),
                           'agent_source_hash_checked': bool(args.expected_agent_sha256),
                           'agent_obs_source_hash_checked': bool(args.expected_agent_obs_sha256),
+                          'obs_stream_control_source_hash_checked': bool(args.expected_obs_stream_control_sha256),
                           'hls_source_hash_checked': bool(args.expected_hls_sha256),
                           'live_source_hash_checked': bool(args.expected_live_sha256),
                           'playback_bridge_hash_checked': bool(args.expected_playback_bridge_sha256),
