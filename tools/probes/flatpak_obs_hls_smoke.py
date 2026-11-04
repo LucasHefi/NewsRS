@@ -210,6 +210,55 @@ def add_recorded_visual_check(experiment):
         "'visual_red_pixels':visual_red,", "'recorded_red_3s':recorded_red_3s,'recorded_red_8s':recorded_red_8s,'recorded_overlay':recorded_overlay,'visual_red_pixels':visual_red,",1)
 
 
+def classify_slideshow_frame(frame):
+    """Classify the central area of a decoded synthetic red/video/blue frame."""
+    if len(frame) != 64 * 36 * 4:
+        raise ValueError('Invalid slideshow frame')
+    counts = dict.fromkeys(('R', 'G', 'Y', 'B'), 0)
+    for y in range(5, 26):
+        for x in range(8, 56):
+            p = (y * 64 + x) * 4
+            r, g, b = frame[p:p + 3]
+            if r > 150 and g < 100 and b < 100: counts['R'] += 1
+            elif g > 150 and r < 100 and b < 100: counts['G'] += 1
+            elif r > 150 and g > 150 and b < 100: counts['Y'] += 1
+            elif b > 150 and r < 100 and g < 100: counts['B'] += 1
+    color = max(counts, key=counts.get)
+    return color if counts[color] >= 700 else '?'
+
+
+def slideshow_sequence(frames):
+    """Require both video colors and the declared cyclic media order."""
+    colors = [classify_slideshow_frame(frame) for frame in frames]
+    phases = []
+    for color in colors:
+        phase = 'V' if color in ('G', 'Y') else color
+        if phase != '?' and (not phases or phases[-1] != phase): phases.append(phase)
+    order = ''.join(phases)
+    successor = {'R': 'V', 'V': 'B', 'B': 'R'}
+    matched = ('G' in colors and 'Y' in colors and len(phases) >= 3
+               and all(successor.get(first) == second for first, second in zip(phases, phases[1:])))
+    return {'matched': matched, 'sampled_colors': ''.join(colors), 'media_order': order}
+
+
+def add_slideshow_recording_check(experiment):
+    anchor = "  pcm=subprocess.run("
+    result_anchor = "'visual_red_pixels':visual_red,"
+    if anchor not in experiment or result_anchor not in experiment:
+        raise RuntimeError('Slideshow recording fixture mismatch.')
+    code = textwrap.indent(inspect.getsource(classify_slideshow_frame), '  ')
+    code += textwrap.indent(inspect.getsource(slideshow_sequence), '  ')
+    code += """  video=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:v:0',
+   '-vf','fps=2,scale=64:36','-f','rawvideo','-pix_fmt','rgba','pipe:1'],
+   stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
+  frame_size=64*36*4
+  if len(video)%frame_size or len(video)<frame_size*20:raise RuntimeError('Slideshow recording incomplete')
+  slideshow=slideshow_sequence([video[i:i+frame_size] for i in range(0,len(video),frame_size)])
+  if not slideshow['matched']:raise RuntimeError('Expected slideshow and animated video missing from recording')
+"""
+    return experiment.replace(anchor,code+anchor,1).replace(result_anchor,"'slideshow':slideshow,"+result_anchor,1)
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -240,6 +289,7 @@ def arguments():
     parser.add_argument('--reconnect', action='store_true', help='Reconnect the OBS source during the second synthetic track.')
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
+    parser.add_argument('--slideshow', action='store_true', help='Record and check synthetic image/video slideshow in OBS.')
     parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
     parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
     parser.add_argument('--full-track', action='store_true', help='Follow a generated live track through completion and compare its full duration.')
@@ -263,6 +313,8 @@ def arguments():
         parser.error('Edit experiment requires live audio without repeat, skip or visual.')
     if args.visual and (not args.live_audio or args.control_audio or args.skip):
         parser.error('Visual experiment requires live audio and excludes skip.')
+    if args.slideshow and not (args.visual and args.live_audio and args.repeat and not args.generated_audio):
+        parser.error('Slideshow requires repeating synthetic live audio and visual mode.')
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
     if args.full_track and not (args.generated_audio and args.live_audio):
@@ -360,6 +412,23 @@ def inner(args):
    visual_started=check(client.post('/api/v1/obs/visual-bridge/start',json={'scene_id':visual_scene['id'],'allow_local_clients':True,'allow_current':True}))
    if visual_started['status']!='running':raise RuntimeError('Packaged visual bridge did not start')
 """
+            if args.slideshow:
+                original="   visual_scene=check(client.post('/api/v1/visual/scenes',json={'name':'Synthetic','items':[{'asset_id':visual_asset['id'],'fit':'cover','duration_seconds':60}]}),201)"
+                slideshow_setup="""   blue_png=b'\\x89PNG\\r\\n\\x1a\\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b'\\x00\\x20\\x20\\xf0'))+chunk(b'IEND',b'')
+   blue_asset=check(client.post('/api/v1/visual/assets',content=blue_png,headers={'Content-Type':'application/octet-stream','X-NewsRS-Title':'Blue'}),201)
+   green=bytes((32,220,32))*64*36;yellow=bytes((220,220,32))*64*36
+   raw_video=b''.join((green if (i//6)%2==0 else yellow) for i in range(24))
+   video=subprocess.run([ffmpeg,'-nostdin','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s','64x36','-r','12','-i','pipe:0',
+    '-an','-c:v','libvpx','-deadline','realtime','-cpu-used','8','-g','12','-b:v','250k','-f','webm','pipe:1'],
+    input=raw_video,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=20).stdout
+   if len(video)>1000000:raise RuntimeError('Unexpected synthetic video size')
+   video_asset=check(client.post('/api/v1/visual/assets',content=video,headers={'Content-Type':'application/octet-stream','X-NewsRS-Title':'Video'}),201)
+   visual_scene=check(client.post('/api/v1/visual/scenes',json={'name':'Synthetic slideshow','items':[
+    {'asset_id':visual_asset['id'],'fit':'cover','duration_seconds':3},
+    {'asset_id':video_asset['id'],'fit':'cover','duration_seconds':4},
+    {'asset_id':blue_asset['id'],'fit':'cover','duration_seconds':3}]}),201)"""
+                if original not in setup:raise RuntimeError('Slideshow fixture mismatch.')
+                setup=setup.replace(original,slideshow_setup,1)
             ready_anchor = "'phase':'ready','reference_read_only_confirmed':True," if args.generated_audio else "'phase':'ready','port':port,"
             if anchor not in runner or ready_anchor not in runner:raise RuntimeError('Visual fixture mismatch.')
             ready_visual = ("'phase':'ready','visual_port':visual_started['port'],'visual_scene':visual_scene['id'],"
@@ -475,11 +544,17 @@ def inner(args):
   visual_red=sum(1 for i in range(0,len(rgba),4) if rgba[i]>200 and rgba[i+1]<70 and rgba[i+2]<70 and rgba[i+3]>200)
   if len(rgba)!=64*36*4 or visual_red<2000:raise RuntimeError('Packaged visual scene did not render')
 """.replace('VISUAL_PORT',str(visual_port)).replace('VISUAL_SCENE',visual_scene)
+                    if args.slideshow:
+                        visual=visual.replace("if len(rgba)!=64*36*4 or visual_red<2000:","if len(rgba)!=64*36*4:",1)
                     result_anchor = "'generated_audio_similarity':comparison," if args.generated_audio else "'matching_stereo_windows':good,"
                     if anchor not in experiment or result_anchor not in experiment:raise RuntimeError('Visual OBS fixture mismatch.')
                     experiment=experiment.replace(anchor,visual+anchor,1).replace(result_anchor, "'visual_red_pixels':visual_red,"+result_anchor,1)
                     if args.generated_audio:
                         experiment=add_recorded_visual_check(experiment)
+                    if args.slideshow:
+                        experiment=add_slideshow_recording_check(experiment)
+                        if 'run(),timeout=35' not in experiment:raise RuntimeError('Slideshow timeout fixture mismatch.')
+                        experiment=experiment.replace('run(),timeout=35','run(),timeout=60',1)
                 if args.live_audio:
                     experiment=experiment.replace('/hls/index.m3u8', '/live/audio.ts').replace("'input_format':'hls'", "'input_format':'mpegts','ffmpeg_options':'probesize=32768 analyzeduration=0'")
                     if '/live/audio.ts' not in experiment or "'input_format':'mpegts'" not in experiment:raise RuntimeError('Live test fixture mismatch.')
@@ -565,7 +640,7 @@ def inner(args):
                     if old not in experiment or old_good not in experiment or "'matching_stereo_windows':good," not in experiment:
                         raise RuntimeError('Skip OBS fixture mismatch.')
                     experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
-                if args.visual:
+                if args.visual and not args.slideshow:
                     if args.generated_audio:
                         expected_title=ready.get('live_title')
                         if not isinstance(expected_title,str) or not expected_title or len(expected_title)>200:
@@ -651,6 +726,7 @@ def inner(args):
                 print(json.dumps({'ok':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,'reconnect_test':args.reconnect,
                     'packaged_visual_test':args.visual,
+                    'slideshow_test':args.slideshow,
                     'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
                     'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
                     'full_track_test':args.full_track,
@@ -683,6 +759,7 @@ def main():
         if args.reconnect:command.append('--reconnect')
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
+        if args.slideshow:command.append('--slideshow')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode

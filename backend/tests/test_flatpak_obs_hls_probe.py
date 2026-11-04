@@ -156,6 +156,40 @@ def test_visual_overlay_requires_matching_positions_and_real_overlay(probe):
         probe.visual_overlay_overlap(reference, b'bad')
 
 
+def test_slideshow_requires_order_and_changing_video_frames(probe):
+    def frame(rgb):
+        return bytes((*rgb, 255)) * (64 * 36)
+    red, green, yellow, blue = map(frame, ((240, 32, 32), (32, 220, 32), (220, 220, 32), (32, 32, 240)))
+    assert probe.slideshow_sequence([blue, red, green, yellow, blue])['matched'] is True
+    assert probe.slideshow_sequence([red, green, yellow, red, blue])['matched'] is False
+    assert probe.slideshow_sequence([red, green, blue, red])['matched'] is False
+    assert probe.slideshow_sequence([red, blue, yellow, green])['matched'] is False
+    assert probe.slideshow_sequence([red, blue, red, green, yellow, blue])['matched'] is False
+    with pytest.raises(ValueError, match='Invalid slideshow'):
+        probe.classify_slideshow_frame(b'bad')
+
+
+def test_slideshow_recording_check_composes_into_obs_experiment(probe):
+    base = probe.OBS_EXPERIMENT.replace("'matching_stereo_windows':good,", "'visual_red_pixels':visual_red,'matching_stereo_windows':good,", 1)
+    experiment = probe.add_slideshow_recording_check(base)
+    compile(experiment, '<slideshow OBS experiment>', 'exec')
+    assert 'Expected slideshow and animated video missing from recording' in experiment
+    with pytest.raises(RuntimeError, match='fixture mismatch'):
+        probe.add_slideshow_recording_check(probe.OBS_EXPERIMENT)
+
+
+def test_slideshow_requires_explicit_safe_scenario(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    base = ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
+            '--run-synthetic-recording', '--slideshow']
+    for flags in ([], ['--visual'], ['--visual', '--live-audio']):
+        monkeypatch.setattr(sys, 'argv', base + flags)
+        with pytest.raises(SystemExit) as error:
+            probe.main()
+        assert error.value.code == 2
+
+
 def test_generated_visual_requires_full_live_track_before_any_process(probe, tmp_path, monkeypatch):
     bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
     spikes = tmp_path / 'data/spikes'; spikes.mkdir(parents=True)
