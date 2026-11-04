@@ -113,7 +113,7 @@ if window_helper is None:
  window_helper=source[start:end]
 probe.SMOKE=probe.SMOKE.replace('import signal, subprocess, secrets, time\n','import signal, subprocess, secrets, time\n'+window_helper)
 probe.SMOKE=probe.SMOKE.replace('try:process.wait(timeout=4)','try:process.wait(timeout=15)')
-if 'NEWSRS_FULL_TRACK_MARKER' in program or 'NEWSRS_VISUAL_RECOVERY_MARKER' in program:
+if any(marker in program for marker in ('NEWSRS_FULL_TRACK_MARKER','NEWSRS_VISUAL_RECOVERY_MARKER','NEWSRS_PACKAGED_VST_MARKER')):
  anchor='else 50,close_fds=True)'
  if anchor not in probe.SMOKE:raise RuntimeError('Unexpected integration timeout guard')
  probe.SMOKE=probe.SMOKE.replace(anchor,'else 90,close_fds=True)',1)
@@ -134,7 +134,7 @@ def guarded_run(args,*a,**kw):
   args[index:index]=['--setenv','NEWSRS_TEST_HLS_PORT',port,'--setenv','NEWSRS_TEST_NET_INODE',network]
  return original(args,*a,**kw)
 probe.subprocess.run=guarded_run
-sys.argv=[probe.__file__,'--obs-audio']
+sys.argv=[probe.__file__,'--obs-vst' if 'NEWSRS_PACKAGED_VST_MARKER' in program else '--obs-audio']
 raise SystemExit(probe.main())
 '''
 
@@ -276,6 +276,45 @@ def add_visual_recovery_recording_check(experiment):
     return experiment.replace(anchor,code+anchor,1).replace(result_anchor,"'recorded_red_before':red_before,'recorded_red_after':red_after,"+result_anchor,1)
 
 
+def vst_window_effect(windows):
+    """Compare settled dry/wet/dry stereo tone amplitudes in the recording."""
+    if len(windows) < 40 or any(len(row) != 4 for row in windows):
+        return {'matched': False}
+    groups = (range(6, 12), range(20, 26), range(34, 40))
+    def median(values):
+        ordered = sorted(values)
+        return (ordered[2]+ordered[3])/2
+    means = [[median([windows[i][channel] for i in group]) for channel in range(4)] for group in groups]
+    low_windows = [[i for i in group if windows[i][0] < row[0]*.75 or windows[i][3] < row[3]*.75]
+                   for group, row in zip(groups, means)]
+    matched = all(before > 300 and after > 300 and abs(before-after) < before*.20
+                  and abs(before-wet) > before*.10
+                  for before, wet, after in ((means[0][0], means[1][0], means[2][0]),
+                                               (means[0][3], means[1][3], means[2][3])))
+    clean = all(row[0] > 4 * row[1] and row[3] > 4 * row[2] for row in means) and all(len(low)<=2 for low in low_windows)
+    stable = clean and all(means[0][channel]>300 and all(abs(row[channel]-means[0][channel])<means[0][channel]*.20 for row in means[1:]) for channel in (0,3))
+    matched = matched and clean
+    return {'matched': matched, 'median_magnitudes': [[round(value, 2) for value in row] for row in means],
+            'low_level_windows': low_windows, 'stable_without_effect': stable}
+
+
+def add_vst_recording_check(experiment, negative_control=False):
+    anchor="  if not good:raise RuntimeError('stereo tones missing from recording')"
+    result_anchor="'matching_stereo_windows':good,"
+    if anchor not in experiment or result_anchor not in experiment:
+        raise RuntimeError('VST recording fixture mismatch.')
+    code=textwrap.indent(inspect.getsource(vst_window_effect),'  ')+"""  vst_effect=vst_window_effect(windows)
+  if not vst_effect['matched']:raise RuntimeError('VST dry/wet/dry recording did not match')
+  maps=Path('/proc/'+str(config['obs_pid'])+'/maps').read_text(errors='replace')
+  vst_mapped=all('/work/vst/'+name in maps for name in ('compressor-stereo.so','liblsp-plugins-vst2.so'))
+  if not vst_mapped:raise RuntimeError('Expected VST test files were not loaded by OBS')
+"""
+    if negative_control:
+        code=code.replace("if not vst_effect['matched']:raise RuntimeError('VST dry/wet/dry recording did not match')",
+                          "if vst_effect['matched'] or not vst_effect.get('stable_without_effect'):raise RuntimeError('Disabled VST control was not stable')",1)
+    return experiment.replace(anchor,anchor+'\n'+code,1).replace(result_anchor,"'vst_effect':vst_effect,'vst_mapped':vst_mapped,"+result_anchor,1)
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -308,6 +347,8 @@ def arguments():
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--slideshow', action='store_true', help='Record and check synthetic image/video slideshow in OBS.')
     parser.add_argument('--visual-recovery', action='store_true', help='Restore an unavailable synthetic image while OBS records.')
+    parser.add_argument('--vst2-product', action='store_true', help='Toggle a verified VST2 filter through the packaged application while recording.')
+    parser.add_argument('--vst2-control', action='store_true', help='Keep the VST2 filter disabled in all three measurement intervals.')
     parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
     parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
     parser.add_argument('--full-track', action='store_true', help='Follow a generated live track through completion and compare its full duration.')
@@ -335,6 +376,10 @@ def arguments():
         parser.error('Slideshow requires repeating synthetic live audio and visual mode.')
     if args.visual_recovery and not (args.visual and args.live_audio and args.repeat and not args.generated_audio and not args.slideshow):
         parser.error('Visual recovery requires repeating synthetic live audio and visual mode only.')
+    if args.vst2_product and not (args.live_audio and args.repeat and not any((args.visual,args.generated_audio,args.slideshow,args.visual_recovery))):
+        parser.error('VST2 product test requires repeating synthetic live audio without visual or generated audio.')
+    if args.vst2_control and not args.vst2_product:
+        parser.error('VST2 control requires the VST2 product test.')
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
     if args.full_track and not (args.generated_audio and args.live_audio):
@@ -399,6 +444,30 @@ def inner(args):
         location=subprocess.run(['flatpak','info','--user','--show-location',hls.APP,'prototype'],env=env,capture_output=True,text=True,check=True,timeout=20).stdout.strip()
         if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):raise RuntimeError('Unsafe test installation.')
         runner=hls.RUNNER.replace('out.writeframes(pcm)','out.writeframes(pcm*6)').replace("'frames':48000,", "'frames':288000,")
+        if args.vst2_product:
+            if runner.count('int(8192*math.sin') != 2:raise RuntimeError('VST audio fixture mismatch.')
+            runner=runner.replace('int(8192*math.sin','int(24576*math.sin')
+            control="    if sys.stdin.readline().strip()!='revoke':raise RuntimeError('Invalid test control')"
+            toggles="""    for expected_enabled in (False,True,False):
+     command=json.loads(sys.stdin.readline())
+     if (set(command)!= {'port','password','enabled'} or type(command['port']) is not int or not 1<=command['port']<=65535
+       or not isinstance(command['password'],str) or not 1<=len(command['password'])<=200 or command['enabled'] is not expected_enabled):raise RuntimeError('Invalid synthetic VST command')
+     credentials={'port':command['port'],'password':command['password'],'source_name':'Synthetic HLS'}
+     snapshot=check(client.post('/api/v1/obs/vst/inspect',json=credentials))
+     filters=[f for f in snapshot['filters'] if f['name']=='NewsRS synthetic VST2']
+     if len(filters)!=1:raise RuntimeError('Synthetic VST filter missing')
+     filt=filters[0]
+     result=check(client.post('/api/v1/obs/vst/toggle',json={**credentials,'source_uuid':snapshot['source_uuid'],
+      'filter_name':filt['name'],'expected_settings_sha256':filt['settings_sha256'],'expected_index':filt['index'],
+      'expected_enabled':filt['enabled'],'expected_stream_active':snapshot['stream_active'],
+      'expected_recording_active':snapshot['recording_active'],'enabled':expected_enabled,'confirmed':True}))
+     if result.get('outcome') not in ('changed','unchanged'):raise RuntimeError('Synthetic VST toggle failed')
+     print(json.dumps({'phase':'vst-toggled','enabled':expected_enabled,'outcome':result['outcome']}),flush=True)
+"""
+            if control not in runner:raise RuntimeError('VST control fixture mismatch.')
+            if args.vst2_control:
+                toggles=toggles.replace('for expected_enabled in (False,True,False):','for expected_enabled in (False,False,False):',1)
+            runner=runner.replace(control,toggles+control,1)
         if runner==hls.RUNNER or "'frames':288000," not in runner:raise RuntimeError('Test fixture mismatch.')
         reference_pcm=None
         fixture=None
@@ -564,9 +633,28 @@ def inner(args):
                     skip_ready=hls.read_event(process)
                     if skip_ready.get('phase')!='skip_ready' or not re.fullmatch('[0-9a-f-]{36}',str(skip_ready.get('entry_id'))):
                         raise RuntimeError('Skip setup failed.')
-                if args.visual_recovery:
+                if args.visual_recovery or args.vst2_product:
                     recovery_listener=socket.socket();recovery_listener.bind(('127.0.0.1',0));recovery_listener.listen(1);recovery_listener.settimeout(60)
                 experiment=generated_audio_experiment(OBS_EXPERIMENT,reference_pcm,args.full_track) if reference_pcm is not None else OBS_EXPERIMENT
+                if args.vst2_product:
+                    allowed="'SetRecordDirectory','GetRecordDirectory','StartRecord'"
+                    anchor="  recorded=None"
+                    setup="""  await call('CreateSourceFilter',{'sourceName':'Synthetic HLS','filterName':'NewsRS synthetic VST2','filterKind':'vst_filter',
+   'filterSettings':{'plugin_path':'/work/vst/compressor-stereo.so'}})
+  info=await call('GetSourceFilter',{'sourceName':'Synthetic HLS','filterName':'NewsRS synthetic VST2'})
+  if info.get('filterKind')!='vst_filter' or (info.get('filterSettings') or {}).get('plugin_path')!='/work/vst/compressor-stereo.so':raise RuntimeError('Unexpected synthetic VST filter')
+  def product_vst(enabled):
+   import socket
+   payload=json.dumps({'port':config['port'],'password':config['password'],'enabled':enabled}).encode()+b'\\n'
+   with socket.create_connection(('127.0.0.1',SIGNAL_PORT),timeout=15) as signal:
+    signal.sendall(payload);answer=signal.recv(128)
+   if answer!=b'ok\\n':raise RuntimeError('Packaged VST toggle failed')
+  product_vst(False)
+""".replace('SIGNAL_PORT',str(recovery_listener.getsockname()[1]))
+                    if allowed not in experiment or anchor not in experiment:raise RuntimeError('VST OBS fixture mismatch.')
+                    experiment=experiment.replace(allowed,"'SetRecordDirectory','GetRecordDirectory','CreateSourceFilter','GetSourceFilter','StartRecord'",1).replace(anchor,setup+anchor,1)
+                    experiment=add_vst_recording_check(experiment,negative_control=args.vst2_control)
+                    experiment='NEWSRS_PACKAGED_VST_MARKER=True\n'+experiment.replace('run(),timeout=35','run(),timeout=85',1)
                 if args.visual:
                     visual_port=ready.get('visual_port'); visual_scene=ready.get('visual_scene')
                     if type(visual_port) is not int or not 1<=visual_port<=65535 or not re.fullmatch('[0-9a-f-]{36}',str(visual_scene)):
@@ -678,7 +766,7 @@ def inner(args):
   if not good or not swapped or removed or min(good)>=min(swapped):raise RuntimeError('Edited playlist tones missing or out of order')
 """,1)
                     experiment=experiment.replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'following_swapped_windows':swapped,'removed_tone_windows':removed,",1)
-                if args.repeat:
+                if args.repeat and not args.vst2_product:
                     old="   await asyncio.sleep(8)"
                     new="   await asyncio.sleep(2)\n   import urllib.request\n   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n   if live_status.get('phase')!='sending' or not live_status.get('entry_id'):raise RuntimeError('Live status mismatch')\n   await asyncio.sleep(12)"
                     check="  if not good:raise RuntimeError('stereo tones missing from recording')"
@@ -689,6 +777,12 @@ def inner(args):
                     if args.visual_recovery:
                         if '   await asyncio.sleep(12)' not in experiment:raise RuntimeError('Recovery timing fixture mismatch.')
                         experiment=experiment.replace('   await asyncio.sleep(12)','   await asyncio.sleep(34)',1)
+                if args.vst2_product:
+                    old='   await asyncio.sleep(8)'
+                    timeline='   await asyncio.sleep(6)\n   product_vst(True)\n   await asyncio.sleep(7)\n   product_vst(False)\n   await asyncio.sleep(7)'
+                    if args.vst2_control:timeline=timeline.replace('product_vst(True)','product_vst(False)',1)
+                    if old not in experiment:raise RuntimeError('VST timing fixture mismatch.')
+                    experiment=experiment.replace(old,timeline,1)
                 if args.skip:
                     old="   await asyncio.sleep(8)"
                     new="   await asyncio.sleep(2)\n   import urllib.request\n   with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: live_status=json.loads(response.read())\n   if live_status.get('phase')!='sending' or live_status.get('skipped')!=1 or live_status.get('last_skipped_entry_id')!="+repr(skip_ready['entry_id'])+":raise RuntimeError('Live skip status mismatch')\n   await asyncio.sleep(6)"
@@ -772,6 +866,32 @@ def inner(args):
                         recovery_result.append({'error':str(error)})
                 recovery_thread=threading.Thread(target=restore_visual_when_observed,daemon=True) if args.visual_recovery else None
                 if recovery_thread:recovery_thread.start()
+                vst_result=[]
+                def product_vst_commands():
+                    try:
+                        for expected in ((False,False,False) if args.vst2_control else (False,True,False)):
+                            connection,_=recovery_listener.accept()
+                            with connection:
+                                connection.settimeout(15);payload=b''
+                                while not payload.endswith(b'\n') and len(payload)<2048:
+                                    part=connection.recv(2048-len(payload))
+                                    if not part:break
+                                    payload+=part
+                                if not payload.endswith(b'\n') or len(payload)>=2048:raise RuntimeError('Invalid VST request framing')
+                                request=json.loads(payload)
+                                if (not isinstance(request,dict) or set(request)!={'port','password','enabled'}
+                                    or type(request['port']) is not int or not 1<=request['port']<=65535
+                                    or not isinstance(request['password'],str) or not 1<=len(request['password'])<=200
+                                    or request['enabled'] is not expected):raise RuntimeError('Invalid VST request')
+                                process.stdin.write(json.dumps(request)+'\n');process.stdin.flush()
+                                event=hls.read_event(process,timeout=20)
+                                if (event.get('phase')!='vst-toggled' or event.get('enabled') is not expected
+                                    or event.get('outcome') not in ('changed','unchanged')):raise RuntimeError('Packaged VST control failed')
+                                vst_result.append(event);connection.sendall(b'ok\n')
+                    except Exception as error:
+                        vst_result.append({'error':str(error)})
+                vst_thread=threading.Thread(target=product_vst_commands,daemon=True) if args.vst2_product else None
+                if vst_thread:vst_thread.start()
                 edit_thread=threading.Thread(target=edit_when_playing if args.edit else manual_skip_when_playing,daemon=True) if args.edit or args.manual_skip else None
                 if edit_thread:edit_thread.start()
                 child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,experiment],
@@ -789,6 +909,11 @@ def inner(args):
                     recovery_thread.join(timeout=5)
                     if recovery_thread.is_alive() or recovery_result!=[{'phase':'visual-restored','content_status':200,'content_matches':True}]:
                         raise RuntimeError('Synthetic visual recovery failed: '+str(recovery_result))
+                if vst_thread:
+                    vst_thread.join(timeout=5)
+                    expected_states=[False,False,False] if args.vst2_control else [False,True,False]
+                    if vst_thread.is_alive() or len(vst_result)!=3 or [e.get('enabled') for e in vst_result]!=expected_states:
+                        raise RuntimeError('Synthetic VST product control failed: '+str(vst_result))
                 obs=json.loads(child.stdout)
                 trial=obs.get('obs_smoke',{}).get('integration',{})
                 if (obs.get('pass') is not True or obs.get('private_network_verified') is not True or
@@ -805,6 +930,9 @@ def inner(args):
                     'slideshow_test':args.slideshow,
                     'visual_recovery_test':args.visual_recovery,
                     'synthetic_visual_restored':bool(recovery_result) if args.visual_recovery else None,
+                    'vst2_product_test':args.vst2_product,
+                    'vst2_control_test':args.vst2_control,
+                    'vst2_product_toggles':vst_result if args.vst2_product else None,
                     'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
                     'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
                     'full_track_test':args.full_track,
@@ -841,6 +969,8 @@ def main():
         if args.visual:command.append('--visual')
         if args.slideshow:command.append('--slideshow')
         if args.visual_recovery:command.append('--visual-recovery')
+        if args.vst2_product:command.append('--vst2-product')
+        if args.vst2_control:command.append('--vst2-control')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=180).returncode

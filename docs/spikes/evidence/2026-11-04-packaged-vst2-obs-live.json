@@ -1,0 +1,1047 @@
+{
+  "date": "2026-11-04",
+  "description": "Packaged Flatpak continuous synthetic audio to isolated OBS with verified LSP Compressor Stereo VST2; actual packaged API inspected and toggled the OBS filter.",
+  "sha256": {
+    "tools/probes/flatpak_obs_hls_smoke.py": "d1de5b89b3b23681c1b6d5704065b3c6377bb1198e0bcc32b4e7f9326492115e",
+    "tools/probes/flatpak_hls_smoke.py": "da78b54c5b8b0b136a97339bf7ec37b7edfb9e842b50ffe7ea95ba4697adbcd5",
+    "tools/probes/obs_runtime_isolation.py": "3f1b315f343bb466c1cbb40ffcdde1c04126ea079f1be055a44b0bca3fbdd679",
+    "backend/newsrs/obs_vst.py": "159e94835d93a6ef6051f1e337b983531bfe93d4f316adebc92ea97c7d3222d0",
+    "backend/tests/test_flatpak_obs_hls_probe.py": "e71c78f718b9f66d73ffb9efc9618db1f4d56887be8872a8a428f7978d9ab625",
+    "data/build/newsrs-prototype_20261104.57_x86_64.flatpak": "8633e6f716ca368b0418801e21b125edda360170340ef8e9572c0baebe2dce4c"
+  },
+  "vst_fixture": {
+    "package": "lsp-plugins-vst",
+    "version": "1.2.27-1",
+    "architecture": "amd64",
+    "package_sha256": "86d199f049208f683000af7c35f7a5ab296374c7417900a6490c1a356fc7deac",
+    "files_sha256": {
+      "compressor-stereo.so": "95db3c8770ee71ab7bb568fc6c320da48320fadef995c3d2f14521bd855fc863",
+      "liblsp-plugins-vst2.so": "36ee44f71d06b28e737c6f4dc882ec4a96f40c78689fff766800748d4ea68a17"
+    }
+  },
+  "negative_isolation_control": {
+    "intentional_leak_visible": true,
+    "isolation_pass": false,
+    "negative_control_pass": true
+  },
+  "modified_plugin_negative_control": {
+    "vst_mounts_valid": false,
+    "negative_control_pass": true
+  },
+  "test_scenario": {
+    "audio": "repeat synthetic 48 kHz stereo tones 440 Hz left, 660 Hz right",
+    "filter_states": [
+      false,
+      true,
+      false
+    ],
+    "sample_windows_half_seconds": {
+      "before": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "enabled": [
+        20,
+        21,
+        22,
+        23,
+        24,
+        25
+      ],
+      "after": [
+        34,
+        35,
+        36,
+        37,
+        38,
+        39
+      ]
+    },
+    "units": "median magnitude of the matched frequency over 0.5-second PCM windows, not RMS, LUFS, loudness or subjective quality",
+    "low_level_flag": "within the selected phase, either desired channel frequency magnitude falls below 75% of that phase median"
+  },
+  "filter_disabled_control": {
+    "safety": {
+      "ok": true,
+      "private_loopback_only": true,
+      "host_guard_unreachable": true,
+      "actual_obs_started": true,
+      "obs_separate_sandbox": true,
+      "newsrs_packaged_flatpak": true,
+      "synthetic_data": true,
+      "repeat_test": true,
+      "vst2_product_test": true,
+      "source_revocation_refused": true,
+      "listener_closed": true,
+      "obs_exited_cleanly": true
+    },
+    "user_installation_changed": false,
+    "obs_version": "33.0.1",
+    "websocket_version": "5.7.6",
+    "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+    "filter_mapped": true,
+    "toggles": [
+      {
+        "phase": "vst-toggled",
+        "enabled": false,
+        "outcome": "changed"
+      },
+      {
+        "phase": "vst-toggled",
+        "enabled": false,
+        "outcome": "unchanged"
+      },
+      {
+        "phase": "vst-toggled",
+        "enabled": false,
+        "outcome": "unchanged"
+      }
+    ],
+    "frequency_analysis": {
+      "low_level_windows": [
+        [],
+        [],
+        [
+          37
+        ]
+      ],
+      "matched": false,
+      "median_magnitudes": [
+        [
+          12287.79,
+          0.53,
+          0.64,
+          12289.58
+        ],
+        [
+          12267.99,
+          0.22,
+          0.06,
+          12270.49
+        ],
+        [
+          12281.35,
+          0.12,
+          0.07,
+          12286.69
+        ]
+      ],
+      "stable_without_effect": true
+    },
+    "frequency_windows_0_5_seconds": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        4930.26,
+        24.01,
+        3.87,
+        4926.41
+      ],
+      [
+        12275.67,
+        0.55,
+        0.38,
+        12283.07
+      ],
+      [
+        5037.46,
+        30.03,
+        20.33,
+        11421.81
+      ],
+      [
+        12299.78,
+        0.4,
+        0.25,
+        12266.9
+      ],
+      [
+        12315.5,
+        0.8,
+        0.23,
+        12285.85
+      ],
+      [
+        12271.37,
+        0.27,
+        0.24,
+        12293.32
+      ],
+      [
+        12284.31,
+        0.07,
+        1.16,
+        12304.12
+      ],
+      [
+        12291.27,
+        0.37,
+        0.66,
+        12273.89
+      ],
+      [
+        12276.55,
+        0.72,
+        0.74,
+        12301.99
+      ],
+      [
+        12309.16,
+        0.68,
+        0.61,
+        12265.91
+      ],
+      [
+        12296.95,
+        0.14,
+        0.14,
+        12281.88
+      ],
+      [
+        12265.7,
+        0.23,
+        0.43,
+        12271.87
+      ],
+      [
+        6336.97,
+        11.14,
+        39.76,
+        10540.16
+      ],
+      [
+        12300.4,
+        0.4,
+        0.38,
+        12250.5
+      ],
+      [
+        9166.17,
+        33.15,
+        46.84,
+        11562.89
+      ],
+      [
+        12258.95,
+        0.47,
+        0.19,
+        12276.09
+      ],
+      [
+        9243.92,
+        18.49,
+        18.5,
+        10165.37
+      ],
+      [
+        12317.14,
+        0.15,
+        0.11,
+        12254.83
+      ],
+      [
+        12265.4,
+        0.26,
+        0.29,
+        12257.68
+      ],
+      [
+        12260.49,
+        0.31,
+        0.05,
+        12261.58
+      ],
+      [
+        12266.59,
+        0.12,
+        0.06,
+        12282.57
+      ],
+      [
+        12279.6,
+        0.08,
+        0.04,
+        12283.92
+      ],
+      [
+        12269.4,
+        0.27,
+        0.07,
+        12279.14
+      ],
+      [
+        12282.52,
+        0.17,
+        0.05,
+        12261.83
+      ],
+      [
+        8240.34,
+        41.71,
+        32.62,
+        11550.13
+      ],
+      [
+        12249.96,
+        0.09,
+        0.05,
+        12279.9
+      ],
+      [
+        12278.36,
+        0.19,
+        0.07,
+        12290.0
+      ],
+      [
+        12233.77,
+        0.14,
+        0.08,
+        12282.88
+      ],
+      [
+        12277.07,
+        0.14,
+        0.17,
+        12280.4
+      ],
+      [
+        5730.71,
+        30.62,
+        31.42,
+        11441.15
+      ],
+      [
+        12274.4,
+        0.02,
+        0.06,
+        12287.16
+      ],
+      [
+        12280.96,
+        0.12,
+        0.07,
+        12290.13
+      ],
+      [
+        12281.4,
+        0.09,
+        0.07,
+        12287.03
+      ],
+      [
+        12285.0,
+        0.13,
+        0.03,
+        12288.15
+      ],
+      [
+        12281.31,
+        0.11,
+        0.07,
+        12286.7
+      ],
+      [
+        4123.33,
+        22.18,
+        25.0,
+        11395.73
+      ],
+      [
+        9324.11,
+        2.71,
+        11.2,
+        10242.43
+      ],
+      [
+        12281.94,
+        0.07,
+        0.02,
+        12286.68
+      ],
+      [
+        12281.36,
+        0.13,
+        0.01,
+        12287.39
+      ]
+    ],
+    "decoded_frames": 1004544,
+    "recording_stopped": true,
+    "recording_inactive_confirmed": true,
+    "stream_inactive": true
+  },
+  "filter_toggle_recordings": [
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_mapped": true,
+      "toggles": [
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "changed"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": true,
+          "outcome": "changed"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "changed"
+        }
+      ],
+      "frequency_analysis": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            37,
+            38
+          ]
+        ],
+        "matched": true,
+        "median_magnitudes": [
+          [
+            12289.69,
+            0.41,
+            0.57,
+            12289.6
+          ],
+          [
+            8781.52,
+            1.46,
+            1.77,
+            8781.27
+          ],
+          [
+            12282.18,
+            0.12,
+            0.11,
+            12286.47
+          ]
+        ],
+        "stable_without_effect": false
+      },
+      "frequency_windows_0_5_seconds": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          4818.0,
+          24.84,
+          4.78,
+          4817.31
+        ],
+        [
+          5742.44,
+          40.28,
+          39.56,
+          11438.75
+        ],
+        [
+          4736.79,
+          46.65,
+          44.12,
+          11410.43
+        ],
+        [
+          12306.09,
+          0.33,
+          0.81,
+          12269.75
+        ],
+        [
+          12289.04,
+          0.56,
+          0.34,
+          12293.65
+        ],
+        [
+          12279.98,
+          0.52,
+          0.26,
+          12285.56
+        ],
+        [
+          12291.65,
+          0.42,
+          0.61,
+          12302.07
+        ],
+        [
+          12290.35,
+          0.22,
+          0.54,
+          12276.25
+        ],
+        [
+          12271.87,
+          0.41,
+          1.11,
+          12299.85
+        ],
+        [
+          12309.52,
+          0.37,
+          1.0,
+          12263.18
+        ],
+        [
+          12297.84,
+          0.04,
+          0.5,
+          12289.41
+        ],
+        [
+          6017.67,
+          43.56,
+          44.16,
+          11418.33
+        ],
+        [
+          9130.52,
+          2.54,
+          3.72,
+          9147.51
+        ],
+        [
+          7838.21,
+          12.47,
+          12.28,
+          8339.89
+        ],
+        [
+          8787.15,
+          1.86,
+          1.84,
+          8769.74
+        ],
+        [
+          8772.4,
+          1.7,
+          1.69,
+          8784.29
+        ],
+        [
+          4115.08,
+          19.3,
+          15.01,
+          5304.7
+        ],
+        [
+          8791.86,
+          1.7,
+          1.6,
+          8764.89
+        ],
+        [
+          8777.96,
+          1.45,
+          1.91,
+          8774.66
+        ],
+        [
+          8785.05,
+          1.43,
+          1.74,
+          8778.88
+        ],
+        [
+          8775.3,
+          1.46,
+          1.79,
+          8785.8
+        ],
+        [
+          8781.87,
+          1.53,
+          1.75,
+          8783.84
+        ],
+        [
+          8781.17,
+          1.66,
+          1.77,
+          8783.66
+        ],
+        [
+          8783.43,
+          1.38,
+          1.77,
+          8774.31
+        ],
+        [
+          2993.33,
+          31.95,
+          33.78,
+          8150.78
+        ],
+        [
+          9530.97,
+          1.53,
+          1.92,
+          9550.05
+        ],
+        [
+          12274.58,
+          0.06,
+          0.06,
+          12285.49
+        ],
+        [
+          12239.73,
+          0.15,
+          0.06,
+          12284.14
+        ],
+        [
+          12275.15,
+          0.02,
+          0.03,
+          12285.93
+        ],
+        [
+          4710.18,
+          48.04,
+          43.33,
+          11409.72
+        ],
+        [
+          12280.77,
+          0.17,
+          0.02,
+          12286.87
+        ],
+        [
+          12279.54,
+          0.08,
+          0.16,
+          12282.14
+        ],
+        [
+          12281.47,
+          0.12,
+          0.12,
+          12287.27
+        ],
+        [
+          12285.88,
+          0.06,
+          0.08,
+          12285.66
+        ],
+        [
+          12282.9,
+          0.13,
+          0.07,
+          12288.44
+        ],
+        [
+          7970.68,
+          32.06,
+          31.62,
+          11537.51
+        ],
+        [
+          8521.14,
+          34.3,
+          28.99,
+          9861.48
+        ],
+        [
+          12283.75,
+          0.08,
+          0.1,
+          12287.9
+        ],
+        [
+          12275.18,
+          0.31,
+          0.07,
+          12286.19
+        ]
+      ],
+      "decoded_frames": 1004544,
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    },
+    {
+      "safety": {
+        "ok": true,
+        "private_loopback_only": true,
+        "host_guard_unreachable": true,
+        "actual_obs_started": true,
+        "obs_separate_sandbox": true,
+        "newsrs_packaged_flatpak": true,
+        "synthetic_data": true,
+        "repeat_test": true,
+        "vst2_product_test": true,
+        "source_revocation_refused": true,
+        "listener_closed": true,
+        "obs_exited_cleanly": true
+      },
+      "user_installation_changed": false,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+      "filter_mapped": true,
+      "toggles": [
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "changed"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": true,
+          "outcome": "changed"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "changed"
+        }
+      ],
+      "frequency_analysis": {
+        "low_level_windows": [
+          [],
+          [],
+          [
+            37,
+            38
+          ]
+        ],
+        "matched": true,
+        "median_magnitudes": [
+          [
+            12292.69,
+            0.39,
+            0.49,
+            12290.33
+          ],
+          [
+            8780.59,
+            1.48,
+            1.8,
+            8780.42
+          ],
+          [
+            12281.43,
+            0.08,
+            0.18,
+            12285.36
+          ]
+        ],
+        "stable_without_effect": false
+      },
+      "frequency_windows_0_5_seconds": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          5015.91,
+          6.48,
+          30.65,
+          5005.93
+        ],
+        [
+          5874.09,
+          33.03,
+          39.38,
+          11446.5
+        ],
+        [
+          4842.18,
+          39.18,
+          44.96,
+          11415.94
+        ],
+        [
+          12301.35,
+          0.27,
+          0.38,
+          12265.95
+        ],
+        [
+          12299.73,
+          0.9,
+          0.63,
+          12290.85
+        ],
+        [
+          12277.58,
+          0.32,
+          0.57,
+          12289.81
+        ],
+        [
+          12290.82,
+          0.45,
+          0.37,
+          12300.88
+        ],
+        [
+          12294.56,
+          0.37,
+          0.4,
+          12275.25
+        ],
+        [
+          12270.35,
+          0.4,
+          0.55,
+          12307.78
+        ],
+        [
+          12310.14,
+          0.31,
+          0.43,
+          12256.33
+        ],
+        [
+          12297.95,
+          0.31,
+          0.39,
+          12290.04
+        ],
+        [
+          12268.95,
+          0.84,
+          0.37,
+          12267.19
+        ],
+        [
+          4429.19,
+          33.66,
+          18.1,
+          8625.05
+        ],
+        [
+          7988.93,
+          23.31,
+          15.82,
+          8351.13
+        ],
+        [
+          8788.19,
+          1.92,
+          1.62,
+          8765.58
+        ],
+        [
+          8772.33,
+          0.88,
+          1.87,
+          8785.23
+        ],
+        [
+          3946.51,
+          12.05,
+          14.32,
+          5225.56
+        ],
+        [
+          8790.62,
+          1.41,
+          1.85,
+          8763.71
+        ],
+        [
+          8776.06,
+          1.58,
+          1.73,
+          8773.46
+        ],
+        [
+          8785.87,
+          1.35,
+          1.88,
+          8777.23
+        ],
+        [
+          8773.17,
+          1.39,
+          1.77,
+          8786.61
+        ],
+        [
+          8779.22,
+          1.53,
+          1.83,
+          8784.76
+        ],
+        [
+          8781.96,
+          1.52,
+          1.87,
+          8783.6
+        ],
+        [
+          8783.38,
+          1.43,
+          1.75,
+          8774.49
+        ],
+        [
+          2951.76,
+          28.05,
+          31.3,
+          8148.66
+        ],
+        [
+          9582.78,
+          10.44,
+          10.31,
+          9603.83
+        ],
+        [
+          12274.48,
+          0.18,
+          0.09,
+          12287.02
+        ],
+        [
+          12238.79,
+          0.2,
+          0.08,
+          12284.95
+        ],
+        [
+          12274.57,
+          0.05,
+          0.04,
+          12286.02
+        ],
+        [
+          12269.77,
+          0.06,
+          0.03,
+          12287.1
+        ],
+        [
+          12283.66,
+          0.04,
+          0.05,
+          12287.45
+        ],
+        [
+          12278.05,
+          0.16,
+          0.05,
+          12288.26
+        ],
+        [
+          12282.68,
+          0.09,
+          0.18,
+          12283.99
+        ],
+        [
+          12285.28,
+          0.07,
+          0.18,
+          12286.74
+        ],
+        [
+          12280.48,
+          0.05,
+          0.17,
+          12287.06
+        ],
+        [
+          9013.95,
+          27.68,
+          33.4,
+          11594.4
+        ],
+        [
+          8189.91,
+          53.31,
+          37.0,
+          9422.21
+        ],
+        [
+          12282.39,
+          0.05,
+          0.1,
+          12288.22
+        ],
+        [
+          12275.22,
+          0.1,
+          0.05,
+          12287.32
+        ]
+      ],
+      "decoded_frames": 1004544,
+      "recording_stopped": true,
+      "recording_inactive_confirmed": true,
+      "stream_inactive": true
+    }
+  ],
+  "automated_tests": {
+    "passed": 144,
+    "command": "pytest -q backend/tests/test_flatpak_obs_hls_probe.py backend/tests/test_obs_runtime_isolation_guard.py backend/tests/test_probe_audio_similarity.py backend/tests/test_obs_vst.py"
+  },
+  "limits": [
+    "Tests used one specific LSP VST2 plugin and synthetic stereo tones, not generated music, an actual sound device, subjective listening, or VST3 live processing.",
+    "Selected windows compare frequency magnitude, not bit identity, loudness, audio quality, exact AV synchronization or precise latency. Other windows fluctuated too.",
+    "One or two selected post-toggle windows had lower left-channel frequency magnitude; a similar low window appeared in the disabled-filter control. Cause and audibility are unproven; this is not a continuous or dropout-free guarantee.",
+    "OBS used Flatpak files and software rendering in manually assembled isolation, not normal OBS Flatpak launch, user profile, GPU or NVENC.",
+    "No actual service account, public broadcast, Windows 11, ordinary system installation, other plugins, crash recovery or long-duration operation tested.",
+    "The packaged NewsRS backend was exercised via in-process API client on disposable data; user-interface clicks were not tested in these runs.",
+    "Source revocation checked new HLS requests after recording, not instantaneous cutoff of already buffered audio."
+  ]
+}

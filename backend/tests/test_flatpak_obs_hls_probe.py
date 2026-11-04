@@ -188,6 +188,47 @@ def test_visual_recovery_requires_recorded_before_and_after_frames(probe):
         probe.add_visual_recovery_recording_check(probe.OBS_EXPERIMENT)
 
 
+def test_vst_recorded_windows_require_stereo_effect_and_dry_return(probe):
+    dry = [1000, 20, 20, 1200]; wet = [700, 20, 20, 850]
+    windows = [dry[:] for _ in range(42)]
+    for i in range(20, 26): windows[i] = wet[:]
+    assert probe.vst_window_effect(windows)['matched'] is True
+    control = probe.vst_window_effect([dry[:] for _ in range(42)])
+    assert control['matched'] is False and control['stable_without_effect'] is True
+    assert probe.vst_window_effect(windows)['stable_without_effect'] is False
+    broken = [row[:] for row in windows]
+    for i in range(34, 40): broken[i][3] = 300
+    assert probe.vst_window_effect(broken)['matched'] is False
+    transient = [row[:] for row in windows]; transient[37][0] = 100
+    assert probe.vst_window_effect(transient)['matched'] is True
+    assert probe.vst_window_effect(transient)['low_level_windows'][2] == [37]
+    for i in (34, 35): transient[i][0] = 100
+    assert probe.vst_window_effect(transient)['matched'] is False
+    assert probe.vst_window_effect(windows[:39])['matched'] is False
+    experiment = probe.add_vst_recording_check(probe.OBS_EXPERIMENT)
+    compile(experiment, '<packaged VST OBS experiment>', 'exec')
+    assert 'VST dry/wet/dry recording did not match' in experiment
+    control_experiment = probe.add_vst_recording_check(probe.OBS_EXPERIMENT, negative_control=True)
+    compile(control_experiment, '<packaged VST OBS control>', 'exec')
+    assert 'Disabled VST control was not stable' in control_experiment
+
+
+def test_vst_product_requires_dedicated_synthetic_live_scenario(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    base = ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
+            '--run-synthetic-recording', '--vst2-product']
+    for flags in ([], ['--live-audio'], ['--live-audio', '--repeat', '--visual']):
+        monkeypatch.setattr(sys, 'argv', base + flags)
+        with pytest.raises(SystemExit) as error:
+            probe.main()
+        assert error.value.code == 2
+    monkeypatch.setattr(sys, 'argv', base[:-1] + ['--vst2-control'])
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+
+
 def test_slideshow_requires_explicit_safe_scenario(probe, tmp_path, monkeypatch):
     bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
     monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
