@@ -234,6 +234,7 @@ def main():
     parser.add_argument('--verify-gpu-telemetry', action='store_true',
                         help='Verify fresh host GPU readings in the packaged Flatpak before, during and after the watcher.')
     parser.add_argument('--verify-gpu-ui', action='store_true', help='Also check packaged UI with a local browser.')
+    parser.add_argument('--verify-music-ui', action='store_true', help='Queue and approve the synthetic song through the packaged UI.')
     parser.add_argument('--chromium', type=Path, help='Local Chromium executable for --verify-gpu-ui.')
     parser.add_argument('--kill-companion-during-generation', action='store_true',
                         help='Prove cleanup after killing only this probe’s own companion process.')
@@ -258,6 +259,8 @@ def main():
         parser.error('Ověření metrik vyžaduje --long-run bez zkoušky pádu nebo změny zdroje.')
     if args.verify_gpu_ui and (not args.verify_gpu_telemetry or args.chromium is None or not args.chromium.is_absolute()):
         parser.error('Ověření UI vyžaduje --verify-gpu-telemetry a absolutní cestu --chromium.')
+    if args.verify_music_ui and (args.chromium is None or not args.chromium.is_absolute() or args.model != 'yue2-3b-q8_0' or args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation or args.cancel_during_generation or args.verify_gpu_ui):
+        parser.error('Hudební UI test vyžaduje Chromium, výchozí model a běžný krátký běh bez ostatních UI/failure zkoušek.')
     bundle = checked_file(args.bundle, args.bundle_sha256)
     deb = checked_file(args.deb, args.deb_sha256)
     real_home = Path.home()
@@ -311,6 +314,8 @@ esac
             engine = create_sqlite_engine(database)
             watcher = None
             recovery_client = None
+            music_ui = None
+            music_browser = None
             summary = None
             try:
                 with Session(engine) as session:
@@ -386,12 +391,35 @@ esac
                     request['prevent_early_end'] = True
                 if args.model != 'yue2-3b-q8_0':
                     request['model'] = args.model
-                created = subprocess.run([*base, ENQUEUE, json.dumps(request, ensure_ascii=False)], env=flatpak_env,
-                                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
-                result = json.loads(created.stdout)
-                if not result['ok'] or result['worker_started']:
-                    raise RuntimeError('Úloha nezůstala ve frontě pro externí dohled.')
-                job_id = result['job_id']
+                if args.verify_music_ui:
+                    ui_base = [arg for arg in base if arg != '--unshare=network']
+                    ui_base.insert(ui_base.index('--nodevice=all'), '--share=network')
+                    music_ui = subprocess.Popen([*ui_base, GPU_UI_SERVER], env=flatpak_env, stdin=subprocess.PIPE,
+                                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                    ready, _, _ = select.select([music_ui.stdout], [], [], 40)
+                    if not ready: raise RuntimeError('Zkušební hudební UI se nespustilo.')
+                    line = music_ui.stdout.readline()
+                    if not line: raise RuntimeError('Zkušební hudební UI skončilo: ' + music_ui.stderr.read()[-2000:])
+                    config = json.loads(line)
+                    config.update({'chromium':str(args.chromium.resolve(strict=True)), 'lyric_id':lyric['id']})
+                    music_browser = subprocess.Popen(['node',str(Path(__file__).with_name('flatpak_music_gpu_browser.cjs')),
+                                                      json.dumps(config)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                     stderr=subprocess.PIPE, text=True, start_new_session=True)
+                    ready, _, _ = select.select([music_browser.stdout], [], [], 90)
+                    if not ready: raise RuntimeError('Prohlížeč nezařadil zkušební úlohu.')
+                    line = music_browser.stdout.readline()
+                    if not line: raise RuntimeError('Hudební prohlížeč skončil: ' + music_browser.stderr.read()[-2000:])
+                    result = json.loads(line)
+                    if result.get('stage') != 'queued' or not re.fullmatch('[a-f0-9-]{36}',result.get('job_id','')):
+                        raise RuntimeError('Prohlížeč nevrátil identitu nové úlohy.')
+                    job_id = result['job_id']
+                else:
+                    created = subprocess.run([*base, ENQUEUE, json.dumps(request, ensure_ascii=False)], env=flatpak_env,
+                                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
+                    result = json.loads(created.stdout)
+                    if not result['ok'] or result['worker_started']:
+                        raise RuntimeError('Úloha nezůstala ve frontě pro externí dohled.')
+                    job_id = result['job_id']
                 if args.kill_companion_during_generation:
                     recovery_client = subprocess.Popen([*base, RECOVERY_CLIENT, job_id], env=flatpak_env,
                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -681,6 +709,15 @@ esac
                     if args.verify_gpu_telemetry:
                         summary['host_gpu_visible_in_flatpak_before_and_during_engine'] = True
                         summary['gpu_during_engine'] = telemetry_during
+                    if args.verify_music_ui:
+                        output, errors = music_browser.communicate(input='approve\n', timeout=80)
+                        if music_browser.returncode: raise RuntimeError('Hudební prohlížeč selhal: ' + errors[-2000:])
+                        browser_result = json.loads(output)
+                        if not browser_result.get('ok') or browser_result.get('job_id') != job_id:
+                            raise RuntimeError('Výsledek hudebního prohlížeče nesouhlasí.')
+                        summary['music_browser'] = browser_result
+                        music_ui.communicate(input='done\n', timeout=25)
+                        if music_ui.returncode: raise RuntimeError('Hudební UI se neukončilo.')
                     if args.verify_gpu_ui:
                         ui_base = [arg for arg in base if arg != '--unshare=network']
                         ui_base.insert(ui_base.index('--nodevice=all'), '--share=network')
@@ -708,6 +745,14 @@ esac
                                 try: ui.communicate(timeout=10)
                                 except subprocess.TimeoutExpired: ui.kill(); ui.communicate(timeout=10)
             finally:
+                if music_browser and music_browser.poll() is None:
+                    music_browser.terminate()
+                    try: music_browser.communicate(timeout=10)
+                    except subprocess.TimeoutExpired: music_browser.kill(); music_browser.communicate(timeout=10)
+                if music_ui and music_ui.poll() is None:
+                    music_ui.terminate()
+                    try: music_ui.communicate(timeout=10)
+                    except subprocess.TimeoutExpired: music_ui.kill(); music_ui.communicate(timeout=10)
                 if recovery_client and recovery_client.poll() is None:
                     recovery_client.terminate()
                     try:

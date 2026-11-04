@@ -1,0 +1,108 @@
+{
+  "date": "2026-11-04",
+  "scope": "synthetic local UI-to-GPU-to-playlist test; temporary Flatpak and DEB extraction, not installation or release",
+  "environment": "Ubuntu 26.04.1, NVIDIA RTX 3070 8192 MiB, driver 595.99.02, Flatpak 1.16.6; YuE2 Q8 via Vulkan0",
+  "probe_sha256": {
+    "tools/probes/flatpak_bundle_gpu.py": "f01030e4afa4461a9ad117ba3044d2615e91196f66264fbd123ce1c09065033c",
+    "tools/probes/flatpak_music_gpu_browser.cjs": "9adabe27ab86716cd4ab2b37b7ca20c779aad1a3cd73a2effd4548553d771628"
+  },
+  "runs": [
+    {
+      "ok": true,
+      "bundle_sha256": "7cbb13c751e0ee161daf8e85f32ea28b02e47544ea4340b385f5cc98f3fd2dc5",
+      "deb_sha256": "43ed736dd374e44484469691b33586a0a56650c2478a76d9e37067206316a28e",
+      "prevent_early_end": false,
+      "flatpak_queued": true,
+      "host_worker_separate": true,
+      "companion_started_from_deb": true,
+      "model": "yue2-3b-q8_0",
+      "variant_downloaded_in_disposable_data": false,
+      "engine_reported_vulkan0": true,
+      "owned_gpu_memory_reported_mb_samples": [
+        2204,
+        3109,
+        2339,
+        2375,
+        2377,
+        2381,
+        1799,
+        1800,
+        1828
+      ],
+      "saw_working": true,
+      "audio_sha256": "c633f598d532488a55626b779fce0ab03e55dca983fbac3a79fb1cefc5b4cb43",
+      "audio_bytes": 1919788,
+      "elapsed_seconds": 41.65,
+      "channels": 2,
+      "sample_rate": 48000,
+      "sample_width": 2,
+      "frames": 479936,
+      "music_browser": {
+        "ok": true,
+        "job_id": "5019957b-6edf-4930-8a75-cff39fe04d29",
+        "ui_queued": true,
+        "audio_metadata_seconds": 9.998667,
+        "ui_approved": true,
+        "approved_track_in_playlist": true,
+        "physical_audio_used": false
+      },
+      "companion_stopped": true
+    },
+    {
+      "ok": true,
+      "bundle_sha256": "7cbb13c751e0ee161daf8e85f32ea28b02e47544ea4340b385f5cc98f3fd2dc5",
+      "deb_sha256": "43ed736dd374e44484469691b33586a0a56650c2478a76d9e37067206316a28e",
+      "prevent_early_end": false,
+      "flatpak_queued": true,
+      "host_worker_separate": true,
+      "companion_started_from_deb": true,
+      "model": "yue2-3b-q8_0",
+      "variant_downloaded_in_disposable_data": false,
+      "engine_reported_vulkan0": true,
+      "owned_gpu_memory_reported_mb_samples": [
+        2204,
+        3109,
+        2339,
+        2375,
+        2377,
+        2381,
+        1799,
+        1800,
+        1828,
+        1830
+      ],
+      "saw_working": true,
+      "audio_sha256": "c633f598d532488a55626b779fce0ab03e55dca983fbac3a79fb1cefc5b4cb43",
+      "audio_bytes": 1919788,
+      "elapsed_seconds": 41.84,
+      "channels": 2,
+      "sample_rate": 48000,
+      "sample_width": 2,
+      "frames": 479936,
+      "music_browser": {
+        "ok": true,
+        "job_id": "ae816c54-199a-45b8-b3c5-4c30f74ea843",
+        "ui_queued": true,
+        "audio_metadata_seconds": 9.998667,
+        "offline_decoded": {
+          "frames": 479936,
+          "rate": 48000,
+          "nonzero": true
+        },
+        "ui_approved": true,
+        "approved_track_in_playlist": true,
+        "physical_audio_used": false
+      },
+      "companion_stopped": true
+    }
+  ],
+  "first_attempt": "Generated a song but the probe failed: the browser approved the draft before a separate read-only check that required draft status. The probe was synchronized and rerun.",
+  "limitations": [
+    "Synthetic RSS and lyric, test-only model-license acknowledgment, no real license approval.",
+    "Host GPU worker is extracted from DEB and started separately; GPU is not directly used by the Flatpak.",
+    "UI server temporarily shares host networking for loopback browser access; no actual online source or service is contacted.",
+    "No playback to speakers, listening assessment, real OBS, streaming account, standard desktop launcher, clean installation or Windows tested.",
+    "Only two successful 10-second runs on one hardware configuration; memory samples do not establish peak use."
+  ],
+  "related_tests": "9 passed in 1.60s (test_flatpak_variant_probe.py and test_build_linux_flatpak.py)"
+}
