@@ -49,3 +49,20 @@ def test_abort_is_terminal():
     live.begin(); live.abort()
     assert not live.active
     with pytest.raises(LiveEffectError): live.begin()
+
+
+def test_failed_initialization_closes_created_effect():
+    class BrokenPCM(FakePCM):
+        @property
+        def latency_frames(self): raise RuntimeError('synthetic error')
+        @latency_frames.setter
+        def latency_frames(self, _value): pass
+        def close(self, *, graceful=True):
+            self.closed_gracefully = graceful
+    created = []
+    def factory(*args, **kwargs):
+        value = BrokenPCM(*args, **kwargs); created.append(value); return value
+    live = WindowsLiveEffect('host', 'plugin', 'class', _pcm_factory=factory)
+    with pytest.raises(LiveEffectError): live.begin()
+    assert created[0].closed_gracefully is False and live._effect is None
+    with pytest.raises(LiveEffectError): live.begin()

@@ -34,6 +34,10 @@ class WindowsLiveEffect:
                 self.clipped_samples = 0; self.active = True
             except Exception:
                 self._failed = True
+                if self._effect is not None:
+                    try: self._effect.close(graceful=False)
+                    except Exception: pass
+                    self._effect = None
                 raise LiveEffectError('Efekt se nepodařilo připravit.') from None
 
     def process(self, pcm):
