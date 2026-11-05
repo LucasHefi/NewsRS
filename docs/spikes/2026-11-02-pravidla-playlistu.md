@@ -109,3 +109,9 @@ Prohlížečová zkouška `tools/probes/playlist_search_browser.cjs` na místní
 ### Ověření ve Flatpaku
 
 Na Linuxu byl z aktuálního zdroje sestaven dočasný prototyp Flatpaku SHA-256 `af53a20470e09b08e6088e0e0d510e44230dc873a2f9b1da1e55721ffe01d7b2`. `tools/probes/flatpak_bundle_smoke.py --playlist-search-browser` jej nainstaloval do oddělené uživatelské instalace a se syntetickou knihovnou provedl prohlížečový scénář. Při simulované chybě nabídky skladeb ověřil viditelný playlist a odebrání položky, poté obnovení nabídky; při neplatné odpovědi nabídky playlist rovněž zůstal upravitelný. Prošly i původní kontroly vyhledávání, stránkování, opětovného schválení a zacházení s nejistou odpovědí po změně. Běh neověřoval OBS, GPU ani skutečný stream; nešlo o instalaci do běžného profilu uživatele ani o vydání balíku.
+
+## 5. 11. 2026 — pomalá odpověď pravidel přehrávání
+
+Načtení i uložení pravidel má desetisekundový limit. Po vypršení načtení lze stav znovu vyžádat. Pokud vyprší čekání na uložení, rozhraní výslovně označí výsledek za neznámý, změnu automaticky neopakuje a před další úpravou vyžaduje znovunačtení; přehrávač do té doby používá poslední načtená pravidla. Pozdní odpověď se po vypršení nemá použít jako aktuální stav.
+
+Prohlížečová zkouška `tools/probes/playlist_rules_timeout_browser.cjs` s oddělenou databází zpozdila první načtení a potvrdila obnovu. U změny pravidla propustila zápis na skutečný místní backend a zdržela pouze odpověď: rozhraní oznámilo nejistý výsledek, neodeslalo další zápis a po opětovném načtení zobrazilo uložený stav. První verze sondy chybně očekávala okamžité zaškrtnutí řízeného políčka; po úpravě ovládání prošla. Sestavení rozhraní a devět existujících testů pravidel prošly; tyto testy samy časový limit nepokrývají. Flatpak, Windows, OBS a stream se novou změnou neověřovaly. NEWSRS-023 zůstává OPEN.

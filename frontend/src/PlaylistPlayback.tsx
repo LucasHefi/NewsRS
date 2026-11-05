@@ -20,7 +20,10 @@ export type PlaylistPlayer = {
 }
 const LOCK_NAME = 'newsrs-playlist-playback-v1'
 
-function rulesProblem(reason: unknown, fallback: string) {
+function rulesProblem(reason: unknown, fallback: string, saving = false) {
+  if (reason instanceof DOMException && reason.name === 'TimeoutError') return saving
+    ? 'Uložení pravidel trvá příliš dlouho a jeho výsledek není znám. Načtěte pravidla znovu.'
+    : 'Načítání pravidel trvá příliš dlouho. Načtěte je znovu.'
   if (reason instanceof TypeError) return 'Spojení s aplikací selhalo; načtěte pravidla znovu.'
   return reason instanceof Error ? reason.message : fallback
 }
@@ -86,10 +89,12 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   async function loadRules() {
     if (rulesBusyRef.current) return
     const request = new AbortController()
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10000)])
     rulesBusyRef.current = true; rulesRequest.current = request; setRulesBusy(true); setRulesError('')
     try {
-      const response = await apiRequest('/api/v1/playlist/rules', { cache: 'no-store', signal: request.signal })
+      const response = await apiRequest('/api/v1/playlist/rules', { cache: 'no-store', signal })
       const data = checkedRules(await response.json())
+      signal.throwIfAborted()
       if (!request.signal.aborted) applyRules(data)
     } catch (reason) {
       if (!request.signal.aborted) setRulesError(rulesProblem(reason, 'Pravidla nelze načíst.'))
@@ -103,19 +108,21 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   async function saveRules(next: { repeat: boolean; skipInvalid: boolean; autoAddApproved: boolean }) {
     if (rulesBusyRef.current || rulesRevision.current === null || rulesError) return
     const request = new AbortController()
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10000)])
     const previousRevision = rulesRevision.current
     rulesBusyRef.current = true; rulesRequest.current = request; setRulesBusy(true); setRulesError('')
     try {
       const response = await apiRequest('/api/v1/playlist/rules', {
-        method: 'PUT', signal: request.signal, headers: { 'Content-Type': 'application/json' },
+        method: 'PUT', signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ repeat: next.repeat, skip_invalid: next.skipInvalid, auto_add_approved: next.autoAddApproved, expected_revision: previousRevision }),
       })
       const data = checkedRules(await response.json())
+      signal.throwIfAborted()
       if (data.revision !== previousRevision + 1 || data.repeat !== next.repeat || data.skip_invalid !== next.skipInvalid || data.auto_add_approved !== next.autoAddApproved)
         throw new Error('Uložení pravidel nelze ověřit; načtěte je znovu.')
       if (!request.signal.aborted) applyRules(data)
     } catch (reason) {
-      if (!request.signal.aborted) setRulesError(rulesProblem(reason, 'Pravidla nelze uložit; načtěte je znovu.'))
+      if (!request.signal.aborted) setRulesError(rulesProblem(reason, 'Pravidla nelze uložit; načtěte je znovu.', true))
     } finally {
       if (rulesRequest.current === request) {
         rulesRequest.current = null; rulesBusyRef.current = false
