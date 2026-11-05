@@ -43,7 +43,12 @@ def test_external_mode_enqueues_without_spawning_and_rejects_invalid_mode(tmp_pa
         assert client.post('/api/v1/models/acknowledgment', json={'acknowledge': True}).status_code == 200
         payload = {'request_key': str(uuid4()), 'lyric_document_id': lyric['id'], 'lyric_revision_id': spec.lyric_revision_id,
                    'duration_seconds': 10, 'steps': 8, 'seed': 42, 'style': 'test'}
-        assert client.get('/api/v1/music/runtime').json()['worker_mode'] == 'external'
+        monkeypatch.setattr('newsrs.vst3_flatpak.in_flatpak', lambda: False)
+        status = client.get('/api/v1/music/runtime').json()
+        assert status['worker_mode'] == 'external' and status['running_in_flatpak'] is False
+        monkeypatch.setattr('newsrs.vst3_flatpak.in_flatpak', lambda: True)
+        assert client.get('/api/v1/music/runtime').json()['running_in_flatpak'] is True
+        monkeypatch.setattr('newsrs.vst3_flatpak.in_flatpak', lambda: False)
         result = client.post('/api/v1/music/jobs', json=payload)
         assert result.status_code == 200 and result.json()['worker_mode'] == 'external'
         assert result.json()['created'] and not result.json()['worker_started']

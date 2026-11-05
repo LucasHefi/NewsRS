@@ -197,6 +197,7 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
     engine_state, _ = managed_engine_state()
     location = ("newsrs" if engine_state == "present" else "local_studio") if runtime is not None else None
     return {"detected": runtime is not None, "engine_location": location,
+            "running_in_flatpak": vst3_flatpak.in_flatpak(),
             "generation_available": sys.platform.startswith('linux'),
             "model": "yue2-3b-q8_0", "engine": "yue2",
             "variants": [{"model": model_id, "variant": model.variant,

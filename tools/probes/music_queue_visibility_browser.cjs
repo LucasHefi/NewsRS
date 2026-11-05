@@ -66,11 +66,15 @@ async function main(){
     const upstream = await route.fetch()
     const runtime = await upstream.json()
     runtime.worker_mode = 'external'
+    runtime.running_in_flatpak = true
     runtime.external_worker = watchState === 'error' ? { state:'recent', phase:'error', age_seconds:1 } : { state:watchState, phase:null, age_seconds:null }
     return route.fulfill({ response:upstream, json:runtime })
   }
   await page.route('**/api/v1/music/runtime', externalRuntime)
   await panel.getByText('Při poslední kontrole externí dohled neběžel.',{exact:false}).waitFor({timeout:15000})
+  const help = page.getByText('Pro Flatpak je potřeba samostatný hudební proces', { exact:false })
+  await help.waitFor()
+  assert.match(await help.innerText(), /NewsRS – hudební proces pro Flatpak/)
   assert.equal(await start.count(),0)
   watchState = 'stale'
   await panel.getByText('Stav externího dohledu nelze potvrdit.',{exact:false}).waitFor({timeout:15000})
@@ -78,6 +82,7 @@ async function main(){
   await panel.getByText('Externí dohled při poslední kontrole hlásil problém.',{exact:false}).waitFor({timeout:15000})
   await page.unroute('**/api/v1/music/runtime', externalRuntime)
   await start.waitFor({timeout:15000})
+  assert.equal(await help.count(), 0)
   await jobCard.getByRole('button',{name:'Zobrazit zadání úlohy'}).click()
   await jobCard.getByText('Text při zařazení:',{exact:false}).waitFor()
   const input=await (await fetch(config.origin+`/api/v1/music/jobs/${config.job_id}/input`)).json()
