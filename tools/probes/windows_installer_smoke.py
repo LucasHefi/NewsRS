@@ -238,11 +238,11 @@ with Session(engine) as session:
 engine.dispose()
 from synthetic_restore_fixture import populate
 fixture = populate(database.parent)
-from newsrs.visual_media import _open_windows_asset_for_internal_test
+from newsrs.visual_media import _open_windows_asset
 visual = database.parent/'visual-assets'/f"{fixture['image_id']}.bin"
 visual_row = {'id': fixture['image_id'], 'size_bytes': len(fixture['image']),
               'sha256': hashlib.sha256(fixture['image']).hexdigest()}
-visual_fd = _open_windows_asset_for_internal_test(visual_row)
+visual_fd = _open_windows_asset(visual_row)
 try:
     if os.read(visual_fd, len(fixture['image']) + 1) != fixture['image']:
         raise RuntimeError('Internal Windows visual read differs')
@@ -254,20 +254,20 @@ finally:
     os.close(visual_fd)
 visual_link = visual.with_name('extra-test-link.bin'); os.link(visual, visual_link)
 try:
-    try: _open_windows_asset_for_internal_test(visual_row)
+    try: _open_windows_asset(visual_row)
     except OSError: pass
     else: raise RuntimeError('Hard-linked visual file was accepted')
 finally: visual_link.unlink()
 visual.write_bytes(fixture['image'][:-1] + bytes([fixture['image'][-1] ^ 1]))
 try:
-    try: _open_windows_asset_for_internal_test(visual_row)
+    try: _open_windows_asset(visual_row)
     except OSError: pass
     else: raise RuntimeError('Modified visual file was accepted')
 finally: visual.write_bytes(fixture['image'])
 import asyncio
 from starlette.requests import Request
 from fastapi import HTTPException
-from newsrs.visual_media import _import_windows_asset_for_internal_test
+from newsrs.visual_media import _import_windows_asset
 def upload_request(payload):
     sent = False
     async def receive():
@@ -285,12 +285,12 @@ original_data_dir = os.environ['NEWSRS_DATA_DIR']; os.environ['NEWSRS_DATA_DIR']
 fresh_engine = create_sqlite_engine(fresh_root/'newsrs.sqlite3')
 try:
     with Session(fresh_engine) as session:
-        first = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+        first = asyncio.run(_import_windows_asset(upload_request(fixture['image']), session))
     require_private_directory_acl(fresh_root/'visual-assets')
     if (fresh_root/'visual-assets'/(first['id']+'.bin')).read_bytes() != fixture['image']:
         raise RuntimeError('Fresh media directory import differs')
     with Session(fresh_engine) as session:
-        second = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+        second = asyncio.run(_import_windows_asset(upload_request(fixture['image']), session))
     if first['id'] == second['id']: raise RuntimeError('Repeated import reused its identifier')
     from newsrs.visual_media import _windows_media_directory
     moved_parent = root/'fresh-parent-moved'
@@ -308,7 +308,7 @@ try:
     os.environ['NEWSRS_DATA_DIR'] = str(junction)
     try:
         with Session(fresh_engine) as session:
-            try: asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+            try: asyncio.run(_import_windows_asset(upload_request(fixture['image']), session))
             except OSError: pass
             else: raise RuntimeError('Redirected media ancestor was accepted')
     finally:
@@ -343,7 +343,7 @@ finally:
 engine = create_sqlite_engine(database)
 before_files = {p.name for p in visual.parent.iterdir()}
 with Session(engine) as session:
-    try: asyncio.run(_import_windows_asset_for_internal_test(upload_request(b'not an image'), session))
+    try: asyncio.run(_import_windows_asset(upload_request(b'not an image'), session))
     except HTTPException as error:
         if error.status_code != 415: raise
     else: raise RuntimeError('Invalid visual upload was accepted')
@@ -358,7 +358,7 @@ def delayed_write(fd, block):
     if not release.wait(10): raise RuntimeError('Synthetic write timed out')
     original_write(fd, block)
 async def cancelled_import(session):
-    task = asyncio.create_task(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+    task = asyncio.create_task(_import_windows_asset(upload_request(fixture['image']), session))
     try:
         if not await asyncio.to_thread(started.wait, 5): raise RuntimeError('Synthetic write did not start')
         task.cancel(); await asyncio.sleep(0); task.cancel(); await asyncio.sleep(.05)
@@ -377,11 +377,11 @@ if {p.name for p in visual.parent.iterdir()} != before_files:
 subprocess.run(['icacls', str(visual.parent), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
 try:
-    try: _open_windows_asset_for_internal_test(visual_row)
+    try: _open_windows_asset(visual_row)
     except OSError: pass
     else: raise RuntimeError('Visual read accepted a directory with wider ACL')
     with Session(engine) as session:
-        try: asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+        try: asyncio.run(_import_windows_asset(upload_request(fixture['image']), session))
         except OSError: pass
         else: raise RuntimeError('Visual import accepted a directory with wider ACL')
 finally:
@@ -390,7 +390,7 @@ finally:
 if {p.name for p in visual.parent.iterdir()} != before_files:
     raise RuntimeError('Rejected directory access left a file')
 with Session(engine) as session:
-    imported = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+    imported = asyncio.run(_import_windows_asset(upload_request(fixture['image']), session))
 imported_path = visual.parent / (imported['id'] + '.bin')
 if imported_path.read_bytes() != fixture['image'] or imported['media_type'] != 'image/png':
     raise RuntimeError('Imported visual file differs')
@@ -401,12 +401,12 @@ with Session(engine) as session:
         raise RuntimeError('Imported visual database record is missing')
 from fastapi.testclient import TestClient
 from newsrs.main import app
-from newsrs.visual_media import _delete_windows_asset_for_internal_test
+from newsrs.visual_media import _delete_windows_asset
 with TestClient(app) as client:
     response = client.post('/api/v1/visual/scenes', json={'name': 'Synthetic scene', 'items': [{'asset_id': fixture['image_id']}]})
     response.raise_for_status()
 with Session(engine) as session:
-    try: _delete_windows_asset_for_internal_test(fixture['image_id'], session)
+    try: _delete_windows_asset(fixture['image_id'], session)
     except HTTPException as error:
         if error.status_code != 409: raise
     else: raise RuntimeError('Scene-referenced asset was removed')
@@ -414,7 +414,7 @@ if not visual.is_file(): raise RuntimeError('Referenced media disappeared')
 link = imported_path.with_name('delete-test-link.bin'); os.link(imported_path, link)
 try:
     with Session(engine) as session:
-        try: _delete_windows_asset_for_internal_test(imported['id'], session)
+        try: _delete_windows_asset(imported['id'], session)
         except HTTPException as error:
             if error.status_code != 409: raise
         else: raise RuntimeError('Hard-linked asset was removed')
@@ -422,7 +422,7 @@ finally: link.unlink()
 with Session(engine) as session:
     if not session.get(VisualAsset, imported['id']): raise RuntimeError('Unsafe deletion removed record')
 with Session(engine) as session:
-    result = _delete_windows_asset_for_internal_test(imported['id'], session)
+    result = _delete_windows_asset(imported['id'], session)
     if result != {'id': imported['id'], 'file_removed': True, 'directory_synced': True}:
         raise RuntimeError('Unexpected visual deletion result')
 if imported_path.exists(): raise RuntimeError('Deleted visual file remains')
@@ -613,13 +613,30 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
                 browser.click('aside nav li:nth-child(6) button')
-                def unavailable_visual_media():
-                    return browser.run('POST', '/execute/sync', {'script': '''
-const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Obrázky, videa a návrhy scén');
-if (!panel || !panel.textContent.includes('Práce se soubory obrazových médií zatím není ve Windows dostupná.')) return false;
-return panel.querySelector('#visual-file')?.disabled && [...panel.querySelectorAll('button')].find(x => x.textContent.trim() === 'Importovat médium')?.disabled;
-''', 'args': []})
-                wait_for(unavailable_visual_media)
+                visual_data = root/'backup-primitives'/'fresh-parent'/'fresh-media-data'
+                image_path = next((visual_data/'visual-assets').glob('*.bin'))
+                upload_path = root/'synthetic-image.png'; upload_path.write_bytes(image_path.read_bytes())
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return !!document.querySelector('#visual-file') && !document.querySelector('#visual-file').disabled", 'args': []}))
+                browser.fill('#visual-file', str(upload_path))
+                def click_text(label):
+                    return browser.run('POST', '/execute/sync', {'script': """
+const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === arguments[0] && !x.disabled);
+if (!button) return false; button.click(); return true;
+""", 'args': [label]})
+                wait_for(lambda: click_text('Importovat médium'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return document.body.textContent.includes('Médium je uložené v knihovně.')", 'args': []}))
+                wait_for(lambda: click_text('Přidat do scény'))
+                wait_for(lambda: click_text('Spustit místní náhled'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': """
+const image = document.querySelector('[aria-label="Náhled scény"] img');
+return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+""", 'args': []}))
+                wait_for(lambda: click_text('Ukončit náhled'))
+                wait_for(lambda: click_text('Odebrat ze scény'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return ![...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Odebrat ze scény')", 'args': []}))
                 browser.click('aside nav li:nth-child(9) button')
                 def unavailable_backups():
                     return browser.run('POST', '/execute/sync', {'script': '''
@@ -633,49 +650,6 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
                 wait_for(lambda: b'Application shutdown complete.' in (root/'application.log').read_bytes(), timeout=15)
-                # A separately started installed backend overrides the Windows
-                # feature gate only in this disposable test process.
-                visual_data = root/'backup-primitives'/'fresh-parent'/'fresh-media-data'
-                image_path = next((visual_data/'visual-assets').glob('*.bin'))
-                upload_path = root/'synthetic-image.png'; upload_path.write_bytes(image_path.read_bytes())
-                test_env = dict(env, NEWSRS_DATA_DIR=str(visual_data))
-                visual_server = '''
-import pathlib, sys
-root = pathlib.Path(sys.argv[1])
-sys.path.insert(0, str(root / 'app' / 'backend'))
-from newsrs.main import app
-from newsrs.visual_media import _windows_media_enabled
-app.dependency_overrides[_windows_media_enabled] = lambda: True
-from newsrs.local_ui import main
-sys.argv = ['newsrs-test', '--web-dir', str(root / 'app' / 'web')]
-raise SystemExit(main())
-'''
-                process=subprocess.Popen([str(python), '-I', '-X', 'utf8', '-c', visual_server, str(installed)],
-                    env=test_env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-                wait_for(lambda: app_ready(process), timeout=60)
-                browser=Browser(root); browser.run('POST','/url',{'url':BASE+'/'})
-                browser.click('aside nav li:nth-child(6) button')
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
-                    "return !!document.querySelector('#visual-file') && !document.querySelector('#visual-file').disabled", 'args': []}))
-                browser.fill('#visual-file', str(upload_path))
-                def click_text(label):
-                    return browser.run('POST', '/execute/sync', {'script': '''
-const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === arguments[0] && !x.disabled);
-if (!button) return false; button.click(); return true;
-''', 'args': [label]})
-                wait_for(lambda: click_text('Importovat médium'))
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
-                    "return document.body.textContent.includes('Médium je uložené v knihovně.')", 'args': []}))
-                wait_for(lambda: click_text('Přidat do scény'))
-                wait_for(lambda: click_text('Spustit místní náhled'))
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
-const image = document.querySelector('[aria-label="Náhled scény"] img');
-return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
-''', 'args': []}))
-                browser.close(); browser=None
-                process.send_signal(signal.CTRL_BREAK_EVENT)
-                process.wait(timeout=30);process=None;wait_listener_closed()
                 if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Fresh database was not created.')
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
@@ -706,8 +680,8 @@ return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeigh
                 'schema_read_attempts_after_forced_stop':schema_read_attempts,
                 'failed_fresh_initialization_left_no_database':True,
                 'fresh_initialization_succeeded_on_retry':True,
-                'windows_backup_limitation_shown_in_browser':True,'windows_visual_media_limitation_shown_in_browser':True,
-                'windows_internal_visual_browser_preview_verified':True,
+                'windows_backup_limitation_shown_in_browser':True,
+                'windows_visual_browser_preview_verified':True,
                 'windows_backup_space_and_no_overwrite_primitives':True,
                 'windows_archive_file_extraction_and_collision_checked':True,
                 'windows_archive_symlink_checked':primitive_result['symbolic_link_checked'],

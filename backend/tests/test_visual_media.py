@@ -56,18 +56,22 @@ def test_windows_disk_worker_waits_for_active_write_after_repeated_cancellation(
     asyncio.run(exercise())
 
 
-def test_windows_media_files_report_unavailable_without_changing_data(visual_client, tmp_path, monkeypatch):
+def test_windows_media_files_can_be_disabled_without_changing_data(visual_client, tmp_path, monkeypatch):
     from newsrs import visual_media
     client = visual_client
     asset = upload(client).json()
     path = tmp_path / 'visual-assets' / (asset['id'] + '.bin')
     monkeypatch.setattr(visual_media, 'sys', SimpleNamespace(platform='win32'))
-    assert client.get('/api/v1/visual/capabilities').json() == {'media_files_available': False}
-    assert upload(client).status_code == 501
-    assert client.get(f"/api/v1/visual/assets/{asset['id']}/content").status_code == 501
-    assert client.delete(f"/api/v1/visual/assets/{asset['id']}").status_code == 501
-    assert path.read_bytes() == PNG
-    assert client.get('/api/v1/visual/assets').json()[0]['id'] == asset['id']
+    app.dependency_overrides[visual_media._windows_media_enabled] = lambda: False
+    try:
+        assert client.get('/api/v1/visual/capabilities').json() == {'media_files_available': False}
+        assert upload(client).status_code == 501
+        assert client.get(f"/api/v1/visual/assets/{asset['id']}/content").status_code == 501
+        assert client.delete(f"/api/v1/visual/assets/{asset['id']}").status_code == 501
+        assert path.read_bytes() == PNG
+        assert client.get('/api/v1/visual/assets').json()[0]['id'] == asset['id']
+    finally:
+        app.dependency_overrides.pop(visual_media._windows_media_enabled, None)
 
 
 def test_upload_private_asset_detected_without_trusting_filename_and_supports_range(visual_client, tmp_path):

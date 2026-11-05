@@ -131,9 +131,7 @@ def _directory(create: bool) -> int:
 
 
 def _windows_media_enabled():
-    # Only an isolated test may override this dependency until path security
-    # and the remaining Windows integration checks are complete.
-    return False
+    return sys.platform == 'win32'
 
 
 @router.get('/capabilities')
@@ -244,7 +242,7 @@ def list_assets(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
 def delete_asset(asset_id: str, session: Session = Depends(session_for_request), windows_enabled: bool = Depends(_windows_media_enabled)):
     if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
     if sys.platform == 'win32' and windows_enabled:
-        try: return _delete_windows_asset_for_internal_test(asset_id, session)
+        try: return _delete_windows_asset(asset_id, session)
         except OSError: raise HTTPException(409, 'Soubor nelze bezpečně odstranit.') from None
     directory_fd = _directory(False)
     try:
@@ -282,12 +280,8 @@ def delete_asset(asset_id: str, session: Session = Depends(session_for_request),
         os.close(directory_fd)
 
 
-def _delete_windows_asset_for_internal_test(asset_id: str, session: Session):
-    """Delete a Windows asset by verified handle in an isolated test root.
-
-    Changes to directory ACLs are not yet secured; public use is disabled
-    until the complete Windows media workflow is ready.
-    """
+def _delete_windows_asset(asset_id: str, session: Session):
+    """Delete a Windows asset using a verified open handle."""
     if sys.platform != 'win32': raise OSError('Windows asset deletion is unavailable')
     if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
     from newsrs.windows_files import delete_open_file_on_close, flush_directory, open_existing_regular_file
@@ -336,7 +330,7 @@ async def import_asset(request: Request, session: Session = Depends(session_for_
         raise HTTPException(429, 'Probíhají již dva importy. Zkuste to po jejich dokončení.')
     try:
         if sys.platform == 'win32' and windows_enabled:
-            try: return await _import_windows_asset_for_internal_test(request, session)
+            try: return await _import_windows_asset(request, session)
             except OSError: raise HTTPException(409, 'Soubor se nepodařilo bezpečně uložit.') from None
         directory_fd = _directory(True)
         temporary = '.' + str(uuid4()) + '.partial'; identifier = str(uuid4()); final = identifier + '.bin'
@@ -398,12 +392,8 @@ async def import_asset(request: Request, session: Session = Depends(session_for_
         _upload_slots.release()
 
 
-async def _import_windows_asset_for_internal_test(request: Request, session: Session):
-    """Prepare a Windows import, only for isolated tests with a secured root.
-
-    The caller must prevent ACL changes. Public Windows imports remain disabled
-    until that and other integration checks are complete.
-    """
+async def _import_windows_asset(request: Request, session: Session):
+    """Import a Windows asset into a protected media directory."""
     if sys.platform != 'win32':
         raise OSError('Windows asset import is unavailable')
     from newsrs.windows_files import create_new_regular_file, flush_directory
@@ -506,12 +496,8 @@ def _open_asset(row) -> int:
         os.close(fd); raise
 
 
-def _open_windows_asset_for_internal_test(row) -> int:
-    """Open and verify one asset for Windows integration work, not public use.
-
-    The caller must prevent ACL changes during the operation.
-    The public route remains disabled until those checks and the write path are complete.
-    """
+def _open_windows_asset(row) -> int:
+    """Open and verify a Windows asset before serving it."""
     if sys.platform != 'win32' or not _canonical(row['id']):
         raise OSError('Windows asset read is unavailable')
     from newsrs.windows_files import open_existing_regular_file
@@ -561,7 +547,7 @@ def asset_content(asset_id: str, request: Request, session: Session = Depends(se
     row = session.execute(text('SELECT id,media_type,size_bytes,sha256 FROM visual_assets WHERE id=:id'), {'id': asset_id}).mappings().first()
     if row is None: raise HTTPException(404, 'Soubor nebyl nalezen.')
     if sys.platform == 'win32' and windows_enabled:
-        try: fd = _open_windows_asset_for_internal_test(row)
+        try: fd = _open_windows_asset(row)
         except OSError: raise HTTPException(409, 'Soubor nelze bezpečně otevřít.') from None
     else:
         fd = _open_asset(row)
