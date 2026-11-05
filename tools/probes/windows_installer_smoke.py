@@ -685,6 +685,28 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 if json.loads(request(BASE+'/api/v1/feeds')[1])[0]['id']!=feeds[0]['id']:
                     raise RuntimeError('Feed did not survive restart.')
                 stop(process,tree=True);process=None;wait_listener_closed()
+                playback_env = dict(env, NEWSRS_DATA_DIR=str(failure_dir))
+                process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=playback_env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                wait_for(lambda: app_ready(process), timeout=60)
+                browser=Browser(root); browser.run('POST', '/url', {'url': BASE+'/'})
+                browser.click('aside nav li:nth-child(5) button')
+                selector = 'button[aria-label^="Přehrát playlist od 1."]'
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = document.querySelector(arguments[0]); return !!button && !button.disabled;
+''', 'args': [selector]}))
+                browser.click(selector)
+                playback = wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const audio = document.querySelector('audio');
+if (!audio || audio.paused || audio.error || audio.currentTime < 1) return null;
+return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
+''', 'args': []}), timeout=20)
+                if not 1 <= playback['time'] < playback['duration'] or playback['duration'] < 5 or playback['muted']:
+                    raise RuntimeError('Synthetic browser playback did not advance as expected')
+                browser.close();browser=None
+                process.send_signal(signal.CTRL_BREAK_EVENT)
+                process.wait(timeout=30);process=None;wait_listener_closed()
             before, schema_read_attempts=read_schema_when_available(data/'newsrs.sqlite3')
             with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
                 database.execute("UPDATE alembic_version SET version_num='unsupported-test-schema'");database.commit()
@@ -739,6 +761,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_visual_http_roundtrip_verified':primitive_result['visual_http_roundtrip_verified'],
                 'windows_visual_ancestor_guard_verified':primitive_result['visual_ancestor_guard_verified'],
                 'windows_track_playlist_verified':primitive_result['windows_track_playlist_verified'],
+                'windows_synthetic_browser_playback_advanced':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

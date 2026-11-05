@@ -1,6 +1,7 @@
 """Populate only a disposable test database with one track and one image."""
 from datetime import datetime, timezone
 import hashlib
+import math
 import os
 from pathlib import Path
 import sys
@@ -60,11 +61,14 @@ def populate(root: Path) -> dict:
         else:
             music.mkdir(mode=0o700, exist_ok=True)
         audio = music/f'{job.id}.wav'
+        frames = 6 * 48000
         with wave.open(str(audio), 'wb') as out:
-            out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b'\x01\x00\x01\x00'*100)
+            out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000)
+            out.writeframes(b''.join(struct.pack('<hh', *(int(6000 * math.sin(2 * math.pi * frequency * i / 48000))
+                for frequency in (440, 660))) for i in range(frames)))
         audio_bytes = audio.read_bytes()
         queue.finish_artifact(job.id, lease.token, hashlib.sha256(audio_bytes).hexdigest(),
-                              {'bytes': len(audio_bytes), 'frames': 100, 'sample_rate': 48000, 'channels': 2, 'sample_width': 2})
+                              {'bytes': len(audio_bytes), 'frames': frames, 'sample_rate': 48000, 'channels': 2, 'sample_width': 2})
         running, _ = queue.enqueue('restore-media-running', spec)
         active = queue.claim()
         if not active or active.job.id != running.id: raise RuntimeError('Could not claim synthetic running job')
