@@ -1,0 +1,26 @@
+name: Windows model download check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model-download:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install locked backend dependencies
+        shell: pwsh
+        run: |
+          py -3.14 -m venv "$env:RUNNER_TEMP/newsrs-python"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" -m pip install --only-binary=:all: --require-hashes -r backend/requirements-windows-extra.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify synthetic downloads
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "$env:GITHUB_WORKSPACE/backend"
+          & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_model_download.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
