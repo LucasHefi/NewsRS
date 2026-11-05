@@ -232,7 +232,7 @@ def flush_directory(path: Path) -> None:
             kernel.CloseHandle(handle)
 
 
-def create_new_regular_file(path: Path) -> int:
+def create_new_regular_file(path: Path, *, for_rename: bool = False) -> int:
     """Return a binary writable fd for a newly created, non-reparse disk file."""
     if sys.platform != 'win32':
         raise OSError('Windows file primitive used on another platform')
@@ -258,7 +258,7 @@ def create_new_regular_file(path: Path) -> int:
     kernel.CloseHandle.restype = wintypes.BOOL
     # CREATE_NEW fails if the final name already exists; do not permit sharing
     # while writing. OPEN_REPARSE_POINT avoids following a final reparse point.
-    handle = create(str(path), 0x40000000, 0, None, 1, 0x80 | 0x00200000, None)
+    handle = create(str(path), 0x40000000 | (0x00010000 if for_rename else 0), 0, None, 1, 0x80 | 0x00200000, None)
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
@@ -272,6 +272,35 @@ def create_new_regular_file(path: Path) -> int:
         kernel.CloseHandle(handle)
         raise
     return fd
+
+
+def rename_open_file_no_replace(fd: int, destination: Path) -> None:
+    """Atomically rename our delete-capable handle without replacing a target.
+
+    Callers must hold and validate destination ancestors and keep the handle
+    open through the operation. This does not check destination ACLs.
+    """
+    if sys.platform != 'win32':
+        raise OSError('Windows file primitive used on another platform')
+    import msvcrt
+    destination = Path(destination)
+    if not destination.is_absolute() or '..' in destination.parts or not destination.name:
+        raise OSError('An absolute destination is required')
+    class RenameInfo(ctypes.Structure):
+        _fields_ = [('replace', ctypes.c_ubyte), ('root', wintypes.HANDLE),
+                    ('name_length', wintypes.DWORD), ('name', ctypes.c_wchar * 1)]
+    encoded = str(destination).encode('utf-16-le')
+    if not encoded or len(encoded) > 65534:
+        raise OSError('Invalid destination length')
+    buffer = ctypes.create_string_buffer(RenameInfo.name.offset + len(encoded))
+    header = RenameInfo.from_buffer(buffer)
+    header.replace = 0; header.root = None; header.name_length = len(encoded)
+    ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.name.offset, encoded, len(encoded))
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    kernel.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.SetFileInformationByHandle.restype = wintypes.BOOL
+    if not kernel.SetFileInformationByHandle(msvcrt.get_osfhandle(fd), 3, buffer, len(buffer)):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def open_existing_regular_file(path: Path, *, for_delete: bool = False, allow_writers: bool = False) -> int:
