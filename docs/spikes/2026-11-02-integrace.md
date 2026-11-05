@@ -616,3 +616,9 @@ Jde o krátký test syntetického zvuku a výslovné zapojení efektu testovací
 Interní Windows rozhraní po libovolné chybě zpracování nyní samo uzavře relaci efektu, i když chyba nastane dříve, než převodník PCM provede vlastní úklid. Relace zůstává trvale nepoužitelná; při nepotvrzeném ukončení se použije stávající ochrana držící ověřené soubory. Dvacet čtyři místních testů ověřilo mimo jiné automatické uzavření, simulované nepotvrzení ukončení a odmítnutí opětovného použití.
 
 [Windows Server běh 42117634399](https://github.com/LucasHefi/NewsRS/actions/runs/42117634399) po změně prošel kontrolou syntetického pádu a zaseknutí nativního hostitele, adaptéru i průchodu syntetického zvuku s DISTRHO 3 Band EQ. Selhání v samotném běžícím průběžném mostu, OBS, Windows 11 a dlouhodobý provoz tím ověřeny nebyly; efekt zůstává interní a úkoly NEWSRS-006 a 030 otevřené.
+
+### Selhání Windows VST3 v průběžném testovacím mostu
+
+[Běh 42118347935](https://github.com/LucasHefi/NewsRS/actions/runs/42118347935) na dočasném Windows Serveru 2025 po zdravé stereo zkoušce spustil dvě další relace `HlsServeru`, vždy s jinou variantou syntetického VST3 efektu. První se při druhém bloku úmyslně ukončila, druhá se zasekla. U obou testovací klient ověřil konec odpovědi, stav selhání přehrávání a efektu, uvolnění instance a nezávislým procesovým handle potvrzený zánik sledovaného nativního hostitele. Použila se výchozí politika zastavení, nikoli přepnutí na přímý zvuk. Prošlo 47 souvisejících místních testů.
+
+Efekt byl vložen výslovně testovací sondou; dohledovaný most a běžné ovládání s VST3 v tomto testu nepracovaly. Neověřoval se pád skutečného pluginu třetí strany, kontinuita zvuku, OBS, izolace nativního kódu, Windows 11 ani veřejný stream. Úkoly NEWSRS-006, 024 a 030 zůstávají otevřené.
