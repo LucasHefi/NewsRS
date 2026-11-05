@@ -6,6 +6,7 @@ from hashlib import sha256
 import os
 import re
 import stat
+import sys
 from threading import BoundedSemaphore, Lock
 from typing import Literal
 from urllib.parse import unquote
@@ -109,6 +110,8 @@ def _now():
 
 
 def _directory(create: bool) -> int:
+    if sys.platform == 'win32':
+        raise HTTPException(501, 'Práce se soubory obrazových médií zatím není ve Windows dostupná.')
     folder = default_database_path().parent / 'visual-assets'
     try:
         if create:
@@ -123,6 +126,11 @@ def _directory(create: bool) -> int:
     if info.st_uid != os.getuid() or info.st_mode & 0o077:
         os.close(fd); raise HTTPException(409, 'Složka médií není soukromá.')
     return fd
+
+
+@router.get('/capabilities')
+def visual_capabilities():
+    return {'media_files_available': sys.platform != 'win32'}
 
 
 def _title(request: Request) -> str:

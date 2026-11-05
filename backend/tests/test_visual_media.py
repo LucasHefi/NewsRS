@@ -33,8 +33,23 @@ def upload(client, data=PNG, title='Testovaci%20obrazek'):
     return client.post('/api/v1/visual/assets', content=data, headers={'Content-Type': 'application/octet-stream', 'X-NewsRS-Title': title})
 
 
+def test_windows_media_files_report_unavailable_without_changing_data(visual_client, tmp_path, monkeypatch):
+    from newsrs import visual_media
+    client = visual_client
+    asset = upload(client).json()
+    path = tmp_path / 'visual-assets' / (asset['id'] + '.bin')
+    monkeypatch.setattr(visual_media, 'sys', SimpleNamespace(platform='win32'))
+    assert client.get('/api/v1/visual/capabilities').json() == {'media_files_available': False}
+    assert upload(client).status_code == 501
+    assert client.get(f"/api/v1/visual/assets/{asset['id']}/content").status_code == 501
+    assert client.delete(f"/api/v1/visual/assets/{asset['id']}").status_code == 501
+    assert path.read_bytes() == PNG
+    assert client.get('/api/v1/visual/assets').json()[0]['id'] == asset['id']
+
+
 def test_upload_private_asset_detected_without_trusting_filename_and_supports_range(visual_client, tmp_path):
     response = upload(visual_client)
+    assert visual_client.get('/api/v1/visual/capabilities').json() == {'media_files_available': True}
     assert response.status_code == 201
     asset = response.json(); assert asset['media_type'] == 'image/png' and asset['title'] == 'Testovaci obrazek'
     stored = tmp_path / 'visual-assets' / (asset['id'] + '.bin')

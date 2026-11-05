@@ -407,6 +407,14 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                 browser.click('form.feed-form button[type="submit"]')
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
+                browser.click('aside nav li:nth-child(6) button')
+                def unavailable_visual_media():
+                    return browser.run('POST', '/execute/sync', {'script': '''
+const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Obrázky, videa a návrhy scén');
+if (!panel || !panel.textContent.includes('Práce se soubory obrazových médií zatím není ve Windows dostupná.')) return false;
+return panel.querySelector('#visual-file')?.disabled && [...panel.querySelectorAll('button')].find(x => x.textContent.trim() === 'Importovat médium')?.disabled;
+''', 'args': []})
+                wait_for(unavailable_visual_media)
                 browser.click('aside nav li:nth-child(9) button')
                 def unavailable_backups():
                     return browser.run('POST', '/execute/sync', {'script': '''
@@ -450,7 +458,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'schema_read_attempts_after_forced_stop':schema_read_attempts,
                 'failed_fresh_initialization_left_no_database':True,
                 'fresh_initialization_succeeded_on_retry':True,
-                'windows_backup_limitation_shown_in_browser':True,
+                'windows_backup_limitation_shown_in_browser':True,'windows_visual_media_limitation_shown_in_browser':True,
                 'windows_backup_space_and_no_overwrite_primitives':True,
                 'windows_archive_file_extraction_and_collision_checked':True,
                 'windows_archive_symlink_checked':primitive_result['symbolic_link_checked'],

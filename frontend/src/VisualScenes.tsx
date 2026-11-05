@@ -37,6 +37,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [obsAudio, setObsAudio] = useState<{ name: string; audioPort: number } | null>(null)
   const [obsTarget, setObsTarget] = useState<ObsSceneTarget | null>(null)
   const [loading, setLoading] = useState(true)
+  const [mediaAvailable, setMediaAvailable] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -68,10 +69,18 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     finally { if (!signal?.aborted && sequence === requestNumber.current) setLoading(false) }
   }, [])
   useEffect(() => { const controller = new AbortController(); setLoading(true); void load(assetPage, scenePage, controller.signal); return () => controller.abort() }, [assetPage, scenePage, load])
+  useEffect(() => {
+    const controller = new AbortController()
+    void apiRequest('/api/v1/visual/capabilities', { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.json()).then((value: unknown) => {
+        if (!controller.signal.aborted && value && typeof value === 'object' && 'media_files_available' in value && typeof value.media_files_available === 'boolean') setMediaAvailable(value.media_files_available)
+      }).catch(() => { if (!controller.signal.aborted) setMediaAvailable(null) })
+    return () => controller.abort()
+  }, [])
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!file || active.current) return
+    if (!file || active.current || mediaAvailable !== true) return
     if (file.size > maxFile) { setError('Soubor je větší než 1 GiB.'); return }
     active.current = true; setBusy(true); setMessage(''); setError('')
     try {
@@ -84,7 +93,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   }
   async function removeAsset() {
     const asset = assets.find(item => item.id === assetId)
-    if (!asset || active.current || items.some(item => item.asset_id === asset.id) || overlays.some(layer => layer.asset_id === asset.id)) return
+    if (!asset || active.current || mediaAvailable !== true || items.some(item => item.asset_id === asset.id) || overlays.some(layer => layer.asset_id === asset.id)) return
     if (!window.confirm(`Opravdu odstranit médium „${asset.title}“ z knihovny a jeho místní soubor? Odstranění nelze vrátit.`)) return
     active.current = true; setBusy(true); setError(''); setMessage('')
     try {
@@ -158,12 +167,14 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ImagePlus size={20} aria-hidden /><h2>Obrázky, videa a návrhy scén</h2></div></div>
     <div className="article-content"><p>Místní knihovna a obrazový výstup jsou experimentální. Vytvoření scény ve skutečném OBS bylo ověřeno pouze v izolovaném testovacím prostředí. Importujte pouze soubory, k nimž máte právo; aplikace kontroluje typ podle hlavičky, nikoli úplnou platnost nebo bezpečnost souboru.</p>
       <p>PNG, JPEG, WebP, MP4 a WebM do 1 GiB. Prohlížeč nemusí podporovat všechny kodeky; video se v náhledu přehrává bez zvuku. Při chybě nebo načítání delším než 15 sekund se zobrazí náhradní obrazovka. Pokud je médium stále na řadě, aplikace ho po 30 sekundách zkusí znovu načíst.</p>
+      {mediaAvailable === false && <p role="status">Práce se soubory obrazových médií zatím není ve Windows dostupná. Scény bez těchto médií lze nadále upravovat.</p>}
+      {mediaAvailable === null && <p role="status">Dostupnost obrazových médií se nepodařilo ověřit; import a odstranění jsou dočasně vypnuté.</p>}
       {error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}{busy && <p role="status">Pracuji s médii…</p>}
     </div>
     <form className="feed-form" onSubmit={event => void upload(event)}>
-      <h3>Import média</h3><label htmlFor="visual-file">Obrázek nebo video</label><input key={fileKey} id="visual-file" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" disabled={busy} onChange={event => { const next = event.target.files?.[0] ?? null; setFile(next); setTitle(next?.name.slice(0, 200) ?? ''); setError(''); setMessage('') }} />
+      <h3>Import média</h3><label htmlFor="visual-file">Obrázek nebo video</label><input key={fileKey} id="visual-file" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" disabled={busy || mediaAvailable !== true} onChange={event => { const next = event.target.files?.[0] ?? null; setFile(next); setTitle(next?.name.slice(0, 200) ?? ''); setError(''); setMessage('') }} />
       <label htmlFor="visual-title">Název média</label><input id="visual-title" required maxLength={200} value={title} disabled={!file || busy} onChange={event => setTitle(event.target.value)} />
-      <button type="submit" className="subtle-button enabled-button" disabled={!file || !title.trim() || busy}>Importovat médium</button>
+      <button type="submit" className="subtle-button enabled-button" disabled={!file || !title.trim() || busy || mediaAvailable !== true}>Importovat médium</button>
     </form>
     <div className="article-content"><h3>Uložené scény</h3><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => switchScene(null)}>Nová scéna</button>
       {loading ? <p>Načítání…</p> : !scenes.length ? <p>Na této stránce nejsou uložené scény.</p> : <ul className="article-list">{scenes.map(scene => <li key={scene.id}><strong>{scene.name}</strong> · verze {scene.revision} · médií {scene.items.length} <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => switchScene(scene)}>Načíst scénu</button></li>)}</ul>}
@@ -174,7 +185,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       <label htmlFor="visual-asset-select">Médium v knihovně</label><select id="visual-asset-select" value={assetId} disabled={busy} onChange={event => setAssetId(event.target.value)}><option value="">Vyberte médium</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.title} · {asset.media_type}</option>)}</select>
       <div className="feed-actions"><button type="button" disabled={busy || loading || assetPage === 0} onClick={() => { setAssetPage(page => page - 1); setAssetId('') }}>Předchozí média</button><span>Strana {assetPage + 1}</span><button type="button" disabled={busy || loading || assets.length < 100} onClick={() => { setAssetPage(page => page + 1); setAssetId('') }}>Další média</button><button type="button" className="subtle-button enabled-button" disabled={busy || !assetId || !assets.some(asset => asset.id === assetId) || items.length >= 100} onClick={addAsset}>Přidat do scény</button></div>
       <p>Odstranit lze pouze médium, které není v žádné uložené scéně ani její historii a není součástí právě upravované scény. Odstraní se i jeho místní soubor.</p>
-      <button type="button" disabled={busy || loading || !assets.some(asset => asset.id === assetId) || items.some(item => item.asset_id === assetId) || overlays.some(layer => layer.asset_id === assetId)} onClick={() => void removeAsset()}>Odstranit vybrané médium z knihovny</button>
+      <button type="button" disabled={busy || loading || mediaAvailable !== true || !assets.some(asset => asset.id === assetId) || items.some(item => item.asset_id === assetId) || overlays.some(layer => layer.asset_id === assetId)} onClick={() => void removeAsset()}>Odstranit vybrané médium z knihovny</button>
       {!items.length ? <p>Scéna zatím nemá střídající se média.</p> : <ol className="article-list">{items.map((item, index) => <li key={`${index}-${item.asset_id}`}><strong>{item.title}</strong> · {item.media_type}
         <label htmlFor={`visual-duration-${index}`}>Délka v sekundách</label><input id={`visual-duration-${index}`} type="number" required min={2} max={600} value={item.duration_seconds} disabled={busy} onChange={event => editItem(index, { duration_seconds: Number(event.target.value) })} />
         <label htmlFor={`visual-fit-${index}`}>Umístění média</label><select id={`visual-fit-${index}`} value={item.fit} disabled={busy} onChange={event => editItem(index, { fit: event.target.value as Item['fit'] })}><option value="contain">Celé médium s okraji</option><option value="cover">Vyplnit obraz s ořezem</option></select>
