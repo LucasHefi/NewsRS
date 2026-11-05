@@ -56,6 +56,20 @@ def test_conflicts_are_classified_for_the_live_player(endpoint, header, kind):
     assert error.value.kind == kind
 
 
+def test_non_playable_track_clears_cached_heartbeat_and_can_retry():
+    client = Client()
+    lease = PipePlaybackLease(client, 'scope')
+    lease.acquire()
+    client.override = (409, {'x-newsrs-playback-error': 'not_playable'}, b'')
+    with pytest.raises(LeaseProblem) as error:
+        lease.report('entry')
+    assert error.value.kind == 'not_playable'
+    client.override = None
+    lease.report('entry')
+    assert [message['operation'] for message in client.messages].count('lease_heartbeat') == 2
+    lease.close()
+
+
 @pytest.mark.parametrize('raw,headers', [
     (b'{}', {'content-type': 'text/plain', 'content-length': '2'}),
     (b'{}', {'content-type': 'application/json', 'content-length': '3'}),
