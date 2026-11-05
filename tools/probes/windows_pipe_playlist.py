@@ -194,7 +194,7 @@ def client():
             pipe.Close()
 
 
-def verify_supervised_bridge(app, audio, playlist, playback):
+def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None):
     """Run the reusable bridge child in a Windows job with the real pipe."""
     import queue
     server = WindowsAudioPipeServer()
@@ -243,6 +243,16 @@ def verify_supervised_bridge(app, audio, playlist, playback):
             block = response.read1(16384)
             if not block: raise RuntimeError('Supervised bridge ended early')
             data.extend(block)
+            if crash_marker is not None:
+                from windows_ui_smoke import process_tree
+                processes = process_tree(process.pid)
+                children = processes - {process.pid}
+                if len(children) != 1:
+                    raise RuntimeError('Expected one running encoder child')
+                marker_temp = crash_marker.with_suffix('.new')
+                marker_temp.write_text(json.dumps({'bridge':process.pid, 'encoder':children.pop()}), encoding='utf-8')
+                os.replace(marker_temp, crash_marker)
+                while True: time.sleep(1)
         connection.close(); connection = None
         ffmpeg = Path(config['ffmpeg'])
         decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
@@ -266,7 +276,7 @@ def verify_supervised_bridge(app, audio, playlist, playback):
         if listener is not None: listener.join(timeout=5)
 
 
-def main():
+def main(crash_marker=None):
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / 'backend'))
     from newsrs.migrate import upgrade_database
@@ -395,12 +405,18 @@ def main():
             if process is not None and process.poll() is None:
                 process.kill(); process.wait(timeout=10)
             if job is not None: job.close()
-        verify_supervised_bridge(app, audio, playlist, playback)
+        verify_supervised_bridge(app, audio, playlist, playback, crash_marker)
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--client']:
         client()
+    elif len(sys.argv) == 3 and sys.argv[1] == '--crash-owner':
+        marker = Path(sys.argv[2]).resolve(strict=False)
+        runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+        if not marker.parent.is_relative_to(runner) or marker.name != 'bridge-crash-ready.json':
+            raise SystemExit('Invalid disposable crash marker')
+        main(marker)
     elif not sys.argv[1:]:
         main()
     else:
