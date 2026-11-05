@@ -105,6 +105,7 @@ def test_scoped_audio_full_range_and_revocation_of_approval(tmp_path, monkeypatc
     assert api.get(url, headers=auth(OTHER_TOKEN)).status_code == 401
     result = api.get('/api/v1/playlist', headers=auth(PLAYLIST_TOKEN))
     assert result.status_code == 200 and result.json()['entries'][0]['id'] == entry
+    assert result.json() == ordinary.get('/api/v1/playlist').json()
     assert api.get('/api/v1/playlist', headers={'Authorization': 'bearer ' + PLAYLIST_TOKEN}).status_code == 200
     assert result.headers['cache-control'] == 'private, no-store'
     complete = api.get(url, headers=auth(AUDIO_TOKEN))

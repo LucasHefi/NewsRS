@@ -391,8 +391,8 @@ async def agent_apply_obs_video(data: agent_obs_video.ApplyRequest, request: Req
 
 
 @app.get('/api/v1/playlist', dependencies=[Depends(playlist_permission)])
-def read_playlist(session: Session = Depends(session_for_request)):
-    return get_playlist(session)
+def read_playlist(response: Response, session: Session = Depends(session_for_request)):
+    return get_playlist(response, session)
 
 
 @app.get('/api/v1/playlist/rules', dependencies=[Depends(playlist_permission)])
