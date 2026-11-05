@@ -2,6 +2,11 @@ name: Windows OBS VST2 check
 
 on:
   workflow_dispatch:
+    inputs:
+      bridge_only:
+        description: Focus on the installed live bridge scenario
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -78,5 +83,6 @@ jobs:
         run: |
           $env:PYTHONPATH = "$env:GITHUB_WORKSPACE/backend"
           $env:NEWSRS_DATA_DIR = "$env:RUNNER_TEMP/newsrs-obs-vst2/data"
+          $env:NEWSRS_OBS_BRIDGE_ONLY = '${{ inputs.bridge_only }}'
           & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_obs_vst2.py "$env:RUNNER_TEMP/newsrs-obs-vst2"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

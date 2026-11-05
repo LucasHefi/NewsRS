@@ -381,8 +381,7 @@ def verify_video_scene(sock, client, port, password, ffmpeg, root):
             'stream_active': False, 'recording_active': False}
 
 
-def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password):
-    """Record an approved NewsRS playlist entry through a toggled VST2 effect."""
+def prepare_newsrs_playlist(client, root):
     from synthetic_restore_fixture import populate
     data = Path(os.environ['NEWSRS_DATA_DIR']).resolve(strict=True)
     if data != root / 'data': raise RuntimeError('Unexpected test data directory')
@@ -391,7 +390,13 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, pas
     response = client.post(f'/api/v1/tracks/{track_id}/decisions', json={'decision': 'approved', 'expected_sequence': 0})
     response.raise_for_status()
     response = client.post('/api/v1/playlist/entries', json={'artifact_id': track_id, 'expected_revision': 0})
-    response.raise_for_status(); entry_id = response.json()['entries'][0]['id']
+    response.raise_for_status()
+    return response.json()['entries'][0]['id']
+
+
+def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password):
+    """Record an approved NewsRS playlist entry through a toggled VST2 effect."""
+    entry_id = prepare_newsrs_playlist(client, root)
     audio_url = f'http://127.0.0.1:18765/api/v1/playlist/entries/{entry_id}/audio'
     scene = call(sock, 'GetSceneList')['currentProgramSceneName']
     existing = 'NewsRS synthetic Windows tone'
@@ -514,9 +519,10 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
             return math.hypot(*(sum(value * fn(2 * math.pi * frequency * index / 48000)
                                     for index, value in enumerate(samples)) for fn in (math.cos, math.sin))) / len(samples)
         for start in (2, 5):
-            if (strength(start, 0, 440) < 200 or strength(start, 0, 440) < 3 * strength(start, 0, 660)
-                    or strength(start, 1, 660) < 200 or strength(start, 1, 660) < 3 * strength(start, 1, 440)):
-                raise RuntimeError('OBS recording did not contain expected stereo audio')
+            measurements = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (440, 660)]
+            if (measurements[0] < 200 or measurements[0] < 3 * measurements[1]
+                    or measurements[3] < 200 or measurements[3] < 3 * measurements[2]):
+                raise RuntimeError('OBS recording did not contain expected stereo audio: ' + json.dumps(measurements))
         bridge.stdin.write(b'stop\n'); bridge.stdin.flush()
         if bridge.wait(timeout=25) != 0: raise RuntimeError('Installed bridge did not stop')
         return {'installed_bridge':True, 'obs_recorded_stereo':True, 'stream_active':False}
@@ -725,16 +731,21 @@ def main():
                     capabilities = client.get('/api/v1/obs/hls-bridge/capabilities')
                     if capabilities.status_code != 200 or capabilities.json() != {'available': False}:
                         raise RuntimeError('Windows bridge availability was not reported correctly')
-                    audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
-                    visual = verify_visual_scene(sock, client, port, password, ffmpeg)
-                    print('Visual scene verified: ' + json.dumps(visual), flush=True)
-                    video = verify_video_scene(sock, client, port, password, ffmpeg, root)
-                    print('Video scene verified: ' + json.dumps(video), flush=True)
-                    playlist_audio = verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password)
-                    print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
+                    if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
+                        prepare_newsrs_playlist(client, root)
+                        audio = visual = video = playlist_audio = None
+                    else:
+                        audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
+                        visual = verify_visual_scene(sock, client, port, password, ffmpeg)
+                        print('Visual scene verified: ' + json.dumps(visual), flush=True)
+                        video = verify_video_scene(sock, client, port, password, ffmpeg, root)
+                        print('Video scene verified: ' + json.dumps(video), flush=True)
+                        playlist_audio = verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password)
+                        print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
                     live_bridge = verify_installed_live_bridge(sock, runner, root, ffmpeg)
                     print('Installed live bridge in OBS: ' + json.dumps(live_bridge), flush=True)
-                    browser_toggle_effect(root, sock, port, password)
+                    if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') != 'true':
+                        browser_toggle_effect(root, sock, port, password)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
@@ -742,7 +753,7 @@ def main():
                     'websocket_version': version['obsWebSocketVersion'], 'vst2_module_loaded': True,
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
-                    'installed_newsrs_http': True, 'browser_toggled_vst2': True, 'browser_password_cleared': True,
+                    'installed_newsrs_http': True, 'browser_toggled_vst2': audio is not None, 'browser_password_cleared': audio is not None,
                     'audio': audio, 'visual': visual, 'video': video, 'playlist_audio': playlist_audio, 'live_bridge': live_bridge}))
         except BaseException:
             log.flush()
