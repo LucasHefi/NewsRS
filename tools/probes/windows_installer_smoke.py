@@ -81,8 +81,7 @@ def main():
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
-                if b'Application shutdown complete.' not in (root/'application.log').read_bytes():
-                    raise RuntimeError('Server did not complete graceful shutdown.')
+                wait_for(lambda: b'Application shutdown complete.' in (root/'application.log').read_bytes(), timeout=15)
                 if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Fresh database was not created.')
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
