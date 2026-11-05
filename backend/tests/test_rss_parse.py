@@ -45,6 +45,34 @@ def test_parses_atom_relative_links_and_timezone():
     assert article.summary == "Brief"
 
 
+def test_atom_xml_base_is_inherited_at_feed_entry_and_link():
+    xml = b'''<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://news.example/root/">
+      <entry xml:base="region/"><id>tag:example:1</id><title>Article</title>
+        <link xml:base="../stories/" href="item-1"/></entry>
+      <entry><id>tag:example:2</id><title>Absolute</title><link href="https://other.example/news"/></entry>
+    </feed>'''
+    first, second = parse_feed(xml, 'https://feed.example/redirected/feed.xml')
+    assert first.url == 'https://news.example/root/stories/item-1'
+    assert second.url == 'https://other.example/news'
+
+
+@pytest.mark.parametrize('base', ['file:///tmp/', 'https://user:pass@example.org/', 'https://example.org/?token=secret'])
+def test_atom_rejects_unsafe_xml_base(base):
+    xml = f'''<feed xmlns="http://www.w3.org/2005/Atom"><entry xml:base="{base}">
+      <id>tag:example:1</id><title>Article</title><link href="item"/></entry></feed>'''.encode()
+    article, = parse_feed(xml, 'https://example.org/feed')
+    assert article.url is None
+
+
+def test_atom_base_correction_preserves_legacy_identity_without_id():
+    import hashlib
+    xml = b'''<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://news.example/">
+      <entry><title>Article</title><link href="item"/></entry></feed>'''
+    article, = parse_feed(xml, 'https://example.org/feed')
+    assert article.url == 'https://news.example/item'
+    assert article.identity_key == hashlib.sha256(b'url:https://example.org/item').hexdigest()
+
+
 @pytest.mark.parametrize("xml", [
     b'<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&xxe;</title></item></channel></rss>',
     b'<!DOCTYPE rss><rss><channel/></rss>',

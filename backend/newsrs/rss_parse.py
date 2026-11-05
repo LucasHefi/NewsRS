@@ -132,12 +132,20 @@ def _date(value: str) -> datetime | None:
         return None
 
 
-def _article_url(node, base_url: str, atom: bool) -> str | None:
+def _article_url(node, base_url: str, atom: bool, root=None, *, xml_base=True) -> str | None:
     value = ""
     if atom:
         for child in node:
             if _local_name(child.tag) == "link" and child.get("rel", "alternate") == "alternate":
                 value = child.get("href", "")
+                if xml_base:
+                    try:
+                        for element in (root, node, child):
+                            base = element.get('{http://www.w3.org/XML/1998/namespace}base') if element is not None else None
+                            if base is not None:
+                                base_url = validate_feed_url(urljoin(base_url, base))
+                    except ValueError:
+                        return None
                 break
     else:
         value = _text(_first(node, "link"), 2048)
@@ -190,14 +198,17 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         external_id = _text(_first(node, "id" if atom else "guid"), 2049)
         if len(external_id) > 2048:
             external_id = ""
-        url = _article_url(node, base_url, atom)
+        url = _article_url(node, base_url, atom, root)
+        # Preserve the historical key of malformed Atom entries without an
+        # id. Correcting a displayed URL must not create duplicate articles.
+        legacy_url = _article_url(node, base_url, atom, root, xml_base=False) if atom and not external_id else url
         summary = _summary(node, atom)
         # Preserve the pre-normalization identity for items with neither ID
         # nor URL, so upgrading the parser does not manufacture a new item.
         legacy_summary = _text(_first(node, "summary", "description", "content"), 20000) or None
         published = _date(_text(_first(node, "published", "pubdate", "date", "updated"), 128))
         fallback = "\n".join((title, legacy_summary or "", published.isoformat() if published else ""))
-        source = "id:" + external_id if external_id else "url:" + url if url else "content:" + fallback
+        source = "id:" + external_id if external_id else "url:" + legacy_url if legacy_url else "content:" + fallback
         identity = hashlib.sha256(unicodedata.normalize("NFC", source).encode("utf-8")).hexdigest()
         entry = ParsedArticle(identity, external_id or None, url, title, summary, published)
         # Exact duplicate observations carry no new information. Distinct

@@ -9,6 +9,28 @@ from newsrs.models import Article, Feed
 from newsrs.rss_fetch import FeedResponse
 
 
+def test_atom_base_correction_updates_existing_article_and_stales_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Atom', 'url': 'https://example.org/feed'}).json()
+    body = {'value': b'''<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Zprava</title><link href="item"/></entry></feed>'''}
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, body['value'], None, None, url))
+    path = f"/api/v1/feeds/{feed['id']}/refresh"
+    assert client.post(path).json()['added'] == 1
+    article = client.get('/api/v1/articles').json()[0]
+    assert article['url'] == 'https://example.org/item'
+    assert client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    body['value'] = b'''<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://news.example/">
+      <entry><title>Zprava</title><link href="item"/></entry></feed>'''
+    result = client.post(path).json()
+    assert (result['added'], result['updated'], result['changed'], result['selections_stale']) == (0, 1, 1, 1)
+    articles = client.get('/api/v1/articles').json()
+    assert len(articles) == 1 and articles[0]['id'] == article['id']
+    assert articles[0]['url'] == 'https://news.example/item' and articles[0]['decision_stale']
+
+
 def test_refresh_is_transactional_deduplicated_and_preserves_provenance(tmp_path, monkeypatch):
     monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
     upgrade_database(tmp_path / "newsrs.sqlite3")
