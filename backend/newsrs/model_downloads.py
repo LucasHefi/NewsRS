@@ -96,6 +96,56 @@ def _open_owned(dir_fd: int, name: str, flags: int) -> int:
     return fd
 
 
+def _transfer(client: httpx.Client, fd: int, file: ModelFile, offset: int, cancel: Event, report) -> None:
+    url = f"https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{file.name}"
+    headers = {"Accept-Encoding": "identity"}
+    if offset:
+        headers['Range'] = f'bytes={offset}-'
+    for _ in range(6):
+        if cancel.is_set():
+            raise DownloadCancelled()
+        if not _safe_url(url):
+            raise DownloadError("Vydavatel přesměroval stahování na nepovolenou adresu.")
+        with client.stream('GET', url, headers=headers) as response:
+            if response.status_code in (301, 302, 303, 307, 308):
+                location = response.headers.get('location')
+                if not location:
+                    raise DownloadError("Stahování nelze přesměrovat.")
+                url = urljoin(url, location)
+                continue
+            if response.headers.get('content-encoding', 'identity').lower() != 'identity':
+                raise DownloadError("Nečekané kódování odpovědi při stahování.")
+            if offset and response.status_code == 200:
+                os.ftruncate(fd, 0); offset = 0
+            elif offset and response.status_code == 206:
+                match = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', response.headers.get('content-range', ''))
+                if not match or int(match[1]) != offset or int(match[2]) != file.size - 1 or int(match[3]) != file.size:
+                    raise DownloadError("Server vrátil neplatné pokračování stahování.")
+            elif offset or response.status_code != 200:
+                raise DownloadError("Vydavatel odmítl stažení modelu.")
+            os.lseek(fd, offset, os.SEEK_SET)
+            total = offset
+            report(file.name, 'downloading', total)
+            for chunk in response.iter_bytes(chunk_size=BUFFER):
+                if cancel.is_set():
+                    raise DownloadCancelled()
+                if total + len(chunk) > file.size:
+                    raise DownloadError("Stažená data překročila očekávanou velikost.")
+                written = 0
+                while written < len(chunk):
+                    count = os.write(fd, chunk[written:])
+                    if count <= 0:
+                        raise DownloadError("Stažená data nelze uložit.")
+                    written += count
+                total += len(chunk)
+                report(file.name, 'downloading', total)
+            os.fsync(fd)
+            if total != file.size:
+                raise DownloadError("Stahování skončilo předčasně; lze je zopakovat.")
+            return
+    raise DownloadError("Příliš mnoho přesměrování při stahování.")
+
+
 def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, cancel: Event, report) -> None:
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.gguf', file.name):
         raise DownloadError("Neplatný název souboru modelu.")
@@ -123,56 +173,25 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         if before.st_size > file.size:
             raise DownloadError("Rozpracovaný soubor je větší než očekávaný model.")
         offset = before.st_size
-        if offset < file.size:
-            url = f"https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{file.name}"
-            headers = {"Accept-Encoding": "identity"}
-            if offset:
-                headers['Range'] = f'bytes={offset}-'
-            for _ in range(6):
+        for attempt in range(3):
+            if cancel.is_set():
+                raise DownloadCancelled()
+            offset = os.fstat(fd).st_size
+            if offset > file.size:
+                raise DownloadError("Rozpracovaný soubor je větší než očekávaný model.")
+            if offset == file.size:
+                break
+            try:
+                _transfer(client, fd, file, offset, cancel, report)
+                break
+            except httpx.TransportError:
                 if cancel.is_set():
-                    raise DownloadCancelled()
-                if not _safe_url(url):
-                    raise DownloadError("Vydavatel přesměroval stahování na nepovolenou adresu.")
-                with client.stream('GET', url, headers=headers) as response:
-                    if response.status_code in (301, 302, 303, 307, 308):
-                        location = response.headers.get('location')
-                        if not location:
-                            raise DownloadError("Stahování nelze přesměrovat.")
-                        url = urljoin(url, location)
-                        continue
-                    if response.headers.get('content-encoding', 'identity').lower() != 'identity':
-                        raise DownloadError("Nečekané kódování odpovědi při stahování.")
-                    if offset and response.status_code == 200:
-                        # A server may ignore Range; restart this private partial file.
-                        os.ftruncate(fd, 0); offset = 0
-                    elif offset and response.status_code == 206:
-                        match = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', response.headers.get('content-range', ''))
-                        if not match or int(match[1]) != offset or int(match[2]) != file.size - 1 or int(match[3]) != file.size:
-                            raise DownloadError("Server vrátil neplatné pokračování stahování.")
-                    elif offset or response.status_code != 200:
-                        raise DownloadError("Vydavatel odmítl stažení modelu.")
-                    os.lseek(fd, offset, os.SEEK_SET)
-                    total = offset
-                    report(file.name, 'downloading', total)
-                    for chunk in response.iter_bytes(chunk_size=BUFFER):
-                        if cancel.is_set():
-                            raise DownloadCancelled()
-                        if total + len(chunk) > file.size:
-                            raise DownloadError("Stažená data překročila očekávanou velikost.")
-                        written = 0
-                        while written < len(chunk):
-                            count = os.write(fd, chunk[written:])
-                            if count <= 0:
-                                raise DownloadError("Stažená data nelze uložit.")
-                            written += count
-                        total += len(chunk)
-                        report(file.name, 'downloading', total)
-                    os.fsync(fd)
-                    if total != file.size:
-                        raise DownloadError("Stahování skončilo předčasně; lze je zopakovat.")
-                    break
-            else:
-                raise DownloadError("Příliš mnoho přesměrování při stahování.")
+                    raise DownloadCancelled() from None
+                if attempt == 2:
+                    raise DownloadError("Spojení opakovaně selhalo; rozpracovaný soubor zůstal zachován.") from None
+                report(file.name, 'retrying', os.fstat(fd).st_size)
+                if cancel.wait(attempt + 1):
+                    raise DownloadCancelled() from None
         report(file.name, 'verifying', file.size)
         before = os.fstat(fd)
         if before.st_size != file.size or _digest(fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(fd)):

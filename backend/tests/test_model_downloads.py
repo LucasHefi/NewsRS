@@ -32,6 +32,74 @@ def test_resume_follows_allowed_redirect_and_verifies(tmp_path):
     assert progress[-1][1] == 'verifying'
 
 
+def test_transport_failure_resumes_from_written_bytes_and_verifies(tmp_path, monkeypatch):
+    data = b'0123456789'; calls = []; progress = []
+    monkeypatch.setattr('newsrs.model_downloads.BUFFER', 4)
+    class Broken(httpx.SyncByteStream):
+        def __iter__(self):
+            yield data[:4]
+            raise httpx.ReadError('synthetic connection failure')
+    class NoDelay(Event):
+        def wait(self, timeout=None): return self.is_set()
+    def handle(request):
+        calls.append(request.headers.get('range'))
+        if len(calls) == 1:
+            return httpx.Response(200, stream=Broken())
+        return httpx.Response(206, headers={'content-range': 'bytes 4-9/10'}, content=data[4:])
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        download_one(client, tmp_path, item(data), NoDelay(), lambda *args: progress.append(args))
+    assert calls == [None, 'bytes=4-']
+    assert (tmp_path/'model.gguf').read_bytes() == data and not (tmp_path/'model.gguf.part').exists()
+    assert ('model.gguf', 'retrying', 4) in progress and progress[-1][1] == 'verifying'
+
+
+def test_transport_retries_are_bounded_and_cancellation_keeps_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr('newsrs.model_downloads.BUFFER', 4)
+    data = b'0123456789'; calls = []
+    class Broken(httpx.SyncByteStream):
+        def __iter__(self):
+            yield data[:4]
+            raise httpx.ReadError('synthetic connection failure')
+    class NoDelay(Event):
+        def wait(self, timeout=None): return self.is_set()
+    def handle(request):
+        calls.append(request.headers.get('range'))
+        if len(calls) == 1: return httpx.Response(200, stream=Broken())
+        raise httpx.ConnectError('synthetic connection failure')
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        with pytest.raises(DownloadError, match='opakovaně selhalo'):
+            download_one(client, tmp_path, item(data), NoDelay(), lambda *_: None)
+    assert calls == [None, 'bytes=4-', 'bytes=4-']
+    assert (tmp_path/'model.gguf.part').read_bytes() == data[:4] and not (tmp_path/'model.gguf').exists()
+    calls.clear(); stop = NoDelay()
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        def report(_name, phase, _amount):
+            if phase == 'retrying': stop.set()
+        with pytest.raises(DownloadCancelled):
+            download_one(client, tmp_path, item(data), stop, report)
+    assert len(calls) == 1 and not (tmp_path/'model.gguf').exists()
+
+
+def test_resume_after_transport_failure_rejects_bad_range_without_further_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr('newsrs.model_downloads.BUFFER', 4)
+    data = b'0123456789'; calls = []
+    class Broken(httpx.SyncByteStream):
+        def __iter__(self):
+            yield data[:4]
+            raise httpx.ReadError('synthetic failure')
+    class NoDelay(Event):
+        def wait(self, timeout=None): return self.is_set()
+    def handle(request):
+        calls.append(request.headers.get('range'))
+        if len(calls) == 1: return httpx.Response(200, stream=Broken())
+        return httpx.Response(206, headers={'content-range': 'bytes 3-9/10'}, content=data[3:])
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        with pytest.raises(DownloadError, match='neplatné pokračování'):
+            download_one(client, tmp_path, item(data), NoDelay(), lambda *_: None)
+    assert calls == [None, 'bytes=4-']
+    assert (tmp_path/'model.gguf.part').read_bytes() == data[:4] and not (tmp_path/'model.gguf').exists()
+
+
 def test_range_ignored_restarts_and_invalid_remote_never_publishes(tmp_path):
     data = b'good payload'
     spec = item(data)
