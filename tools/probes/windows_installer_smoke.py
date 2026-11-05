@@ -720,6 +720,13 @@ if (!button) return false; button.click(); return true;
                 wait_for(lambda: click_text('Importovat médium'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return document.body.textContent.includes('Médium je uložené v knihovně.')", 'args': []}))
+                assets = json.loads(request(BASE+'/api/v1/visual/assets')[1])
+                if len(assets) != 1:
+                    raise RuntimeError('Expected one synthetic image in the library')
+                image_id = assets[0]['id']
+                image_content = upload_path.read_bytes()
+                if request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content:
+                    raise RuntimeError('Original synthetic image content differed')
                 wait_for(lambda: click_text('Přidat do scény'))
                 wait_for(lambda: click_text('Spustit místní náhled'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': """
@@ -848,6 +855,12 @@ if (!button || button.disabled) return false; button.click(); return true;
                 after_restart = json.loads(request(BASE+'/api/v1/feeds')[1])
                 if len(after_restart) != 1 or after_restart[0]['id'] != feeds[0]['id']:
                     raise RuntimeError('Restored dataset was not selected on restart')
+                restored_assets = json.loads(request(BASE+'/api/v1/visual/assets')[1])
+                if (len(restored_assets) != 1 or restored_assets[0]['id'] != image_id
+                        or request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content):
+                    raise RuntimeError('Restored image could not be read after restart')
+                print(json.dumps({'restored_image_available_after_restart': True,
+                                  'restored_image_matches_original': True}), flush=True)
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
                 browser.click('aside nav li:nth-child(9) button')
                 browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
@@ -861,6 +874,8 @@ if (!button || button.disabled) return false; button.click(); return true;
                 wait_for(lambda: app_ready(process),timeout=60)
                 if len(json.loads(request(BASE+'/api/v1/feeds')[1])) != 2:
                     raise RuntimeError('Original dataset was not selected on restart')
+                if request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content:
+                    raise RuntimeError('Original image changed after restore and dataset switching')
                 stop(process,tree=True);process=None;wait_listener_closed()
                 playback_env = dict(env, NEWSRS_DATA_DIR=str(failure_dir))
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=playback_env,
