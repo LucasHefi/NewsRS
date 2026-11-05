@@ -211,9 +211,11 @@ def browser_toggle_effect(root, sock, port, password):
     try:
         browser.run('POST', '/url', {'url': BASE + '/'})
         click("//aside//button[normalize-space()='Stream']")
-        field = browser.element('#vst-port')
-        browser.run('POST', '/element/' + field + '/clear', {})
-        browser.fill('#vst-port', str(port))
+        browser.run('POST', '/execute/sync', {'script': '''
+const input = document.querySelector('#vst-port');
+Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(arguments[0]));
+input.dispatchEvent(new Event('input', {bubbles: true}));
+''', 'args': [port]})
         browser.fill('#vst-password', password)
         browser.fill('#vst-source', 'NewsRS synthetic Windows tone')
         panel = "//section[.//h2[normalize-space()='VST2 efekty v OBS']]"
@@ -614,8 +616,9 @@ def main():
                     print('Visual scene verified: ' + json.dumps(visual), flush=True)
                     video = verify_video_scene(sock, client, port, password, ffmpeg, root)
                     print('Video scene verified: ' + json.dumps(video), flush=True)
-                    browser_toggle_effect(root, sock, port, password)
                     playlist_audio = verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password)
+                    print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
+                    browser_toggle_effect(root, sock, port, password)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
