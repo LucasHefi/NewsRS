@@ -485,6 +485,9 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
             raise RuntimeError('Invalid installed bridge readiness')
         if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
             raise RuntimeError('Unexpected active OBS output')
+        call(sock, 'SetRecordDirectory', {'recordDirectory':str(root / 'recordings')})
+        if Path(call(sock, 'GetRecordDirectory')['recordDirectory']).resolve() != (root / 'recordings').resolve():
+            raise RuntimeError('Unexpected OBS recording directory')
         scene = call(sock, 'GetSceneList')['currentProgramSceneName']
         call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': True})
         call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
