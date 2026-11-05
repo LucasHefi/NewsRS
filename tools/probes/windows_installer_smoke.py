@@ -238,6 +238,34 @@ with Session(engine) as session:
 engine.dispose()
 from synthetic_restore_fixture import populate
 fixture = populate(database.parent)
+from fastapi.testclient import TestClient
+from newsrs.main import app
+with TestClient(app) as music_client:
+    audio_url = f"/api/v1/tracks/{fixture['audio_id']}/audio"
+    audio_response = music_client.get(audio_url)
+    if audio_response.status_code != 200 or audio_response.content != fixture['audio']:
+        raise RuntimeError('Windows track audio did not match')
+    partial = music_client.get(audio_url, headers={'Range': 'bytes=1-7'})
+    if partial.status_code != 206 or partial.content != fixture['audio'][1:8]:
+        raise RuntimeError('Windows track audio range did not match')
+    decision = music_client.post(f"/api/v1/tracks/{fixture['audio_id']}/decisions",
+                                 json={'decision': 'approved', 'expected_sequence': 0})
+    if decision.status_code != 201: raise RuntimeError(f'Windows track approval failed: {decision.status_code}')
+    added = music_client.post('/api/v1/playlist/entries', json={'artifact_id': fixture['audio_id'], 'expected_revision': 0})
+    if added.status_code != 201: raise RuntimeError(f'Windows playlist add failed: {added.status_code}')
+    entry = added.json()['entries'][0]['id']
+    played = music_client.get(f'/api/v1/playlist/entries/{entry}/audio')
+    if played.status_code != 200 or played.content != fixture['audio']:
+        raise RuntimeError('Windows playlist audio did not match')
+    audio_path = database.parent/'music-artifacts'/f"{fixture['audio_id']}.wav"
+    link = audio_path.with_name('unsafe-test-link.wav'); os.link(audio_path, link)
+    try:
+        if music_client.get(audio_url).status_code != 409: raise RuntimeError('Hard-linked track was accepted')
+    finally: link.unlink()
+    audio_path.write_bytes(fixture['audio'][:-1] + bytes([fixture['audio'][-1] ^ 1]))
+    try:
+        if music_client.get(audio_url).status_code != 409: raise RuntimeError('Altered track was accepted')
+    finally: audio_path.write_bytes(fixture['audio'])
 from newsrs.visual_media import _open_windows_asset
 visual = database.parent/'visual-assets'/f"{fixture['image_id']}.bin"
 visual_row = {'id': fixture['image_id'], 'size_bytes': len(fixture['image']),
@@ -588,7 +616,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True,
                   'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True,
                   'fresh_private_visual_import_verified': True, 'visual_http_roundtrip_verified': True,
-                  'visual_ancestor_guard_verified': True}))
+                  'visual_ancestor_guard_verified': True, 'windows_track_playlist_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -710,6 +738,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_fresh_private_visual_import_verified':primitive_result['fresh_private_visual_import_verified'],
                 'windows_visual_http_roundtrip_verified':primitive_result['visual_http_roundtrip_verified'],
                 'windows_visual_ancestor_guard_verified':primitive_result['visual_ancestor_guard_verified'],
+                'windows_track_playlist_verified':primitive_result['windows_track_playlist_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

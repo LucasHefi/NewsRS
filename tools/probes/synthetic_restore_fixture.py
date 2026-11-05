@@ -53,7 +53,12 @@ def populate(root: Path) -> dict:
         lease = queue.claim()
         if not lease or lease.job.id != job.id:
             raise RuntimeError('Could not claim synthetic track job')
-        music = root/'music-artifacts'; music.mkdir(mode=0o700, exist_ok=True)
+        music = root/'music-artifacts'
+        if sys.platform == 'win32':
+            from newsrs.windows_files import create_private_directory, hold_directory
+            with hold_directory(root): create_private_directory(music)
+        else:
+            music.mkdir(mode=0o700, exist_ok=True)
         audio = music/f'{job.id}.wav'
         with wave.open(str(audio), 'wb') as out:
             out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b'\x01\x00\x01\x00'*100)

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 from uuid import UUID
 from typing import Literal
 from threading import Lock
@@ -59,15 +60,24 @@ def _canonical(value: str) -> bool:
 def _open_artifact(artifact: MusicArtifact) -> int:
     directory = default_database_path().parent / "music-artifacts"
     try:
-        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            directory_info = os.fstat(directory_fd)
-            if directory_info.st_uid != os.getuid() or directory_info.st_mode & 0o077:
-                raise HTTPException(status_code=409, detail="Složka skladeb není bezpečně dostupná.")
-            # Inspect unusual files without waiting for a writer on a FIFO.
-            fd = os.open(f"{artifact.id}.wav", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
-        finally:
-            os.close(directory_fd)
+        if sys.platform == 'win32':
+            from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+            directory = directory.absolute()
+            if not _canonical(artifact.id) or not directory.anchor:
+                raise OSError('Invalid artifact path')
+            with hold_directory_tree(Path(directory.anchor), directory):
+                require_private_directory_acl(directory)
+                fd = open_existing_regular_file(directory / f'{artifact.id}.wav')
+        else:
+            directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                directory_info = os.fstat(directory_fd)
+                if directory_info.st_uid != os.getuid() or directory_info.st_mode & 0o077:
+                    raise HTTPException(status_code=409, detail="Složka skladeb není bezpečně dostupná.")
+                # Inspect unusual files without waiting for a writer on a FIFO.
+                fd = os.open(f"{artifact.id}.wav", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+            finally:
+                os.close(directory_fd)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Zvukový soubor není dostupný.") from None
     except OSError:
@@ -78,7 +88,7 @@ def _open_artifact(artifact: MusicArtifact) -> int:
             raise HTTPException(status_code=409, detail="Zvukový soubor neodpovídá uloženému záznamu.")
         signature = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns, artifact.sha256)
         with _verified_lock:
-            cached = signature in _verified_files
+            cached = sys.platform != 'win32' and signature in _verified_files
             if cached: _verified_files.move_to_end(signature)
         if not cached:
             digest = sha256()
@@ -95,9 +105,10 @@ def _open_artifact(artifact: MusicArtifact) -> int:
             if (digest.hexdigest() != artifact.sha256 or signature[:5] !=
                 (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
                 raise HTTPException(status_code=409, detail="Zvukový soubor se změnil nebo je poškozený.")
-            with _verified_lock:
-                _verified_files[signature] = None; _verified_files.move_to_end(signature)
-                while len(_verified_files) > 128: _verified_files.popitem(last=False)
+            if sys.platform != 'win32':
+                with _verified_lock:
+                    _verified_files[signature] = None; _verified_files.move_to_end(signature)
+                    while len(_verified_files) > 128: _verified_files.popitem(last=False)
         return fd
     except Exception:
         os.close(fd)
