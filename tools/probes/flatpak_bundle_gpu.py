@@ -352,8 +352,8 @@ def main():
         parser.error('Non-Q8 test requires --download-variant-to-test-data; it is not used for Q8.')
     if args.retry_after_recovery and not args.kill_companion_during_generation:
         parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
-    if args.kill_watcher_instead and (not args.kill_companion_during_generation or args.retry_after_recovery):
-        parser.error('Pád dohledu vyžaduje zkoušku pádu bez následného opakování.')
+    if args.kill_watcher_instead and not args.kill_companion_during_generation:
+        parser.error('Pád dohledu vyžaduje zkoušku pádu.')
     if args.reject_source_during_generation and (args.kill_companion_during_generation or not args.long_run):
         parser.error('Změna zdroje vyžaduje --long-run a nelze ji spojit se zkouškou pádu.')
     if args.cancel_during_generation and (not args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation):
@@ -746,7 +746,7 @@ esac
                                'recovery_seconds_after_kill': round(time.monotonic() - kill_time, 2),
                                'elapsed_seconds': round(time.monotonic() - start, 2)}
                     if args.retry_after_recovery:
-                        if watcher.returncode != -signal.SIGKILL:
+                        if watcher.returncode != (1 if args.kill_watcher_instead else -signal.SIGKILL):
                             raise RuntimeError('Testovací spouštěč neskončil očekávaným signálem.')
                         retry_key = str(uuid4())
                         retried = subprocess.run([*base, RETRY_ENQUEUE, job_id, retry_key], env=flatpak_env,
@@ -776,6 +776,15 @@ esac
                             raise RuntimeError('Vazba opakování nesouhlasí.')
                         audio = test_data / 'music-artifacts' / f'{child_id}.wav'
                         audio_hash = hashlib.sha256(audio.read_bytes()).hexdigest()
+                        with wave.open(str(audio), 'rb') as decoded:
+                            frames, rate, channels, sample_width = decoded.getnframes(), decoded.getframerate(), decoded.getnchannels(), decoded.getsampwidth()
+                            if rate != 48000 or channels != 2 or sample_width != 2 or frames <= 0:
+                                raise RuntimeError('Opakovaný zvuk nemá očekávaný formát.')
+                            nonzero = False
+                            while chunk := decoded.readframes(16384):
+                                nonzero |= any(chunk)
+                            if not nonzero:
+                                raise RuntimeError('Opakovaný zvuk je tichý.')
                         reread = subprocess.run([*base, READ, child_id], env=flatpak_env, stdin=subprocess.DEVNULL,
                                                 capture_output=True, text=True, timeout=40, check=True)
                         result = json.loads(reread.stdout)
@@ -784,7 +793,8 @@ esac
                             raise RuntimeError('Opakovaný zvuk nebo počet publikovaných skladeb nesouhlasí.')
                         summary.update({'explicit_retry_created': True, 'retry_link_preserved': True,
                                         'retry_status': child['status'], 'published_tracks': len(tracks),
-                                        'retry_audio_sha256': audio_hash,
+                                        'retry_audio_sha256': audio_hash, 'retry_audio_frames': frames,
+                                        'retry_audio_sample_rate': rate, 'retry_audio_channels': channels, 'retry_audio_nonzero': nonzero,
                                         'elapsed_seconds': round(time.monotonic() - start, 2)})
                 elif args.cancel_during_generation:
                     if not cancelled_from_flatpak or not cancel_pid_exited_at_terminal or job['result_id'] is not None:
