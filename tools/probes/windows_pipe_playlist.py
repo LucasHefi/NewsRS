@@ -30,6 +30,7 @@ import win32security
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 from newsrs.pipe_framing import read_frame, write_frame
 from newsrs.windows_pipe_peer import require_pipe_peer
+from newsrs.windows_audio_pipe_api import relay
 
 LIMIT = 16384
 
@@ -75,7 +76,7 @@ def client():
             ({'authorization': 'Bearer ' + cfg['audio'], 'range': 'bytes=0-31'}, True),
         ]
         for headers, audio_request in requests:
-            send(pipe, {'headers': headers, 'audio': audio_request})
+            send(pipe, {'headers': headers, 'operation': 'audio', 'entry_id': cfg['entry']} if audio_request else {'headers': headers, 'operation': 'playlist'})
             result = receive(pipe)
             digest = hashlib.sha256()
             size = chunks = 0
@@ -98,9 +99,28 @@ def client():
         if (results[6].get('sha256') != cfg['sha256'] or results[6].get('size') != cfg['size']
                 or results[7].get('sha256') != cfg['range_sha256'] or results[7].get('size') != 32):
             raise RuntimeError('Transferred audio did not match the fixture')
+        def json_request(operation, token, body=None):
+            message = {'operation': operation, 'headers': {'authorization': 'Bearer ' + token}}
+            if body is not None: message['body'] = body
+            send(pipe, message)
+            result = receive(pipe)
+            data = bytearray()
+            while True:
+                frame = receive(pipe)
+                data.extend(base64.b64decode(frame['data'], validate=True))
+                if len(data) > LIMIT: raise RuntimeError('Unexpected large JSON result')
+                if frame['end']: break
+            if result['status'] != 200: raise RuntimeError('Scoped request failed: ' + operation)
+            return json.loads(data)
+        rules = json_request('rules', cfg['playlist'])
+        if not isinstance(rules.get('repeat'), bool): raise RuntimeError('Invalid playlist rules')
+        lease = json_request('lease_acquire', cfg['playback'])
+        token = lease['token']
+        json_request('lease_heartbeat', cfg['playback'], {'token': token, 'entry_id': cfg['entry']})
+        json_request('lease_release', cfg['playback'], {'token': token})
         # Disconnect during a subsequent full response. The server must stop
         # writing and release the test session rather than hang.
-        send(pipe, {'headers': {'authorization': 'Bearer ' + cfg['audio']}, 'audio': True})
+        send(pipe, {'headers': {'authorization': 'Bearer ' + cfg['audio']}, 'operation': 'audio', 'entry_id': cfg['entry']})
         if receive(pipe)['status'] != 200 or not receive(pipe)['data']:
             raise RuntimeError('Disconnect test did not start streaming')
         pipe.Close(); pipe = None
@@ -108,38 +128,6 @@ def client():
     finally:
         if pipe is not None:
             pipe.Close()
-
-
-async def api_request(app, headers, audio_request, entry, pipe):
-    # This synthetic ASGI scope is a test harness, not a production transport.
-    path = f'/api/v1/playlist/entries/{entry}/audio' if audio_request else '/api/v1/playlist'
-    scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.4'},
-             'http_version': '1.1', 'method': 'GET', 'scheme': 'http', 'path': path,
-             'raw_path': path.encode('ascii'), 'query_string': b'', 'root_path': '',
-             'headers': [(b'host', b'127.0.0.1')] + [(k.encode('ascii'), v.encode('ascii')) for k, v in headers.items()],
-             'client': ('127.0.0.1', 1), 'server': ('127.0.0.1', 80)}
-    request_received = False
-
-    async def recv():
-        nonlocal request_received
-        if not request_received:
-            request_received = True
-            return {'type': 'http.request', 'body': b'', 'more_body': False}
-        await asyncio.Event().wait()
-
-    async def transmit(message):
-        if message['type'] == 'http.response.start':
-            send(pipe, {'status': message['status']})
-        elif message['type'] == 'http.response.body':
-            body = message.get('body', b'')
-            for offset in range(0, len(body), 8192):
-                send(pipe, {'data': base64.b64encode(body[offset:offset + 8192]).decode('ascii'), 'end': False})
-            if not message.get('more_body', False):
-                send(pipe, {'data': '', 'end': True})
-        else:
-            raise RuntimeError('Unexpected ASGI message')
-
-    await app(scope, recv, transmit)
 
 
 def main():
@@ -153,9 +141,10 @@ def main():
         for key in tuple(os.environ):
             if key.startswith('NEWSRS_AGENT_'):
                 os.environ.pop(key)
-        playlist, audio = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        playlist, audio, playback = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         os.environ['NEWSRS_AGENT_PLAYLIST_TOKEN'] = playlist
         os.environ['NEWSRS_AGENT_AUDIO_TOKEN'] = audio
+        os.environ['NEWSRS_AGENT_PLAYBACK_TOKEN'] = playback
         upgrade_database(data / 'newsrs.sqlite3')
         from synthetic_restore_fixture import populate
         from fastapi.testclient import TestClient
@@ -201,7 +190,7 @@ def main():
                 inherited_server_handle = int(server_handle)
             finally:
                 server_handle.Close()
-            process.stdin.write(json.dumps({'name': name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio,
+            process.stdin.write(json.dumps({'name': name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry,
                 'sha256': hashlib.sha256(fixture['audio']).hexdigest(), 'size': len(fixture['audio']),
                 'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}) + '\n')
             process.stdin.close(); process.stdin = None
@@ -212,12 +201,12 @@ def main():
                     raise
             require_pipe_peer(int(pipe), int(process._handle), peer='client')
             win32file.WriteFile(pipe, b'R')
-            for _ in range(8):
+            for _ in range(12):
                 request = receive(pipe)
-                asyncio.run(api_request(app, request['headers'], request['audio'], entry, pipe))
+                asyncio.run(relay(app, request, lambda frame: send(pipe, frame)))
             request = receive(pipe)
             try:
-                asyncio.run(api_request(app, request['headers'], request['audio'], entry, pipe))
+                asyncio.run(relay(app, request, lambda frame: send(pipe, frame)))
             except Exception as error:
                 pending = [error]
                 errors = []
@@ -249,7 +238,7 @@ def main():
                               'statuses': statuses, 'playlist_entries': 1,
                               'audio_bytes': responses[6]['size'], 'audio_sha256_matches': True,
                               'audio_chunks': responses[6]['chunks'],
-                              'client_disconnect_detected': True,
+                              'client_disconnect_detected': True, 'playlist_rules_and_playback_lease': True,
                               'range_bytes': responses[7]['size'], 'range_sha256_matches': True}), flush=True)
         finally:
             pipe.Close()
