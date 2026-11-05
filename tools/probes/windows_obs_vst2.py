@@ -590,9 +590,8 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
             raise RuntimeError('Invalid installed bridge readiness')
         source_port = value['port']
         if observe_transport:
-            if test_skip or test_invalidation:
-                raise ValueError('Transport observation is limited to the baseline')
-            relay = LoopbackRelay(source_port, root / 'observed-windows-synthetic.ts')
+            scenario = 'skip' if test_skip else 'invalidation' if test_invalidation else 'baseline'
+            relay = LoopbackRelay(source_port, root / f'observed-windows-synthetic-{scenario}.ts')
             relay.start()
             source_port = relay.port
         if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
@@ -679,10 +678,22 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
             '-ac', '2', '-ar', '48000', '-f', 's16le', '-'], stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True).stdout
         if len(pcm) < 20 * 48000 * 4 or len(pcm) % 4: raise RuntimeError('Recording audio is too short')
-        def strength(start, channel, frequency):
-            samples = struct.unpack('<96000h', pcm[start * 48000 * 4:(start + 1) * 48000 * 4])[channel::2]
+        def strength(start, channel, frequency, audio=pcm):
+            samples = struct.unpack('<96000h', audio[start * 48000 * 4:(start + 1) * 48000 * 4])[channel::2]
             return math.hypot(*(sum(value * fn(2 * math.pi * frequency * index / 48000)
                                     for index, value in enumerate(samples)) for fn in (math.cos, math.sin))) / len(samples)
+        if transport is not None:
+            # These are decoded transport positions, not aligned OBS record times.
+            recorded_pcm = decoded_transport.stdout
+            markers = {'intro':[], 'second':[]}
+            for start in range(min(len(recorded_pcm) // (48000 * 4), 35)):
+                for label, left, right in (('intro', 880, 990), ('second', 1200, 1320)):
+                    values = [strength(start, channel, frequency, recorded_pcm)
+                              for channel in (0, 1) for frequency in (left, right)]
+                    if values[0] >= 200 and values[0] >= 3 * values[1] and values[3] >= 200 and values[3] >= 3 * values[2]:
+                        markers[label].append(start)
+            transport['decoded_marker_windows'] = markers
+            print('Observed synthetic transport markers: ' + json.dumps(transport), flush=True)
         matching = []
         intro_matching = []
         second_matching = []
@@ -968,7 +979,8 @@ def main():
                         observe_transport=os.environ.get('NEWSRS_OBS_OBSERVE_TRANSPORT') == 'true')
                     print('Installed live bridge in OBS: ' + json.dumps(live_bridge), flush=True)
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
-                        skip_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg, test_skip=True)
+                        skip_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg, test_skip=True,
+                            observe_transport=os.environ.get('NEWSRS_OBS_OBSERVE_TRANSPORT') == 'true')
                         print('Installed bridge skip in OBS: ' + json.dumps(skip_bridge), flush=True)
                         invalidated = verify_installed_live_bridge(sock, client, root, ffmpeg, test_invalidation=True)
                         print('Installed bridge invalidation in OBS: ' + json.dumps(invalidated), flush=True)
