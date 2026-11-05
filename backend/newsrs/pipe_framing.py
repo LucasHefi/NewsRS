@@ -5,6 +5,7 @@ must authenticate both ends before sending credentials or application data.
 """
 from collections.abc import Callable
 import json
+import math
 import struct
 from typing import Any
 
@@ -38,6 +39,13 @@ def _invalid_number(_value):
     raise FrameError('Invalid JSON number')
 
 
+def _finite_float(value):
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise FrameError('Invalid JSON number')
+    return parsed
+
+
 def read_frame(read: Callable[[int], bytes]) -> dict[str, Any]:
     length = struct.unpack('!I', _read_exact(read, 4))[0]
     if not 0 < length <= MAX_FRAME_BYTES:
@@ -45,7 +53,7 @@ def read_frame(read: Callable[[int], bytes]) -> dict[str, Any]:
     raw = _read_exact(read, length)
     try:
         message = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_object,
-                             parse_constant=_invalid_number)
+                             parse_constant=_invalid_number, parse_float=_finite_float)
     except (UnicodeError, ValueError, RecursionError) as error:
         raise FrameError('Invalid JSON frame') from error
     if not isinstance(message, dict):

@@ -98,9 +98,16 @@ def client():
         if (results[6].get('sha256') != cfg['sha256'] or results[6].get('size') != cfg['size']
                 or results[7].get('sha256') != cfg['range_sha256'] or results[7].get('size') != 32):
             raise RuntimeError('Transferred audio did not match the fixture')
+        # Disconnect during a subsequent full response. The server must stop
+        # writing and release the test session rather than hang.
+        send(pipe, {'headers': {'authorization': 'Bearer ' + cfg['audio']}, 'audio': True})
+        if receive(pipe)['status'] != 200 or not receive(pipe)['data']:
+            raise RuntimeError('Disconnect test did not start streaming')
+        pipe.Close(); pipe = None
         print(json.dumps(results), flush=True)
     finally:
-        pipe.Close()
+        if pipe is not None:
+            pipe.Close()
 
 
 async def api_request(app, headers, audio_request, entry, pipe):
@@ -208,6 +215,28 @@ def main():
             for _ in range(8):
                 request = receive(pipe)
                 asyncio.run(api_request(app, request['headers'], request['audio'], entry, pipe))
+            request = receive(pipe)
+            try:
+                asyncio.run(api_request(app, request['headers'], request['audio'], entry, pipe))
+            except Exception as error:
+                pending = [error]
+                errors = []
+                seen = set()
+                while pending:
+                    current = pending.pop()
+                    if id(current) in seen:
+                        continue
+                    seen.add(id(current))
+                    errors.append(getattr(current, 'winerror', None))
+                    pending.extend(getattr(current, 'exceptions', ()))
+                    if current.__cause__ is not None:
+                        pending.append(current.__cause__)
+                    if current.__context__ is not None and current.__context__ is not current.__cause__:
+                        pending.append(current.__context__)
+                if not any(code in (109, 232, 233) for code in errors):
+                    raise
+            else:
+                raise RuntimeError('Client disconnect was not detected')
             stdout, stderr = process.communicate(timeout=15)
             if process.returncode:
                 raise RuntimeError('Client failed: ' + stderr[-1000:])
@@ -220,6 +249,7 @@ def main():
                               'statuses': statuses, 'playlist_entries': 1,
                               'audio_bytes': responses[6]['size'], 'audio_sha256_matches': True,
                               'audio_chunks': responses[6]['chunks'],
+                              'client_disconnect_detected': True,
                               'range_bytes': responses[7]['size'], 'range_sha256_matches': True}), flush=True)
         finally:
             pipe.Close()

@@ -27,6 +27,7 @@ def test_consecutive_frames_survive_fragmented_reads_and_writes():
     struct.pack('!I', 3) + b'\xff{}',
     struct.pack('!I', 13) + b'{"x":1,"x":2}',
     struct.pack('!I', 9) + b'{"x":NaN}',
+    struct.pack('!I', 11) + b'{"x":1e999}',
 ])
 def test_rejects_malformed_ambiguous_or_truncated_frames(wire):
     with pytest.raises(FrameError):
