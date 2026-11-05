@@ -632,7 +632,9 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'visual_ancestor_guard_verified': True, 'windows_track_playlist_verified': True,
                   'restored_media_usable_by_app': True}))
 '''
-        primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
+        primitive_script = root/'backup-primitives-test.py'
+        primitive_script.write_text(backup_primitives, encoding='utf-8')
+        primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', str(primitive_script),
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
         if primitive_check.returncode:
