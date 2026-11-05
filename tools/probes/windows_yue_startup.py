@@ -63,8 +63,22 @@ def verify_input_handles(root, executable):
         else: raise RuntimeError('Redirected model directory was accepted')
     finally:
         junction.rmdir()
+    from newsrs.windows_files import create_private_directory, hold_directory
+    from newsrs.windows_yue_process import run_attempt
+    from newsrs.yue_worker import YueRequest
+    work = root / 'private-work'
+    with hold_directory(root):
+        create_private_directory(work)
+    attempt = run_attempt(expected, YueRequest('Fiktivni sloka', 'synteticky test', 10), work,
+                          device='CPU', timeout_seconds=30)
+    if attempt != {'exit_code':1, 'timed_out':False} or (work/'song.wav').exists():
+        raise RuntimeError('Managed attempt did not reject synthetic weights cleanly')
+    request = json.loads((work/'request.json').read_text(encoding='utf-8'))
+    if request['lyrics'] != 'Fiktivni sloka' or request['duration'] != 10:
+        raise RuntimeError('Managed attempt request differs')
     print(json.dumps({'windows_inputs_verified':True, 'concurrent_write_and_rename_blocked':True, 'parent_rename_blocked':True,
-                      'wrong_digest_rejected':True, 'hardlink_rejected':True, 'junction_rejected':True}), flush=True)
+                      'wrong_digest_rejected':True, 'hardlink_rejected':True, 'junction_rejected':True,
+                      'managed_engine_rejected_fake_weights':True}), flush=True)
 
 
 def main():
