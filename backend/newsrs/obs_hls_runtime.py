@@ -282,6 +282,43 @@ def flatpak_sandbox_ffmpeg(marker: Path = Path('/.flatpak-info')) -> Path | None
     return Path('/usr/bin/ffmpeg')
 
 
+class _WindowsControl:
+    """Bounded request/reply over a supervisor's inherited standard streams."""
+    def __init__(self, process):
+        self.process = process
+        self.closed = False
+
+    def sendall(self, payload):
+        from newsrs.windows_bridge_control import parse_control
+        if self.closed: raise OSError('Control channel closed')
+        message = payload + b'\n'
+        parse_control(message)
+        self.process.stdin.write(message)
+        self.process.stdin.flush()
+
+    def recv(self, limit):
+        if self.closed: raise OSError('Control channel closed')
+        result = queue.Queue(maxsize=1)
+        def read():
+            try: result.put((self.process.stdout.readline(limit), None))
+            except Exception as error: result.put((None, error))
+        threading.Thread(target=read, name='newsrs-windows-control-reply', daemon=True).start()
+        try: raw, error = result.get(timeout=2)
+        except queue.Empty: raise OSError('Control reply timed out') from None
+        if error is not None or not raw or not raw.endswith(b'\n') or len(raw) >= limit:
+            raise OSError('Invalid control reply')
+        return raw
+
+    def close(self):
+        if self.closed: return
+        self.closed = True
+        try:
+            if self.process.stdin and not self.process.stdin.closed:
+                self.process.stdin.write(b'stop\n'); self.process.stdin.flush(); self.process.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+
 class HlsManager:
     def __init__(self):
         self._lock = threading.RLock()
@@ -371,6 +408,8 @@ class HlsManager:
                 return {'state': 'stopped'}
             if self._control is None:
                 return {'state': 'unavailable'}
+            if isinstance(self._control, _WindowsControl) and operation not in ('snapshot', 'skip'):
+                return {'state': 'unavailable'}
             payload = {'op': operation}
             if playback_id is not None:
                 payload['playback_id'] = playback_id
@@ -453,7 +492,7 @@ class HlsManager:
                         or type(value['port']) is not int or not 1 <= value['port'] <= 65535 or process.poll() is not None):
                     raise RuntimeError('Supervisor startup failed')
                 self._process, self._port = process, value['port']
-                self._control = None
+                self._control = _WindowsControl(process)
                 self._effect_config = None
                 return self._status()
             except HTTPException:

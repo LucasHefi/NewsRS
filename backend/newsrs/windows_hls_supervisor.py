@@ -20,6 +20,7 @@ import time
 def run(ffmpeg):
     import win32api
     from newsrs.windows_audio_pipe_server import WindowsAudioPipeServer
+    from newsrs.windows_bridge_control import parse_control
     from newsrs.windows_bridge_lock import hold_bridge_lock
     from newsrs.windows_files import hold_directory, require_private_directory_acl
     from newsrs.windows_process_job import WindowsProcessJob
@@ -86,8 +87,20 @@ def run(ffmpeg):
                 raise RuntimeError('Invalid bridge readiness')
             print(json.dumps(value), flush=True)
             def stop_input():
-                sys.stdin.buffer.readline(16)
-                stopping.set()
+                try:
+                    while True:
+                        command = sys.stdin.buffer.readline(1025)
+                        if command in (b'stop\n', b''): return
+                        parse_control(command)
+                        child.stdin.write(command); child.stdin.flush()
+                        reply = child.stdout.readline(1025)
+                        if not reply.endswith(b'\n') or len(reply) > 1024:
+                            return
+                        sys.stdout.buffer.write(reply); sys.stdout.buffer.flush()
+                except (OSError, ValueError, TypeError):
+                    pass
+                finally:
+                    stopping.set()
             threading.Thread(target=stop_input, name='newsrs-windows-audio-stop', daemon=True).start()
             while not stopping.wait(.2):
                 if child.poll() is not None or disconnected.is_set(): return 2

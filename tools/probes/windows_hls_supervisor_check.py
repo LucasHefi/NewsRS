@@ -58,11 +58,18 @@ def main():
             connection.request('GET', '/live/audio.ts')
             stream = connection.getresponse()
             if stream.status != 200: raise RuntimeError('Live stream was not available')
-            chunks = bytearray(); deadline = time.monotonic() + 5
+            chunks = bytearray(); deadline = time.monotonic() + 3
             while time.monotonic() < deadline:
                 block = stream.read1(16384)
                 if not block: raise RuntimeError('Live stream stopped early')
                 chunks.extend(block)
+            snapshot = manager.control('snapshot')
+            if snapshot.get('state') != 'playing': raise RuntimeError('Playback control was not available')
+            playback_id = snapshot['playback_id']
+            if manager.control('skip', playback_id) != {'state':'accepted'}:
+                raise RuntimeError('Skip was not accepted')
+            if manager.control('skip', playback_id) != {'state':'changed'}:
+                raise RuntimeError('Stale skip was not rejected')
             connection.close(); connection = None
             decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
                 '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'], input=chunks,
@@ -88,6 +95,7 @@ def main():
                 raise RuntimeError('Lock was not released after owner termination')
             if second.stop() != {'status':'stopped', 'port':None}: raise RuntimeError('Restarted supervisor failed to stop')
             print(json.dumps({'supervisor_started':True, 'synthetic_audio_decoded':True, 'supervisor_stopped':True,
+                              'skip_accepted_and_stale_rejected':True,
                               'second_start_rejected':True, 'lock_released_after_stop':True,
                               'multi_link_rejected':True, 'lock_released_after_crash':True}), flush=True)
         finally:

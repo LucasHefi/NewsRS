@@ -1,0 +1,15 @@
+import pytest
+
+from newsrs.windows_bridge_control import dispatch, parse_control
+
+
+def test_strict_control_messages_and_dispatch():
+    identifier = 'a' * 32
+    class Server:
+        def control_snapshot(self): return {'state':'idle'}
+        def request_skip(self, value): return {'state':'accepted', 'id':value}
+    assert dispatch(Server(), parse_control(b'{"op":"snapshot"}\n')) == {'state':'idle'}
+    assert dispatch(Server(), parse_control(('{"op":"skip","playback_id":"' + identifier + '"}\n').encode())) == {'state':'accepted', 'id':identifier}
+    for raw in (b'{"op":"skip","playback_id":"bad"}\n', b'{"op":"snapshot","op":"skip"}\n',
+                b'{"op":"effect"}\n', b'{"op":"snapshot"}', b'{}' * 1024 + b'\n'):
+        with pytest.raises(ValueError): parse_control(raw)

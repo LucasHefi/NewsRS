@@ -11,6 +11,7 @@ import sys
 import threading
 
 from newsrs.windows_audio_pipe_client import AudioPipeClient
+from newsrs.windows_bridge_control import dispatch, parse_control
 from newsrs.windows_pipe_peer import require_pipe_peer
 
 _TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
@@ -61,9 +62,13 @@ def main():
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         print(json.dumps({'status': 'running', 'port': server.server_port}), flush=True)
-        # EOF is also a stop request; the parent retains stdin while running.
-        command = sys.stdin.buffer.readline(16)
-        return 0 if command in (b'stop\n', b'') else 2
+        # EOF is also a stop request; all controls use this inherited pipe.
+        while True:
+            command = sys.stdin.buffer.readline(1025)
+            if command in (b'stop\n', b''): return 0
+            result = dispatch(server, parse_control(command))
+            sys.stdout.buffer.write(json.dumps(result, separators=(',', ':')).encode('ascii') + b'\n')
+            sys.stdout.buffer.flush()
     except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         return 2
     finally:

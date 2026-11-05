@@ -104,7 +104,7 @@ def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypat
     class Process:
         def __init__(self):
             self.stdin = Input()
-            self.stdout = io.BytesIO(b'{"status":"running","port":12345}\n')
+            self.stdout = io.BytesIO(b'{"status":"running","port":12345}\n{"state":"idle"}\n{"state":"changed"}\n')
             self.alive = True
         def poll(self): return None if self.alive else 0
         def wait(self, timeout=None): self.alive = False; return 0
@@ -122,8 +122,11 @@ def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypat
     assert manager._start_windows(None) == {'status':'running', 'port':12345}
     assert manager._start_windows(None) == {'status':'running', 'port':12345}
     assert len(calls) == 1 and 'NEWSRS_AGENT_AUDIO_TOKEN' not in calls[0]['env']
+    assert manager.control('snapshot') == {'state':'idle'}
+    assert manager.control('skip', 'a' * 32) == {'state':'changed'}
+    assert manager.control('effect') == {'state':'unavailable'}
     assert manager.stop() == {'status':'stopped', 'port':None}
-    assert process.stdin.final == b'stop\n'
+    assert process.stdin.final == b'{"op":"snapshot"}\n{"op":"skip","playback_id":"' + b'a' * 32 + b'"}\nstop\n'
 
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
