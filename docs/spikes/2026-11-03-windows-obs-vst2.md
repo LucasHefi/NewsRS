@@ -115,3 +115,9 @@ Sonda používá vlastní omezený testovací protokol; ASGI aplikaci volá uvni
 [Běh 41977551699](https://github.com/LucasHefi/NewsRS/actions/runs/41977551699) rozšířil předchozí sondu o schválenou šestisekundovou syntetickou stereo skladbu a jednu skutečnou položku playlistu. Klient v samostatném procesu dostal přes testovací kanál všech 1 152 044 bajtů WAV, jejichž SHA-256 se shodoval s původním souborem, a samostatně prvních 32 bajtů přes požadavek rozsahu s odpovědí 206. Požadavek na zvuk bez oprávnění vrátil 401 a s oprávněním pouze pro playlist 403. Kontroly playlistu opět vrátily 401, 403, 200 a 403 pro chybějící, nesprávné, správné a prohlížečové oprávnění.
 
 Sonda používá omezený protokol a rozdělení souboru do zpráv; uvnitř serveru načítá odpověď ASGI do paměti a předává syntetickou adresu protějšku. Neověřuje produkční streamování velkých souborů, kontinuální přehrávání, OBS, bezpečnost vůči jinému účtu či podvržení procesu ani Windows 11. Windows zvukový most zůstává vypnutý.
+
+### Průběžné předávání zvuku z playlistového API
+
+V [běhu 41977849171](https://github.com/LucasHefi/NewsRS/actions/runs/41977849171) předával testovací adaptér jednotlivé části odpovědi playlistového ASGI rozhraní přímo do pojmenovaného kanálu; klient průběžně počítal SHA-256 místo sestavení celé odpovědi v paměti. Syntetický WAV o 1 152 044 bajtech dorazil ve 141 blocích a jeho otisk souhlasil. Kontrola prvních 32 bajtů přes požadavek rozsahu a osm stavových kontrol playlistu a oprávnění rovněž prošly. Soubory použité při přípravě testovacích dat se přesto načítají do paměti.
+
+Jde nadále o pomocný ASGI adaptér a testovací protokol se syntetickou adresou klienta, nikoli o nasazený produkční server. Neprokazuje reálný čas, přehrávání v OBS, zotavení po pádu, tlak pomalého klienta, izolaci jiných účtů ani Windows 11. Windows most zůstává vypnutý.
