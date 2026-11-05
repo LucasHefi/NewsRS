@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+from uuid import uuid4
 import zipfile
 
 from windows_ui_smoke import BASE, Browser, app_ready, request, stop, wait_for
@@ -758,6 +759,21 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                     raise RuntimeError('Completed verification left a temporary copy')
                 if json.loads(request(BASE+'/api/v1/backups')[1])['restores']:
                     raise RuntimeError('Verification published a restored dataset')
+                bad_id = str(uuid4()); bad_backup = data/'backups'/(bad_id+'.zip')
+                bad_backup.write_bytes(b'not a zip')
+                try:
+                    wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = document.querySelector(`button[aria-label="Zkontrolovat zálohu ${arguments[0]}"]`);
+if (!button || button.disabled) return false; button.click(); return true;
+''', 'args': [bad_id[:8]]}))
+                    def failed_verification():
+                        state = json.loads(request(BASE+'/api/v1/backups/verification')[1])
+                        return state if state['backup_id'] == bad_id and state['state'] == 'failed' and not state['running'] else None
+                    wait_for(failed_verification, timeout=60)
+                    if list((data/'backups').glob('.newsrs-verify-*')):
+                        raise RuntimeError('Failed verification left a temporary copy')
+                finally:
+                    bad_backup.unlink()
                 archive_bytes = request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download')[1]
                 with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                     if 'newsrs.sqlite3' not in archive.namelist() or 'manifest.json' not in archive.namelist():
