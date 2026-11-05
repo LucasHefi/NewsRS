@@ -1,5 +1,13 @@
 # Zkouška OBS a VST2 na Windows
 
+## 5. 11. 2026 — zvuk playlistu přes VST2 filtr
+
+[Běh 41973535364](https://github.com/LucasHefi/NewsRS/actions/runs/41973535364) na jednorázovém Windows Serveru 2025 přehrál syntetickou schválenou skladbu z playlistu nainstalovaného NewsRS v samostatném OBS 33.0.1. Během místního záznamu aplikace přes své API zapnula a následně vypnula VST2 efekt DISTRHO MaBitcrush. V pravém kanálu tří jednosekundových úseků byla složka 660 Hz před efektem / při efektu / po vypnutí přibližně `0,091415 / 0,000002 / 0,091533`; složka 440 Hz `0,0000016 / 0,094381 / 0,00000003`. Výsledek odpovídá zpracování tímto konkrétním efektem. Záznam měl 12,096 s a stream byl vypnutý. Prohlížeč v témže běhu zvlášť ověřil ovládání filtru na jiném testovacím zdroji. Prošlo 20 souvisejících linuxových testů.
+
+Při [předchozím běhu 41972714036](https://github.com/LucasHefi/NewsRS/actions/runs/41972714036) přímý HTTP zdroj po dohrání šestisekundové položky v OBS přešel do opakovaného připojování a následující měřené úseky byly tiché; opakované přehrávání tímto způsobem tedy nebylo prokázáno. Závěrečný test použil dvacetisekundovou položku, aby všechny měřené úseky spadaly do jednoho přehrání. Běhy 41972382326 a 41973120862 se k výsledné zvukové části nedostaly kvůli neplatně zadanému portu v testovacím prohlížeči; po úpravě sondy závěrečný běh prošel.
+
+OBS zdroj směřoval přímo na zvuk jedné položky, nikoli na průběžný playlistový most. Test nepoužil skutečné vysílání, fyzický zvuk, uživatelský OBS profil, Windows 11, generovanou skladbu ani VST3 a neměří dlouhodobou stabilitu. NEWSRS-006 a 039 zůstávají OPEN.
+
 ## 5. 11. 2026 — zvuk z playlistu NewsRS do OBS
 
 [Test 41961898036](https://github.com/LucasHefi/NewsRS/actions/runs/41961898036) na jednorázovém Windows Serveru 2025 připravil syntetický stereo WAV, schválil jej a přidal do playlistu nainstalovaného NewsRS. Sonda nastavila zdroj `ffmpeg_source` v samostatném přenosném OBS 33.0.1 na místní adresu audia konkrétní položky playlistu. V místním záznamu OBS délky 4,096 s našla očekávané frekvence 440 Hz vlevo a 660 Hz vpravo; měřené normalizované amplitudy byly přibližně 0,091 a 0,092. Stream byl před a po zkoušce vypnutý, záznam byl zastaven a testovací zdroj odebrán. Prošlo 12 souvisejících linuxových testů.
