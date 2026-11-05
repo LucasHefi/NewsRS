@@ -14,6 +14,27 @@ import tempfile
 from windows_ui_smoke import BASE, Browser, app_ready, request, stop, wait_for
 
 
+def wait_listener_closed():
+    def closed():
+        with closing(socket.socket()) as probe:
+            probe.settimeout(.25)
+            return probe.connect_ex(('127.0.0.1',18765)) != 0
+    wait_for(closed, timeout=15)
+
+
+def read_schema_when_available(path):
+    attempts = 0
+    def read():
+        nonlocal attempts
+        attempts += 1
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=rw', uri=True, timeout=2)) as database:
+                return (database.execute('SELECT version_num FROM alembic_version').fetchone()[0], attempts)
+        except sqlite3.OperationalError:
+            return None
+    return wait_for(read, timeout=15)
+
+
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
             or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 2):
@@ -49,16 +70,16 @@ def main():
                 browser.click('form.feed-form button[type="submit"]')
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
-                browser.close();browser=None;stop(process,tree=True);process=None
+                browser.close();browser=None;stop(process,tree=True);process=None;wait_listener_closed()
                 if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Fresh database was not created.')
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
                 wait_for(lambda: app_ready(process),timeout=60)
                 if json.loads(request(BASE+'/api/v1/feeds')[1])[0]['id']!=feeds[0]['id']:
                     raise RuntimeError('Feed did not survive restart.')
-                stop(process,tree=True);process=None
+                stop(process,tree=True);process=None;wait_listener_closed()
+            before, schema_read_attempts=read_schema_when_available(data/'newsrs.sqlite3')
             with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
-                before=database.execute('SELECT version_num FROM alembic_version').fetchone()[0]
                 database.execute("UPDATE alembic_version SET version_num='unsupported-test-schema'");database.commit()
             refusal=subprocess.run([str(python),'-I','-X','utf8',str(launcher)],env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=30)
             if refusal.returncode==0:raise RuntimeError('Existing unsupported schema was silently accepted.')
@@ -76,6 +97,7 @@ def main():
             print(json.dumps({'ok':True,'installer_sha256':installer_hash,'fresh_database':True,'browser_saved_feed':True,
                 'restart_preserved_feed':True,'unsupported_schema_not_migrated':True,'uninstall_preserved_data':True,
                 'default_user_data_directory':True,'unrelated_python_environment_ignored':True,
+                'schema_read_attempts_after_forced_stop':schema_read_attempts,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
