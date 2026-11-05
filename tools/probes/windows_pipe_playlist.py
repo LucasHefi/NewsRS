@@ -154,6 +154,14 @@ def client():
         lease.close()
         live = HlsServer(0, None, cfg['audio'], cfg['playlist'], ffmpeg, playback_token=cfg['playback'])
         live.pipe_client = api
+        if cfg.get('vst') is not None:
+            from newsrs.windows_live_vst3 import WindowsLiveEffect
+            from newsrs.windows_yue_inputs import ExpectedInput
+            info = cfg['vst']
+            host = ExpectedInput(Path(info['host']), info['host_size'], info['host_sha256'])
+            plugin = ExpectedInput(Path(info['plugin']), info['plugin_size'], info['plugin_sha256'])
+            live.effect_client = WindowsLiveEffect(host, plugin, info['class_id'])
+            live.live_effect_status = {'state':'ready', 'latency_frames':None, 'clipped_samples':0}
         live_thread = threading.Thread(target=live.serve_forever, daemon=True)
         live_thread.start()
         connection = http.client.HTTPConnection('127.0.0.1', live.server_port, timeout=35)
@@ -163,10 +171,14 @@ def client():
             if response.status != 200: raise RuntimeError('Live player did not start')
             live_data = bytearray()
             deadline = time.monotonic() + 14
+            effect_active = False
             while time.monotonic() < deadline:
                 block = response.read1(16384)
                 if not block: raise RuntimeError('Live player ended early')
                 live_data.extend(block)
+                state = live.effect_snapshot()
+                if cfg.get('vst') is not None and state.get('state') == 'active' and state.get('latency_frames') == 513:
+                    effect_active = True
         finally:
             connection.close()
             live.stopping.set()
@@ -180,6 +192,10 @@ def client():
         if (len(decoded) < 9 * 48000 * 4 or strength(2, 440) < 10 * strength(2, 880)
                 or strength(8, 880) < 10 * strength(8, 440)):
             raise RuntimeError('Live player did not encode both tracks in order')
+        if cfg.get('vst') is not None:
+            if not effect_active or live.effect_client.active or live.effect_snapshot().get('state') == 'failed':
+                raise RuntimeError('Live VST3 effect was not active or did not stop cleanly')
+            results[0]['live_player_vst3_active'] = True
         results[0]['live_player_two_tracks'] = True
         send(pipe, {'probe': 'live_done'})
         # Disconnect during a subsequent full response. The server must stop
@@ -276,7 +292,7 @@ def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None):
         if listener is not None: listener.join(timeout=5)
 
 
-def main(crash_marker=None):
+def main(crash_marker=None, vst_paths=None):
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / 'backend'))
     from newsrs.migrate import upgrade_database
@@ -351,7 +367,18 @@ def main(crash_marker=None):
                 inherited_server_handle = int(server_handle)
             finally:
                 server_handle.Close()
-            process.stdin.write(json.dumps({'name': server.name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry, 'entry2': entry2,
+            vst = None
+            if vst_paths is not None:
+                host, plugin = vst_paths
+                sys.path.insert(0, str(root / 'tools/probes/windows_vst3'))
+                from check import classes, invoke
+                listing = invoke(host, plugin, '--list')
+                if listing.returncode: raise RuntimeError('Cannot inspect synthetic VST fixture')
+                vst = {'host':str(host), 'plugin':str(plugin), 'host_size':host.stat().st_size,
+                       'plugin_size':plugin.stat().st_size, 'host_sha256':hashlib.sha256(host.read_bytes()).hexdigest(),
+                       'plugin_sha256':hashlib.sha256(plugin.read_bytes()).hexdigest(),
+                       'class_id':classes(listing.stdout)['Synthetic fixed delay']}
+            process.stdin.write(json.dumps({'name': server.name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry, 'entry2': entry2, 'vst':vst,
                 'sha256': hashlib.sha256(fixture['audio']).hexdigest(), 'size': len(fixture['audio']),
                 'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}).encode('utf-8') + b'\n')
             process.stdin.close(); process.stdin = None
@@ -392,14 +419,16 @@ def main(crash_marker=None):
             if (statuses != [401, 403, 200, 403, 401, 403, 200, 206]
                     or len(responses[2]['body']['entries']) != 2 or responses[6]['chunks'] < 2
                     or responses[0].get('two_verified_tracks_encoded_in_order') is not True
-                    or responses[0].get('live_player_two_tracks') is not True):
+                    or responses[0].get('live_player_two_tracks') is not True
+                    or (vst is not None and responses[0].get('live_player_vst3_active') is not True)):
                 raise RuntimeError('Unexpected scoped results: ' + json.dumps(statuses))
             print(json.dumps({'separate_client': True, 'asgi_in_server': True,
                               'statuses': statuses, 'playlist_entries': 2, 'two_verified_tracks_encoded_in_order': True, 'live_player_two_tracks': True,
                               'audio_bytes': responses[6]['size'], 'audio_sha256_matches': True,
                               'audio_chunks': responses[6]['chunks'],
                               'client_disconnect_detected': True, 'playlist_rules_and_playback_lease': True,
-                              'range_bytes': responses[7]['size'], 'range_sha256_matches': True}), flush=True)
+                              'range_bytes': responses[7]['size'], 'range_sha256_matches': True,
+                              'live_player_vst3_active':vst is not None}), flush=True)
         finally:
             server.close()
             if process is not None and process.poll() is None:
@@ -417,6 +446,13 @@ if __name__ == '__main__':
         if not marker.parent.is_relative_to(runner) or marker.name != 'bridge-crash-ready.json':
             raise SystemExit('Invalid disposable crash marker')
         main(marker)
+    elif len(sys.argv) == 4 and sys.argv[1] == '--vst-test':
+        runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+        host, plugin = (Path(value).resolve(strict=True) for value in sys.argv[2:])
+        if (not host.is_relative_to(runner) or not plugin.is_relative_to(runner)
+                or host.name != 'newsrs_vst3_host.exe' or plugin.name != 'newsrs_vst3_realtime_fixture.dll'):
+            raise SystemExit('Only freshly built synthetic VST3 files are allowed')
+        main(vst_paths=(host, plugin))
     elif not sys.argv[1:]:
         main()
     else:

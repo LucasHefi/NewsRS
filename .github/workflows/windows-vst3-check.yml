@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      live_bridge:
+        description: 'Exercise synthetic VST3 through the Windows live audio bridge'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -61,6 +66,23 @@ jobs:
           & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" -m pip install --only-binary=:all: --require-hashes -r backend/requirements-windows-extra.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_vst3/check_live_adapter.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_realtime_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_crash_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_stall_fixture.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check synthetic VST3 in the live Windows bridge
+        if: ${{ inputs.live_bridge }}
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = "$env:RUNNER_TEMP/newsrs-pipe-ffmpeg.whl"
+          Invoke-WebRequest -Uri 'https://files.pythonhosted.org/packages/2c/c6/fa760e12a2483469e2bf5058c5faff664acf66cadb4df2ad6205b016a73d/imageio_ffmpeg-0.6.0-py3-none-win_amd64.whl' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne '02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a') { throw 'Unexpected FFmpeg wheel hash' }
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+            $entries = @($zip.Entries | Where-Object FullName -eq 'imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe')
+            if ($entries.Count -ne 1 -or $entries[0].Length -ne 87638016) { throw 'Unexpected FFmpeg archive entry' }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], "$env:RUNNER_TEMP/newsrs-pipe-ffmpeg.exe")
+          } finally { $zip.Dispose() }
+          if ((Get-FileHash -Algorithm SHA256 "$env:RUNNER_TEMP/newsrs-pipe-ffmpeg.exe").Hash -ne '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3') { throw 'Unexpected FFmpeg executable hash' }
+          & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_pipe_playlist.py --vst-test "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_realtime_fixture.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Fetch and verify one third-party effect
         if: ${{ inputs.real_plugin }}
