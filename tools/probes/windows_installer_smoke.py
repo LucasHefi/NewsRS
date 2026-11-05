@@ -798,7 +798,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 browser.fill('#restore-file', str(damaged))
                 wait_for(lambda: click_text('Obnovit do nové složky'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
-                    "return !![...document.querySelectorAll('[role=alert]')].find(x => x.textContent.includes('Zálohu nelze bezpečně obnovit.'))", 'args': []}), timeout=30)
+                    "return !![...document.querySelectorAll('[role=alert]')].find(x => x.textContent.trim() === 'Zálohu nelze bezpečně obnovit.')", 'args': []}), timeout=30)
                 if list((data/'backup-incoming').iterdir()): raise RuntimeError('Invalid uploaded archive was not cleaned up')
                 if len(json.loads(request(BASE+'/api/v1/backups')[1])['restores']) != 1:
                     raise RuntimeError('Invalid archive changed the restored datasets')
