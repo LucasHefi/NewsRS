@@ -14,6 +14,12 @@ Na jednorázovém GitHub-hostovaném Windows Serveru 2025 x64 prošla tichá ins
 
 Dvě opakování předchozí verze testu skončila při okamžitém čtení databáze po násilném ukončení chybou `disk I/O error`, přestože předchozí restart uchoval zdroj. Upravený test čeká na uzavření lokálního portu a čtení krátce opakuje; v úspěšném běhu uspěl na první pokus. Příčina předchozích chyb není definitivně prokázána a chování po pádu vyžaduje další zkoušky. Dříve zjištěná chyba kódování při přesměrovaném výstupu byla opravena nastavením UTF-8.
 
+Tři další samostatná opakování na stejném typu dočasného Windows serveru prošla: [41939164205](https://github.com/LucasHefi/NewsRS/actions/runs/41939164205), [41939167778](https://github.com/LucasHefi/NewsRS/actions/runs/41939167778) a [41939172259](https://github.com/LucasHefi/NewsRS/actions/runs/41939172259). Ve všech byla databáze po vyčkání na uzavření portu přečtena na první pokus. Tato opakování zvyšují jistotu v daném prostředí, ale neurčují příčinu dřívější chyby ani neprokazují odolnost vůči všem pádům.
+
+Spouštěč nyní doporučuje řádné ukončení stisknutím Ctrl+C v okně aplikace. [Zkouška 41939460584](https://github.com/LucasHefi/NewsRS/actions/runs/41939460584) odeslala procesové skupině programový signál Ctrl+Break, zaznamenala dokončení úklidu serveru a následně ověřila restart s uloženým zdrojem. Fyzický stisk Ctrl+C ani zavření okna myší tím ověřeny nebyly.
+
+[Novější soukromý instalátor](https://github.com/LucasHefi/NewsRS/actions/runs/41939610338), který již obsahuje upravený pokyn, prošel stejným testem v konečné podobě a je dostupný do 12. listopadu 2026 00:14:48 UTC. SHA-256 instalačního souboru: `29a3305828a8db54aae0cac61d143307c7ba216bb0453e0828754f7fd06e53ee`.
+
 ## Otevřené
 
 Windows 11 ani skutečný počítač uživatele nebyly testovány. Zkouška nedokazuje funkčnost GPU, hudebních enginů, VST, OBS, skutečného vysílání, aktualizací instalace, záloh a obnovy ani dlouhodobého provozu na Windows. Neověřila běžné interaktivní proklikání průvodce instalací ani čistý počítač bez předinstalovaných systémových součástí. Instalační soubor není podepsaný. Před distribucí je nutné prověřit licence přibalených závislostí; o licenci samotné aplikace uživatel zatím nerozhodl. NEWSRS-039 zůstává otevřený.

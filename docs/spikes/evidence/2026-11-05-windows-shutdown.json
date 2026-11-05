@@ -1,0 +1,20 @@
+{
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "forced_stop_repetitions": [41939164205, 41939167778, 41939172259],
+  "forced_stop_repetitions_all_passed": true,
+  "schema_read_attempts_each": 1,
+  "previous_disk_io_failure_cause_confirmed": false,
+  "graceful_shutdown_test": {
+    "run": "https://github.com/LucasHefi/NewsRS/actions/runs/41939610338",
+    "commit": "1306dfb",
+    "signal": "CTRL_BREAK_EVENT to isolated process group",
+    "server_shutdown_complete_logged": true,
+    "restart_preserved_feed": true,
+    "physical_ctrl_c_tested": false,
+    "window_close_tested": false,
+    "installer_sha256": "29a3305828a8db54aae0cac61d143307c7ba216bb0453e0828754f7fd06e53ee",
+    "artifact_id": 13375582183,
+    "artifact_expires_at_utc": "2026-11-12T00:14:48Z"
+  },
+  "windows_11_tested": false
+}
