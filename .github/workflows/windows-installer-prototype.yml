@@ -11,6 +11,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Verify owned Windows process-tree lifetime
+        shell: pwsh
+        run: |
+          py -3.14 tools/probes/windows_job_lifetime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build application and locked runtime
         shell: pwsh
         run: |

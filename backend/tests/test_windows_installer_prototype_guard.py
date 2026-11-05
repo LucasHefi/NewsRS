@@ -45,6 +45,16 @@ def test_windows_file_primitive_refuses_other_platforms(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Exercises the non-Windows guard')
+def test_windows_process_job_and_probe_refuse_other_platforms(tmp_path):
+    from newsrs.windows_process_job import WindowsProcessJob
+    with pytest.raises(OSError, match='another platform'):
+        WindowsProcessJob()
+    root=Path(__file__).resolve().parents[2]
+    result=subprocess.run([sys.executable,str(root/'tools/probes/windows_job_lifetime.py')],capture_output=True,text=True,timeout=10)
+    assert result.returncode != 0 and not list(tmp_path.iterdir())
+
+
 def test_windows_directory_chain_rejects_escape_before_opening(tmp_path, monkeypatch):
     from newsrs import windows_files
     monkeypatch.setattr(windows_files, 'hold_directory', lambda _path: pytest.fail('No directory should be opened'))
