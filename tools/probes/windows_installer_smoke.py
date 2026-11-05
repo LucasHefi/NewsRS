@@ -877,9 +877,8 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content:
                     raise RuntimeError('Original image changed after restore and dataset switching')
                 stop(process,tree=True);process=None;wait_listener_closed()
-                # Use the dataset restored by the earlier archive test. This
-                # is a separate launch, not the UI dataset-selection flow
-                # already exercised above for the image fixture.
+                # Use the earlier restored synthetic dataset as the source for
+                # a new backup and restore through the installed application.
                 restored_audio_data = root/'backup-primitives'/'restored-test'
                 restored_env = dict(env, NEWSRS_DATA_DIR=str(restored_audio_data))
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=restored_env,
@@ -893,6 +892,39 @@ if (!button || button.disabled) return false; button.click(); return true;
                 saved_audio = (restored_audio_data/'music-artifacts'/(restored_entry['artifact_id']+'.wav')).read_bytes()
                 if request(BASE+'/api/v1/playlist/entries/'+restored_entry['id']+'/audio')[1] != saved_audio:
                     raise RuntimeError('Restored audio delivered to player differs')
+                browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
+                browser.click('aside nav li:nth-child(9) button')
+                wait_for(backup_controls)
+                wait_for(lambda: click_text('Vytvořit zálohu'))
+                audio_backup = wait_for(completed_backup, timeout=60)
+                audio_archive = request(BASE+'/api/v1/backups/'+audio_backup['backups'][0]['id']+'/download')[1]
+                audio_upload = root/'audio-backup.zip'; audio_upload.write_bytes(audio_archive)
+                browser.fill('#restore-file', str(audio_upload))
+                wait_for(lambda: click_text('Obnovit do nové složky'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return document.body.textContent.includes('Obnova do nové složky je dokončena.')", 'args': []}), timeout=60)
+                audio_restores = json.loads(request(BASE+'/api/v1/backups')[1])['restores']
+                if len(audio_restores) != 1:
+                    raise RuntimeError('Synthetic audio restore was not listed')
+                audio_restored_path = Path(audio_restores[0]['directory'])
+                browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
+                wait_for(lambda: click_text('Použít při dalším spuštění'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return document.body.textContent.includes('Výběr je připraven pro další spuštění.')", 'args': []}))
+                browser.close();browser=None
+                process.send_signal(signal.CTRL_BREAK_EVENT)
+                process.wait(timeout=30);process=None;wait_listener_closed()
+                process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=restored_env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                wait_for(lambda: app_ready(process), timeout=60)
+                after_audio_restore = json.loads(request(BASE+'/api/v1/playlist')[1])
+                if len(after_audio_restore['entries']) != 1 or after_audio_restore['entries'][0]['id'] != restored_entry['id']:
+                    raise RuntimeError('Synthetic audio playlist did not survive UI restore and selection')
+                if (audio_restored_path/'music-artifacts'/(restored_entry['artifact_id']+'.wav')).read_bytes() != saved_audio:
+                    raise RuntimeError('UI-restored audio differs from the original synthetic file')
+                if request(BASE+'/api/v1/playlist/entries/'+restored_entry['id']+'/audio')[1] != saved_audio:
+                    raise RuntimeError('UI-restored audio delivered to player differs')
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
                 browser.click('aside nav li:nth-child(5) button')
                 selector = 'button[aria-label^="Přehrát playlist od 1."]'
@@ -911,7 +943,8 @@ return {time: audio.currentTime, duration: audio.duration};
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
-                print(json.dumps({'restored_playlist_audio_matches_file':True,
+                print(json.dumps({'ui_backup_restore_selected_audio_matches_original':True,
+                                  'restored_playlist_audio_matches_file':True,
                                   'restored_synthetic_browser_playback_advanced':True}), flush=True)
                 playback_env = dict(env, NEWSRS_DATA_DIR=str(failure_dir))
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=playback_env,
