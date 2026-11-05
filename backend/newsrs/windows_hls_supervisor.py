@@ -46,9 +46,10 @@ def run(ffmpeg):
                              "runpy.run_module('newsrs.windows_hls_bridge',run_name='__main__')")
                 env = {key:value for key, value in os.environ.items()
                        if not key.startswith('NEWSRS_AGENT_') and key != 'NEWSRS_DATA_DIR'}
+                diagnostic = os.environ.get('NEWSRS_TEST_DIAGNOSTICS') == '1' and os.environ.get('GITHUB_ACTIONS') == 'true'
                 child = job.start_cooperative([sys.executable, '-I', '-c', bootstrap,
                     str(Path(__file__).resolve().parents[1])], stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL, env=env, close_fds=True, startupinfo=startup)
+                    stderr=subprocess.PIPE if diagnostic else subprocess.DEVNULL, env=env, close_fds=True, startupinfo=startup)
                 config = {'pipe':server.name, 'server_handle':int(owner), 'ffmpeg':str(ffmpeg), **tokens}
                 child.stdin.write(json.dumps(config, separators=(',', ':')).encode('utf-8') + b'\n')
                 child.stdin.flush()
@@ -70,6 +71,8 @@ def run(ffmpeg):
             deadline = time.monotonic() + 15
             while True:
                 if disconnected.is_set() or child.poll() is not None or time.monotonic() >= deadline:
+                    if diagnostic and child.poll() is not None:
+                        print(child.stderr.read(4096).decode('utf-8', 'replace'), file=sys.stderr, flush=True)
                     raise RuntimeError('Bridge failed to start')
                 try: raw = lines.get(timeout=.1); break
                 except queue.Empty: pass
@@ -96,7 +99,7 @@ def run(ffmpeg):
             if job is not None: job.close()
             if child is not None:
                 if child.poll() is None: child.wait(timeout=5)
-                for stream in (child.stdin, child.stdout):
+                for stream in (child.stdin, child.stdout, child.stderr):
                     if stream is not None: stream.close()
             if pipe_thread is not None: pipe_thread.join(timeout=3)
             server.close()
