@@ -1,0 +1,20 @@
+{
+  "run": "https://github.com/LucasHefi/NewsRS/actions/runs/41940812031",
+  "commit": "db88735",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "obs_version": "33.0.1",
+  "effect": "DISTRHO MaBitcrush VST2",
+  "installed_application": true,
+  "real_browser_automated": true,
+  "manual_source_name_used": true,
+  "browser_confirmed_filter_enable": true,
+  "obs_independently_confirmed_filter_enabled": true,
+  "password_field_cleared": true,
+  "synthetic_audio_dry_wet_dry_verified_through_api_toggles": true,
+  "browser_toggle_recorded_in_audio": false,
+  "audio_seconds": 12.096,
+  "source_list_selection_tested": false,
+  "windows_11_tested": false,
+  "physical_audio_tested": false,
+  "live_service_tested": false
+}
