@@ -155,14 +155,24 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       if (trackQuery) libraryParams.set('q', trackQuery)
       if (trackStatus) libraryParams.set('status', trackStatus)
       if (onlyHandoff && handoff) libraryParams.set('lyric_document_id', handoff.documentId)
-      const [responses, preferred, next] = await Promise.all([Promise.all([
-        apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal }), apiRequest('/api/v1/music/runtime', { signal }),
-        apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal }),
-        apiRequest('/api/v1/tracks?' + libraryParams, { signal, cache: 'no-store' }),
-      ]), handoffRequest, nextRequest])
-      const [texts, engine, pending, library] = await Promise.all(responses.map(response => response.json())) as [Lyric[], Runtime, Job[], Track[]]
-      if (!Array.isArray(texts) || !Array.isArray(pending) || !Array.isArray(library)) throw new Error('Odpověď serveru není platná.')
+      const [core, library] = await Promise.allSettled([
+        Promise.all([
+          apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal }).then(response => response.json() as Promise<Lyric[]>),
+          apiRequest('/api/v1/music/runtime', { signal }).then(response => response.json() as Promise<Runtime>),
+          apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal }).then(response => response.json() as Promise<Job[]>),
+          handoffRequest, nextRequest,
+        ]),
+        apiRequest('/api/v1/tracks?' + libraryParams, { signal, cache: 'no-store' }).then(response => response.json()),
+      ])
       if (signal?.aborted || sequence !== loadSequence.current) return
+      if (library.status === 'fulfilled' && Array.isArray(library.value)) {
+        setTracks(library.value as Track[]); setTrackLoadError('')
+      } else {
+        setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.')
+      }
+      if (core.status === 'rejected') throw core.reason
+      const [texts, engine, pending, preferred, next] = core.value
+      if (!Array.isArray(texts) || !Array.isArray(pending) || !engine || typeof engine !== 'object') throw new Error('Odpověď serveru není platná.')
       if (engine.worker_mode === 'external' && performance.now() - requestedAt > 15000) engine.external_worker = { state: 'unknown', phase: null, age_seconds: null }
       const checked = requestedHandoff && !handoffDismissed.current && preferred
         && preferred.id === requestedHandoff.documentId && preferred.current?.id === requestedHandoff.revisionId
@@ -182,12 +192,12 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       const page = texts.slice(0, 100)
       const visible = checked && pinnedLyric.current ? [checked, ...page.filter(item => item.id !== checked.id)] : page
       setNextJob(next.ok && performance.now() - requestedAt <= 15000 ? next.job : null); setNextUnknown(!next.ok || performance.now() - requestedAt > 15000)
-      setLyrics(visible); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setTracks(library); setTrackLoadError(''); setMonitorError('')
+      setLyrics(visible); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setMonitorError('')
       setSelected(value => preselect && requestedHandoff ? requestedHandoff.documentId
         : invalidated && value === requestedHandoff?.documentId ? ''
         : visible.some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
       if (!quiet) setError('')
-    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.'); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && handoff.intent !== 'browse' && !handoffDismissed.current) setHandoffStatus('unavailable') } }
+    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && handoff.intent !== 'browse' && !handoffDismissed.current) setHandoffStatus('unavailable') } }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
   }, [jobsPage, tracksPage, lyricsPage, handoff, onlyWaiting, trackQuery, trackStatus, trackSearchVersion, onlyHandoff])
 

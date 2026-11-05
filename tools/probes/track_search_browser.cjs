@@ -88,6 +88,13 @@ async function main() {
     await library.getByLabel('Stav skladby').selectOption('approved')
     await library.getByRole('button', { name: 'Hledat skladby' }).click()
     await target.waitFor()
+    const runtimeFailure = route => route.fulfill({ status: 503, json: { detail: 'synthetic runtime outage' } })
+    await page.route('**/api/v1/music/runtime', runtimeFailure)
+    await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor()
+    await target.waitFor()
+    assert.equal(await target.getByRole('button', { name: 'Přidat skladbu ' + title + ' do playlistu' }).isEnabled(), true)
+    await page.unroute('**/api/v1/music/runtime', runtimeFailure)
+    await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({ state:'hidden' })
     if (process.env.NEWSRS_TEST_SCREENSHOT) {
       if (!/^\/tmp\/newsrs-track-search-[a-z0-9-]+\.png$/.test(process.env.NEWSRS_TEST_SCREENSHOT)) throw Error('Invalid synthetic screenshot path')
       await library.screenshot({ path: process.env.NEWSRS_TEST_SCREENSHOT })
@@ -106,6 +113,7 @@ async function main() {
     await library.getByRole('button', { name: 'Hledat skladby' }).click()
     await library.getByText('Knihovnu nyní nelze načíst.').waitFor()
     assert.equal(await target.count(), 0)
+    assert.equal(await page.getByText('Aktuální stav generování se nepodařilo načíst.').count(), 0)
     await page.unroute('**/api/v1/tracks?**')
     await page.getByRole('button', { name: 'Texty', exact: true }).first().click()
     await lyric.getByRole('button', { name: 'Upravit', exact: true }).click()
@@ -118,7 +126,7 @@ async function main() {
     assert.equal(await page.getByText('Text nebo jeho zdroj se změnil či není schválený.', { exact: false }).count(), 0)
     assert.equal(await page.locator('#track-library').getByRole('button', { name: 'Přidat skladbu ' + title + ' do playlistu' }).isDisabled(), true)
     console.log(JSON.stringify({ ok:true, real_api:true, synthetic_data:true, old_track_found:true, literal_unicode_search:true,
-      related_tracks_handoff_and_stale_history:true, related_failure_recovery:true, state_change_refiltered:true, narrow_search_controls_fit:true, failure_clears_previous_results:true, physical_audio_used:false, packaged_flatpak:external }))
+      related_tracks_handoff_and_stale_history:true, related_failure_recovery:true, state_change_refiltered:true, narrow_search_controls_fit:true, failure_clears_previous_results:true, library_available_during_runtime_outage:true, library_failure_does_not_hide_runtime:true, physical_audio_used:false, packaged_flatpak:external }))
   } finally {
     if (browser) await browser.close()
     if (server) {
