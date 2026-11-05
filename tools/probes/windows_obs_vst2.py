@@ -347,7 +347,7 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, pas
     from synthetic_restore_fixture import populate
     data = Path(os.environ['NEWSRS_DATA_DIR']).resolve(strict=True)
     if data != root / 'data': raise RuntimeError('Unexpected test data directory')
-    fixture = populate(data)
+    fixture = populate(data, audio_seconds=20)
     track_id = fixture['audio_id']
     response = client.post(f'/api/v1/tracks/{track_id}/decisions', json={'decision': 'approved', 'expected_sequence': 0})
     response.raise_for_status()

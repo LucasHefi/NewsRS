@@ -12,7 +12,9 @@ import wave
 import zlib
 
 
-def populate(root: Path) -> dict:
+def populate(root: Path, *, audio_seconds: int = 6) -> dict:
+    if type(audio_seconds) is not int or not 6 <= audio_seconds <= 30:
+        raise ValueError('Synthetic audio duration must be between 6 and 30 seconds')
     root = root.resolve(strict=True)
     allowed = Path(os.environ['RUNNER_TEMP'] if sys.platform == 'win32' else tempfile.gettempdir()).resolve(strict=True)
     if not root.is_relative_to(allowed) or root == allowed:
@@ -61,7 +63,7 @@ def populate(root: Path) -> dict:
         else:
             music.mkdir(mode=0o700, exist_ok=True)
         audio = music/f'{job.id}.wav'
-        frames = 6 * 48000
+        frames = audio_seconds * 48000
         with wave.open(str(audio), 'wb') as out:
             out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000)
             out.writeframes(b''.join(struct.pack('<hh', *(int(6000 * math.sin(2 * math.pi * frequency * i / 48000))
