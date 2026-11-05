@@ -73,8 +73,10 @@ def main():
         started = time.monotonic()
         with httpx.Client(timeout=httpx.Timeout(60, connect=20), trust_env=True) as client:
             for item in FILES:
+                print(json.dumps({'phase':'downloading', 'file':item.name, 'expected_bytes':item.size}), flush=True)
                 url = f'https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{item.name}'
                 download(client, url, model_dir/item.name, item)
+                print(json.dumps({'phase':'download_verified', 'file':item.name, 'bytes':item.size}), flush=True)
         download_seconds = round(time.monotonic() - started, 2)
         upgrade_database(data/'newsrs.sqlite3')
         fixture = populate(data)
@@ -96,6 +98,7 @@ def main():
             for index, library in enumerate(sorted(binary.parent.glob('*.dll'))):
                 expected[f'library_{index}'] = describe(library)
             started = time.monotonic()
+            print(json.dumps({'phase':'generation_attempt', 'device':'CPU', 'timeout_seconds':1800}), flush=True)
             result = run_one(queue, expected, data, model='yue2-3b-q8_0', device='CPU', timeout_seconds=1800)
             elapsed = round(time.monotonic() - started, 2)
             state = queue.get(job.id)
