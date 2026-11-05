@@ -28,7 +28,7 @@ def test_builder_and_launcher_refuse_other_platforms_without_creating_stage(tmp_
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Exercises the non-Windows guard')
 def test_windows_file_primitive_refuses_other_platforms(tmp_path):
-    from newsrs.windows_files import create_new_regular_file, create_private_directory, hold_directory
+    from newsrs.windows_files import create_new_regular_file, create_private_directory, hold_directory, open_existing_regular_file
     with pytest.raises(OSError, match='another platform'):
         create_new_regular_file(tmp_path / 'archive-item')
     with pytest.raises(OSError, match='another platform'):
@@ -36,6 +36,8 @@ def test_windows_file_primitive_refuses_other_platforms(tmp_path):
             pytest.fail('Directory should not be held')
     with pytest.raises(OSError, match='another platform'):
         create_private_directory(tmp_path / 'private')
+    with pytest.raises(OSError, match='another platform'):
+        open_existing_regular_file(tmp_path / 'archive-item')
     assert not list(tmp_path.iterdir())
 
 

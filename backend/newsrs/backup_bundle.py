@@ -3,7 +3,7 @@
 The archive is unencrypted and deliberately excludes keyrings, models, runtimes,
 work directories and unrelated files. Complete backup and restore flows remain Linux-only.
 """
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timezone
 from hashlib import sha256
 import argparse
@@ -789,6 +789,23 @@ def _rename_noreplace(source: Path, destination: Path):
         raise BackupError('Obnovenou složku nelze bezpečně zveřejnit.')
 
 
+@contextmanager
+def _restore_input(archive_path: Path, source_fd: int | None):
+    if sys.platform == 'win32':
+        if source_fd is not None:
+            raise BackupError('Použití existujícího deskriptoru zálohy zatím není na Windows podporováno.')
+        from newsrs.windows_files import hold_directory, open_existing_regular_file
+        path = archive_path.expanduser().absolute()
+        with hold_directory(path.parent):
+            fd = open_existing_regular_file(path)
+            with os.fdopen(fd, 'rb') as input_file:
+                yield input_file
+    else:
+        fd = os.open(archive_path.expanduser(), os.O_RDONLY | os.O_NOFOLLOW) if source_fd is None else os.dup(source_fd)
+        with os.fdopen(fd, 'rb') as input_file:
+            yield input_file
+
+
 def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | None = None):
     destination = destination.expanduser().absolute()
     if destination.exists() or destination.is_symlink():
@@ -796,8 +813,7 @@ def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | No
     if not destination.parent.is_dir():
         raise BackupError('Nadřazená složka pro obnovu neexistuje.')
     try:
-        fd = os.open(archive_path.expanduser(), os.O_RDONLY | os.O_NOFOLLOW) if source_fd is None else os.dup(source_fd)
-        with os.fdopen(fd, 'rb') as input_file:
+        with _restore_input(archive_path, source_fd) as input_file:
             before = os.fstat(input_file.fileno())
             if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_TOTAL + MAX_MANIFEST + 128 * 1024**2:
                 raise BackupError('Soubor zálohy není podporovaný.')

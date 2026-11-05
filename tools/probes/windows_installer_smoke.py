@@ -96,7 +96,7 @@ check_database(target)
 import hashlib, io, json, os, pathlib, subprocess, sys, zipfile
 installed, root = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
-from newsrs.backup_bundle import BackupError, _read_archive_file, _rename_noreplace, _require_space
+from newsrs.backup_bundle import BackupError, _read_archive_file, _rename_noreplace, _require_space, _restore_input
 from newsrs.windows_files import _current_user_sid, create_private_directory, hold_directory, hold_directory_tree
 root.mkdir()
 _require_space(root, 0)
@@ -193,6 +193,39 @@ with zipfile.ZipFile(memory) as archive:
         except OSError: ancestor_link_checked = True
         else: raise RuntimeError('Reparse point inside guarded tree was accepted')
         if (outside/'leaf'/'unexpected').exists(): raise RuntimeError('Link target was modified')
+archive_file = root/'input.zip'; archive_file.write_bytes(memory.getvalue())
+with open(archive_file, 'ab'):
+    try:
+        with _restore_input(archive_file, None): pass
+    except OSError: pass
+    else: raise RuntimeError('Archive with an existing writer was accepted')
+with _restore_input(archive_file, None) as input_file:
+    with zipfile.ZipFile(input_file) as archive:
+        if archive.read('item') != content: raise RuntimeError('Archive contents differ')
+    operations = [
+        "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(b'changed')",
+        "import pathlib,sys; pathlib.Path(sys.argv[1]).rename(sys.argv[2])",
+    ]
+    for operation in operations:
+        attempt = subprocess.run([sys.executable, '-I', '-c', operation, str(archive_file), str(root/'moved.zip')],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        if attempt.returncode == 0: raise RuntimeError('Another process changed an open archive')
+if archive_file.read_bytes() != memory.getvalue(): raise RuntimeError('Archive changed during the read')
+hardlink = root/'input-hardlink.zip'; os.link(archive_file, hardlink)
+try:
+    with _restore_input(archive_file, None): pass
+except OSError: pass
+else: raise RuntimeError('Hard-linked archive was accepted')
+hardlink.unlink()
+archive_symlink = root/'input-symlink.zip'; input_symlink_checked = False
+try: archive_symlink.symlink_to(archive_file)
+except OSError: pass
+else:
+    try:
+        with _restore_input(archive_symlink, None): pass
+    except OSError: input_symlink_checked = True
+    else: raise RuntimeError('Symbolic-link archive was accepted')
+archive_file.rename(root/'moved.zip')
 acl_parent = root/'acl-parent'; acl_parent.mkdir()
 subprocess.run(['icacls', str(acl_parent), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
@@ -234,7 +267,8 @@ acl_check = subprocess.run([str(ps), '-NoProfile', '-NonInteractive', '-Command'
                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
 if acl_check.returncode: raise RuntimeError('ACL inspection failed: ' + acl_check.stderr.decode(errors='replace'))
 print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_checked': directory_link_checked,
-                  'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True}))
+                  'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True,
+                  'input_symlink_checked': input_symlink_checked}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives')], env=env,
@@ -311,6 +345,9 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_archive_guarded_tree_other_process_rename_blocked':True,
                 'windows_archive_guarded_ancestor_link_checked':primitive_result['ancestor_link_checked'],
                 'windows_private_directory_acl_checked':primitive_result['private_acl_checked'],
+                'windows_archive_input_concurrent_write_and_rename_blocked':True,
+                'windows_archive_input_hardlink_rejected':True,
+                'windows_archive_input_symlink_checked':primitive_result['input_symlink_checked'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
