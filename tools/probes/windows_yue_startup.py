@@ -13,6 +13,7 @@ import threading
 import time
 import ctypes
 from ctypes import wintypes
+import wave
 
 
 def verify_input_handles(root, executable, fixture):
@@ -124,9 +125,42 @@ def verify_input_handles(root, executable, fixture):
     finally:
         for handle in handles: kernel.CloseHandle(handle)
         thread.join(timeout=20)
+    from newsrs.windows_yue_output import OutputError, verified_output
+    output_work = root / 'output-work'
+    with hold_directory(root):
+        create_private_directory(output_work)
+    output_file = output_work / 'song.wav'
+    with wave.open(str(output_file), 'wb') as audio:
+        audio.setnchannels(2); audio.setsampwidth(2); audio.setframerate(48000)
+        audio.writeframes(b'\x01\x00\x02\x00' * 48000)
+    content = output_file.read_bytes()
+    with verified_output(output_work) as (fd, meta):
+        if (meta['frames'] != 48000 or meta['channels'] != 2 or meta['sample_rate'] != 48000
+                or meta['sha256'] != hashlib.sha256(content).hexdigest() or os.read(fd, 32) != content[:32]):
+            raise RuntimeError('Verified synthetic output differs')
+        attempt = subprocess.run([sys.executable, '-I', '-c',
+            "from pathlib import Path\nimport sys\nPath(sys.argv[1]).write_bytes(b'changed')", str(output_file)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        if attempt.returncode == 0: raise RuntimeError('Held output was writable')
+    output_file.write_bytes(content[:-32])
+    try:
+        with verified_output(output_work): pass
+    except OutputError: pass
+    else: raise RuntimeError('Truncated audio was accepted')
+    output_file.write_bytes(content)
+    extra_link = output_work / 'extra.wav'; os.link(output_file, extra_link)
+    try:
+        try:
+            with verified_output(output_work): pass
+        except OutputError: pass
+        else: raise RuntimeError('Hard-linked output was accepted')
+    finally:
+        extra_link.unlink()
     print(json.dumps({'windows_inputs_verified':True, 'concurrent_write_and_rename_blocked':True, 'parent_rename_blocked':True,
                       'wrong_digest_rejected':True, 'hardlink_rejected':True, 'junction_rejected':True,
-                      'managed_engine_rejected_fake_weights':True, 'timed_process_tree_stopped':True}), flush=True)
+                      'managed_engine_rejected_fake_weights':True, 'timed_process_tree_stopped':True,
+                      'synthetic_output_verified':True, 'truncated_output_rejected':True,
+                      'hardlinked_output_rejected':True, 'output_write_blocked':True}), flush=True)
 
 
 def main():
