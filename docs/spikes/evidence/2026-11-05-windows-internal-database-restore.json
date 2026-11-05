@@ -1,0 +1,23 @@
+{
+  "directory_flush_experiment": "https://github.com/LucasHefi/NewsRS/actions/runs/41947701210",
+  "directory_flush_with_write_access_succeeded": true,
+  "directory_flush_without_write_access_error": 5,
+  "initial_restore_failure": "https://github.com/LucasHefi/NewsRS/actions/runs/41948090786",
+  "initial_failure_reason": "Windows fsync on a read-only database handle failed",
+  "successful_run": "https://github.com/LucasHefi/NewsRS/actions/runs/41948396008",
+  "tested_commit": "1813678",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "installed_internal_restore_used": true,
+  "synthetic_database_and_feed_restored": true,
+  "existing_destination_preserved": true,
+  "corrupt_archive_rejected": true,
+  "source_database_and_archive_still_exist": true,
+  "source_content_unchanged_verified": false,
+  "linux_related_tests_before_fix": 28,
+  "linux_backup_tests_after_fix": 21,
+  "audio_and_visual_assets_tested": false,
+  "windows_backup_creation_tested": false,
+  "windows_public_restore_enabled": false,
+  "windows_11_tested": false,
+  "power_failure_tested": false
+}
