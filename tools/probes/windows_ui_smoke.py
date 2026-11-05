@@ -83,9 +83,47 @@ def verify_windows_metrics():
         raise RuntimeError('Physical memory differs from independent Windows API')
     alerts = json.loads(request(BASE + '/api/v1/alerts')[1])
     if alerts['checks']['disk'] != 'available': raise RuntimeError('Windows disk availability was not measured')
+    if metrics['gpu']['devices'] is None and alerts['checks']['gpu'] != 'unknown':
+        raise RuntimeError('Missing GPU readings were reported as known')
     print(json.dumps({'windows_cpu_measured': True, 'windows_memory_matches_independent_api': True,
                       'windows_network_interfaces': len(network['interfaces']), 'windows_disk_available': True,
                       'gpu_detected': metrics['gpu']['devices'] is not None}), flush=True)
+
+
+def verify_windows_alerts(browser, data_dir):
+    """Exercise real disk measurement and alert history on disposable data."""
+    free = ctypes.c_uint64()
+    kernel = ctypes.WinDLL('kernel32.dll', use_last_error=True, winmode=0x00000800)
+    query = kernel.GetDiskFreeSpaceExW
+    query.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint64),
+                      ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint64)]
+    query.restype = ctypes.c_int32
+    if not query(str(data_dir), ctypes.byref(free), None, None):
+        raise RuntimeError('Independent disk measurement failed')
+    # High thresholds are confined to the disposable database. Do not fill a disk.
+    if free.value >= 1048575 * 1024 ** 2:
+        raise RuntimeError('Runner disk exceeds the test threshold')
+    thresholds = json.loads(request(BASE + '/api/v1/alert-thresholds')[1])
+    configured = {**thresholds, 'disk_warning_mib':1048576, 'disk_critical_mib':1048575}
+    status, _ = request(BASE + '/api/v1/alert-thresholds', 'PUT', configured)
+    if status != 200: raise RuntimeError('Could not configure disposable alert thresholds')
+    snapshot = json.loads(request(BASE + '/api/v1/alerts')[1])
+    issue = next((item for item in snapshot['issues'] if item['key'] == 'disk'), None)
+    if (snapshot['checks']['disk'] != 'available' or not issue or issue['severity'] != 'critical'
+            or abs(issue['available_bytes'] - free.value) > 128 * 1024 ** 2):
+        raise RuntimeError('Disk alert did not match the independent Windows measurement')
+    def recorded():
+        events = json.loads(request(BASE + '/api/v1/alert-history')[1])['events']
+        return any(item['key'] == 'disk' and item['state'] == 'critical' and item['coverage'] == 'available'
+                   for item in events)
+    wait_for(recorded, timeout=45)
+    browser.run('POST', '/url', {'url': BASE + '/'})
+    browser.click('button[aria-label^="Upozornění:"]')
+    wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+        "return !!document.querySelector('#alert-center') && document.querySelector('#alert-center').innerText.includes('Na úložišti dat aplikace zbývá')",
+        'args': []}), timeout=40)
+    print(json.dumps({'windows_disk_matches_independent_api': True, 'critical_disk_alert_in_ui': True,
+                      'critical_disk_alert_recorded': True}), flush=True)
 
 
 def stop(process, *, tree=False):
@@ -256,6 +294,8 @@ def main():
                 browser.element('aside[aria-label="Hlavní navigace"]')
                 browser.element('progress[aria-label="CPU"]')
                 browser.element('progress[aria-label="RAM · odhad využití"]')
+                verify_windows_alerts(browser, root / 'Data česká')
+                browser.click('#alert-center button')
                 browser.click('aside nav li:nth-child(2) button')
                 browser.fill('#feed-title', 'Testovací český zdroj')
                 browser.fill('#feed-url', RSS)
