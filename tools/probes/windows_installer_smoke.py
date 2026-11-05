@@ -94,6 +94,7 @@ check_database(target)
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
         backup_primitives = '''
 import hashlib, io, json, os, pathlib, sqlite3, subprocess, sys, zipfile
+from contextlib import closing
 installed, root, probes = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
 sys.path.insert(0, str(probes))
@@ -471,7 +472,7 @@ with sqlite3.connect(database, timeout=5) as writer:
 with zipfile.ZipFile(live_archive) as zipped:
     snapshot = root/'live-snapshot.sqlite3'
     snapshot.write_bytes(zipped.read('newsrs.sqlite3'))
-with sqlite3.connect(snapshot) as db:
+with closing(sqlite3.connect(snapshot)) as db:
     if db.execute("SELECT count(*) FROM feeds WHERE title='Fiktivni zdroj pro obnovu'").fetchone()[0] != 1:
         raise RuntimeError('Uncommitted database change leaked into backup')
     if db.execute("SELECT count(*) FROM feeds WHERE title='Uncommitted synthetic change'").fetchone()[0]:
