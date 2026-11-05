@@ -26,6 +26,7 @@ def main():
         raise SystemExit('Unexpected fixture path.')
     from newsrs.windows_yue_inputs import ExpectedInput, InputError
     from newsrs.windows_vst3_process import WindowsVst3Process
+    from newsrs.windows_live_vst3 import WindowsLiveEffect, LiveEffectError
     from newsrs.vst3_live_pcm import Vst3LivePCM
     from newsrs.vst3_process import Vst3Error
     def expected(path):
@@ -42,6 +43,22 @@ def main():
         output = effect.process(pcm)
         if output != b'\0' * (513 * 4) + pcm[:(1536 - 513) * 4]:
             raise RuntimeError('Synthetic stereo output differs')
+    live = WindowsLiveEffect(host, healthy, class_id)
+    live.begin()
+    if live.latency_frames != 513 or live.process(pcm) != b'\0' * (513 * 4) + pcm[:(1536 - 513) * 4]:
+        raise RuntimeError('Bridge-compatible live interface output differs')
+    live.end(); live.begin()
+    if live.process(pcm[:512*4]) != bytes(512*4): raise RuntimeError('Effect did not restart cleanly')
+    live.end()
+    broken_live = WindowsLiveEffect(host, crash, class_id)
+    broken_live.begin(); broken_live.process(pcm[:512*4])
+    try: broken_live.process(pcm[:512*4])
+    except LiveEffectError: pass
+    else: raise RuntimeError('Bridge-compatible interface accepted failed effect')
+    broken_live.end()
+    try: broken_live.begin()
+    except LiveEffectError: pass
+    else: raise RuntimeError('Bridge-compatible interface reused a failed session')
     wrong = ExpectedInput(healthy.path, healthy.size, '0' * 64)
     try: WindowsVst3Process(host, wrong, class_id)
     except InputError: pass
@@ -73,7 +90,9 @@ def main():
             kernel.CloseHandle(tracked)
     print(json.dumps({'ok':True, 'trusted_test_binaries_only':True, 'stereo_frames':1536,
         'latency_frames':513, 'exact_output':True, 'wrong_digest_refused':True,
-        'crash_and_stall_stopped':True, 'native_host_termination_confirmed':True, 'native_code_isolation':False,
+        'crash_and_stall_stopped':True, 'native_host_termination_confirmed':True,
+        'bridge_interface_output_and_restart':True, 'bridge_interface_failure_is_terminal':True,
+        'native_code_isolation':False,
         'public_audio_bridge_tested':False}), flush=True)
 
 
