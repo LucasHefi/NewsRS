@@ -20,6 +20,14 @@ Spouštěč nyní doporučuje řádné ukončení stisknutím Ctrl+C v okně apl
 
 [Novější soukromý instalátor](https://github.com/LucasHefi/NewsRS/actions/runs/41939610338), který již obsahuje upravený pokyn, prošel stejným testem v konečné podobě a je dostupný do 12. listopadu 2026 00:14:48 UTC. SHA-256 instalačního souboru: `29a3305828a8db54aae0cac61d143307c7ba216bb0453e0828754f7fd06e53ee`.
 
+### Odolnější první spuštění
+
+Spouštěč nyní připraví a ověří novou databázi v dočasné složce na stejném úložišti; před převzetím dokončí zápisy WAL. Teprve poté vytvoří cílový soubor pevným odkazem, který nepřepíše existující soubor. Při selhání přípravy se dočasná složka odstraní a další spuštění může přípravu opakovat. Příprava probíhá pod zámkem desktopu a znovu kontroluje volbu obnovených dat. Souběžně vzniklou databázi ani nalezenou volbu dat nepřepisuje. Zámek koordinuje spolupracující procesy NewsRS, nikoli libovolný program uživatele; například cizí proces může volbu dat změnit mezi kontrolou a vytvořením odkazu. Při neobvyklém souborovém systému bez podpory pevných odkazů se založení odmítne, takový systém nebyl testován.
+
+[Ověření 41941932236](https://github.com/LucasHefi/NewsRS/actions/runs/41941932236) na jednorázovém Windows Serveru 2025 použilo instalovaný spouštěč: simulovaná chyba migrace nezanechala databázi a následná příprava stejného souboru uspěla. Samostatně prošlo skutečné první spuštění, uložení fiktivního zdroje, restart, odmítnutí neznámého schématu a zachování dat po odinstalaci. Pět místních testů zahrnulo selhání, opakování a souběžný vznik souboru či volby dat. Jde o simulovanou chybu migrace, nikoli výpadek napájení, Windows 11 nebo ověření každého souborového systému. [Strojová evidence](evidence/2026-11-05-windows-first-run.json).
+
+Nový soukromý testovací instalátor ve stejném běhu expiruje 12. listopadu 2026 00:33:27 UTC; SHA-256 `acc3ab0a1c18fd8a6af9803e5c8a92329b9f9c7bcd992e0a7af1e6eda2ece6d9`.
+
 ## Otevřené
 
 Windows 11 ani skutečný počítač uživatele nebyly testovány. Zkouška nedokazuje funkčnost GPU, hudebních enginů, VST, OBS, skutečného vysílání, aktualizací instalace, záloh a obnovy ani dlouhodobého provozu na Windows. Neověřila běžné interaktivní proklikání průvodce instalací ani čistý počítač bez předinstalovaných systémových součástí. Instalační soubor není podepsaný. Před distribucí je nutné prověřit licence přibalených závislostí; o licenci samotné aplikace uživatel zatím nerozhodl. NEWSRS-039 zůstává otevřený.
