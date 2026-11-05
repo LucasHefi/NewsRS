@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import sysconfig
 import uuid
 
 if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
@@ -67,7 +68,12 @@ def roundtrip(mode):
         1, 4096, 4096, 1000, security)  # 8 = PIPE_REJECT_REMOTE_CLIENTS
     process = None
     try:
-        process = subprocess.Popen([sys.executable, '-I', __file__, '--client'], stdin=subprocess.PIPE,
+        # A Windows venv executable may be a redirector that starts a different
+        # process. Launch the base interpreter directly so Popen owns the peer.
+        bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
+                     "sys.argv[0]=sys.argv.pop(1); runpy.run_path(sys.argv[0],run_name='__main__')")
+        process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
+                                    sysconfig.get_path('purelib'), __file__, '--client'], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         config = {'name': name, 'server': os.getpid() + (1 if mode == 'bad-server' else 0)}
         process.stdin.write(json.dumps(config) + '\n'); process.stdin.close(); process.stdin = None
