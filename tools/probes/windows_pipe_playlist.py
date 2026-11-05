@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 from newsrs.pipe_framing import read_frame, write_frame
 from newsrs.windows_pipe_peer import require_pipe_peer
 from newsrs.windows_audio_pipe_api import relay
+from newsrs.windows_audio_pipe_client import AudioPipeClient
 
 LIMIT = 16384
 
@@ -66,6 +67,11 @@ def client():
         if read_exact(pipe, 1) != b'R':
             raise RuntimeError('Unexpected server identity')
         require_pipe_peer(int(pipe), cfg['server_handle'], peer='server')
+        def write_bytes(data):
+            error, written = win32file.WriteFile(pipe, data)
+            if error: raise OSError('Windows pipe write did not complete')
+            return written
+        api = AudioPipeClient(lambda size: win32file.ReadFile(pipe, size)[1], write_bytes)
         results = []
         requests = [
             ({}, False), ({'authorization': 'Bearer ' + cfg['audio']}, False),
@@ -76,24 +82,20 @@ def client():
             ({'authorization': 'Bearer ' + cfg['audio'], 'range': 'bytes=0-31'}, True),
         ]
         for headers, audio_request in requests:
-            send(pipe, {'headers': headers, 'operation': 'audio', 'entry_id': cfg['entry']} if audio_request else {'headers': headers, 'operation': 'playlist'})
-            result = receive(pipe)
             digest = hashlib.sha256()
             size = chunks = 0
             small_body = bytearray()
-            while True:
-                frame = receive(pipe)
-                content = base64.b64decode(frame['data'], validate=True)
-                digest.update(content); size += len(content); chunks += bool(content)
-                if not audio_request or result['status'] not in (200, 206):
-                    small_body.extend(content)
-                    if len(small_body) > LIMIT:
-                        raise RuntimeError('Unexpectedly large JSON response')
-                if frame['end']:
-                    break
-            if audio_request and result['status'] in (200, 206):
+            def consume(content):
+                nonlocal size, chunks
+                digest.update(content); size += len(content); chunks += 1
+                if len(small_body) <= LIMIT: small_body.extend(content)
+            request = {'headers': headers, 'operation': 'audio', 'entry_id': cfg['entry']} if audio_request else {'headers': headers, 'operation': 'playlist'}
+            response = api.request(request, consume)
+            result = {'status': response.status}
+            if audio_request and response.status in (200, 206):
                 result.update(size=size, sha256=digest.hexdigest(), chunks=chunks)
             else:
+                if len(small_body) > LIMIT: raise RuntimeError('Unexpectedly large JSON response')
                 result['body'] = json.loads(small_body)
             results.append(result)
         if (results[6].get('sha256') != cfg['sha256'] or results[6].get('size') != cfg['size']
@@ -102,15 +104,12 @@ def client():
         def json_request(operation, token, body=None):
             message = {'operation': operation, 'headers': {'authorization': 'Bearer ' + token}}
             if body is not None: message['body'] = body
-            send(pipe, message)
-            result = receive(pipe)
             data = bytearray()
-            while True:
-                frame = receive(pipe)
-                data.extend(base64.b64decode(frame['data'], validate=True))
+            def consume(chunk):
+                data.extend(chunk)
                 if len(data) > LIMIT: raise RuntimeError('Unexpected large JSON result')
-                if frame['end']: break
-            if result['status'] != 200: raise RuntimeError('Scoped request failed: ' + operation)
+            response = api.request(message, consume)
+            if response.status != 200: raise RuntimeError('Scoped request failed: ' + operation)
             return json.loads(data)
         rules = json_request('rules', cfg['playlist'])
         if not isinstance(rules.get('repeat'), bool): raise RuntimeError('Invalid playlist rules')
