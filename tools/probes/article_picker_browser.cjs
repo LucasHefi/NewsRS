@@ -98,12 +98,22 @@ async function main() {
 
     picker = await search(manual, 'Archiv B druhy')
     await picker.getByRole('button', { name: 'Přidat jako další' }).click()
+    await manual.getByLabel('Název textu').fill('Rozepsaný návrh')
+    await manual.getByLabel('Text písně').fill('Rozepsaná sloka')
     const targets = await (await fetch(origin + '/api/v1/articles?decision=selected&current_only=true&q=Archiv%20B%20druhy')).json()
     assert.equal(targets.length, 1)
+    const sourceFailure = route => route.fulfill({ status: 503, json: { detail: 'synthetic source outage' } })
+    await page.route('**/api/v1/articles?decision=selected**', sourceFailure)
+    await manual.getByRole('button', { name: 'Obnovit', exact: true }).click()
+    await manual.getByText('Potvrzené zprávy se nepodařilo načíst.', { exact: false }).waitFor()
+    assert.equal(await manual.getByLabel('Název textu').inputValue(), 'Rozepsaný návrh')
+    assert.equal(await manual.getByLabel('Text písně').inputValue(), 'Rozepsaná sloka')
+    assert(await manual.getByRole('button', { name: 'Uložit návrh' }).isDisabled())
     await page.evaluate(async id => {
       const response = await fetch('/__synthetic_test__/revise/' + id, { method: 'POST' })
       if (!response.ok) throw new Error('Synthetic revision failed')
     }, targets[0].id)
+    await page.unroute('**/api/v1/articles?decision=selected**', sourceFailure)
     await manual.getByRole('button', { name: 'Obnovit', exact: true }).click()
     await manual.getByText('Některá další zpráva se změnila nebo není dostupná.', { exact: false }).waitFor()
     assert(await manual.getByRole('checkbox', { name: /Archiv B druhy zdroj/ }).isChecked())
@@ -146,6 +156,7 @@ async function main() {
     console.log(JSON.stringify({ ok: true, real_backend: true, synthetic_articles: 260,
       manual_and_mock_ai_sources_preserved: true, old_article_prompt_preview: true,
       selection_survives_refresh: true, stale_additional_blocked: true,
+      draft_preserved_during_source_outage:true, source_changed_during_outage_blocked:true,
       reselected_source_revision_requires_explicit_reselection: true, stale_ai_source_blocked: true,
       pagination_reaches_page: 9, enter_search_does_not_submit_form: true,
       old_article_handoff_to_both_forms: true, no_external_ai_called: true,
