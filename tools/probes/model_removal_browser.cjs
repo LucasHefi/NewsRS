@@ -23,8 +23,16 @@ async function main() {
     })
     browser = await chromium.launch({ headless: true, executablePath: process.argv[index + 1], args: ['--no-sandbox'] })
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    let firstCatalog = true
+    await page.route('**/api/v1/models', async route => {
+      if (firstCatalog) { firstCatalog = false; await new Promise(resolve => setTimeout(resolve, 3200)) }
+      return route.continue().catch(() => {})
+    })
     await page.goto(origin)
     await page.getByRole('button', { name: 'Modely', exact: true }).click()
+    await page.getByText('Načítání modelů trvalo příliš dlouho.', { exact: false }).waitFor()
+    await page.getByText('Načítání modelů trvalo příliš dlouho.', { exact: false }).waitFor({ state: 'hidden' })
+    await page.getByText('Odhad volného místa v cílovém úložišti modelů:', { exact: false }).waitFor()
     await page.getByText('Odstranit tuto variantu z NewsRS').click()
     const confirmation = page.getByLabel('Chci odstranit uvedenou variantu.')
     const button = page.getByRole('button', { name: 'Odstranit variantu', exact: true })
@@ -43,7 +51,7 @@ async function main() {
     assert.equal(readFileSync(join(folder, 'YuE2-3B-Q6_K.gguf'), 'utf8'), 'synthetic other model')
     assert.equal(readFileSync(join(folder, 'YuE2-Vae-F32.gguf'), 'utf8'), 'synthetic shared vae')
     console.log(JSON.stringify({ ok: true, synthetic_files: true, real_backend: true, confirmation_required: true,
-      changed_file_requires_reconfirmation: true, selected_variant_removed: true, other_variant_and_vae_preserved: true,
+      changed_file_requires_reconfirmation: true, selected_variant_removed: true, other_variant_and_vae_preserved: true, slow_initial_catalog_recovers: true,
       packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_WEB_ROOT && process.env.NEWSRS_TEST_BACKEND_ROOT) }))
   } finally {
     if (browser) await browser.close()

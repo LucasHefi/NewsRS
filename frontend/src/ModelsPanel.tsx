@@ -28,6 +28,7 @@ export function ModelsPanel() {
   const [resetConfirmed, setResetConfirmed] = useState(false)
   const [removeIdentity, setRemoveIdentity] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [pollError, setPollError] = useState(false)
   const [notice, setNotice] = useState('')
   const sequence = useRef(0)
@@ -35,15 +36,17 @@ export function ModelsPanel() {
   const load = useCallback(async (signal?: AbortSignal, quiet = false) => {
     const request = ++sequence.current
     if (!quiet) setLoading(true)
+    const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000)
     try {
-      const response = await apiRequest('/api/v1/models', { signal, cache: 'no-store' })
+      const response = await apiRequest('/api/v1/models', { signal: requestSignal, cache: 'no-store' })
       const data: unknown = await response.json()
+      requestSignal.throwIfAborted()
       if (!isCatalog(data)) throw new Error('Odpověď serveru není platná.')
-      if (!signal?.aborted && request === sequence.current) { setCatalog(data); setPollError(false); if (!quiet) setError('') }
+      if (!signal?.aborted && request === sequence.current) { setCatalog(data); setPollError(false); setLoadError('') }
     } catch (err) {
       if (!signal?.aborted && request === sequence.current) {
         if (quiet) setPollError(true)
-        else setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Modely nelze načíst.')
+        else setLoadError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání modelů trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Modely nelze načíst.')
       }
     }
     finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
@@ -64,7 +67,7 @@ export function ModelsPanel() {
   return <>
     <div className="page-heading"><p className="eyebrow">HUDEBNÍ ENGINE</p><h1>Modely</h1><p>Ověřte místní YuE2 nebo připravte jeho soubory v úložišti NewsRS.</p></div>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>YuE2 3B</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div><div className="article-content">
-      {loading && !catalog && <p role="status">Načítání modelu…</p>}{busy && <p role="status">Probíhá kontrola nebo ukládání…</p>}{pollError && <p role="alert" className="error-message">Stav se nyní nedaří aktualizovat; zobrazené údaje mohou být zastaralé.</p>}{error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
+      {loading && !catalog && <p role="status">Načítání modelu…</p>}{busy && <p role="status">Probíhá kontrola nebo ukládání…</p>}{pollError && <p role="alert" className="error-message">Stav se nyní nedaří aktualizovat; zobrazené údaje mohou být zastaralé.</p>}{loadError && <p role="alert" className="error-message">{loadError}</p>}{error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
       {catalog && <>
         <label>Varianta vah <select value={model} disabled={busy || download?.running} onChange={event => { setModel(event.target.value as ModelId); setResetConfirmed(false); setRemoveIdentity(null) }}>{catalog.variants.map(item => <option key={item.model} value={item.model}>{item.variant}{item.model !== 'yue2-3b-q8_0' ? ' · experimentální' : ''}</option>)}</select></label>
         <p>Varianta se volí také u jednotlivého generování. Q5_K_M a Q6_K prošly jednou krátkou zkouškou na Linuxu s RTX 3070; kvalita zpěvu a delší běh zatím ověřené nejsou.</p>
@@ -74,7 +77,7 @@ export function ModelsPanel() {
         <button type="button" className="subtle-button enabled-button" disabled={busy || ['unsafe', 'unsupported'].includes(catalog.managed_engine_state)} onClick={() => void action('/api/v1/models/engine/import-local', null, 'Kopie enginu je ověřená a připravená v úložišti NewsRS.')}>{catalog.managed_engine_state === 'present' ? 'Zkontrolovat kopii enginu' : 'Převzít ověřený místní engine'}</button>
         <p>Vydavatel převedených vah uvádí <a href={catalog.license_url} target="_blank" rel="noopener noreferrer">{catalog.license_id}</a>. Před použitím zkontrolujte všechny podmínky modelu, zdrojů a zamýšleného použití. Potvrzení níže samo nezakládá oprávnění ke komerčnímu využití ani nedokládá původ místní kopie.</p>
         {catalog.license_acknowledged ? <p>Seznámení s podmínkami této konkrétní revize je zaznamenáno.</p> : <div><label><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> Seznámil/a jsem se s podmínkami této konkrétní verze modelu.</label> <button type="button" className="subtle-button enabled-button" disabled={busy || !accepted} onClick={() => void action('/api/v1/models/acknowledgment', { acknowledge: true }, 'Potvrzení bylo uloženo pro tuto revizi modelu.')}>Uložit potvrzení</button></div>}
-        <p>Volné místo v úložišti aplikace: {bytes(catalog.disk_free_bytes)}. Potřebné soubory celkem: {bytes(modelSources[0]?.files.reduce((sum, file) => sum + file.expected_size_bytes, 0) ?? null)}; při stahování se navíc ověřuje rezerva.</p>
+        <p>Odhad volného místa v cílovém úložišti modelů: {bytes(catalog.disk_free_bytes)}. Potřebné soubory celkem: {bytes(modelSources[0]?.files.reduce((sum, file) => sum + file.expected_size_bytes, 0) ?? null)}. Místo včetně rezervy se znovu ověří při zahájení přípravy.</p>
         <ul className="article-list">{modelSources.map(source => <li key={source.id}><div className="feed-row-title"><strong>{sourceLabels[source.id]}</strong><span className="tag">{catalog.selected_source === source.id ? 'Vybráno' : 'Nevybráno'}</span></div>
           <p>{source.detected ? 'Hlavní soubory a engine nalezeny. Knihovny a integritu je nutné ověřit.' : 'Některé soubory nebo engine chybí.'}</p>
           <ul>{source.files.map(file => <li key={file.name}>{file.name} · {bytes(file.expected_size_bytes)} · {file.present ? 'soubor nalezen, aktuální stav integrity není znám' : file.partial_bytes !== null ? `rozpracováno ${bytes(file.partial_bytes)}` : 'chybí'}</li>)}</ul>

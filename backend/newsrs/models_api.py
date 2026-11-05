@@ -91,6 +91,28 @@ def _file_status(directory: Path, name: str, expected: int, *, removable=False):
     return result
 
 
+def _model_storage_free(base: Path) -> int | None:
+    """Estimate free space on the nearest existing model directory's volume.
+
+    Do not create directories or follow links while inspecting the managed
+    path. The downloader performs its own authoritative check when it starts.
+    """
+    directory = base
+    try:
+        for name in ('models', 'yue2-gguf', REVISION):
+            candidate = directory / name
+            try:
+                info = candidate.lstat()
+            except FileNotFoundError:
+                break
+            if not stat.S_ISDIR(info.st_mode):
+                return None
+            directory = candidate
+        return shutil.disk_usage(directory).free
+    except OSError:
+        return None
+
+
 @router.get('')
 def catalog(session: Session = Depends(session_for_request)):
     session.execute(text('BEGIN'))
@@ -98,10 +120,7 @@ def catalog(session: Session = Depends(session_for_request)):
     base = default_database_path().parent
     managed = base / 'models' / 'yue2-gguf' / REVISION
     studio = Path.home() / '.local/share/localhost-recording-studio/models/yue2-3b/gguf'
-    try:
-        free = shutil.disk_usage(base).free
-    except OSError:
-        free = None
+    free = _model_storage_free(base)
     return {
         'repository': REPOSITORY, 'publisher': PUBLISHER, 'revision': REVISION, 'model_url': MODEL_URL,
         'upstream_url': UPSTREAM_URL, 'license_id': 'CC BY-NC 4.0', 'license_url': LICENSE_URL,

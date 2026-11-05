@@ -94,6 +94,54 @@ def test_catalog_license_gate_and_source_revision(tmp_path, monkeypatch):
     assert client.post('/api/v1/models/download').status_code == 202
 
 
+def test_catalog_free_space_uses_actual_model_volume_or_existing_parent(tmp_path, monkeypatch):
+    from collections import namedtuple
+    from newsrs import models_api
+
+    usage = namedtuple('usage', 'total used free')
+    queried = []
+    def disk_usage(path):
+        queried.append(path)
+        return usage(1000, 0, len(queried) * 100)
+    monkeypatch.setattr(models_api.shutil, 'disk_usage', disk_usage)
+    base = tmp_path / 'data'; base.mkdir()
+    assert models_api._model_storage_free(base) == 100
+    assert queried[-1] == base
+    models = base / 'models'; models.mkdir()
+    assert models_api._model_storage_free(base) == 200
+    assert queried[-1] == models
+    target = models / 'yue2-gguf' / models_api.REVISION
+    target.mkdir(parents=True)
+    assert models_api._model_storage_free(base) == 300
+    assert queried[-1] == target
+    target.rmdir()
+    target.symlink_to(tmp_path, target_is_directory=True)
+    assert models_api._model_storage_free(base) is None
+    assert len(queried) == 3
+
+
+def test_catalog_reports_free_space_at_managed_model_directory(tmp_path, monkeypatch):
+    from collections import namedtuple
+    from newsrs import models_api
+    from test_job_queue import fixture_queue
+
+    _, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        target = models_api.default_database_path().parent / 'models' / 'yue2-gguf' / models_api.REVISION
+        target.mkdir(parents=True, exist_ok=True)
+        queried = []
+        usage = namedtuple('usage', 'total used free')
+        def disk_usage(path):
+            queried.append(path)
+            return usage(1000, 0, 321)
+        monkeypatch.setattr(models_api.shutil, 'disk_usage', disk_usage)
+        response = client.get('/api/v1/models')
+        assert response.status_code == 200 and response.json()['disk_free_bytes'] == 321
+        assert queried == [target]
+    finally:
+        engine.dispose()
+
+
 def test_private_directory_refuses_symlink_and_partial_hardlink(tmp_path, monkeypatch):
     from newsrs.model_downloads import managed_directory_fd
     base = tmp_path / 'data'; base.mkdir(mode=0o700)
