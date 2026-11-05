@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import zipfile
 
 from windows_ui_smoke import BASE, Browser, app_ready, request, stop, wait_for
@@ -756,6 +757,29 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                 with closing(sqlite3.connect(copied_db)) as db:
                     if db.execute('SELECT count(*) FROM feeds').fetchone()[0] != 1:
                         raise RuntimeError('Downloaded backup did not contain the saved feed')
+                backup_file = data/'backups'/(backup['backups'][0]['id']+'.zip')
+                linked_backup = backup_file.with_suffix('.link'); os.link(backup_file, linked_backup)
+                try:
+                    if json.loads(request(BASE+'/api/v1/backups')[1])['backups']:
+                        raise RuntimeError('Hard-linked backup was listed')
+                    try: request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download')
+                    except urllib.error.HTTPError as error:
+                        if error.code != 409: raise
+                    else: raise RuntimeError('Hard-linked backup could be downloaded')
+                finally: linked_backup.unlink()
+                backup_dir = data/'backups'
+                subprocess.run(['icacls', str(backup_dir), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
+                try:
+                    try: request(BASE+'/api/v1/backups')
+                    except urllib.error.HTTPError as error:
+                        if error.code != 409: raise
+                    else: raise RuntimeError('Backup directory with wide ACL was accepted')
+                finally:
+                    subprocess.run(['icacls', str(backup_dir), '/remove:g', '*S-1-1-0'],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
+                if len(json.loads(request(BASE+'/api/v1/backups')[1])['backups']) != 1:
+                    raise RuntimeError('Backup did not reappear after security checks')
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
