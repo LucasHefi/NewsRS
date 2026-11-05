@@ -208,17 +208,23 @@ check_acl = r"""
 $ErrorActionPreference = 'Stop'
 $parent = [System.IO.Directory]::GetAccessControl($env:NEWSRS_TEST_ACL_PARENT)
 $everyone = 'S-1-1-0'
-if (-not @($parent.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $everyone }).Count) { throw 'Test parent did not grant Everyone access' }
+$hasEveryone = $false
+foreach ($rule in $parent.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+  if ($rule.IdentityReference.Value -eq $everyone) { $hasEveryone = $true }
+}
+if (-not $hasEveryone) { throw 'Test parent did not grant Everyone access' }
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 foreach ($path in @($env:NEWSRS_TEST_ACL_PRIVATE, $env:NEWSRS_TEST_ACL_CHILD, $env:NEWSRS_TEST_ACL_FILE)) {
   $acl = if ($path -eq $env:NEWSRS_TEST_ACL_FILE) { [System.IO.File]::GetAccessControl($path) } else { [System.IO.Directory]::GetAccessControl($path) }
   if ($path -eq $env:NEWSRS_TEST_ACL_PRIVATE -and -not $acl.AreAccessRulesProtected) { throw 'DACL was not protected' }
   $owner = ([System.Security.Principal.NTAccount]::new($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value
   if ($path -eq $env:NEWSRS_TEST_ACL_PRIVATE -and $owner -ne $user) { throw 'Unexpected owner' }
-  $rules = @($acl.Access)
-  $sids = @($rules | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique)
-  if ($sids.Count -ne 2 -or $sids -notcontains $user -or $sids -notcontains 'S-1-5-18') { throw 'Unexpected ACL identities' }
-  if (@($rules | Where-Object { $_.AccessControlType -ne 'Allow' -or (($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::FullControl) -ne [System.Security.AccessControl.FileSystemRights]::FullControl) }).Count) { throw 'Unexpected ACL rights' }
+  $sids = [System.Collections.Generic.HashSet[string]]::new()
+  foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+    [void]$sids.Add($rule.IdentityReference.Value)
+    if ($rule.AccessControlType -ne 'Allow' -or (($rule.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::FullControl) -ne [System.Security.AccessControl.FileSystemRights]::FullControl)) { throw 'Unexpected ACL rights' }
+  }
+  if ($sids.Count -ne 2 -or -not $sids.Contains($user) -or -not $sids.Contains('S-1-5-18')) { throw 'Unexpected ACL identities' }
 }
 """
 acl_env = dict(os.environ, NEWSRS_TEST_ACL_PARENT=str(acl_parent), NEWSRS_TEST_ACL_PRIVATE=str(private),
