@@ -294,12 +294,14 @@ try:
     if first['id'] == second['id']: raise RuntimeError('Repeated import reused its identifier')
     from newsrs.visual_media import _windows_media_directory
     moved_parent = root/'fresh-parent-moved'
+    fresh_engine.dispose()
     with _windows_media_directory(fresh_root):
         attempt = subprocess.run([sys.executable, '-I', '-c',
             "import pathlib,sys; pathlib.Path(sys.argv[1]).rename(sys.argv[2])", str(fresh_parent), str(moved_parent)],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
         if attempt.returncode == 0: raise RuntimeError('Guarded media ancestor was renamed')
     fresh_parent.rename(moved_parent); moved_parent.rename(fresh_parent)
+    fresh_engine = create_sqlite_engine(fresh_root/'newsrs.sqlite3')
     junction = root/'redirected-data'
     subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'mklink', '/J', str(junction), str(fresh_root)],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=10)
