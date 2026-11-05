@@ -12,6 +12,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'backend'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from newsrs.windows_process_job import WindowsProcessJob
 from check import classes, invoke
 
@@ -56,7 +57,9 @@ def owner(host, plugin, root, identifier):
             job.assign(child)
             child.stdin.write(b'start\n'); child.stdin.flush()
             (root / 'wrapper.pid').write_text(str(child.pid), encoding='ascii')
-            time.sleep(120)
+            while child.poll() is None:
+                time.sleep(.1)
+            raise RuntimeError('VST3 wrapper stopped: ' + child.stderr.read().decode('utf-8', errors='replace')[-2000:])
         finally:
             if child is not None and child.poll() is None:
                 child.terminate(); child.wait(timeout=5)
@@ -97,7 +100,8 @@ def main():
             while time.monotonic() < deadline and supervisor.poll() is None and not (root / 'ready.json').exists():
                 time.sleep(.05)
             if not (root / 'ready.json').is_file() or not (root / 'wrapper.pid').is_file():
-                raise RuntimeError('Owned VST3 process did not reach processing')
+                detail = supervisor.stderr.read().decode('utf-8', errors='replace')[-2000:] if supervisor.poll() is not None else 'timed out'
+                raise RuntimeError('Owned VST3 process did not reach processing: ' + detail)
             pids = [int((root / 'wrapper.pid').read_text(encoding='ascii')),
                     json.loads((root / 'ready.json').read_text(encoding='utf-8'))['host']]
             for pid in pids:
