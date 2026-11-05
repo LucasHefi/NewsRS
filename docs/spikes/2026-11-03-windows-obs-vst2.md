@@ -173,3 +173,9 @@ Místně prošlo 20 testů klienta, adaptéru a rámování, včetně neúplné 
 ### Řízení přehrávacího oprávnění přes kanál
 
 Pomocný klient kanálu používá společný životní cyklus přehrávacího oprávnění: získání, hlášení změny skladby, pravidelnou obnovu a uvolnění; rozlišuje obsazení, ztrátu oprávnění a nepřehrávatelnou skladbu. Omezuje a kontroluje odpověď. [Windows Server běh 41995154628](https://github.com/LucasHefi/NewsRS/actions/runs/41995154628) ověřil získání, jedno nahlášení a uvolnění při přenosu a kódování dvou syntetických položek. V místních testech prošly také konflikty, chybné odpovědi, potlačení zbytečné obnovy a opakování po chybě; linuxový živý přehrávač prošel testem opětovného připojení. Pravidelnou obnovu po uplynutí intervalu, změnu skladby během vysílání a konflikt tento Windows běh samostatně nevyvolal. Produkční Windows most, OBS, Windows 11 a skutečný stream zůstávají neověřené.
+
+### Průběžný přehrávač přes Windows kanál
+
+Průběžný přehrávač může dostat předem ověřeného klienta kanálu a přes něj načítat playlist, pravidla, audio a přehrávací oprávnění. Používá stejné ověřování playlistu a WAV jako linuxová cesta. [Windows Server běh 41995755220](https://github.com/LucasHefi/NewsRS/actions/runs/41995755220) jej spustil v odděleném testovacím procesu se skutečným pojmenovaným kanálem, dočasným playlistem a FFmpeg: během přibližně 14 sekund místního příjmu zachytil MPEG-TS, který po dekódování obsahoval oba syntetické tóny ve správném pořadí. Místně prošlo 19 testů adaptéru, správy oprávnění a existujícího HLS mostu, včetně průchodu dvěma položkami přehrávače přes testovací ASGI adaptér.
+
+Jde o sestavení a spuštění testem, nikoli o automatické vytvoření bezpečného kanálu aplikací. Produkční Windows most zůstává vypnutý: životní cyklus procesů, omezení přístupu, souběh klientů a předávání oprávnění je nutné integrovat a samostatně ověřit. Test neobsahoval OBS, Windows 11, skutečné skladby ani veřejný stream.
