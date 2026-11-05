@@ -912,6 +912,28 @@ button.click();
 const selector = document.querySelector('#playlist-track');
 return !!selector && !selector.disabled && !document.body.textContent.includes('Nabídku skladeb se nepodařilo načíst.');
 ''', 'args': []}))
+                browser.run('POST', '/execute/sync', {'script': '''
+window.fetch = function(input, options) {
+  const url = typeof input === 'string' ? input : input.url;
+  if (url.startsWith('/api/v1/music/jobs?'))
+    return Promise.resolve(new Response(JSON.stringify({detail:'syntetický výpadek fronty'}),
+      {status:503, headers:{'Content-Type':'application/json'}}));
+  return window.newsrsOriginalFetch.call(this, input, options);
+};
+''', 'args': []})
+                browser.click('aside nav li:nth-child(4) button')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const queue = [...document.querySelectorAll('section')].find(s => [...s.querySelectorAll('h2')].some(h => h.textContent.trim() === 'Fronta generování'));
+return !!queue && queue.textContent.includes('Frontu úloh se nepodařilo načíst.') &&
+       !queue.textContent.includes('Na této stránce nejsou žádné úlohy.') &&
+       document.body.textContent.includes('Generování hudby zatím není na tomto systému dostupné.') &&
+       !!document.querySelector('#track-library ul.article-list li');
+''', 'args': []}))
+                browser.run('POST', '/execute/sync', {'script': 'window.fetch = window.newsrsOriginalFetch;', 'args': []})
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const queue = [...document.querySelectorAll('section')].find(s => [...s.querySelectorAll('h2')].some(h => h.textContent.trim() === 'Fronta generování'));
+return !!queue && !queue.textContent.includes('Frontu úloh se nepodařilo načíst.') && !!queue.querySelector('ul.article-list li');
+''', 'args': []}), timeout=20)
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
@@ -975,6 +997,7 @@ return !!selector && !selector.disabled && !document.body.textContent.includes('
                 'windows_backup_destination_and_media_acl_verified':primitive_result['backup_destination_and_media_acl_verified'],
                 'windows_synthetic_browser_playback_advanced':True,
                 'windows_playlist_editable_during_library_failure':True,
+                'windows_music_queue_error_distinct_and_recovers':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
