@@ -146,6 +146,32 @@ def _transfer(client: httpx.Client, fd: int, file: ModelFile, offset: int, cance
     raise DownloadError("Příliš mnoho přesměrování při stahování.")
 
 
+def _transfer_with_retry(client: httpx.Client, fd: int, file: ModelFile, cancel: Event, report) -> None:
+    """Resume a validated partial on transport failures; caller verifies before publication."""
+    for attempt in range(3):
+        if cancel.is_set():
+            raise DownloadCancelled()
+        offset = os.fstat(fd).st_size
+        if offset > file.size:
+            raise DownloadError("Rozpracovaný soubor je větší než očekávaný model.")
+        if offset == file.size:
+            break
+        try:
+            _transfer(client, fd, file, offset, cancel, report)
+            break
+        except httpx.TransportError:
+            if cancel.is_set():
+                raise DownloadCancelled() from None
+            if attempt == 2:
+                raise DownloadError("Spojení opakovaně selhalo; rozpracovaný soubor zůstal zachován.") from None
+            report(file.name, 'retrying', os.fstat(fd).st_size)
+            if cancel.wait(attempt + 1):
+                raise DownloadCancelled() from None
+    # A transport error can arrive after the last bytes were written. Flush
+    # even when a subsequent attempt sees a complete partial without reading.
+    os.fsync(fd)
+
+
 def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, cancel: Event, report) -> None:
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.gguf', file.name):
         raise DownloadError("Neplatný název souboru modelu.")
@@ -172,26 +198,7 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         before = os.fstat(fd)
         if before.st_size > file.size:
             raise DownloadError("Rozpracovaný soubor je větší než očekávaný model.")
-        offset = before.st_size
-        for attempt in range(3):
-            if cancel.is_set():
-                raise DownloadCancelled()
-            offset = os.fstat(fd).st_size
-            if offset > file.size:
-                raise DownloadError("Rozpracovaný soubor je větší než očekávaný model.")
-            if offset == file.size:
-                break
-            try:
-                _transfer(client, fd, file, offset, cancel, report)
-                break
-            except httpx.TransportError:
-                if cancel.is_set():
-                    raise DownloadCancelled() from None
-                if attempt == 2:
-                    raise DownloadError("Spojení opakovaně selhalo; rozpracovaný soubor zůstal zachován.") from None
-                report(file.name, 'retrying', os.fstat(fd).st_size)
-                if cancel.wait(attempt + 1):
-                    raise DownloadCancelled() from None
+        _transfer_with_retry(client, fd, file, cancel, report)
         report(file.name, 'verifying', file.size)
         before = os.fstat(fd)
         if before.st_size != file.size or _digest(fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(fd)):

@@ -26,8 +26,17 @@ def main():
         content = (b'NewsRS-synthetic-model-' * 100000) + b'end'
         item = ModelFile('synthetic.gguf', len(content), hashlib.sha256(content).hexdigest(), 'test')
         observed = []; mode = ['short']
+        class BrokenStream(httpx.SyncByteStream):
+            def __iter__(self):
+                yield content[:1024*1024]
+                raise httpx.ReadError('synthetic interrupted connection')
         def handler(request):
             observed.append(request.headers.get('range'))
+            if mode[0] == 'transient':
+                if request.headers.get('range') is None:
+                    return httpx.Response(200, stream=BrokenStream())
+                start = int(request.headers['range'].removeprefix('bytes=').removesuffix('-'))
+                return httpx.Response(206, headers={'Content-Range':f'bytes {start}-{len(content)-1}/{len(content)}'}, content=content[start:])
             if mode[0] == 'short': return httpx.Response(200, content=content[:100000])
             if mode[0] == 'invalid-range': return httpx.Response(206, headers={'Content-Range':'bytes 1-2/3'}, content=b'xx')
             if mode[0] == 'resume':
@@ -78,6 +87,12 @@ def main():
                 raise
             if (target/cancelled.name).read_bytes() != content:
                 raise RuntimeError('Cancelled download did not resume correctly')
+            transient = ModelFile('transient.gguf', len(content), item.sha256, 'test')
+            progress = []; before = len(observed); mode[0] = 'transient'
+            download_one(client, target, transient, Event(), lambda *args: progress.append(args))
+            if (observed[before:] != [None, 'bytes=1048576-'] or (target/transient.name).read_bytes() != content
+                    or not any(phase == 'retrying' and count == 1048576 for _, phase, count in progress)):
+                raise RuntimeError('Automatic transport recovery failed')
             linked = ModelFile('linked.gguf', len(content), item.sha256, 'test')
             partial_link = target/(linked.name+'.part'); os.link(final, partial_link)
             try:
@@ -91,7 +106,7 @@ def main():
                 mode[0] = 'full'; download_one(client, target, variant, cancel, report)
                 if (target/name).read_bytes() != content:
                     raise RuntimeError('Published model filename or content differs')
-            expected_names = {item.name, cancelled.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
+            expected_names = {item.name, cancelled.name, transient.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
             if {path.name for path in target.iterdir()} != expected_names:
                 raise RuntimeError('Published model produced an unexpected filename')
             coordinated = parent/'coordinated'
@@ -119,7 +134,7 @@ def main():
                 raise RuntimeError('Coordinated preparation failed')
             _prepare_files(client, coordinated, (first, second), Event(), report)
         print(json.dumps({'short_download_retained':True, 'invalid_range_rejected':True,
-                          'range_resume_verified':True, 'existing_file_preserved':True,
+                          'range_resume_verified':True, 'transport_retry_verified':True, 'existing_file_preserved':True,
                           'cancellation_resumed':True, 'hardlinked_partial_rejected':True,
                           'multiple_exact_names_verified':True,
                           'two_file_preparation_and_process_exclusion':True}), flush=True)
