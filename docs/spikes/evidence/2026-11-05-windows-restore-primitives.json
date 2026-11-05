@@ -1,0 +1,18 @@
+{
+  "run": "https://github.com/LucasHefi/NewsRS/actions/runs/41943375069",
+  "commit": "d6acf9e",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "code_executed_from_installed_prototype": true,
+  "available_space_check": true,
+  "impossible_space_request_rejected": true,
+  "existing_file_preserved": true,
+  "existing_directory_preserved": true,
+  "new_directory_published": true,
+  "linux_backup_tests_passed": 20,
+  "full_windows_backup_or_restore_implemented": false,
+  "cross_volume_tested": false,
+  "windows_11_tested": false,
+  "power_failure_tested": false,
+  "artifact_id": 13378060738,
+  "artifact_expires_at_utc": "2026-11-12T00:44:52Z"
+}

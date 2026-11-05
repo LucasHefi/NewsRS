@@ -1,7 +1,7 @@
 """Private, verified SQLite and music backups with isolated, no-overwrite restore.
 
 The archive is unencrypted and deliberately excludes keyrings, models, runtimes,
-work directories and unrelated files. Only Linux restore publication is supported.
+work directories and unrelated files. Complete backup and restore flows remain Linux-only.
 """
 from contextlib import closing
 from datetime import datetime, timezone
