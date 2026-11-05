@@ -97,8 +97,7 @@ import hashlib, io, json, os, pathlib, sqlite3, subprocess, sys, zipfile
 installed, root, probes = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
 sys.path.insert(0, str(probes))
-from newsrs.backup_bundle import BackupError, SCHEMA, _db_info, _read_archive_file, _rename_noreplace, _require_space, _restore_backup_impl, _restore_input, restore_backup
-from newsrs.backup import backup_database
+from newsrs.backup_bundle import BackupError, _create_backup_impl, _read_archive_file, _rename_noreplace, _require_space, _restore_backup_impl, _restore_input, create_backup, restore_backup
 from newsrs.windows_files import _current_user_sid, create_private_directory, hold_directory, hold_directory_tree
 root.mkdir()
 _require_space(root, 0)
@@ -239,20 +238,44 @@ with Session(engine) as session:
 engine.dispose()
 from synthetic_restore_fixture import populate
 fixture = populate(database.parent)
-snapshot = root/'snapshot.sqlite3'; backup_database(database, snapshot)
-db_data = snapshot.read_bytes()
-artifacts, visuals = _db_info(snapshot)
-if len(artifacts) != 1 or len(visuals) != 1: raise RuntimeError('Synthetic media fixture is incomplete')
-manifest = {'format': 'newsrs-backup-v1', 'schema': SCHEMA,
-            'database': {'size': len(db_data), 'sha256': hashlib.sha256(db_data).hexdigest()},
-            'artifacts': artifacts, 'visual_assets': visuals}
 valid_archive = root/'restore-fixture.zip'
-with zipfile.ZipFile(valid_archive, 'w', compression=zipfile.ZIP_STORED) as archive:
-    archive.writestr('manifest.json', json.dumps(manifest).encode('utf-8'))
-    archive.writestr('newsrs.sqlite3', db_data)
-    archive.writestr('music-artifacts/' + fixture['audio_id'] + '.wav', fixture['audio'])
-    archive.writestr('visual-assets/' + fixture['image_id'] + '.bin', fixture['image'])
+try: create_backup(database.parent, valid_archive)
+except BackupError: pass
+else: raise RuntimeError('Public Windows backup must remain disabled')
+if valid_archive.exists(): raise RuntimeError('Disabled backup created an archive')
+summary = _create_backup_impl(database.parent, valid_archive)
+if summary['artifacts'] != 1 or summary['visual_assets'] != 1:
+    raise RuntimeError('Test backup did not include both media files')
+with zipfile.ZipFile(valid_archive) as archive:
+    manifest = json.loads(archive.read('manifest.json'))
+    db_data = archive.read('newsrs.sqlite3')
+    if archive.read('music-artifacts/' + fixture['audio_id'] + '.wav') != fixture['audio']:
+        raise RuntimeError('Backup audio differs')
+    if archive.read('visual-assets/' + fixture['image_id'] + '.bin') != fixture['image']:
+        raise RuntimeError('Backup image differs')
 original_archive_digest = hashlib.sha256(valid_archive.read_bytes()).hexdigest()
+try: _create_backup_impl(database.parent, valid_archive)
+except BackupError: pass
+else: raise RuntimeError('Backup accepted an existing archive')
+if hashlib.sha256(valid_archive.read_bytes()).hexdigest() != original_archive_digest:
+    raise RuntimeError('Backup modified an existing archive')
+source_audio = database.parent/'music-artifacts'/f"{fixture['audio_id']}.wav"
+extra_link = source_audio.with_name('test-extra-link.wav'); os.link(source_audio, extra_link)
+try:
+    try: _create_backup_impl(database.parent, root/'linked-media-fixture.zip')
+    except BackupError: pass
+    else: raise RuntimeError('Backup accepted hard-linked media')
+finally:
+    extra_link.unlink()
+if (root/'linked-media-fixture.zip').exists(): raise RuntimeError('Hard-linked media published an archive')
+source_audio.write_bytes(fixture['audio'][:-1] + bytes([fixture['audio'][-1] ^ 1]))
+try:
+    try: _create_backup_impl(database.parent, root/'changed-media-fixture.zip')
+    except BackupError: pass
+    else: raise RuntimeError('Backup accepted modified media')
+finally:
+    source_audio.write_bytes(fixture['audio'])
+if (root/'changed-media-fixture.zip').exists(): raise RuntimeError('Modified media published an archive')
 destination = root/'restored-test'
 try: restore_backup(valid_archive, destination)
 except BackupError: pass
@@ -359,11 +382,12 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True,
                   'input_symlink_checked': input_symlink_checked, 'synthetic_full_restore': True,
                   'corrupt_restore_rejected': True, 'restored_audio_and_image': True,
-                  'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True}))
+                  'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True,
+                  'synthetic_backup_created': True, 'invalid_source_media_rejected': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
-                       stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
         if primitive_check.returncode:
             raise RuntimeError('Windows backup primitive check failed: ' + primitive_check.stderr.decode('utf-8', errors='replace'))
         primitive_result = json.loads(primitive_check.stdout)
@@ -444,6 +468,8 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_restored_audio_and_image':primitive_result['restored_audio_and_image'],
                 'windows_internal_unfinished_jobs_interrupted_only_in_restore':primitive_result['unfinished_jobs_interrupted_only_in_restore'],
                 'windows_internal_corrupt_audio_restore_rejected':primitive_result['corrupt_audio_rejected'],
+                'windows_internal_synthetic_backup_created':primitive_result['synthetic_backup_created'],
+                'windows_internal_invalid_source_media_rejected':primitive_result['invalid_source_media_rejected'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

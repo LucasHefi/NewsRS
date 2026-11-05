@@ -387,3 +387,12 @@ def test_windows_public_restore_remains_disabled(tmp_path, monkeypatch):
     with pytest.raises(BackupError, match='není na Windows dostupná'):
         backup_bundle.restore_backup(tmp_path / 'archive.zip', tmp_path / 'destination')
     assert not list(tmp_path.iterdir())
+
+
+def test_windows_public_backup_remains_disabled(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from newsrs import backup_bundle
+    monkeypatch.setattr(backup_bundle, 'sys', SimpleNamespace(platform='win32'))
+    with pytest.raises(BackupError, match='není na Windows dostupné'):
+        backup_bundle.create_backup(tmp_path, tmp_path / 'archive.zip')
+    assert not list(tmp_path.iterdir())

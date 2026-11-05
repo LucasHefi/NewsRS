@@ -511,6 +511,23 @@ def _require_space(directory: Path, needed: int):
 def _write_assets(output, source: Path, directory: str, extension: str, items: list[dict]):
     if not items:
         return
+    def write_file(fd, item, filename):
+        with os.fdopen(fd, 'rb') as src:
+            before = os.fstat(src.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size != item['size']:
+                raise BackupError('Soubor chybí nebo neodpovídá záznamu.')
+            with output.open(_entry(directory + '/' + filename), 'w', force_zip64=True) as dst:
+                digest = _copy_and_hash(src, dst, item['size'])
+            if digest != item['sha256'] or _signature(before) != _signature(os.fstat(src.fileno())):
+                raise BackupError('Soubor se změnil nebo neprošel kontrolou.')
+    if sys.platform == 'win32':
+        from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
+        folder = source / directory
+        with hold_directory_tree(source, folder):
+            for item in items:
+                filename = item['id'] + extension
+                write_file(open_existing_regular_file(folder / filename), item, filename)
+        return
     dir_fd = os.open(source / directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(dir_fd)
@@ -519,19 +536,19 @@ def _write_assets(output, source: Path, directory: str, extension: str, items: l
         for item in items:
             filename = item['id'] + extension
             file_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
-            with os.fdopen(file_fd, 'rb') as src:
-                before = os.fstat(src.fileno())
-                if not stat.S_ISREG(before.st_mode) or before.st_size != item['size']:
-                    raise BackupError('Soubor chybí nebo neodpovídá záznamu.')
-                with output.open(_entry(directory + '/' + filename), 'w', force_zip64=True) as dst:
-                    digest = _copy_and_hash(src, dst, item['size'])
-                if digest != item['sha256'] or _signature(before) != _signature(os.fstat(src.fileno())):
-                    raise BackupError('Soubor se změnil nebo neprošel kontrolou.')
+            write_file(file_fd, item, filename)
     finally:
         os.close(dir_fd)
 
 
 def create_backup(data_dir: Path, destination: Path, *, source_schema: str | None = None):
+    if sys.platform == 'win32':
+        raise BackupError('Vytvoření zálohy zatím není na Windows dostupné.')
+    return _create_backup_impl(data_dir, destination, source_schema=source_schema)
+
+
+def _create_backup_impl(data_dir: Path, destination: Path, *, source_schema: str | None = None):
+    """Create an archive; Windows invocation is limited to isolated probes."""
     source = data_dir.expanduser().resolve(strict=True)
     database = source / 'newsrs.sqlite3'
     schema = SCHEMA if source_schema is None else source_schema
@@ -544,6 +561,11 @@ def create_backup(data_dir: Path, destination: Path, *, source_schema: str | Non
         raise BackupError('Cílová složka neexistuje.')
     with tempfile.TemporaryDirectory(prefix='.newsrs-backup-', dir=destination.parent) as temporary:
         work = Path(temporary)
+        if sys.platform == 'win32':
+            from newsrs.windows_files import create_private_directory, hold_directory_tree
+            with hold_directory_tree(destination.parent, work):
+                work = work / 'private'
+                create_private_directory(work)
         db_snapshot = work / 'newsrs.sqlite3'
         try:
             backup_database(database, db_snapshot)
@@ -577,7 +599,7 @@ def create_backup(data_dir: Path, destination: Path, *, source_schema: str | Non
                 if len(raw) > MAX_MANIFEST:
                     raise BackupError('Soupis zálohy je příliš velký.')
                 output.writestr(_entry('manifest.json'), raw)
-            with archive.open('rb') as stored:
+            with archive.open('r+b' if sys.platform == 'win32' else 'rb') as stored:
                 os.fsync(stored.fileno())
             try:
                 os.link(archive, destination)
