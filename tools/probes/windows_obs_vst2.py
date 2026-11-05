@@ -556,11 +556,11 @@ def main():
         raise RuntimeError('Expected OBS or verified VST2 effect is missing')
     if not bitcrush.is_file() or digest(bitcrush) != BITCRUSH_SHA or not ffmpeg.is_file() or digest(ffmpeg) != FFMPEG_SHA:
         raise RuntimeError('Expected verified audio test files are missing')
-    print('Windows encoder pipe verified: '+json.dumps(verify_windows_encoder_pipe(ffmpeg)),flush=True)
     # The workflow verifies the official OBS archive before extraction. This
     # sentinel prevents the test from running outside that prepared directory.
     if (root / 'verified-obs-archive.sha256').read_text().strip() != OBS_SHA:
         raise RuntimeError('OBS archive verification is missing')
+    print('Windows encoder pipe verified: '+json.dumps(verify_windows_encoder_pipe(ffmpeg)),flush=True)
     portable = root / 'obs'
     (portable / 'portable_mode.txt').write_text('')
     config = portable / 'config/obs-studio'
@@ -649,6 +649,9 @@ def main():
                 if media != 'OBS_MEDIA_STATE_PLAYING':
                     raise RuntimeError('Synthetic media source did not play')
                 with installed_product(runner, root) as client:
+                    capabilities = client.get('/api/v1/obs/hls-bridge/capabilities')
+                    if capabilities.status_code != 200 or capabilities.json() != {'available': False}:
+                        raise RuntimeError('Windows bridge availability was not reported correctly')
                     audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
                     visual = verify_visual_scene(sock, client, port, password, ffmpeg)
                     print('Visual scene verified: ' + json.dumps(visual), flush=True)
