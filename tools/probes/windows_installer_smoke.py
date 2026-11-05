@@ -291,6 +291,30 @@ try:
     with Session(fresh_engine) as session:
         second = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
     if first['id'] == second['id']: raise RuntimeError('Repeated import reused its identifier')
+    from fastapi.testclient import TestClient
+    from newsrs.main import app
+    import newsrs.visual_media as visual_module
+    app.dependency_overrides[visual_module._windows_media_enabled] = lambda: True
+    try:
+        with TestClient(app) as client:
+            if client.get('/api/v1/visual/capabilities').json() != {'media_files_available': True}:
+                raise RuntimeError('Test-only capability override failed')
+            response = client.post('/api/v1/visual/assets', content=fixture['image'],
+                headers={'content-type': 'application/octet-stream', 'x-newsrs-title': 'API test'})
+            response.raise_for_status(); api_id = response.json()['id']
+            content = client.get(f'/api/v1/visual/assets/{api_id}/content')
+            if content.status_code != 200 or content.content != fixture['image']:
+                raise RuntimeError('Visual API read differs')
+            partial = client.get(f'/api/v1/visual/assets/{api_id}/content', headers={'Range': 'bytes=1-7'})
+            if partial.status_code != 206 or partial.content != fixture['image'][1:8]:
+                raise RuntimeError('Visual API range differs')
+            removed = client.delete(f'/api/v1/visual/assets/{api_id}')
+            if removed.status_code != 200 or not removed.json()['file_removed']:
+                raise RuntimeError('Visual API deletion failed')
+            if client.get(f'/api/v1/visual/assets/{api_id}/content').status_code != 404:
+                raise RuntimeError('Deleted visual is still available')
+    finally:
+        app.dependency_overrides.pop(visual_module._windows_media_enabled, None)
 finally:
     fresh_engine.dispose(); os.environ['NEWSRS_DATA_DIR'] = original_data_dir
 engine = create_sqlite_engine(database)
@@ -540,7 +564,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'internal_visual_read_verified': True, 'internal_visual_import_verified': True,
                   'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True,
                   'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True,
-                  'fresh_private_visual_import_verified': True}))
+                  'fresh_private_visual_import_verified': True, 'visual_http_roundtrip_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -642,6 +666,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_visual_private_acl_enforced':primitive_result['visual_private_acl_enforced'],
                 'windows_internal_visual_delete_verified':primitive_result['internal_visual_delete_verified'],
                 'windows_fresh_private_visual_import_verified':primitive_result['fresh_private_visual_import_verified'],
+                'windows_visual_http_roundtrip_verified':primitive_result['visual_http_roundtrip_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

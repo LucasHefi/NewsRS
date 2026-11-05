@@ -130,9 +130,15 @@ def _directory(create: bool) -> int:
     return fd
 
 
+def _windows_media_enabled():
+    # Only an isolated test may override this dependency until path security
+    # and the remaining Windows integration checks are complete.
+    return False
+
+
 @router.get('/capabilities')
-def visual_capabilities():
-    return {'media_files_available': sys.platform != 'win32'}
+def visual_capabilities(windows_enabled: bool = Depends(_windows_media_enabled)):
+    return {'media_files_available': sys.platform != 'win32' or windows_enabled}
 
 
 def _title(request: Request) -> str:
@@ -232,8 +238,11 @@ def list_assets(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
 
 
 @router.delete('/assets/{asset_id}')
-def delete_asset(asset_id: str, session: Session = Depends(session_for_request)):
+def delete_asset(asset_id: str, session: Session = Depends(session_for_request), windows_enabled: bool = Depends(_windows_media_enabled)):
     if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
+    if sys.platform == 'win32' and windows_enabled:
+        try: return _delete_windows_asset_for_internal_test(asset_id, session)
+        except OSError: raise HTTPException(409, 'Soubor nelze bezpečně odstranit.') from None
     directory_fd = _directory(False)
     try:
         # Scene writes take the same write lock, so a concurrent save cannot
@@ -310,7 +319,7 @@ def _delete_windows_asset_for_internal_test(asset_id: str, session: Session):
 
 
 @router.post('/assets', status_code=201)
-async def import_asset(request: Request, session: Session = Depends(session_for_request)):
+async def import_asset(request: Request, session: Session = Depends(session_for_request), windows_enabled: bool = Depends(_windows_media_enabled)):
     title = _title(request)
     length = request.headers.get('content-length')
     expected_length = None
@@ -323,6 +332,9 @@ async def import_asset(request: Request, session: Session = Depends(session_for_
     if not _upload_slots.acquire(blocking=False):
         raise HTTPException(429, 'Probíhají již dva importy. Zkuste to po jejich dokončení.')
     try:
+        if sys.platform == 'win32' and windows_enabled:
+            try: return await _import_windows_asset_for_internal_test(request, session)
+            except OSError: raise HTTPException(409, 'Soubor se nepodařilo bezpečně uložit.') from None
         directory_fd = _directory(True)
         temporary = '.' + str(uuid4()) + '.partial'; identifier = str(uuid4()); final = identifier + '.bin'
         fd = None; published = False; transaction_started = False
@@ -541,11 +553,15 @@ class AssetResponse(StreamingResponse):
 
 
 @router.get('/assets/{asset_id}/content')
-def asset_content(asset_id: str, request: Request, session: Session = Depends(session_for_request)):
+def asset_content(asset_id: str, request: Request, session: Session = Depends(session_for_request), windows_enabled: bool = Depends(_windows_media_enabled)):
     if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
     row = session.execute(text('SELECT id,media_type,size_bytes,sha256 FROM visual_assets WHERE id=:id'), {'id': asset_id}).mappings().first()
     if row is None: raise HTTPException(404, 'Soubor nebyl nalezen.')
-    fd = _open_asset(row)
+    if sys.platform == 'win32' and windows_enabled:
+        try: fd = _open_windows_asset_for_internal_test(row)
+        except OSError: raise HTTPException(409, 'Soubor nelze bezpečně otevřít.') from None
+    else:
+        fd = _open_asset(row)
     try:
         try: start, end, status = _range(request.headers.get('range'), row['size_bytes'])
         except ValueError:
