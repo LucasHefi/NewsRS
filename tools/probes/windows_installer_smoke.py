@@ -733,9 +733,8 @@ return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeigh
                 def backup_controls():
                     return browser.run('POST', '/execute/sync', {'script': '''
 const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Záloha a obnova');
-if (!panel || !panel.textContent.includes('Automatická kontrola záloh zatím není dostupná.')) return false;
+if (!panel || !panel.textContent.includes('Případné zbytky je nutné zkontrolovat a odstranit ručně.')) return false;
 return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 'Vytvořit zálohu' && !x.disabled) &&
-       ![...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 'Zkontrolovat zálohu') &&
        !!panel.querySelector('#restore-file');
 ''', 'args': []})
                 wait_for(backup_controls)
@@ -745,8 +744,20 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                     if state['status']['state'] == 'failed': raise RuntimeError('Backup failed: '+str(state['status']['error']))
                     return state if state['status']['state'] == 'complete' and state['backups'] else None
                 backup = wait_for(completed_backup, timeout=60)
-                if not backup['restore_available'] or not backup['selection_available'] or backup['verification_available']:
+                if not backup['restore_available'] or not backup['selection_available'] or not backup['verification_available'] or backup['verification_cleanup_available']:
                     raise RuntimeError('Windows backup capabilities are incorrect')
+                wait_for(lambda: click_text('Zkontrolovat zálohu'))
+                def completed_verification():
+                    state = json.loads(request(BASE+'/api/v1/backups/verification')[1])
+                    if state['state'] == 'failed': raise RuntimeError('Backup verification failed: '+str(state['error']))
+                    return state if state['state'] == 'complete' and not state['running'] else None
+                checked = wait_for(completed_verification, timeout=60)
+                if checked['backup_id'] != backup['backups'][0]['id']:
+                    raise RuntimeError('Verification checked a different backup')
+                if list((data/'backups').glob('.newsrs-verify-*')):
+                    raise RuntimeError('Completed verification left a temporary copy')
+                if json.loads(request(BASE+'/api/v1/backups')[1])['restores']:
+                    raise RuntimeError('Verification published a restored dataset')
                 archive_bytes = request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download')[1]
                 with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                     if 'newsrs.sqlite3' not in archive.namelist() or 'manifest.json' not in archive.namelist():

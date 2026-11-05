@@ -133,12 +133,26 @@ class VerificationManager:
                     'running':bool(self.thread and self.thread.is_alive())}
 
     def start(self, identifier):
-        if sys.platform == 'win32':
-            raise BackupError('Kontrola záloh není na Windows zatím dostupná.')
         if not _id(identifier): raise BackupError('Záloha nebyla nalezena.')
         with self.lock:
             if self.thread and self.thread.is_alive(): raise BackupError('Kontrola zálohy již probíhá.')
             directory=_directory('backups'); parent=fd=None
+            if sys.platform == 'win32':
+                from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+                try:
+                    with hold_directory_tree(Path(directory.anchor), directory):
+                        require_private_directory_acl(directory)
+                        fd = open_existing_regular_file(directory / f'{identifier}.zip')
+                        os.close(fd); fd = None
+                    self.state='running'; self.backup_id=identifier; self.error=None; self.result=None
+                    self.thread=Thread(target=self._run_windows,args=(directory,identifier),name='newsrs-backup-verification',daemon=True)
+                    self.thread.start()
+                except (OSError, RuntimeError):
+                    if fd is not None: os.close(fd)
+                    self.thread=None; self.state='failed'; self.backup_id=identifier; self.result=None
+                    self.error='Kontrolu zálohy nelze spustit.'
+                    raise BackupError(self.error) from None
+                return
             try:
                 parent=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
                 fd=os.open(f'{identifier}.zip',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
@@ -171,6 +185,29 @@ class VerificationManager:
                 self.state='failed';self.error=str(error) if isinstance(error,BackupError) else 'Jiná kontrola nebo úklid právě probíhá.' if isinstance(error,cleanup.Busy) else 'Zálohu nelze ověřit.'
         finally:
             os.close(fd);os.close(parent)
+
+    def _run_windows(self, directory, identifier):
+        from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+        try:
+            with hold_directory_tree(Path(directory.anchor), directory):
+                require_private_directory_acl(directory)
+                path = directory / f'{identifier}.zip'
+                fd = open_existing_regular_file(path)
+                try:
+                    before = os.fstat(fd)
+                    with tempfile.TemporaryDirectory(prefix='.newsrs-verify-', dir=directory) as temporary:
+                        with hold_directory_tree(directory, Path(temporary)):
+                            result = restore_backup(path, Path(temporary) / 'restored')
+                            after = os.fstat(fd)
+                            signature = lambda value: (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns, value.st_nlink)
+                            if signature(before) != signature(after):
+                                raise BackupError('Záloha se během kontroly změnila.')
+                finally:
+                    os.close(fd)
+            with self.lock: self.state='complete'; self.result=result
+        except Exception as error:
+            with self.lock:
+                self.state='failed'; self.error=str(error) if isinstance(error,BackupError) else 'Zálohu nelze ověřit.'
 
 
 verification=VerificationManager()
@@ -288,7 +325,7 @@ def list_backups():
             restored.sort(key=lambda item: (-item['modified'], item['id']))
             return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(),
                     'verification': verification.status(), 'restore_available': True,
-                    'verification_available': False, 'selection_available': True}
+                    'verification_available': True, 'verification_cleanup_available': False, 'selection_available': True}
         for path in directory.iterdir():
             if path.suffix != '.zip' or not _id(path.stem):
                 continue
@@ -313,7 +350,7 @@ def list_backups():
             except OSError:
                 continue
         restored.sort(key=lambda item: (-item['modified'], item['id']))
-        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(), 'verification':verification.status(), 'restore_available': True, 'verification_available': True, 'selection_available': True}
+        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(), 'verification':verification.status(), 'restore_available': True, 'verification_available': True, 'verification_cleanup_available': True, 'selection_available': True}
     except (BackupError, OSError) as error:
         raise HTTPException(409, str(error)) from None
 
