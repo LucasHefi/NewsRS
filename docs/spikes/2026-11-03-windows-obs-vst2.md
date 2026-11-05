@@ -139,3 +139,9 @@ Nová komponenta `newsrs.windows_pipe_peer` porovná PID připojeného protějš
 [Běh 41978751941](https://github.com/LucasHefi/NewsRS/actions/runs/41978751941) předal klientovi při vytvoření procesu dědičný úchyt vlastního serverového procesu s právy pro zjištění identity a čekání. Klient před odesláním testovacích zpráv porovnal identitu serverového konce kanálu s tímto úchytem; s úmyslně nesprávným úchytem server odmítl a žádná testovací zpráva nebyla odeslána. Server současně kontroloval úchyt klientského procesu. Stejný postup následně prošel při přenosu playlistu a syntetického zvuku, včetně kontrol oprávnění a shody 1 152 044 bajtů ve 141 blocích.
 
 Jde o izolovaný test na Windows Serveru 2025 a pomocný adaptér, nikoli o spuštění produkčního mostu. Neprověřuje zánik serveru v průběhu přenosu, souběh při dědění úchytů, účty jiných uživatelů, OBS ani Windows 11. Windows zvukový most zůstává vypnutý.
+
+### Přerušení testovacího klienta
+
+[Běh 41979063482](https://github.com/LucasHefi/NewsRS/actions/runs/41979063482) po úspěšném přenosu požádal o další kopii syntetického zvuku a klient záměrně zavřel kanál po začátku odpovědi. Testovací adaptér rozpoznal chybu zavřeného kanálu a běh se dokončil. Nejde o test automatického pokračování, opětovného připojení, produkčního přehrávače ani pádu serveru.
+
+Validace `newsrs.pipe_framing` také nově odmítá čísla, která po převodu na `float` nejsou konečná, například `1e999`; 12 souvisejících místních testů prošlo. Windows most zůstává vypnutý.
