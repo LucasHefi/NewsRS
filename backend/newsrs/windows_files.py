@@ -27,9 +27,10 @@ def hold_directory(path: Path):
     kernel.GetFileInformationByHandleEx.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
-    # FILE_READ_ATTRIBUTES, sharing read/write but not delete, OPEN_EXISTING,
-    # BACKUP_SEMANTICS and OPEN_REPARSE_POINT.
-    handle = kernel.CreateFileW(str(path), 0x80, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+    # FILE_LIST_DIRECTORY and FILE_READ_ATTRIBUTES, sharing read/write but not
+    # delete, OPEN_EXISTING, BACKUP_SEMANTICS and OPEN_REPARSE_POINT. Attribute
+    # access alone does not necessarily enforce delete sharing restrictions.
+    handle = kernel.CreateFileW(str(path), 0x1 | 0x80, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
