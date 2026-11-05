@@ -509,6 +509,8 @@ def decode_reference(path):
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle', type=Path, required=True)
+    parser.add_argument('--shared-test-parent', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--synthetic-acestep-root', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--run-synthetic-recording', action='store_true')
     parser.add_argument('--control-audio', action='store_true', help='Record the independent synthetic control source in the same private network.')
@@ -536,6 +538,21 @@ def arguments():
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
     args=parser.parse_args()
+    if bool(args.shared_test_parent) != bool(args.synthetic_acestep_root):
+        parser.error('Shared data and synthetic ACE-Step root must be supplied together.')
+    if args.shared_test_parent:
+        shared=args.shared_test_parent
+        if (not shared.is_absolute() or shared.is_symlink() or not shared.is_dir()
+                or shared.resolve().parent != Path('/tmp').resolve()
+                or not shared.name.startswith('newsrs-shared-')
+                or shared.stat().st_uid != os.getuid() or shared.stat().st_mode & 0o077
+                or (not args.inner and any(shared.iterdir()))
+                or not args.synthetic_acestep_root.is_absolute()):
+            parser.error('Expected a new, empty, dedicated /tmp test directory.')
+        if not (args.live_audio and args.generated_audio and args.full_track) or any((
+                args.repeat,args.skip,args.manual_skip,args.reconnect,args.edit,args.visual,
+                args.vst2_product,args.control_audio,args.soak_seconds,args.observe_transport)):
+            parser.error('Shared data requires only the full generated live-audio recording.')
     if not args.run_synthetic_recording:
         parser.error('Explicit synthetic recording opt-in required.')
     if args.control_audio and args.live_audio:
@@ -638,6 +655,32 @@ def inner(args):
         location=subprocess.run(['flatpak','info','--user','--show-location',hls.APP,'prototype'],env=env,capture_output=True,text=True,check=True,timeout=20).stdout.strip()
         if not Path(location).resolve().is_relative_to(paths['installation'].resolve()):raise RuntimeError('Unsafe test installation.')
         runner=hls.RUNNER.replace('out.writeframes(pcm)','out.writeframes(pcm*6)').replace("'frames':48000,", "'frames':288000,")
+        if args.shared_test_parent:
+            original="with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-hls-data-') as directory:"
+            if original not in runner: raise RuntimeError('Shared data fixture changed.')
+            runner=runner.replace(original,"from contextlib import nullcontext\nwith nullcontext("+repr(str(args.shared_test_parent))+") as directory:",1)
+            ready_marker="    print(json.dumps({'phase':'ready','port':port,"
+            if ready_marker not in runner: raise RuntimeError('Shared data readiness fixture changed.')
+            setup="""    import threading,time,uuid
+    def synthetic_ace():
+     try:
+      deadline=time.monotonic()+120
+      while not (root.parent/'start-ace').is_file():
+       if time.monotonic()>deadline: raise RuntimeError('Host watcher did not start')
+       time.sleep(.1)
+      check(client.post('/api/v1/music/acestep/settings',json={'root':ACE_ROOT,'expected_token':None,'confirmed':True}))
+      check(client.post('/api/v1/music/acestep/acknowledgment',json={'acknowledge':True}))
+      request={'request_key':str(uuid.uuid4()),'lyric_document_id':lyric['id'],'lyric_revision_id':lyric['current']['id'],
+               'style':'Czech melodic pop, piano','duration_seconds':45,'steps':32,'seed':42,'model':'acestep-v15-turbo'}
+      queued=check(client.post('/api/v1/music/jobs',json=request))
+      if not queued.get('created') or queued.get('worker_mode')!='external':raise RuntimeError('ACE job not queued externally')
+      (root.parent/'ace-job.json').write_text(json.dumps({'job_id':queued['job_id']}))
+     except Exception as error:
+      (root.parent/'ace-error.txt').write_text(str(error)[:500])
+    threading.Thread(target=synthetic_ace,daemon=True).start()
+    (root.parent/'ready').touch()
+""".replace('ACE_ROOT',repr(str(args.synthetic_acestep_root)))
+            runner=runner.replace(ready_marker,setup+ready_marker,1)
         if args.tone_long:
             if 'out.writeframes(pcm*6)' not in runner or "'frames':288000," not in runner:
                 raise RuntimeError('Long tone fixture mismatch.')
@@ -820,6 +863,7 @@ def inner(args):
             if anchor not in runner:raise RuntimeError('Edit coordination fixture mismatch.')
             runner=runner.replace(anchor,before+anchor,1)
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
+        if args.shared_test_parent: common.append('--filesystem='+str(args.shared_test_parent)+':rw')
         if fixture:common.append('--filesystem='+str(fixture)+':ro')
         command=['flatpak','run','--user','--branch=prototype',*common,'--share=network','--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',hls.APP,'-c',runner]
         process=None;recovery_listener=None;transport_relay=None
@@ -1156,6 +1200,12 @@ def inner(args):
                     transport_report.update({'record_confirmation_delay_ms':round((trial['record_confirmed_ns']-trial['record_request_ns'])/1e6,3),
                                              'recording_clock_namespace_matches':True,'relay_forwarded_bytes':transport_relay.sent_bytes,
                                              'ffprobe_source':'packaged Flatpak runtime'})
+                if args.shared_test_parent:
+                    deadline=time.monotonic()+180
+                    while not (args.shared_test_parent/'ace-complete').is_file():
+                        if (args.shared_test_parent/'ace-error.txt').exists() or time.monotonic()>deadline:
+                            raise RuntimeError('Synthetic ACE job was not completed.')
+                        time.sleep(.1)
                 process.stdin.write('revoke\n');process.stdin.flush()
                 revoked=hls.read_event(process)
                 if revoked!={'phase':'revoked','check':'not_ready','segment_status':409}:raise RuntimeError('Revocation failed.')
@@ -1224,6 +1274,7 @@ def main():
         if args.observe_transport:command.append('--observe-transport')
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
+        if args.shared_test_parent:command.extend(['--shared-test-parent',str(args.shared_test_parent),'--synthetic-acestep-root',str(args.synthetic_acestep_root)])
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=max(180,args.soak_seconds+240)).returncode
 
 if __name__=='__main__':

@@ -52,6 +52,19 @@ def test_full_track_requires_generated_live_mode_before_any_process(probe, tmp_p
     assert error.value.code == 2
 
 
+def test_shared_dataset_requires_dedicated_direct_tmp_directory(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    unsafe = tmp_path / 'newsrs-shared-not-direct'; unsafe.mkdir(mode=0o700)
+    monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256', hashlib.sha256(bundle.read_bytes()).hexdigest(),
+        '--run-synthetic-recording', '--shared-test-parent', str(unsafe), '--synthetic-acestep-root', '/synthetic'])
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    monkeypatch.setattr(probe.subprocess, 'Popen', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+    assert not list(unsafe.iterdir())
+
+
 @pytest.mark.parametrize('options', [
     ['--soak-seconds','60'],
     ['--live-audio','--repeat','--soak-seconds','0'],

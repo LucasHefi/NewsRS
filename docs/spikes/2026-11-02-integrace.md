@@ -528,6 +528,14 @@ V záznamu se zvuková obálka shodovala s celou referenční ukázkou na 45,0 s
 
 Jde o samostatné instance, nikoli důkaz současného generování a přehrávání v jedné běžící instanci. Vzorky paměti samy nedokazují nepřetržitý výpočet; shoda obálek není bitovou shodou ani poslechem. První dva pokusy výsledný souběh nepotvrdily, protože nebyl správně zachycen proces OBS v izolaci a následně se záznam začal až po skončení GPU fáze; uvedený výsledek pochází z upravené koordinace. Bez fyzického audia, uživatelova profilu, veřejného vysílání, Windows 11 či dlouhodobé zátěže. NEWSRS-005 zůstává OPEN.
 
+## 2026-11-05 — společná databáze při záznamu a GPU úloze
+
+Následná sonda použila **jednu** dočasnou databázi a zabalený Flatpak `20261105.1`. Přes jeho aplikační testovací klient vytvořila syntetický zdroj a schválený text, vložila do playlistu dříve vytvořenou 45sekundovou ukázku a předávala ji zvukovým mostem oddělenému OBS. Ve stejné databázi zároveň přes API zařadila novou syntetickou úlohu ACE-Step; oddělený hostitelský hudební dohled ze současných zdrojů ji zpracoval na RTX 3070. Jde o aplikační testovací klient, nikoli skutečný desktopový prohlížeč.
+
+V závěrečném běhu vznikl nenulový stereo WAV s 2 160 000 snímky při 48 kHz a v logu byl zachycen výpočet DiT přes CUDA. V potvrzeném intervalu místního OBS záznamu bylo zjištěno 54 vzorků přidělené GPU paměti vlastního procesu, mezi 22,636. a 39,176. sekundou záznamu; nejvyšší vzorek měl 3 644 850 176 B. Obálka zvuku v záznamu se shodovala s celou 45sekundovou předchozí ukázkou s korelací 0,9996; nesouvisející kontrola měla 0,0502 a shodu nepotvrdila. OBS skončilo řádně. Předchozí nezávislý běh se stejným rozšířeným ověřením zachytil 55 vzorků a korelaci 0,9706. Prošlo 154 souvisejících kontrol. [Strojová evidence závěrečného běhu](evidence/2026-11-05-single-dataset-playback-gpu.json).
+
+Záznam obsahuje starší ukázku, nikoli právě generovanou skladbu. Vzorky GPU paměti nepředstavují důkaz nepřetržitého výpočtu a shoda obálek není poslech ani bitová shoda. OBS používalo softwarové vykreslování a kódování. Nepoužil se běžný uživatelský profil, skutečný účet, veřejný stream, fyzické audio, Windows 11 ani dlouhodobý provoz; souhlas s modelem byl jen v odstraněné testovací databázi. NEWSRS-005 zůstává OPEN.
+
 
 ## 2026-11-04 — opakovaný místní záznam po dobu tří minut
 
