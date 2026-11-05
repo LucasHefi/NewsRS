@@ -243,6 +243,18 @@ return section?.innerText || 'VST2 panel unavailable';
         browser.close()
 
 
+def screenshot_pixels(sock, input_name, ffmpeg):
+    shot = call(sock, 'GetSourceScreenshot', {'sourceName': input_name, 'imageFormat': 'png',
+                                               'imageWidth': 64, 'imageHeight': 36})
+    encoded = shot['imageData'].partition(',')[2]
+    result = subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-i', 'pipe:0',
+                             '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
+                            input=base64.b64decode(encoded, validate=True), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, timeout=10, check=True)
+    if len(result.stdout) != 64 * 36 * 3: raise RuntimeError('Unexpected visual screenshot size')
+    return result.stdout
+
+
 def verify_visual_scene(sock, client, port, password, ffmpeg):
     """Render one synthetic image in the disposable OBS, without output."""
     def chunk(kind, data):
@@ -269,18 +281,10 @@ def verify_visual_scene(sock, client, port, password, ffmpeg):
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
-                shot = call(sock, 'GetSourceScreenshot', {'sourceName': created['input_name'], 'imageFormat': 'png',
-                                                           'imageWidth': width, 'imageHeight': height})
+                pixels = screenshot_pixels(sock, created['input_name'], ffmpeg)
             except ObsRequestError:
                 time.sleep(.5)
                 continue
-            encoded = shot['imageData'].partition(',')[2]
-            result = subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-i', 'pipe:0',
-                                     '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
-                                    input=base64.b64decode(encoded, validate=True), stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=10, check=True)
-            pixels = result.stdout
-            if len(pixels) != width * height * 3: raise RuntimeError('Unexpected visual screenshot size')
             count = sum(1 for i in range(0, len(pixels), 3) if pixels[i] > 180 and pixels[i+1] < 80 and pixels[i+2] < 80)
             if count > width * height * 9 // 10: break
             time.sleep(.5)
@@ -291,6 +295,51 @@ def verify_visual_scene(sock, client, port, password, ffmpeg):
     if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
         raise RuntimeError('OBS output active after visual test')
     return {'synthetic_red_pixels': count, 'total_pixels': width * height, 'stream_active': False, 'recording_active': False}
+
+
+def verify_video_scene(sock, client, port, password, ffmpeg, root):
+    """Verify two successive frames from a silent synthetic MP4 in OBS."""
+    video = root / 'synthetic-colors.mp4'
+    subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+        'color=c=red:s=64x36:r=10:d=2', '-f', 'lavfi', '-i', 'color=c=blue:s=64x36:r=10:d=2',
+        '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-c:v', 'libx264',
+        '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(video)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True)
+    response = client.post('/api/v1/visual/assets', content=video.read_bytes(),
+        headers={'content-type': 'application/octet-stream', 'x-newsrs-title': 'Synthetic OBS video'})
+    response.raise_for_status(); asset_id = response.json()['id']
+    response = client.post('/api/v1/visual/scenes', json={'name': 'Synthetic video scene',
+        'items': [{'asset_id': asset_id, 'duration_seconds': 10}]})
+    response.raise_for_status(); scene_id = response.json()['id']
+    if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+        raise RuntimeError('OBS output active before video test')
+    previous = call(sock, 'GetSceneList')['currentProgramSceneName']
+    response = client.post('/api/v1/obs/create-visual-scene', json={'port': port, 'password': password,
+        'visual_scene_id': scene_id, 'operation_id': str(uuid4()), 'page_port': 18765})
+    response.raise_for_status(); created = response.json()
+    if created.get('outcome') != 'created': raise RuntimeError('NewsRS could not create the OBS video scene')
+    seen = set(); maxima = {'red': 0, 'blue': 0}
+    try:
+        call(sock, 'SetCurrentProgramScene', {'sceneName': created['scene_name']})
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and len(seen) < 2:
+            try: pixels = screenshot_pixels(sock, created['input_name'], ffmpeg)
+            except ObsRequestError:
+                time.sleep(.5); continue
+            red = sum(1 for i in range(0, len(pixels), 3) if pixels[i] > 160 and pixels[i+1] < 90 and pixels[i+2] < 90)
+            blue = sum(1 for i in range(0, len(pixels), 3) if pixels[i+2] > 160 and pixels[i] < 90 and pixels[i+1] < 90)
+            maxima['red'] = max(maxima['red'], red); maxima['blue'] = max(maxima['blue'], blue)
+            if red > 64 * 36 * 9 // 10: seen.add('red')
+            if blue > 64 * 36 * 9 // 10: seen.add('blue')
+            time.sleep(.4)
+        if seen != {'red', 'blue'}: raise RuntimeError(f'OBS video frames missing: {maxima}')
+    finally:
+        call(sock, 'SetCurrentProgramScene', {'sceneName': previous})
+        call(sock, 'RemoveScene', {'sceneName': created['scene_name']})
+    if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+        raise RuntimeError('OBS output active after video test')
+    return {'red_pixels': maxima['red'], 'blue_pixels': maxima['blue'], 'total_pixels': 64 * 36,
+            'stream_active': False, 'recording_active': False}
 
 
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
@@ -486,6 +535,8 @@ def main():
                     audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
                     visual = verify_visual_scene(sock, client, port, password, ffmpeg)
                     print('Visual scene verified: ' + json.dumps(visual), flush=True)
+                    video = verify_video_scene(sock, client, port, password, ffmpeg, root)
+                    print('Video scene verified: ' + json.dumps(video), flush=True)
                     browser_toggle_effect(root, sock, port, password)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
@@ -495,7 +546,7 @@ def main():
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
                     'installed_newsrs_http': True, 'browser_toggled_vst2': True, 'browser_password_cleared': True,
-                    'audio': audio, 'visual': visual}))
+                    'audio': audio, 'visual': visual, 'video': video}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []
