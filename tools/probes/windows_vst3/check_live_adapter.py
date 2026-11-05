@@ -1,0 +1,65 @@
+"""Exercise the internal Python Windows VST3 adapter with disposable fixtures."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'backend'))
+from check import classes, invoke
+
+
+def main():
+    if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 5):
+        raise SystemExit('Run only with freshly built fixtures on a disposable Windows runner.')
+    runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    paths = [Path(value).resolve(strict=True) for value in sys.argv[1:]]
+    names = ['newsrs_vst3_host.exe', 'newsrs_vst3_realtime_fixture.dll',
+             'newsrs_vst3_crash_fixture.dll', 'newsrs_vst3_stall_fixture.dll']
+    if any(not path.is_relative_to(runner) or path.name != name for path, name in zip(paths, names)):
+        raise SystemExit('Unexpected fixture path.')
+    from newsrs.windows_yue_inputs import ExpectedInput, InputError
+    from newsrs.windows_vst3_process import WindowsVst3Process
+    from newsrs.vst3_live_pcm import Vst3LivePCM
+    from newsrs.vst3_process import Vst3Error
+    def expected(path):
+        with path.open('rb') as stream: digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        return ExpectedInput(path, path.stat().st_size, digest)
+    host, healthy, crash, stall = map(expected, paths)
+    listing = invoke(paths[0], paths[1], '--list')
+    if listing.returncode: raise RuntimeError('Cannot inspect synthetic effect')
+    class_id = classes(listing.stdout)['Synthetic fixed delay']
+    pcm = struct.pack('<hh', 8192, -16384) * 1536
+    with Vst3LivePCM(host, healthy, class_id, _effect_factory=WindowsVst3Process,
+                     block_timeout=1, chunk_timeout=1) as effect:
+        if effect.latency_frames != 513: raise RuntimeError('Wrong effect latency')
+        output = effect.process(pcm)
+        if output != b'\0' * (513 * 4) + pcm[:(1536 - 513) * 4]:
+            raise RuntimeError('Synthetic stereo output differs')
+    wrong = ExpectedInput(healthy.path, healthy.size, '0' * 64)
+    try: WindowsVst3Process(host, wrong, class_id)
+    except InputError: pass
+    else: raise RuntimeError('Changed plugin identity was accepted')
+    for broken in (crash, stall):
+        effect = Vst3LivePCM(host, broken, class_id, _effect_factory=WindowsVst3Process,
+                             block_timeout=.5, chunk_timeout=.8)
+        try:
+            if effect.process(pcm[:512*4]) != bytes(512*4): raise RuntimeError('Unexpected first block')
+            started = time.monotonic()
+            try: effect.process(pcm[:512*4])
+            except Vst3Error: pass
+            else: raise RuntimeError('Effect failure was accepted')
+            if time.monotonic() - started > 10: raise RuntimeError('Effect failure did not stop promptly')
+            if not effect.failed or effect.effect._process is not None: raise RuntimeError('Failed process remains active')
+        finally: effect.close(graceful=False)
+    print(json.dumps({'ok':True, 'trusted_test_binaries_only':True, 'stereo_frames':1536,
+        'latency_frames':513, 'exact_output':True, 'wrong_digest_refused':True,
+        'crash_and_stall_stopped':True, 'native_code_isolation':False,
+        'public_audio_bridge_tested':False}), flush=True)
+
+
+if __name__ == '__main__': main()

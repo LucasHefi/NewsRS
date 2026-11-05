@@ -53,6 +53,15 @@ jobs:
         run: |
           py -3.14 tools/probes/windows_vst3/check_process_failure.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_realtime_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_crash_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_stall_fixture.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check internal Windows realtime adapter
+        shell: pwsh
+        run: |
+          py -3.14 -m venv "$env:RUNNER_TEMP/newsrs-vst-python"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" -m pip install --only-binary=:all: --require-hashes -r backend/requirements-windows-extra.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_vst3/check_live_adapter.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_realtime_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_crash_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_stall_fixture.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Fetch and verify one third-party effect
         if: ${{ inputs.real_plugin }}
         shell: pwsh

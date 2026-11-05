@@ -16,12 +16,14 @@ EFFECT_BLOCK = 512
 
 class Vst3LivePCM:
     """Convert complete stereo s16le chunks through one realtime VST3 effect."""
-    def __init__(self, host, plugin, class_id, *, parameters=None, block_timeout=.1, chunk_timeout=.25):
+    def __init__(self, host, plugin, class_id, *, parameters=None, block_timeout=.1, chunk_timeout=.25,
+                 _effect_factory=None):
         if (not isinstance(chunk_timeout, (int, float)) or not math.isfinite(chunk_timeout)
                 or not 0 < chunk_timeout <= 1):
             raise Vst3Error('Neplatný časový limit průběžného zvuku.')
-        self.effect = IsolatedVst3Process(host, plugin, class_id, parameters=parameters,
-                                          realtime=True, block_timeout=block_timeout)
+        factory = _effect_factory if _effect_factory is not None else IsolatedVst3Process
+        self.effect = factory(host, plugin, class_id, parameters=parameters,
+                              realtime=True, block_timeout=block_timeout)
         self.chunk_timeout = chunk_timeout
         self.latency_frames = self.effect.latency_frames
         self.clipped_samples = 0

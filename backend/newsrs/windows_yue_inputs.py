@@ -24,7 +24,7 @@ class ExpectedInput:
 
 
 @contextmanager
-def verified_inputs(expected: dict[str, ExpectedInput]):
+def verified_inputs(expected: dict[str, ExpectedInput], *, required_names=frozenset({'engine', 'model', 'vae'})):
     """Hold validated files and ancestor directories until the caller exits.
 
     Ordinary single-link files must match the supplied exact size and digest.
@@ -34,8 +34,9 @@ def verified_inputs(expected: dict[str, ExpectedInput]):
     """
     if sys.platform != 'win32':
         raise InputError('Ověření souborů je dostupné pouze ve Windows.')
-    if (not isinstance(expected, dict) or not {'engine', 'model', 'vae'} <= set(expected)
-            or not 3 <= len(expected) <= 35):
+    if (required_names not in (frozenset({'engine', 'model', 'vae'}), frozenset({'engine', 'model'}))
+            or not isinstance(expected, dict) or not required_names <= set(expected)
+            or not len(required_names) <= len(expected) <= 35):
         raise InputError('Chybí seznam souborů enginu a modelu.')
     from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
     normalized = {}
