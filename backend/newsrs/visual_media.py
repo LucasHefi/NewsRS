@@ -332,12 +332,12 @@ async def import_asset(request: Request, session: Session = Depends(session_for_
 async def _import_windows_asset_for_internal_test(request: Request, session: Session):
     """Prepare a Windows import, only for isolated tests with a secured root.
 
-    The caller must establish ACL privacy for the existing directory and its
-    ancestors. Public Windows imports remain disabled until that is enforced.
+    The caller must secure the existing directory's ancestors and prevent ACL
+    changes. Public Windows imports remain disabled until that is enforced.
     """
     if sys.platform != 'win32':
         raise OSError('Windows asset import is unavailable')
-    from newsrs.windows_files import create_new_regular_file, flush_directory, hold_directory_tree
+    from newsrs.windows_files import create_new_regular_file, flush_directory, hold_directory_tree, require_private_directory_acl
     title = _title(request)
     length = request.headers.get('content-length')
     try:
@@ -351,6 +351,7 @@ async def _import_windows_asset_for_internal_test(request: Request, session: Ses
     identifier = str(uuid4())
     final = folder / (identifier + '.bin')
     with hold_directory_tree(root, folder):
+        require_private_directory_acl(folder)
         fd = None
         created_temporary = published = transaction_started = False
         try:
@@ -440,15 +441,16 @@ def _open_asset(row) -> int:
 def _open_windows_asset_for_internal_test(row) -> int:
     """Open and verify one asset for Windows integration work, not public use.
 
-    The caller must secure the data root's ancestors and its ACL. The public
-    route remains disabled until those checks and the write path are complete.
+    The caller must secure the data root's ancestors and prevent ACL changes.
+    The public route remains disabled until those checks and the write path are complete.
     """
     if sys.platform != 'win32' or not _canonical(row['id']):
         raise OSError('Windows asset read is unavailable')
-    from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
+    from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
     root = default_database_path().parent.absolute()
     folder = root / 'visual-assets'
     with hold_directory_tree(root, folder):
+        require_private_directory_acl(folder)
         fd = open_existing_regular_file(folder / (row['id'] + '.bin'))
         try:
             before = os.fstat(fd)

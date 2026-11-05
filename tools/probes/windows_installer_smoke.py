@@ -311,6 +311,21 @@ try:
 finally: visual_module._write_all = original_write
 if {p.name for p in visual.parent.iterdir()} != before_files:
     raise RuntimeError('Cancelled visual upload left a file')
+subprocess.run(['icacls', str(visual.parent), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
+               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
+try:
+    try: _open_windows_asset_for_internal_test(visual_row)
+    except OSError: pass
+    else: raise RuntimeError('Visual read accepted a directory with wider ACL')
+    with Session(engine) as session:
+        try: asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+        except OSError: pass
+        else: raise RuntimeError('Visual import accepted a directory with wider ACL')
+finally:
+    subprocess.run(['icacls', str(visual.parent), '/remove:g', '*S-1-1-0'],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
+if {p.name for p in visual.parent.iterdir()} != before_files:
+    raise RuntimeError('Rejected directory access left a file')
 with Session(engine) as session:
     imported = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
 imported_path = visual.parent / (imported['id'] + '.bin')
@@ -479,7 +494,8 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True,
                   'synthetic_backup_created': True, 'invalid_source_media_rejected': True,
                   'internal_visual_read_verified': True, 'internal_visual_import_verified': True,
-                  'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True}))
+                  'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True,
+                  'visual_private_acl_enforced': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -578,6 +594,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_visual_import_verified':primitive_result['internal_visual_import_verified'],
                 'windows_internal_visual_cancel_verified':primitive_result['internal_visual_cancel_verified'],
                 'windows_private_acl_validator_verified':primitive_result['private_acl_validator_verified'],
+                'windows_visual_private_acl_enforced':primitive_result['visual_private_acl_enforced'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

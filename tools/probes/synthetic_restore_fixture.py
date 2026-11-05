@@ -69,7 +69,12 @@ def populate(root: Path) -> dict:
             return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
         image_bytes = (b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', struct.pack('!IIBBBBB', 1, 1, 8, 6, 0, 0, 0))
                        + png_chunk(b'IDAT', zlib.compress(b'\x00\xe0\x20\x20\xff')) + png_chunk(b'IEND', b''))
-        visuals = root/'visual-assets'; visuals.mkdir(mode=0o700, exist_ok=True)
+        visuals = root/'visual-assets'
+        if sys.platform == 'win32':
+            from newsrs.windows_files import create_private_directory, hold_directory
+            with hold_directory(root): create_private_directory(visuals)
+        else:
+            visuals.mkdir(mode=0o700, exist_ok=True)
         (visuals/f'{image_id}.bin').write_bytes(image_bytes)
         with Session(engine) as session:
             session.add(VisualAsset(id=image_id, title='Fiktivni obrazek', media_type='image/png',
