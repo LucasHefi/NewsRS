@@ -1,0 +1,158 @@
+{
+  "date": "2026-11-05",
+  "description": "Isolated 1080p moving OBS NVENC recording concurrently with external ACE-Step via a disposable NewsRS Flatpak; synthetic inputs.",
+  "source_sha256": {
+    "tools/probes/obs_flatpak_acestep_concurrency.py": "34614edc014dbaeebccb0931dbfaf5d65b9b21c36cbed54252ad49c66c684355",
+    "tools/probes/flatpak_acestep_browser.py": "a491e1fda0a9339b2920c5455d426830e6e233761b47c1a18261da16b72f7c88",
+    "tools/probes/obs_nvenc_isolation.py": "2a2bd8afd60db8cbe5e3cc0e3dc672c4543ac47b047e332652c9c5e3a140a2fb",
+    "backend/tests/test_obs_flatpak_acestep_probe.py": "fe4922e1268fd6bb607bbbbae55d34e98e7f917fb2d266d84fa8342ba318a3a1"
+  },
+  "test_result": {
+    "ok": true,
+    "profile": "1080p30",
+    "simultaneous_owned_nvenc_and_ace_gpu_memory_samples": 42,
+    "sample_interval_seconds": 0.2,
+    "observed_recording_window_seconds": 15.028,
+    "first_observed_offset_seconds": 0.172,
+    "last_observed_offset_seconds": 14.814,
+    "max_own_model_gpu_bytes_sampled": 3646947328,
+    "other_session_information_retained": false,
+    "gpu_activity_inferred_from_allocation": false,
+    "music": {
+      "ok": true,
+      "model": "acestep-v15-turbo",
+      "job_id": "840fda16-c3db-4a44-974a-95ffc06093ad",
+      "ui_configured_and_verified": true,
+      "individual_model_confirmation": true,
+      "yue_confirmation_unchanged": true,
+      "worker_mode": "external",
+      "local_worker_started": false,
+      "approved_track_in_playlist": true,
+      "offline_audio": {
+        "frames": 2160000,
+        "sample_rate": 48000,
+        "nonzero": true
+      },
+      "physical_audio_used": false,
+      "observed_api_phases": [],
+      "bundle_sha256": "6e6a7ee8710785164e86999a6c7fd01bf9f5e81cdb7a6c61c0ae931620214b30",
+      "deb_sha256": "8976f213474e1457e2745ccb841e1da32b361ae60af6215fba4b23d4cd50fa89",
+      "disposable_installation": true,
+      "system_installed": false,
+      "synthetic_data": true,
+      "host_checkout_hidden_from_flatpak": true,
+      "watcher_required_for_settings": true,
+      "invalid_host_path_rejected": true,
+      "host_worker_separate": true,
+      "cuda_diffusion_marker_observed": true,
+      "watcher_stopped": true,
+      "long_data_path": true,
+      "requested_duration_seconds": 45,
+      "requested_steps": 32,
+      "user_license_acknowledgment": false,
+      "isolated_obs_local_only": null,
+      "packaged_flatpak_hls": null,
+      "real_obs_or_stream": false
+    },
+    "obs": {
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "gpu_devices": [
+        "nvidia0",
+        "nvidiactl",
+        "nvidia-uvm"
+      ],
+      "test": {
+        "cuda_gl_interop_failed": true,
+        "encoder_log": [
+          "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+          "error: Could not create dbus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+          "Fontconfig error: Cannot load config file \"/run/host/font-dirs.xml\": File not found: /run/host/font-dirs.xml",
+          "error: Failed to rename basic scene collection file:",
+          "filesystem error: cannot rename: No such file or directory [/work/home/.config/obs-studio/basic/scenes.json] [/work/home/.config/obs-studio/basic/scenes/Untitled.json]",
+          "warning: Failed to initialize module 'aja.so'",
+          "warning: Failed to initialize module 'aja-output-ui.so'",
+          "error: window manager does not support Extended Window Manager Hints (EWMH).",
+          "warning: [portals] Error retrieving D-Bus connection: Cannot spawn a message bus without a machine-id: Invalid machine ID in /var/lib/dbus/machine-id or /etc/machine-id",
+          "(process:3): GLib-GIO-CRITICAL **: 04:46:37.855: g_dbus_proxy_new_sync: assertion 'G_IS_DBUS_CONNECTION (connection)' failed",
+          "info: [obs-nvenc] NVENC version: 13.0 (compiled) / 13.0 (driver), CUDA driver version: 13.20, AV1 supported: false",
+          "info:     obs-nvenc.so",
+          "warning: [rtmp-services plugin] Remote update of URL \"https://obsproject.com/obs2_update/rtmp-services/v5/package.json\" failed: Could not resolve host: obsproject.com",
+          "info: Available Encoders:",
+          "info:   Video Encoders:",
+          "info: \t- obs_nvenc_h264_tex (NVIDIA NVENC H.264)",
+          "info: \t- obs_nvenc_hevc_tex (NVIDIA NVENC HEVC)",
+          "info:   Audio Encoders:",
+          "warning: run: Failed to fetch whatsnew file: Could not resolve host: obsproject.com",
+          "error: [obs-nvenc: 'simple_video_recording'] Failed to get a CUDA device for the current OpenGL context: CUDA_ERROR_OPERATING_SYSTEM: OS call failed or operation not supported on this OS",
+          "info: [obs-nvenc: 'simple_video_recording'] settings:",
+          "info: libfdk_aac encoder created",
+          "info: ==== Recording Start ===============================================",
+          "info: [ffmpeg muxer: 'simple_file_output'] Writing file '/work/home/synthetic-recordings/2026-11-05 04-46-38.mkv'...",
+          "info: [ffmpeg muxer: 'simple_file_output'] Output of file '/work/home/synthetic-recordings/2026-11-05 04-46-38.mkv' stopped",
+          "info: ==== Recording Stop ================================================",
+          "info: libfdk_aac encoder destroyed",
+          "error: No crash sentinel location set for crash handler",
+          "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+          "error: Tried to call obs_frontend_remove_event_callback with no callbacks!",
+          "error: Tried to call obs_frontend_is_safe_mode_enabled with no callbacks!",
+          "info:      ┣obs_init_module(obs-nvenc.so): 263.105 ms",
+          "info:      ┃ ┗nvenc_check: 263.006 ms",
+          "info:      ┣encode(simple_aac_recording0): min=0.069 ms, median=0.137 ms, max=0.348 ms, 99th percentile=0.214 ms",
+          "info:      ┣encode(simple_video_recording): min=0.992 ms, median=1.364 ms, max=6.838 ms, 99th percentile=3.908 ms"
+        ],
+        "guard_rejected": false,
+        "launched": true,
+        "nvenc_session_initialized": true,
+        "obs_exit_code": 0,
+        "ok": true,
+        "recording": {
+          "active_initial_monotonic": 419868.641387794,
+          "active_later_monotonic": 419883.669243898,
+          "audio": {
+            "codec": "aac",
+            "rms": 0.183025,
+            "sample_rate": 48000,
+            "samples": 748544,
+            "tone_to_control_ratio": 867165.1
+          },
+          "motion_frame_changes": 18,
+          "obs_frame_counter_deltas": {
+            "outputSkippedFrames": 0,
+            "outputTotalFrames": 451,
+            "renderSkippedFrames": 0,
+            "renderTotalFrames": 451
+          },
+          "obs_version": "33.0.1",
+          "recording_active": true,
+          "recording_bytes": 619317,
+          "recording_stopped": true,
+          "scene": "motion",
+          "stream_active": false,
+          "video": {
+            "codec_name": "h264",
+            "height": 1080,
+            "nb_read_frames": "470",
+            "width": 1920
+          },
+          "video_settings": {
+            "baseHeight": 1080,
+            "baseWidth": 1920,
+            "fpsDenominator": 1,
+            "fpsNumerator": 30,
+            "outputHeight": 1080,
+            "outputWidth": 1920
+          }
+        }
+      },
+      "guest_exit_code": 0
+    }
+  },
+  "tests": "117 passed: test_obs_flatpak_acestep_probe.py, test_obs_runtime_isolation_guard.py, test_acestep_obs_probe.py",
+  "limits": [
+    "One synthetic run on RTX 3070 and NVIDIA driver 595.99.02; GPU process memory allocation does not by itself prove continuous computation.",
+    "OBS uses software rendering with NVENC, synthetic motion and a synthetic tone; generated audio was not sent to OBS during this test.",
+    "No normal installed profile, physical audio, real account, public stream, Windows 11 or sustained-operation claim.",
+    "Model terms accepted only in the disposable test database; not a user license decision."
+  ]
+}

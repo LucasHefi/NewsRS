@@ -512,6 +512,14 @@ V novém běhu OBS za přibližně 15 s zaznamenalo 451 vykreslených a 451 výs
 
 Výsledek potvrzuje délku jedné úlohy, nikoli přirozený závěr nebo kvalitu zpěvu; testovací soubory byly po zkoušce odstraněny a uživatel je neposlouchal. Volba zůstává experimentální a výchozím stavem vypnutá. Scéna byla jednoduchá, obraz vykreslován softwarově, CUDA-GL propojení selhalo a k NVENC se použila náhradní cesta. Nešlo o přehrávání generované skladby v OBS, skutečný stream, fyzický zvuk, běžný profil OBS, dlouhodobý provoz ani Windows. NEWSRS-005, 018, 019, 020, 024 a 047 zůstávají OPEN.
 
+## 2026-11-05 — souběh ACE-Step a 1080p OBS NVENC
+
+Na RTX 3070 8 GiB s ovladačem 595.99.02 byl rozšířen dřívější test ACE-Step a OBS z 360p na 1920 × 1080 při 30 snímcích za sekundu. Aktuální místně sestavený Flatpak `20261105.1` ve vlastní dočasné instalaci předal fiktivní 45sekundovou úlohu externímu hostitelskému procesu ACE-Step. Vzniklo nenulové audio o 2 160 000 snímcích a testovací prohlížeč ověřil jeho schválení a položku v playlistu. Současně vlastní izolované OBS 33.0.1 zaznamenávalo jednoduchou pohyblivou scénu a syntetický tón přes H.264 NVENC.
+
+V pozorovaném intervalu 15,028 s zaznamenala sonda 42 společných vzorků vlastní relace NVENC a přidělené paměti vlastního procesu ACE-Step; nejvyšší zachycená alokace byla 3 646 947 328 B. OBS hlásilo 451 vykreslených a 451 výstupních snímků bez vynechaných snímků v těchto čítačích. V záznamu bylo dekódováno 470 snímků, potvrzen pohyb a syntetický tón. Nejde o důkaz nepřetržitého překryvu či bezvýpadkového provozu. Prošlo 117 souvisejících testů sond. [Strojová evidence](evidence/2026-11-05-flatpak-ace-1080p-obs.json).
+
+OBS používalo softwarové vykreslování; během tohoto testu nepřehrávalo vzniklou skladbu. Nešlo o fyzický zvuk, běžný uživatelský profil OBS, skutečný účet ani veřejné vysílání; Windows 11 a dlouhodobý provoz zůstávají neověřeny. Souhlas s podmínkami modelu existoval jen v odstraněných testovacích datech. Dřívější pokusy s balíky `.32` se správně zastavily na neodpovídajícím schématu a první pokus s aktuálními balíky na chybějící cestě k testovacímu prohlížečovému nástroji; teprve uvedený dokončený běh poskytuje výsledek. NEWSRS-005 zůstává OPEN.
+
 
 ## 2026-11-04 — opakovaný místní záznam po dobu tří minut
 

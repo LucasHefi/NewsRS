@@ -62,6 +62,7 @@ def main():
     parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--upstream',type=Path,required=True);parser.add_argument('--chromium',type=Path,required=True)
+    parser.add_argument('--profile', choices=('360p30', '1080p30'), default='360p30')
     args=parser.parse_args()
     if not args.run_synthetic_concurrency or not args.upstream.is_absolute() or not args.chromium.is_absolute():
         parser.error('Use --run-synthetic-concurrency and absolute upstream and Chromium paths.')
@@ -90,7 +91,10 @@ def main():
                     if memory is not None and memory>2*1024**3:break
                     time.sleep(.2)
                 else:raise RuntimeError('Own ACE-Step GPU allocation was not observed.')
-                obs=subprocess.Popen([sys.executable,str(OBS),'--run-synthetic-nvenc'],
+                width,height = (1920,1080) if args.profile == '1080p30' else (640,360)
+                obs_args=[sys.executable,str(OBS),'--run-synthetic-nvenc','--profile',args.profile]
+                if args.profile == '1080p30': obs_args += ['--scene','motion','--observe-seconds','15']
+                obs=subprocess.Popen(obs_args,
                                      stdin=subprocess.DEVNULL,stdout=obs_out,close_fds=True)
                 samples=[];deadline=time.monotonic()+240
                 while time.monotonic()<deadline and (obs.poll() is None or music.poll() is None):
@@ -101,7 +105,7 @@ def main():
                         table=processes()
                         owned={pid for pid,(_parent,name) in table.items() if name=='obs' and is_descendant(pid,obs.pid,table)}
                     matching=[session for session in pynvml.nvmlDeviceGetEncoderSessions(gpu)
-                              if session.pid in owned and session.hResolution==640 and session.vResolution==360]
+                              if session.pid in owned and session.hResolution==width and session.vResolution==height]
                     if memory and matching:samples.append({'time':now,'bytes':memory,'sessions':len(matching)})
                     time.sleep(.2)
                 if music.poll() is None or obs.poll() is None:raise RuntimeError('Concurrent probe timed out.')
@@ -115,9 +119,10 @@ def main():
                         or not obs_result.get('negative_control_pass') or not obs_result.get('isolation_pass')
                         or not obs_result.get('test',{}).get('ok') or not record.get('recording_active')
                         or not record.get('recording_stopped') or record.get('stream_active') is not False
-                        or record.get('audio',{}).get('tone_to_control_ratio',0)<10 or not overlap):
+                        or record.get('audio',{}).get('tone_to_control_ratio',0)<10 or not overlap
+                        or (args.profile == '1080p30' and record.get('motion_frame_changes',0)<3)):
                     raise RuntimeError('Synthetic recording, audio or simultaneous owned GPU samples were not confirmed.')
-                print(json.dumps({'ok':True,'simultaneous_owned_nvenc_and_ace_gpu_memory_samples':len(overlap),
+                print(json.dumps({'ok':True,'profile':args.profile,'simultaneous_owned_nvenc_and_ace_gpu_memory_samples':len(overlap),
                     'sample_interval_seconds':.2,'observed_recording_window_seconds':round(end-start,3),
                     'first_observed_offset_seconds':round(overlap[0]['time']-start,3),
                     'last_observed_offset_seconds':round(overlap[-1]['time']-start,3),

@@ -201,7 +201,9 @@ esac
                     env=worker_env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True,start_new_session=True)
                 deadline=time.monotonic()+25
                 while observe(data)['state']!='recent' or not (root/'companion-ready').exists():
-                    if worker.poll() is not None:raise RuntimeError('Host watcher exited: '+worker.stderr.read()[-1000:])
+                    if worker.poll() is not None:
+                        diagnostic = (root/'companion-error').read_text(errors='replace')[-1000:] if (root/'companion-error').exists() else ''
+                        raise RuntimeError('Host watcher exited: '+worker.stderr.read()[-1000:]+' '+diagnostic)
                     if time.monotonic()>deadline:raise RuntimeError('Host watcher not ready')
                     time.sleep(.05)
                 invalid=subprocess.run([*base,no_host,'/synthetic-no-such-acestep'],env=env,
