@@ -7,6 +7,10 @@ on:
         description: Focus on the installed live bridge scenario
         type: boolean
         default: false
+      observe_transport:
+        description: Capture synthetic bridge transport through a diagnostic relay
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -84,5 +88,6 @@ jobs:
           $env:PYTHONPATH = "$env:GITHUB_WORKSPACE/backend"
           $env:NEWSRS_DATA_DIR = "$env:RUNNER_TEMP/newsrs-obs-vst2/data"
           $env:NEWSRS_OBS_BRIDGE_ONLY = '${{ inputs.bridge_only }}'
+          $env:NEWSRS_OBS_OBSERVE_TRANSPORT = '${{ inputs.observe_transport }}'
           & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_obs_vst2.py "$env:RUNNER_TEMP/newsrs-obs-vst2"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

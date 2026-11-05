@@ -27,6 +27,7 @@ import wave
 import zlib
 
 from obs_websocket_probe import read_exact, receive, send
+from ts_timing_observer import LoopbackRelay
 
 OBS_SHA = '0d9436451c2d772b33428e3fdae9776f071895c335de17283176306fb72651d3'
 PLUGIN_SHA = '1d97d46f6faef872a4003ed7118a8451c6f1be1d83560726a73fd56a124cb504'
@@ -548,12 +549,13 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, pas
             'stream_active': False, 'recording_active': False}
 
 
-def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False, test_invalidation=False):
+def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False, test_invalidation=False, observe_transport=False):
     """Record installed bridge output in the disposable OBS instance."""
     source = 'NewsRS synthetic live bridge'
     existing = 'NewsRS synthetic Windows tone'
     recording = created = rejected = rules_changed = False
     rejected_track = None
+    relay = None
     try:
         if test_skip and test_invalidation: raise ValueError('Choose one transition')
         if test_invalidation:
@@ -564,6 +566,13 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
         value = response.json()
         if value.get('status') != 'running' or type(value.get('port')) is not int:
             raise RuntimeError('Invalid installed bridge readiness')
+        source_port = value['port']
+        if observe_transport:
+            if test_skip or test_invalidation:
+                raise ValueError('Transport observation is limited to the baseline')
+            relay = LoopbackRelay(source_port, root / 'observed-windows-synthetic.ts')
+            relay.start()
+            source_port = relay.port
         if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
             raise RuntimeError('Unexpected active OBS output')
         call(sock, 'SetRecordDirectory', {'recordDirectory':str(root / 'recordings')})
@@ -572,7 +581,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
         scene = call(sock, 'GetSceneList')['currentProgramSceneName']
         call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': True})
         created_input = call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
-             'inputSettings': {'is_local_file':False, 'input':f"http://127.0.0.1:{value['port']}/live/audio.ts",
+             'inputSettings': {'is_local_file':False, 'input':f"http://127.0.0.1:{source_port}/live/audio.ts",
                                'input_format':'mpegts', 'ffmpeg_options':'probesize=32768 analyzeduration=0',
                                'restart_on_activate':True, 'close_when_inactive':True}, 'sceneItemEnabled':False})
         created = True
@@ -630,6 +639,17 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
             if not call(sock, 'GetRecordStatus')['outputActive']: break
             time.sleep(.2)
         else: raise RuntimeError('OBS recording did not stop')
+        transport = None
+        if relay is not None:
+            call(sock, 'SetSceneItemEnabled', {'sceneName':scene, 'sceneItemId':created_input['sceneItemId'], 'sceneItemEnabled':False})
+            relay.finish()
+            decoded_transport = subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-f', 'mpegts', '-i', str(relay.capture),
+                '-ac', '2', '-ar', '48000', '-f', 's16le', 'pipe:1'], stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False)
+            samples = struct.iter_unpack('<h', decoded_transport.stdout) if len(decoded_transport.stdout) % 2 == 0 else ()
+            transport = {'bytes_sent':relay.sent_bytes, 'decoded_bytes':len(decoded_transport.stdout),
+                         'peak':max((abs(sample[0]) for sample in samples), default=0), 'decoder_exit':decoded_transport.returncode}
+            print('Observed synthetic transport: ' + json.dumps(transport), flush=True)
         path = Path(stopped['outputPath']).resolve(strict=True)
         if path.parent != (root / 'recordings').resolve() or path.stat().st_size > 100 * 1024 * 1024:
             raise RuntimeError('Unexpected recording')
@@ -690,7 +710,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
             except Exception as error:
                 direct = {'state':'failed', 'error_type':type(error).__name__}
             raise RuntimeError('OBS recording did not contain expected stereo audio: ' +
-                json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state, 'direct_after_obs':direct}))
+                json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state, 'transport':transport, 'direct_after_obs':direct}))
         if not (test_skip or test_invalidation) and os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
             raise RuntimeError('OBS did not capture enough of the marked intro before the main tone: ' +
                                json.dumps({'intro_windows':intro_matching, 'main_windows':matching, 'bridge':bridge_status}))
@@ -706,6 +726,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
     finally:
         if recording and call(sock, 'GetRecordStatus')['outputActive']: call(sock, 'StopRecord')
         if created: call(sock, 'RemoveInput', {'inputName':source})
+        if relay is not None: relay.close()
         call(sock, 'SetInputMute', {'inputName':existing, 'inputMuted':False})
         client.post('/api/v1/obs/hls-bridge/stop')
         if rejected:
@@ -921,7 +942,8 @@ def main():
                         print('Video scene verified: ' + json.dumps(video), flush=True)
                         playlist_audio = verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password)
                         print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
-                    live_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg)
+                    live_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg,
+                        observe_transport=os.environ.get('NEWSRS_OBS_OBSERVE_TRANSPORT') == 'true')
                     print('Installed live bridge in OBS: ' + json.dumps(live_bridge), flush=True)
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
                         skip_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg, test_skip=True)
