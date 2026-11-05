@@ -93,7 +93,7 @@ check_database(target)
                         str(installed), str(failure_dir/'newsrs.sqlite3')],
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
         backup_primitives = '''
-import hashlib, io, json, os, pathlib, sys, zipfile
+import hashlib, io, json, os, pathlib, subprocess, sys, zipfile
 installed, root = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
 from newsrs.backup_bundle import BackupError, _read_archive_file, _rename_noreplace, _require_space
@@ -174,6 +174,12 @@ with zipfile.ZipFile(memory) as archive:
             try: folder.rename(folder.with_name(folder.name + '-moved'))
             except OSError: pass
             else: raise RuntimeError('Held tree directory was renamed')
+        attempt = subprocess.run([sys.executable, '-I', '-c',
+            'import pathlib,sys; pathlib.Path(sys.argv[1]).rename(sys.argv[2])',
+            str(middle), str(tree/'other-process-move')], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        if attempt.returncode == 0 or not middle.is_dir():
+            raise RuntimeError('Another process renamed the held directory')
         _read_archive_file(archive, 'item', leaf / 'inside', len(content), digest, guard_root=tree)
     if (leaf / 'inside').read_bytes() != content: raise RuntimeError('Tree extraction differs')
     middle.rename(tree/'middle-moved')
@@ -262,6 +268,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_archive_parent_held_against_rename':True,
                 'windows_archive_parent_link_checked':primitive_result['directory_link_checked'],
                 'windows_archive_guarded_tree_rename_blocked':True,
+                'windows_archive_guarded_tree_other_process_rename_blocked':True,
                 'windows_archive_guarded_ancestor_link_checked':primitive_result['ancestor_link_checked'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
