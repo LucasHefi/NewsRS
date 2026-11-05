@@ -6,6 +6,7 @@ ephemeral GitHub-hosted Windows runner, a fresh RUNNER_TEMP directory, and
 the two expected binaries. It must not target a user's OBS instance.
 """
 import base64
+from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -171,6 +172,29 @@ def toggle_product(client, port, password, enabled):
         raise RuntimeError(f'NewsRS VST2 toggle failed: {result.status_code} {result.json().get("outcome")}')
     if password in result.text or 'newsrs-obs-vst2' in result.text:
         raise RuntimeError('Unexpected sensitive data in NewsRS VST response')
+
+
+@contextmanager
+def installed_product(runner, root):
+    """Connect only to this run's installed application, never an existing server."""
+    from windows_ui_smoke import app_ready, stop, wait_for
+    import httpx
+    launcher = runner / 'newsrs-installed' / 'NewsRS.cmd'
+    if not launcher.is_file():
+        raise RuntimeError('Expected the installer-created test launcher')
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 18765))
+    process = None
+    with (root / 'newsrs-server.log').open('wb') as log:
+        try:
+            process = subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(launcher)],
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            wait_for(lambda: app_ready(process), timeout=60)
+            with httpx.Client(base_url='http://127.0.0.1:18765', trust_env=False, timeout=30) as client:
+                yield client
+        finally:
+            if process:
+                stop(process, tree=True)
 
 
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
@@ -362,13 +386,8 @@ def main():
                     time.sleep(.2)
                 if media != 'OBS_MEDIA_STATE_PLAYING':
                     raise RuntimeError('Synthetic media source did not play')
-                from fastapi.testclient import TestClient
-                from newsrs.main import app
-                client = TestClient(app, client=('127.0.0.1', 12345), base_url='http://127.0.0.1')
-                try:
+                with installed_product(runner, root) as client:
                     audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
-                finally:
-                    client.close()
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
@@ -376,7 +395,7 @@ def main():
                     'websocket_version': version['obsWebSocketVersion'], 'vst2_module_loaded': True,
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
-                    'audio': audio}))
+                    'installed_newsrs_http': True, 'audio': audio}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []
