@@ -645,7 +645,9 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
                     if state.get('entry_id') == rows[1]['id'] and state.get('last_skipped_entry_id') == rows[0]['id']: break
                     time.sleep(.25)
                 else: raise RuntimeError('Invalidated track did not transition to the next entry')
-            time.sleep(32 if test_invalidation else 17)
+            # Keep the original first-20-second acceptance window while also
+            # observing whether a delayed skip eventually reaches OBS.
+            time.sleep(32)
         else:
             time.sleep(20)
         status_connection = http.client.HTTPConnection('127.0.0.1', value['port'], timeout=4)
@@ -698,7 +700,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
         intro_matching = []
         second_matching = []
         all_measurements = []
-        for start in range(2, 35 if test_invalidation else 20):
+        for start in range(2, 35 if (test_skip or test_invalidation) else 20):
             measurements = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (440, 660)]
             all_measurements.append([round(value, 2) for value in measurements])
             if (measurements[0] >= 200 and measurements[0] >= 3 * measurements[1]
@@ -747,9 +749,11 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
         if not (test_skip or test_invalidation) and os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
             raise RuntimeError('OBS did not capture enough of the marked intro before the main tone: ' +
                                json.dumps({'intro_windows':intro_matching, 'main_windows':matching, 'bridge':bridge_status}))
-        if (test_skip or test_invalidation) and (len(intro_matching) < 2 or len(second_matching) < 3 or min(intro_matching) >= min(second_matching)):
+        timely_second = [start for start in second_matching if start < 20] if test_skip else second_matching
+        if (test_skip or test_invalidation) and (len(intro_matching) < 2 or len(timely_second) < 3 or min(intro_matching) >= min(timely_second)):
             raise RuntimeError('OBS did not record the expected transition: ' +
-                               json.dumps({'intro_windows':intro_matching, 'second_windows':second_matching, 'bridge':bridge_status}))
+                               json.dumps({'intro_windows':intro_matching, 'second_windows':second_matching,
+                                           'timely_second_windows':timely_second, 'bridge':bridge_status}))
         stopped_bridge = client.post('/api/v1/obs/hls-bridge/stop')
         if stopped_bridge.status_code != 200 or stopped_bridge.json().get('status') != 'stopped':
             raise RuntimeError('Installed bridge did not stop')
