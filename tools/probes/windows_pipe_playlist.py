@@ -250,6 +250,48 @@ def client():
                     broken.live_done.wait(10); broken.server_close(); thread.join(timeout=5)
                     if broken.effect_client.tracked is not None: broken.effect_client.tracked.Close()
             results[0]['live_faults_stopped'] = checked
+            recovered = []
+            for info in cfg['faults']:
+                host = ExpectedInput(Path(info['host']), info['host_size'], info['host_sha256'])
+                plugin = ExpectedInput(Path(info['plugin']), info['plugin_size'], info['plugin_sha256'])
+                dry = HlsServer(0, None, cfg['audio'], cfg['playlist'], ffmpeg, playback_token=cfg['playback'])
+                dry.pipe_client = api
+                dry.effect_client = TrackedEffect(host, plugin, info['class_id'])
+                dry.effect_on_failure = 'dry'
+                dry.live_effect_status = {'state': 'ready', 'latency_frames': None, 'clipped_samples': 0}
+                thread = threading.Thread(target=dry.serve_forever, daemon=True)
+                thread.start()
+                connection = http.client.HTTPConnection('127.0.0.1', dry.server_port, timeout=20)
+                live_data = bytearray()
+                try:
+                    connection.request('GET', '/live/audio.ts')
+                    response = connection.getresponse()
+                    if response.status != 200: raise RuntimeError('Fallback probe did not start')
+                    deadline = time.monotonic() + 14
+                    fallback_seen = False
+                    while time.monotonic() < deadline:
+                        block = response.read1(16384)
+                        if not block: raise RuntimeError('Fallback stream ended early')
+                        live_data.extend(block)
+                        fallback_seen |= dry.effect_snapshot()['state'] == 'fallback'
+                    if (not fallback_seen or dry.live_status['phase'] == 'failed'
+                            or dry.effect_client.active or dry.effect_client._effect is not None):
+                        raise RuntimeError('Failed effect did not enter dry fallback')
+                    if dry.effect_client.tracked is None or win32event.WaitForSingleObject(dry.effect_client.tracked, 0) != win32event.WAIT_OBJECT_0:
+                        raise RuntimeError('Fallback host termination not confirmed')
+                finally:
+                    connection.close(); dry.stopping.set(); dry.shutdown()
+                    if not dry.live_done.wait(15): raise RuntimeError('Fallback session did not stop')
+                    dry.server_close(); thread.join(timeout=5)
+                    if dry.effect_client.tracked is not None: dry.effect_client.tracked.Close()
+                decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
+                                          '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'],
+                                         input=live_data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         timeout=40, check=True).stdout
+                if len(decoded) < 9 * 48000 * 4 or not stereo_tracks_present():
+                    raise RuntimeError('Dry fallback did not carry both tracks in stereo')
+                recovered.append(info['kind'])
+            results[0]['live_faults_dry_stereo'] = recovered
         send(pipe, {'probe': 'live_done'})
         # Disconnect during a subsequent full response. The server must stop
         # writing and release the test session rather than hang.
@@ -488,6 +530,7 @@ def main(crash_marker=None, vst_paths=None, fault_paths=None):
                     or responses[0].get('live_player_two_tracks') is not True
                     or (vst is not None and responses[0].get('live_player_vst3_active') is not True)
                     or (faults and responses[0].get('live_faults_stopped') != ['crash', 'stall'])
+                    or (faults and responses[0].get('live_faults_dry_stereo') != ['crash', 'stall'])
                     or (vst is not None and vst['bundle'] and not responses[0].get('real_vst_level_ratios'))):
                 raise RuntimeError('Unexpected scoped results: ' + json.dumps(statuses))
             print(json.dumps({'separate_client': True, 'asgi_in_server': True,
@@ -498,6 +541,7 @@ def main(crash_marker=None, vst_paths=None, fault_paths=None):
                               'range_bytes': responses[7]['size'], 'range_sha256_matches': True,
                               'live_player_vst3_active':vst is not None,
                               'live_faults_stopped':responses[0].get('live_faults_stopped'),
+                              'live_faults_dry_stereo':responses[0].get('live_faults_dry_stereo'),
                               'real_vst_level_ratios':responses[0].get('real_vst_level_ratios')}), flush=True)
         finally:
             server.close()
