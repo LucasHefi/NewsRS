@@ -215,3 +215,11 @@ Tato cesta zatím není vystavena přes běžné API ani rozhraní. Mezní časy
 Windows dohled drží ve chráněné datové složce výhradně otevřený soubor zámku a odmítá soubor s více pevnými odkazy nebo přesměrováním. [Windows Server běh 42001103849](https://github.com/LucasHefi/NewsRS/actions/runs/42001103849) ověřil odmítnutí druhého správce nad stejnými testovacími daty, nové spuštění po řádném zastavení i po násilném ukončení vlastníka a odmítnutí souboru zámku s dalším pevným odkazem. Při jednom běhu prošel také přenos a dekódování syntetického audia. Místně prošly tři související testy správy procesu a konfigurace.
 
 Ověření se týkalo dvou správců nad jednou dočasnou složkou ve Windows Serveru; neprokazuje všechny možné souběhy, přesměrované předky ani chování jiných účtů. Veřejné spuštění v aplikaci, Windows instalátor, OBS, Windows 11 a skutečné vysílání zůstávají neověřené; Windows most je nadále uživatelsky nedostupný.
+
+### Nainstalovaný průběžný most a OBS
+
+[Cílený Windows Server běh 42003840020](https://github.com/LucasHefi/NewsRS/actions/runs/42003840020) sestavil a nainstaloval prototyp, použil jeho vlastní runtime a interní správu mostu nad soukromými dočasnými daty a připojil výstup k oddělenému OBS 33.0.1. OBS pořídilo místní záznam opakovaného syntetického stereo signálu. Po dekódování mělo všech 16 kontrolovaných jednosekundových úseků začínajících ve 4. až 19. sekundě očekávaný tón v obou kanálech; kontrolované úseky začínající ve 2. a 3. sekundě těmto podmínkám nevyhověly. Veřejný stream byl vypnutý.
+
+Dva předchozí krátké záznamy ([42001695955](https://github.com/LucasHefi/NewsRS/actions/runs/42001695955), [42003271025](https://github.com/LucasHefi/NewsRS/actions/runs/42003271025)) nezaznamenaly očekávaný signál ve zkoušených úsecích; ve druhém most současně hlásil odesílání skladby. Další pokus [42002310251](https://github.com/LucasHefi/NewsRS/actions/runs/42002310251) nepořídil záznam kvůli chybě v nastavení testovací složky, následně opravené. Zkoušky se liší přípravou a délkou; přesná příčina počátečního ticha nebyla určena.
+
+Most spouštěl interní testovací pomocník, nikoli běžné ovládání aplikace. Test neprokazuje okamžitý nástup, nepřerušený dlouhodobý provoz, skutečné skladby, Windows 11 ani veřejné vysílání. Veřejné Windows ovládání mostu zůstává vypnuté.
