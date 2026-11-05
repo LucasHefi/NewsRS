@@ -106,7 +106,11 @@ def main():
     if sys.platform != 'win32' or len(sys.argv) != 3 or sys.argv[1] != '--ffmpeg': return 2
     try:
         return run(sys.argv[2])
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        if os.environ.get('NEWSRS_TEST_DIAGNOSTICS') == '1' and os.environ.get('GITHUB_ACTIONS') == 'true':
+            import traceback
+            frames = traceback.extract_tb(error.__traceback__)
+            print(json.dumps({'error_type':type(error).__name__, 'frames':[f'{frame.name}:{frame.lineno}' for frame in frames]}), file=sys.stderr, flush=True)
         return 2
 
 

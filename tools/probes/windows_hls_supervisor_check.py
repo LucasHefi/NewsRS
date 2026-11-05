@@ -45,6 +45,7 @@ def main():
                      "sys.argv=['newsrs.windows_hls_supervisor','--ffmpeg',sys.argv.pop(1)]; "
                      "runpy.run_module('newsrs.windows_hls_supervisor',run_name='__main__')")
         env = {key:value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
+        env['NEWSRS_TEST_DIAGNOSTICS'] = '1'
         child = subprocess.Popen([sys.executable, '-I', '-c', bootstrap,
             str(Path(__file__).resolve().parents[2] / 'backend'), str(ffmpeg)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
@@ -52,7 +53,11 @@ def main():
         try:
             lines = queue.Queue(maxsize=1)
             threading.Thread(target=lambda: lines.put(child.stdout.readline(1025)), daemon=True).start()
-            response = json.loads(lines.get(timeout=25))
+            raw = lines.get(timeout=25)
+            if not raw:
+                child.wait(timeout=5)
+                raise RuntimeError('Supervisor exited before readiness: ' + child.stderr.read(4096).decode('utf-8', 'replace'))
+            response = json.loads(raw)
             if response.get('status') != 'running' or type(response.get('port')) is not int:
                 raise RuntimeError('Supervisor was not ready')
             connection = http.client.HTTPConnection('127.0.0.1', response['port'], timeout=20)
