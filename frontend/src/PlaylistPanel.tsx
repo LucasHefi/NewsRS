@@ -30,8 +30,8 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       const query = new URLSearchParams({ limit: '101', offset: String(tracksPage * 100), playlist_eligible: 'true' })
       if (appliedQuery) query.set('q', appliedQuery)
       const [list, library] = await Promise.allSettled([
-        apiRequest('/api/v1/playlist', { signal: requestSignal }).then(response => response.json()),
-        apiRequest(`/api/v1/tracks?${query}`, { signal: requestSignal }).then(response => response.json()),
+        apiRequest('/api/v1/playlist', { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
+        apiRequest(`/api/v1/tracks?${query}`, { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
       ])
       if (signal?.aborted || request !== sequence.current) return
       if (list.status === 'rejected') throw list.reason
@@ -39,7 +39,10 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       if (!data || !Array.isArray(data.entries)) throw new Error('Odpověď playlistu není platná.')
       setPlaylist(data); setError('')
       if (library.status === 'fulfilled' && Array.isArray(library.value)) {
-        setTracks(library.value.slice(0, 100)); setHasMoreTracks(library.value.length > 100); setTracksError('')
+        const page: Track[] = library.value.slice(0, 100)
+        const included = new Set(data.entries.map(item => item.artifact_id))
+        setSelected(previous => page.some(item => item.id === previous && item.status === 'approved' && item.file_present && item.source_current && item.lyric_current && !included.has(item.id)) ? previous : '')
+        setTracks(page); setHasMoreTracks(library.value.length > 100); setTracksError('')
       } else {
         setTracks([]); setHasMoreTracks(false); setSelected('')
         setTracksError('Nabídku skladeb se nepodařilo načíst. Existující playlist můžete upravovat; nabídku zkuste obnovit.')

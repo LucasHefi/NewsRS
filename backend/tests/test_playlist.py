@@ -57,6 +57,7 @@ def test_playlist_editing_provenance_and_restart(tmp_path, monkeypatch):
     assert add(b, 0).status_code == 409
     second = add(b, 1).json()
     aid, bid = [item['id'] for item in second['entries']]
+    assert client.get('/api/v1/playlist').headers['cache-control'] == 'private, no-store'
     preview_response = client.get('/api/v1/playlist/preview?limit=1')
     assert preview_response.headers['cache-control'] == 'private, no-store'
     preview = preview_response.json()

@@ -125,7 +125,8 @@ def _record(session: Session, state: PlaylistState, action: Literal["added", "re
 
 
 @router.get("")
-def get_playlist(session: Session = Depends(session_for_request)):
+def get_playlist(response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
     session.execute(text("BEGIN"))
     return _view(session, _state(session))
 
