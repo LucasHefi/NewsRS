@@ -80,6 +80,8 @@ def main():
         finally:
             if connection is not None: connection.close()
             if child.poll() is None: child.kill(); child.wait(timeout=10)
+            if child.returncode != 0:
+                print(child.stderr.read(4096).decode('utf-8', 'replace'), file=sys.stderr, flush=True)
             for stream in (child.stdin, child.stdout, child.stderr):
                 if stream is not None: stream.close()
 
