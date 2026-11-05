@@ -15,39 +15,9 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.parse import urljoin, urlsplit
 import wave
 
 import httpx
-
-ALLOWED_HOSTS = {'huggingface.co', 'cas-bridge.xethub.hf.co', 'cdn-lfs.huggingface.co',
-                 'us.aws.cdn.hf.co', 'eu.aws.cdn.hf.co'}
-
-
-def download(client, url, destination, expected):
-    for _ in range(6):
-        parsed = urlsplit(url)
-        if (parsed.scheme != 'https' or parsed.hostname not in ALLOWED_HOSTS or parsed.port not in (None, 443)
-                or parsed.username or parsed.password or parsed.fragment):
-            raise RuntimeError('Unexpected model download host')
-        with client.stream('GET', url, follow_redirects=False) as response:
-            if response.status_code in (301, 302, 303, 307, 308):
-                location = response.headers.get('location')
-                if not location: raise RuntimeError('Missing model redirect')
-                url = urljoin(url, location)
-                continue
-            if response.status_code != 200: raise RuntimeError('Model download failed: HTTP '+str(response.status_code))
-            digest = hashlib.sha256(); size = 0
-            with destination.open('xb') as target:
-                for block in response.iter_bytes(1024 * 1024):
-                    size += len(block)
-                    if size > expected.size: raise RuntimeError('Model download exceeded pinned size')
-                    target.write(block); digest.update(block)
-            if size != expected.size or digest.hexdigest() != expected.sha256:
-                raise RuntimeError('Model download does not match the pinned manifest')
-            return
-    raise RuntimeError('Too many model redirects')
-
 
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
@@ -61,8 +31,9 @@ def main():
     from newsrs.db import create_sqlite_engine
     from newsrs.job_queue import JobQueue, JobSpec
     from newsrs.migrate import upgrade_database
-    from newsrs.model_catalog import FILES, REPOSITORY, REVISION
+    from newsrs.model_catalog import FILES
     from newsrs.windows_files import create_private_directory, hold_directory
+    from newsrs.windows_model_download import prepare_model
     from newsrs.windows_yue_inputs import ExpectedInput
     from newsrs.windows_yue_supervisor import run_one
     from synthetic_restore_fixture import populate
@@ -72,14 +43,16 @@ def main():
         root = Path(temporary); data = root/'data'
         with hold_directory(root): create_private_directory(data)
         os.environ['NEWSRS_DATA_DIR'] = str(data)
-        model_dir = root/'models'; model_dir.mkdir()
+        model_dir = root/'models'
+        with hold_directory(root): create_private_directory(model_dir)
         started = time.monotonic()
         with httpx.Client(timeout=httpx.Timeout(60, connect=20), trust_env=True) as client:
-            for item in FILES:
-                print(json.dumps({'phase':'downloading', 'file':item.name, 'expected_bytes':item.size}), flush=True)
-                url = f'https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{item.name}'
-                download(client, url, model_dir/item.name, item)
-                print(json.dumps({'phase':'download_verified', 'file':item.name, 'bytes':item.size}), flush=True)
+            seen = set()
+            def report(name, phase, _amount):
+                if (name, phase) not in seen:
+                    seen.add((name, phase))
+                    print(json.dumps({'phase':phase, 'file':name}), flush=True)
+            prepare_model(client, model_dir, 'yue2-3b-q8_0', threading.Event(), report)
         download_seconds = round(time.monotonic() - started, 2)
         upgrade_database(data/'newsrs.sqlite3')
         fixture = populate(data)
