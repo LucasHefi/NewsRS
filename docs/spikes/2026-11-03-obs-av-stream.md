@@ -51,3 +51,9 @@ Ve skutečném izolovaném OBS se následně použila přímo upravená scéna p
 Následná společná zkouška použila dočasný Flatpak `.106`, skutečné OBS 33.0.1 / obs-websocket 5.7.6 s vlastním izolovaným profilem a výhradně testovací místní předávací spojení. Skutečný prohlížeč v zabaleném rozhraní nejprve potvrdil změnu rozměrů, poté samostatně potvrdil umístění obrazové položky přes plátno. OBS změnu potvrdilo a nové ověření vrátilo, že požadovaný stav již platí. Aplikace i OBS se řádně ukončily a pomocné spojení bylo odstraněno. [Strojová evidence](evidence/2026-11-05-obs-fit-flatpak-real.json).
 
 Tato společná zkouška nekontrolovala vykreslený obraz ani zvuk: položka používala fiktivní místní adresu. Kontrola zachyceného obrazu a zvuku proběhla ve výše uvedeném odděleném testu se zdrojovým backendem. Nejde o běžný uživatelský profil, produkční propojení, veřejný stream, fyzické GPU nebo Windows; NEWSRS-005, 024 a 025 zůstávají otevřené.
+
+## 5. 11. 2026 — pomalá kontrola místního zvukového mostu
+
+Kontrola stavu mostu v rozhraní má nyní čtyřsekundový limit a nespouští souběžné požadavky. Při nedostupnosti či vypršení limitu zneplatní předchozí stav a automaticky předaný port; po obnovení spojení je načte znovu. Pozdní odpověď z již zrušeného požadavku nesmí obnovit zastaralý stav. Informaci o dostupnosti funkce se rozhraní po chybě pokouší zjišťovat znovu každých 30 sekund.
+
+Sestavení rozhraní a prohlížečová zkouška `tools/probes/live_skip_browser.cjs` prošly proti simulovanému stavu mostu. Zkouška zdržela odpověď o 6,5 sekundy, ověřila odstranění portu a ovládání, následnou obnovu a po počáteční chybě i opakované zjištění dostupnosti; pro poslední kontrolu zkrátila testovací interval na sekundu. Nejde o zkoušku skutečného OBS, přenosu audia, Windows ani nových instalačních balíků.

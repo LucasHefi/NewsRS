@@ -23,10 +23,19 @@ async function main() {
     })
     browser = await chromium.launch({ headless: true, executablePath: process.argv[index + 1], args: ['--no-sandbox'] })
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    // Accelerate only the 30-second capability retry; other timers stay real.
+    await page.addInitScript(() => {
+      const original = window.setInterval
+      window.setInterval = (handler, delay, ...args) => original(handler, delay === 30000 ? 1000 : delay, ...args)
+    })
     const entry = '00000000-0000-4000-8000-000000000001'
-    let playback = 'a'.repeat(32), outcome = 'accepted', calls = 0
+    let playback = 'a'.repeat(32), outcome = 'accepted', calls = 0, slowBridge = false, capabilityCalls = 0
     await page.route('**/api/v1/obs/hls-bridge**', async route => {
       const url = new URL(route.request().url()), path = url.pathname
+      if (path.endsWith('/capabilities')) {
+        capabilityCalls++
+        return capabilityCalls === 1 ? route.abort('failed') : route.fulfill({ json: { available:true } })
+      }
       if (path.endsWith('/live-status')) return route.fulfill({ json: { state:'ready', phase:'sending', entry_id:entry, skipped:0, last_skipped_entry_id:null } })
       if (path.endsWith('/live-control')) return route.fulfill({ json: { state:'playing', entry_id:entry, playback_id:playback, skip_pending:false } })
       if (path.endsWith('/live-skip')) {
@@ -36,7 +45,10 @@ async function main() {
         if (outcome === 'uncertain') return route.abort()
         return route.fulfill({ json: { state:outcome } })
       }
-      if (path === '/api/v1/obs/hls-bridge') return route.fulfill({ json: { status:'running', port:12345 } })
+      if (path === '/api/v1/obs/hls-bridge') {
+        if (slowBridge) await new Promise(resolve => setTimeout(resolve, 6500))
+        return route.fulfill({ json: { status:'running', port:12345 } }).catch(() => {})
+      }
       return route.continue()
     })
     await page.route('**/api/v1/playlist', route => route.fulfill({ json: { entries:[{ id:entry, title:'Zkušební skladba' }] } }))
@@ -50,6 +62,8 @@ async function main() {
     await panel.getByText('Scéna je uložená v aplikaci. Do OBS se nic nezapsalo.').waitFor()
     await panel.getByLabel('Připravit také vypnutý zvukový zdroj playlistu').check()
     await panel.getByLabel('Druh zvukového zdroje').selectOption('live')
+    await page.waitForFunction(() => !document.body.textContent.includes('Dostupnost místního zvukového mostu se nepodařilo ověřit.'), null, { timeout:8000 })
+    assert.ok(capabilityCalls >= 2)
     await panel.getByText('Po odpojení a opětovném připojení most zkusí přerušenou skladbu od začátku', { exact:false }).waitFor()
     await panel.getByText('přehrávání jinými přehrávači se do postupu mostu nezapočítává', { exact:false }).waitFor()
     const button = panel.getByRole('button', { name:'Přeskočit aktuální skladbu v průběžném toku' })
@@ -70,7 +84,17 @@ async function main() {
     await panel.getByText('Výsledek požadavku nelze potvrdit.', { exact:false }).waitFor()
     await page.waitForTimeout(250)
     assert.equal(calls, 3)
-    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, reconnect_explained:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true }))
+    const audioPort = panel.getByLabel('Port zvukového mostu')
+    assert.equal(await audioPort.inputValue(), '12345')
+    slowBridge = true
+    await panel.getByText('Stav místního mostu není dostupný.').waitFor({ timeout:12000 })
+    assert.equal(await audioPort.inputValue(), '')
+    assert.equal(await button.count(), 0)
+    slowBridge = false
+    await panel.getByText('Stav místního mostu není dostupný.').waitFor({ state:'hidden', timeout:10000 })
+    await page.waitForFunction(() => document.querySelector('#obs-audio-port')?.value === '12345', null, { timeout:5000 })
+    await button.waitFor({ timeout:10000 })
+    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, reconnect_explained:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true, slow_bridge_invalidated_and_recovered:true, capability_retry_after_failure:true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

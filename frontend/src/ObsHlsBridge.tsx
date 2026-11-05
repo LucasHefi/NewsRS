@@ -37,12 +37,23 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   onPortRef.current = onPort
 
   useEffect(() => {
-    const controller = new AbortController()
-    void apiRequest('/api/v1/obs/hls-bridge/capabilities', { signal: controller.signal, cache: 'no-store' })
-      .then(response => response.json()).then((value: unknown) => {
-        if (!controller.signal.aborted && value && typeof value === 'object' && 'available' in value && typeof value.available === 'boolean') setAvailable(value.available)
-      }).catch(() => { if (!controller.signal.aborted) setAvailable(null) })
-    return () => controller.abort()
+    const lifecycle = new AbortController()
+    let pending = false
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(4000)])
+      try {
+        const value: unknown = await (await apiRequest('/api/v1/obs/hls-bridge/capabilities', { signal, cache: 'no-store' })).json()
+        signal.throwIfAborted()
+        if (!value || typeof value !== 'object' || !('available' in value) || typeof value.available !== 'boolean') throw new Error('invalid capability')
+        setAvailable(value.available)
+      } catch { if (!lifecycle.signal.aborted) setAvailable(null) }
+      finally { pending = false }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 30000)
+    return () => { lifecycle.abort(); window.clearInterval(timer) }
   }, [])
 
   function invalidate() {
@@ -63,20 +74,25 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
 
   useEffect(() => {
     mounted.current = true
+    const lifecycle = new AbortController()
+    let pending = false
     const refresh = async () => {
-      if (active.current) return
+      if (active.current || pending) return
+      pending = true
       const request = ++sequence.current
+      const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(4000)])
       try {
-        const response = await apiRequest('/api/v1/obs/hls-bridge')
+        const response = await apiRequest('/api/v1/obs/hls-bridge', { signal, cache: 'no-store' })
         const value: unknown = await response.json()
+        signal.throwIfAborted()
         if (mounted.current && request === sequence.current) { accept(value); setError('') }
       } catch {
         if (mounted.current && request === sequence.current) { invalidate(); setError('Stav místního mostu není dostupný.') }
-      }
+      } finally { pending = false }
     }
     void refresh()
     const timer = window.setInterval(() => void refresh(), 5000)
-    return () => { mounted.current = false; sequence.current++; window.clearInterval(timer) }
+    return () => { mounted.current = false; sequence.current++; lifecycle.abort(); window.clearInterval(timer) }
   }, [])
 
   useEffect(() => {
