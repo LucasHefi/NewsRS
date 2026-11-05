@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import platform
 import shutil
 import sys
 
@@ -17,7 +18,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--stage', required=True, type=Path)
     args = parser.parse_args()
-    if sys.platform != 'win32' or sys.maxsize <= 2**32:
+    if sys.platform != 'win32' or sys.maxsize <= 2**32 or platform.machine().lower() not in ('amd64', 'x86_64'):
         parser.error('Windows x64 is required.')
     if sys.version_info[:2] != (3, 14) or sys.prefix == sys.base_prefix:
         parser.error('Use a dedicated CPython 3.14 virtual environment with locked dependencies.')
