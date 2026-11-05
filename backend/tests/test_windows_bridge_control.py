@@ -8,8 +8,12 @@ def test_strict_control_messages_and_dispatch():
     class Server:
         def control_snapshot(self): return {'state':'idle'}
         def request_skip(self, value): return {'state':'accepted', 'id':value}
+        def effect_snapshot(self): return {'state':'disabled', 'latency_frames':None, 'clipped_samples':0}
+        def effect_control_snapshot(self): return {'state':'inactive'}
     assert dispatch(Server(), parse_control(b'{"op":"snapshot"}\n')) == {'state':'idle'}
+    assert dispatch(Server(), parse_control(b'{"op":"effect"}\n')) == {'state':'disabled', 'latency_frames':None, 'clipped_samples':0}
+    assert dispatch(Server(), parse_control(b'{"op":"effect-control"}\n')) == {'state':'inactive'}
     assert dispatch(Server(), parse_control(('{"op":"skip","playback_id":"' + identifier + '"}\n').encode())) == {'state':'accepted', 'id':identifier}
     for raw in (b'{"op":"skip","playback_id":"bad"}\n', b'{"op":"snapshot","op":"skip"}\n',
-                b'{"op":"effect"}\n', b'{"op":"snapshot"}', b'{}' * 1024 + b'\n'):
+                b'{"op":"effect-bypass"}\n', b'{"op":"effect","extra":true}\n', b'{"op":"snapshot"}', b'{}' * 1024 + b'\n'):
         with pytest.raises(ValueError): parse_control(raw)

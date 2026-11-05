@@ -16,7 +16,7 @@ def parse_control(raw):
         value = json.loads(raw, object_pairs_hook=unique)
     except (ValueError, UnicodeError, RecursionError):
         raise ValueError('Invalid control message') from None
-    if value == {'op':'snapshot'}: return value
+    if value in ({'op':'snapshot'}, {'op':'effect'}, {'op':'effect-control'}): return value
     if (isinstance(value, dict) and set(value) == {'op', 'playback_id'} and value['op'] == 'skip'
             and isinstance(value['playback_id'], str) and re.fullmatch(r'[0-9a-f]{32}', value['playback_id'], re.ASCII)):
         return value
@@ -25,4 +25,6 @@ def parse_control(raw):
 
 def dispatch(server, message):
     if message['op'] == 'snapshot': return server.control_snapshot()
+    if message['op'] == 'effect': return server.effect_snapshot()
+    if message['op'] == 'effect-control': return server.effect_control_snapshot()
     return server.request_skip(message['playback_id'])

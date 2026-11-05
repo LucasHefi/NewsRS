@@ -408,7 +408,7 @@ class HlsManager:
                 return {'state': 'stopped'}
             if self._control is None:
                 return {'state': 'unavailable'}
-            if isinstance(self._control, _WindowsControl) and operation not in ('snapshot', 'skip'):
+            if isinstance(self._control, _WindowsControl) and operation not in ('snapshot', 'skip', 'effect', 'effect-control'):
                 return {'state': 'unavailable'}
             payload = {'op': operation}
             if playback_id is not None:

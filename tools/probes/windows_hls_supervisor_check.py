@@ -65,6 +65,12 @@ def main():
                 chunks.extend(block)
             snapshot = manager.control('snapshot')
             if snapshot.get('state') != 'playing': raise RuntimeError('Playback control was not available')
+            if manager.control('effect') != {'state':'disabled', 'latency_frames':None, 'clipped_samples':0}:
+                raise RuntimeError('Disabled effect status was not available')
+            if manager.control('effect-control') != {'state':'inactive'}:
+                raise RuntimeError('Inactive effect control status was not available')
+            if manager.control('effect-bypass', session_id='a'*32, bypassed=True) != {'state':'unavailable'}:
+                raise RuntimeError('Unsupported effect bypass was available')
             playback_id = snapshot['playback_id']
             if manager.control('skip', playback_id) != {'state':'accepted'}:
                 raise RuntimeError('Skip was not accepted')
@@ -95,7 +101,8 @@ def main():
                 raise RuntimeError('Lock was not released after owner termination')
             if second.stop() != {'status':'stopped', 'port':None}: raise RuntimeError('Restarted supervisor failed to stop')
             print(json.dumps({'supervisor_started':True, 'synthetic_audio_decoded':True, 'supervisor_stopped':True,
-                              'skip_accepted_and_stale_rejected':True,
+                              'skip_accepted_and_stale_rejected':True, 'disabled_effect_status_read':True,
+                              'inactive_effect_control_read':True, 'effect_bypass_unavailable':True,
                               'second_start_rejected':True, 'lock_released_after_stop':True,
                               'multi_link_rejected':True, 'lock_released_after_crash':True}), flush=True)
         finally:
