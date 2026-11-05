@@ -3,8 +3,10 @@
 This executes third-party native code: use only on a disposable test machine.
 The caller must verify the downloaded archive and extracted plugin hashes.
 """
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import sys
@@ -154,6 +156,27 @@ def main():
                            for channel in range(2)]
     if max(realtime_difference) <= .001:
         raise ValueError('Configured realtime processing did not change synthetic audio')
+    if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
+        raise RuntimeError('Internal adapter check requires a disposable GitHub-hosted runner')
+    runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    binary = plugin / 'Contents' / 'x86_64-win' / (plugin.stem + '.vst3')
+    if not host.is_relative_to(runner) or not plugin.is_relative_to(runner) or not binary.is_file():
+        raise RuntimeError('Internal adapter requires the freshly built host and pinned test effect')
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'backend'))
+    from newsrs.windows_vst3_process import WindowsVst3Process
+    from newsrs.windows_yue_inputs import ExpectedInput
+    def expected(path):
+        with path.open('rb') as stream: digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        return ExpectedInput(path, path.stat().st_size, digest)
+    output_adapter = []
+    with WindowsVst3Process(expected(host), expected(binary), identifier, plugin_bundle=plugin,
+                            parameters=[{'id':selected['id'], 'value':selected['value']}], block_timeout=1) as effect:
+        if effect.latency_frames != realtime_changed_latency: raise ValueError('Adapter latency differs')
+        for index in range(0, len(samples), 1024):
+            block = struct.pack('<1024f', *samples[index:index+1024])
+            output_adapter.extend(value[0] for value in struct.iter_unpack('<f', effect.process_block(block)))
+    if len(output_adapter) != len(realtime_changed) or any(abs(a-b) > 1e-6 for a,b in zip(output_adapter, realtime_changed)):
+        raise ValueError('Adapter output differs from direct realtime host output')
     unavailable = next(value for value in range(0xffffffff, 0, -1)
                        if value not in {parameter['id'] for parameter in metadata})
     invalid = invoke(host, plugin, '--configured=' + identifier,
@@ -168,7 +191,7 @@ def main():
                       'repeated_default_matches': True, 'adjusted_parameter': selected,
                       'realtime_configured_output_finite': True, 'realtime_parameter_difference_rms': realtime_difference,
                       'realtime_latency_samples': realtime_latency, 'realtime_changed_latency_samples': realtime_changed_latency,
-                      'unknown_parameter_rejected': True}))
+                      'unknown_parameter_rejected': True, 'internal_adapter_matches_direct_host': True}))
 
 
 if __name__ == '__main__':

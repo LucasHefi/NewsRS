@@ -84,5 +84,5 @@ jobs:
         if: ${{ inputs.real_plugin }}
         shell: pwsh
         run: |
-          py -3.14 tools/probes/windows_vst3/check_real.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/3BandEQ.vst3"
+          & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_vst3/check_real.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/3BandEQ.vst3"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

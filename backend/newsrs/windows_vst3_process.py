@@ -53,7 +53,7 @@ sys.exit(p.wait())
 class WindowsVst3Process:
     """Bounded request/reply adapter for a trusted Windows native effect."""
     def __init__(self, host, plugin, class_id, *, parameters=None, realtime=True,
-                 startup_timeout=20, block_timeout=.1):
+                 startup_timeout=20, block_timeout=.1, plugin_bundle=None):
         if sys.platform != 'win32' or realtime is not True:
             raise Vst3Error('Tento experiment vyžaduje průběžný režim Windows.')
         if not isinstance(class_id, str) or not re.fullmatch(r'[0-9A-Fa-f]{32}', class_id):
@@ -70,10 +70,18 @@ class WindowsVst3Process:
         try:
             paths, _ = self._stack.enter_context(verified_inputs({'engine':host, 'model':plugin},
                 required_names=frozenset({'engine', 'model'})))
+            plugin_argument = paths['model']
+            if plugin_bundle is not None:
+                bundle = Path(plugin_bundle)
+                expected_binary = bundle / 'Contents' / 'x86_64-win' / (bundle.stem + '.vst3')
+                if (not bundle.is_absolute() or '..' in bundle.parts or bundle.suffix.lower() != '.vst3'
+                        or os.path.normcase(str(expected_binary)) != os.path.normcase(str(paths['model']))):
+                    raise Vst3Error('Neplatná cesta k VST3 balíku.')
+                plugin_argument = bundle
             self._job = self._stack.enter_context(WindowsProcessJob())
             mode = ('--realtime-configured=' if params else '--realtime=') + class_id.upper()
             self._process = self._job.start_cooperative([sys.executable, '-I', '-u', '-c', _LAUNCHER,
-                str(paths['engine']), str(paths['model']), mode], stdout=subprocess.PIPE,
+                str(paths['engine']), str(plugin_argument), mode], stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, bufsize=0, close_fds=True)
             header = self._exchange(b'', 12, startup_timeout)
             if header[:8] != (b'NRSV3\x05\x00\x00' if params else b'NRSV3\x04\x00\x00'):
