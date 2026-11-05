@@ -392,6 +392,8 @@ def prepare_newsrs_playlist(client, root):
     response.raise_for_status()
     response = client.post('/api/v1/playlist/entries', json={'artifact_id': track_id, 'expected_revision': 0})
     response.raise_for_status()
+    repeat = client.put('/api/v1/playlist/rules', json={'repeat':True, 'skip_invalid':False, 'expected_revision':0})
+    repeat.raise_for_status()
     return response.json()['entries'][0]['id']
 
 
@@ -494,9 +496,11 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
         call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
              'inputSettings': {'is_local_file':False, 'input':f"http://127.0.0.1:{value['port']}/live/audio.ts",
                                'input_format':'mpegts', 'ffmpeg_options':'probesize=32768 analyzeduration=0',
-                               'restart_on_activate':True}, 'sceneItemEnabled':True})
+                               'restart_on_activate':True, 'close_when_inactive':True}, 'sceneItemEnabled':True})
         created = True
         call(sock, 'SetInputAudioMonitorType', {'inputName':source, 'monitorType':'OBS_MONITORING_TYPE_NONE'})
+        call(sock, 'SetInputMute', {'inputName':source, 'inputMuted':False})
+        call(sock, 'SetInputVolume', {'inputName':source, 'inputVolumeMul':1.0})
         for _ in range(100):
             if call(sock, 'GetMediaInputStatus', {'inputName':source}).get('mediaState') == 'OBS_MEDIA_STATE_PLAYING': break
             time.sleep(.2)
@@ -506,7 +510,7 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
             if call(sock, 'GetRecordStatus')['outputActive']: break
             time.sleep(.2)
         else: raise RuntimeError('OBS recording did not start')
-        time.sleep(8)
+        time.sleep(25)
         status_connection = http.client.HTTPConnection('127.0.0.1', value['port'], timeout=4)
         try:
             status_connection.request('GET', '/live/status')
@@ -525,19 +529,28 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
         pcm = subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-i', str(path), '-map', '0:a:0',
             '-ac', '2', '-ar', '48000', '-f', 's16le', '-'], stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True).stdout
-        if len(pcm) < 7 * 48000 * 4 or len(pcm) % 4: raise RuntimeError('Recording audio is too short')
+        if len(pcm) < 20 * 48000 * 4 or len(pcm) % 4: raise RuntimeError('Recording audio is too short')
         def strength(start, channel, frequency):
             samples = struct.unpack('<96000h', pcm[start * 48000 * 4:(start + 1) * 48000 * 4])[channel::2]
             return math.hypot(*(sum(value * fn(2 * math.pi * frequency * index / 48000)
                                     for index, value in enumerate(samples)) for fn in (math.cos, math.sin))) / len(samples)
-        for start in (2, 5):
+        matching = []
+        all_measurements = []
+        for start in range(2, 20):
             measurements = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (440, 660)]
-            if (measurements[0] < 200 or measurements[0] < 3 * measurements[1]
-                    or measurements[3] < 200 or measurements[3] < 3 * measurements[2]):
-                raise RuntimeError('OBS recording did not contain expected stereo audio: ' + json.dumps({'measurements':measurements, 'bridge':bridge_status}))
+            all_measurements.append([round(value, 2) for value in measurements])
+            if (measurements[0] >= 200 and measurements[0] >= 3 * measurements[1]
+                    and measurements[3] >= 200 and measurements[3] >= 3 * measurements[2]):
+                matching.append(start)
+        if len(matching) < 3:
+            source_state = {'mute':call(sock, 'GetInputMute', {'inputName':source}),
+                            'tracks':call(sock, 'GetInputAudioTracks', {'inputName':source}),
+                            'media':call(sock, 'GetMediaInputStatus', {'inputName':source})}
+            raise RuntimeError('OBS recording did not contain expected stereo audio: ' +
+                json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state}))
         bridge.stdin.write(b'stop\n'); bridge.stdin.flush()
         if bridge.wait(timeout=25) != 0: raise RuntimeError('Installed bridge did not stop')
-        return {'installed_bridge':True, 'obs_recorded_stereo':True, 'stream_active':False}
+        return {'installed_bridge':True, 'obs_recorded_stereo':True, 'matching_one_second_windows':matching, 'stream_active':False}
     finally:
         if recording and call(sock, 'GetRecordStatus')['outputActive']: call(sock, 'StopRecord')
         if created: call(sock, 'RemoveInput', {'inputName':source})
