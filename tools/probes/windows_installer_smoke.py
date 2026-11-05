@@ -277,6 +277,22 @@ def upload_request(payload):
         return {'type': 'http.request', 'body': payload, 'more_body': False}
     return Request({'type': 'http', 'method': 'POST', 'path': '/internal',
         'headers': [(b'content-length', str(len(payload)).encode()), (b'x-newsrs-title', b'Synthetic')]}, receive)
+fresh_root = root/'fresh-media-data'; fresh_root.mkdir()
+from newsrs.migrate import upgrade_database
+upgrade_database(fresh_root/'newsrs.sqlite3')
+original_data_dir = os.environ['NEWSRS_DATA_DIR']; os.environ['NEWSRS_DATA_DIR'] = str(fresh_root)
+fresh_engine = create_sqlite_engine(fresh_root/'newsrs.sqlite3')
+try:
+    with Session(fresh_engine) as session:
+        first = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+    require_private_directory_acl(fresh_root/'visual-assets')
+    if (fresh_root/'visual-assets'/(first['id']+'.bin')).read_bytes() != fixture['image']:
+        raise RuntimeError('Fresh media directory import differs')
+    with Session(fresh_engine) as session:
+        second = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+    if first['id'] == second['id']: raise RuntimeError('Repeated import reused its identifier')
+finally:
+    fresh_engine.dispose(); os.environ['NEWSRS_DATA_DIR'] = original_data_dir
 engine = create_sqlite_engine(database)
 before_files = {p.name for p in visual.parent.iterdir()}
 with Session(engine) as session:
@@ -523,7 +539,8 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'synthetic_backup_created': True, 'invalid_source_media_rejected': True,
                   'internal_visual_read_verified': True, 'internal_visual_import_verified': True,
                   'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True,
-                  'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True}))
+                  'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True,
+                  'fresh_private_visual_import_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -624,6 +641,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_private_acl_validator_verified':primitive_result['private_acl_validator_verified'],
                 'windows_visual_private_acl_enforced':primitive_result['visual_private_acl_enforced'],
                 'windows_internal_visual_delete_verified':primitive_result['internal_visual_delete_verified'],
+                'windows_fresh_private_visual_import_verified':primitive_result['fresh_private_visual_import_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

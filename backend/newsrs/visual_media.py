@@ -1,6 +1,7 @@
 """Private imported visual assets and versioned slideshow drafts."""
 import asyncio
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 import os
@@ -209,6 +210,20 @@ def _view_asset(row):
             'size_bytes': row['size_bytes'], 'created_at': row['created_at']}
 
 
+@contextmanager
+def _windows_media_directory(root, *, create=False):
+    """Hold a root and its private media directory for an internal operation."""
+    from newsrs.windows_files import create_private_directory, hold_directory, require_private_directory_acl
+    folder = root / 'visual-assets'
+    with hold_directory(root):
+        if create:
+            try: create_private_directory(folder)
+            except FileExistsError: pass
+        with hold_directory(folder):
+            require_private_directory_acl(folder)
+            yield folder
+
+
 @router.get('/assets')
 def list_assets(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
                 session: Session = Depends(session_for_request)):
@@ -263,12 +278,10 @@ def _delete_windows_asset_for_internal_test(asset_id: str, session: Session):
     """
     if sys.platform != 'win32': raise OSError('Windows asset deletion is unavailable')
     if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
-    from newsrs.windows_files import (delete_open_file_on_close, flush_directory,
-        hold_directory_tree, open_existing_regular_file, require_private_directory_acl)
+    from newsrs.windows_files import delete_open_file_on_close, flush_directory, open_existing_regular_file
     root = default_database_path().parent.absolute()
     folder = root / 'visual-assets'
-    with hold_directory_tree(root, folder):
-        require_private_directory_acl(folder)
+    with _windows_media_directory(root):
         session.execute(text('BEGIN IMMEDIATE'))
         if session.execute(text('SELECT 1 FROM visual_assets WHERE id=:id'), {'id': asset_id}).first() is None:
             raise HTTPException(404, 'Soubor nebyl nalezen.')
@@ -378,7 +391,7 @@ async def _import_windows_asset_for_internal_test(request: Request, session: Ses
     """
     if sys.platform != 'win32':
         raise OSError('Windows asset import is unavailable')
-    from newsrs.windows_files import create_new_regular_file, flush_directory, hold_directory_tree, require_private_directory_acl
+    from newsrs.windows_files import create_new_regular_file, flush_directory
     title = _title(request)
     length = request.headers.get('content-length')
     try:
@@ -391,8 +404,7 @@ async def _import_windows_asset_for_internal_test(request: Request, session: Ses
     temporary = folder / ('.' + str(uuid4()) + '.partial')
     identifier = str(uuid4())
     final = folder / (identifier + '.bin')
-    with hold_directory_tree(root, folder):
-        require_private_directory_acl(folder)
+    with _windows_media_directory(root, create=True):
         fd = None
         created_temporary = published = transaction_started = False
         try:
@@ -487,11 +499,10 @@ def _open_windows_asset_for_internal_test(row) -> int:
     """
     if sys.platform != 'win32' or not _canonical(row['id']):
         raise OSError('Windows asset read is unavailable')
-    from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+    from newsrs.windows_files import open_existing_regular_file
     root = default_database_path().parent.absolute()
     folder = root / 'visual-assets'
-    with hold_directory_tree(root, folder):
-        require_private_directory_acl(folder)
+    with _windows_media_directory(root):
         fd = open_existing_regular_file(folder / (row['id'] + '.bin'))
         try:
             before = os.fstat(fd)
