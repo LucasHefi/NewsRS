@@ -179,28 +179,39 @@ class WindowsVst3Process:
             self._finished = True
             process, self._process = self._process, None
             failure = False
-            if process is not None and graceful and process.poll() is None:
+            if process is not None and graceful:
                 try:
-                    if os.write(process.stdin.fileno(), struct.pack('<I', 0)) != 4:
-                        raise OSError('Incomplete termination request')
-                    process.stdin.close()
-                    process.wait(timeout=3)
+                    if process.poll() is None:
+                        if os.write(process.stdin.fileno(), struct.pack('<I', 0)) != 4:
+                            raise OSError('Incomplete termination request')
+                        process.stdin.close()
+                        process.wait(timeout=3)
                     failure = process.returncode != 0
                 except (OSError, subprocess.SubprocessError): failure = True
-            elif process is not None and graceful:
-                failure = process.returncode != 0
             job, self._job = self._job, None
-            if job is not None: job.close()
+            if job is not None:
+                try: job.close()
+                except OSError: failure = True
             if process is not None:
-                try: process.wait(timeout=5)
+                try:
+                    process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    process.kill(); process.wait(timeout=5); failure = True
+                    failure = True
+                    try:
+                        process.kill(); process.wait(timeout=5)
+                    except (OSError, subprocess.SubprocessError): pass
+                except OSError:
+                    failure = True
                 for stream in (process.stdin, process.stdout):
-                    if stream and not stream.closed: stream.close()
+                    try:
+                        if stream and not stream.closed: stream.close()
+                    except OSError: failure = True
             native, self._native = self._native, None
             if native is not None:
                 kernel, handle = native
-                if kernel.WaitForSingleObject(handle, 5000) == 0:
+                try: exited = kernel.WaitForSingleObject(handle, 5000) == 0
+                except OSError: exited = False
+                if exited and not failure:
                     kernel.CloseHandle(handle); self._stack.close(); self.termination_confirmed = True
                 else:
                     # Retain the handles until this process ends if termination
