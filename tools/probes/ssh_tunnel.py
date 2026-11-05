@@ -25,12 +25,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-isolated-ssh', action='store_true')
     parser.add_argument('--auth-browser', action='store_true')
+    parser.add_argument('--sessions-only', action='store_true', help='Test individual browser-session revocation through SSH.')
     parser.add_argument('--chromium')
     args = parser.parse_args()
     if not args.run_isolated_ssh:
         parser.error('Pass --run-isolated-ssh to start a disposable loopback server.')
     if args.auth_browser and (not args.chromium or not Path(args.chromium).is_file()):
         parser.error('The auth browser scenario requires an explicit Chromium executable.')
+    if args.sessions_only and not args.auth_browser:
+        parser.error('The session scenario requires --auth-browser.')
     try:
         import paramiko
     except ImportError:
@@ -154,7 +157,8 @@ def main():
             with open_tunnel(config, readiness_timeout=20):
                 base = f'http://127.0.0.1:{local_port}'
                 if args.auth_browser:
-                    browser = subprocess.run(['node',str(ROOT / 'tools/probes/ssh_access_browser.cjs'),
+                    script = 'session_management_browser.cjs' if args.sessions_only else 'ssh_access_browser.cjs'
+                    browser = subprocess.run(['node',str(ROOT / 'tools/probes' / script),
                                               '--run-synthetic-auth','--chromium',args.chromium],
                                              capture_output=True,text=True,timeout=60)
                     if browser.returncode:
@@ -226,9 +230,9 @@ def main():
                               'wrong_host_rejected': True, 'wrong_key_rejected': True,
                               'occupied_port_with_fake_health_rejected': True,
                               'health_redirect_rejected': True,
-                              'backend_health_and_ui': True, 'article_source_mutation': True,
-                              'auth_browser':browser_result if args.auth_browser else None,
-                              'foreign_origin_rejected': True, 'real_tailnet_or_user_credentials': False,
+                              'backend_health_and_ui': True, 'article_source_mutation': not args.sessions_only,
+                              'auth_browser':browser_result if args.auth_browser else None, 'sessions_only':args.sessions_only,
+                              'foreign_origin_rejected': not args.sessions_only, 'real_tailnet_or_user_credentials': False,
                               'system_configuration_changed': False}))
         finally:
             stop.set(); ssh_listener.close()
