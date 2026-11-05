@@ -666,3 +666,9 @@ Hostitel byl nově sestaven z kódu NewsRS proti SDK 3.8.0 na připnuté revizi 
 Lokálně sestavený Flatpak `20261106.1` a doprovodný DEB ze zdrojové revize `e70f817` prošly zkouškou se syntetickými daty. Agentní API ve Flatpaku zadalo úlohu; oddělený hostitelský dohled z rozbaleného DEB provedl YuE2 Q8 a oznámil Vulkan 0. Vznikl stereo WAV o 479 936 snímcích při 48 kHz. Agentní MCP jej přečetlo v osmi částech se shodným SHA-256, testovací klient skladbu schválil a vložil do playlistu. V devíti vzorcích paměti vlastního procesu GPU bylo nejvýše 3 109 MiB; dohled po skončení skončil. [Zaznamenané výsledky a otisky balíčků](evidence/2026-11-06-current-flatpak-agent-gpu.json).
 
 Test použil dočasná data a testovací schválení, nikoli souhlas uživatele; měření vzorkováním nezaručuje skutečné maximum paměti. Nezkoušel OBS, přehrání či poslech, veřejné vysílání, běžnou instalaci, Windows 11 ani dlouhodobý provoz. Úkoly NEWSRS-005, 019, 023 a 024 zůstávají otevřené.
+
+### 6. 11. 2026 — aktuální Flatpak a izolovaný záznam OBS
+
+Místní Flatpak `20261106.1` ze zdrojové revize `e70f817` předával přes průběžný most opakovaný syntetický stereo signál do odděleného OBS 33.0.1. Všech 108 kontrolovaných půlsekundových úseků od 6. do 60. sekundy vyhovělo zvolené kontrole obou kanálů; počítadla záznamu postupovala a most nehlásil přeskočení. Kontrola izolace prošla, po odebrání schválení byl nový požadavek odmítnut, posluchač se uzavřel, OBS skončilo a veřejné vysílání zůstalo vypnuté. [Strojová evidence](evidence/2026-11-06-flatpak-obs-current.json).
+
+Jde o jeden minutový záznam syntetického tónu a vzorkovanou kontrolu, která nevylučuje kratší výpadky; neověřuje poslech ani skutečnou skladbu. OBS používalo dočasný profil a softwarové kódování, nikoli běžné nastavení, GPU při záznamu, veřejné účty, Windows 11 nebo několikahodinový provoz. Balík je místní prototyp, nikoli systémová instalace či vydání. NEWSRS-005 a 024 zůstávají otevřené.
