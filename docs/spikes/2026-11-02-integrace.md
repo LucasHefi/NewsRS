@@ -520,6 +520,14 @@ V pozorovaném intervalu 15,028 s zaznamenala sonda 42 společných vzorků vlas
 
 OBS používalo softwarové vykreslování; během tohoto testu nepřehrávalo vzniklou skladbu. Nešlo o fyzický zvuk, běžný uživatelský profil OBS, skutečný účet ani veřejné vysílání; Windows 11 a dlouhodobý provoz zůstávají neověřeny. Souhlas s podmínkami modelu existoval jen v odstraněných testovacích datech. Dřívější pokusy s balíky `.32` se správně zastavily na neodpovídajícím schématu a první pokus s aktuálními balíky na chybějící cestě k testovacímu prohlížečovému nástroji; teprve uvedený dokončený běh poskytuje výsledek. NEWSRS-005 zůstává OPEN.
 
+## 2026-11-05 — přenos dřívější skladby do OBS během GPU úlohy
+
+Dvě **oddělené** dočasné instance Flatpaku `20261105.1` se syntetickými databázemi pracovaly souběžně. První předala 45sekundovou úlohu ACE-Step hostitelskému GPU procesu a uložila výsledek do testovacího playlistu. Druhá přehrávala dříve vytvořenou 45sekundovou ukázku ACE-Step vlastním zvukovým mostem do odděleného OBS, které pořídilo místní záznam softwarovým kodérem.
+
+V záznamu se zvuková obálka shodovala s celou referenční ukázkou na 45,0 s s korelací 0,9976; nesouvisející kontrola měla 0,0534 a shodu nepotvrdila. Během potvrzeného intervalu záznamu sonda odečetla 54 vzorků přidělené GPU paměti vlastního hudebního procesu, první 29,952 s a poslední 46,441 s po začátku záznamu; nejvyšší vzorek činil 3 646 947 328 B. Časový prostor OBS a měřicí sondy byl stejný. OBS potvrdilo ukončení záznamu a skončilo řádně. Prošlo 153 souvisejících testů sond. [Strojová evidence](evidence/2026-11-05-generated-playback-gpu-concurrency.json).
+
+Jde o samostatné instance, nikoli důkaz současného generování a přehrávání v jedné běžící instanci. Vzorky paměti samy nedokazují nepřetržitý výpočet; shoda obálek není bitovou shodou ani poslechem. První dva pokusy výsledný souběh nepotvrdily, protože nebyl správně zachycen proces OBS v izolaci a následně se záznam začal až po skončení GPU fáze; uvedený výsledek pochází z upravené koordinace. Bez fyzického audia, uživatelova profilu, veřejného vysílání, Windows 11 či dlouhodobé zátěže. NEWSRS-005 zůstává OPEN.
+
 
 ## 2026-11-04 — opakovaný místní záznam po dobu tří minut
 

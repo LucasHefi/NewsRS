@@ -31,7 +31,7 @@ import ts_timing_observer
 ROOT = Path(__file__).resolve().parents[2]
 
 OBS_EXPERIMENT = r'''
-import asyncio, json, math, os, struct, subprocess, sys
+import asyncio, json, math, os, struct, subprocess, sys, time
 from pathlib import Path
 sys.path[:0]=['/work/backend','/work/packages']
 from newsrs.obs_status import _dictionary,_receive,_send,_token
@@ -67,11 +67,14 @@ async def run():
    if (await call('GetStreamStatus'))['outputActive']:raise RuntimeError('stream active')
    await call('StartRecord');await asyncio.sleep(1)
    if not (await call('GetRecordStatus'))['outputActive']:raise RuntimeError('recording did not start')
+   recording_start_monotonic=time.monotonic()
    await call('SetSceneItemEnabled',{'sceneName':scene,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':True})
    await asyncio.sleep(8)
    await call('SetSceneItemEnabled',{'sceneName':scene,'sceneItemId':source['sceneItemId'],'sceneItemEnabled':False})
   finally:
-   if (await call('GetRecordStatus'))['outputActive']:recorded=await call('StopRecord')
+   if (await call('GetRecordStatus'))['outputActive']:
+    recording_end_monotonic=time.monotonic()
+    recorded=await call('StopRecord')
   if not recorded or (await call('GetStreamStatus'))['outputActive']:raise RuntimeError('unexpected recording or stream state')
   for _ in range(60):
    if not (await call('GetRecordStatus'))['outputActive']:break
@@ -93,7 +96,7 @@ async def run():
    windows.append([round(mag(0,440),2),round(mag(0,660),2),round(mag(1,440),2),round(mag(1,660),2)])
   good=[i for i,(l440,l660,r440,r660) in enumerate(windows) if l440>300 and r660>300 and l440>4*l660 and r660>4*r440]
   if not good:raise RuntimeError('stereo tones missing from recording')
-  return {'ok':True,'audio_test_ok':True,'recording_stopped':True,'recording_inactive_confirmed':True,'stream_inactive':True,'decoded_frames':len(values)//2,'matching_stereo_windows':good,'frequency_windows':windows}
+  return {'ok':True,'audio_test_ok':True,'recording_stopped':True,'recording_inactive_confirmed':True,'stream_inactive':True,'time_namespace':os.stat('/proc/self/ns/time').st_ino,'recording_start_monotonic':recording_start_monotonic,'recording_end_monotonic':recording_end_monotonic,'decoded_frames':len(values)//2,'matching_stereo_windows':good,'frequency_windows':windows}
 print(json.dumps(asyncio.run(asyncio.wait_for(run(),timeout=35))))
 '''
 
