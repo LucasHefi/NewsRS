@@ -280,7 +280,8 @@ def next_job(response: Response, session: Session = Depends(session_for_request)
 
 
 @router.get("/jobs/active")
-def active_jobs(session: Session = Depends(session_for_request)):
+def active_jobs(response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
     session.execute(text("BEGIN"))
     active = list(session.scalars(select(GenerationJob)
         .where(GenerationJob.status.in_(["running", "cancel_requested"]))

@@ -602,7 +602,9 @@ def test_dashboard_uses_actual_active_and_waiting_jobs(tmp_path, monkeypatch):
     queue.enqueue('dashboard-two', spec)
     lease = queue.claim()
     assert lease.job.id == first.id
-    status = client.get('/api/v1/music/jobs/active').json()
+    response = client.get('/api/v1/music/jobs/active')
+    assert response.headers['cache-control'] == 'private, no-store'
+    status = response.json()
     assert status['waiting'] == 1 and len(status['active']) == 1
     assert status['active'][0]['id'] == first.id and status['active'][0]['engine'] == spec.engine
     assert status['active'][0]['progress'] is None

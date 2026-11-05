@@ -25,7 +25,7 @@ function useStatus<T>(url: string, valid: (value: unknown) => value is T): { val
       const current = controller
       const timeout = window.setTimeout(() => current.abort(), 4500)
       try {
-        const response = await apiRequest(url, { signal: controller.signal })
+        const response = await apiRequest(url, { signal: controller.signal, cache: 'no-store' })
         const data: unknown = await response.json()
         if (!valid(data)) throw new Error('Invalid response')
         if (!ended && request === serial) { setValue(data); setError(false) }
@@ -97,7 +97,7 @@ function isPlaylistPreview(value: unknown): value is PlaylistPreview {
 export function OverviewGeneration({ open }: { open: () => void }) {
   const { value, loading, error } = useStatus<MusicStatus>('/api/v1/music/jobs/active', isMusicStatus)
   return <div className="empty-state"><div className="empty-icon purple"><Sparkles size={25} aria-hidden /></div>
-    {loading ? <p role="status">Načítání stavu…</p> : error || !value ? <><h3>Stav není dostupný</h3><p>Stav generování se nepodařilo načíst.</p></> : value.active.length === 0 ? <><h3>Ve frontě není rozpracovaná úloha</h3><p>Čekající úlohy: {value.waiting}</p></> : <><h3>{value.active[0].status === 'cancel_requested' ? 'Čeká na zastavení' : 'Rozpracovaná úloha'}: {value.active[0].title}</h3><p>Engine: {value.active[0].engine} · Model: {value.active[0].model}</p><p>Zařízení není dostupné · Čekající úlohy: {value.waiting}</p><p>{musicProgressLabel(value.active[0].progress_stage, value.active[0].progress, value.active[0].steps)}</p><p>Stav podle fronty; běh procesu zde nelze potvrdit.</p>{value.active.length > 1 && <p>Rozpracovaných úloh: {value.active.length}.</p>}</>}
+    {loading ? <p role="status">Načítání stavu…</p> : error || !value ? <><h3>Stav není dostupný</h3><p>Stav generování se nepodařilo načíst.</p></> : value.active.length === 0 ? <><h3>Ve frontě není rozpracovaná úloha</h3><p>Čekající úlohy: {value.waiting}</p></> : <><h3>{value.active[0].status === 'cancel_requested' ? 'Čeká na zastavení' : 'Rozpracovaná úloha'}: {value.active[0].title}</h3><p>Engine: {value.active[0].engine} · Model: {value.active[0].model}</p><p>Zařízení není dostupné · Čekající úlohy: {value.waiting}</p><p>{musicProgressLabel(value.active[0].progress_stage, value.active[0].progress, value.active[0].steps)}</p><p>Stav podle fronty; běh procesu zde nelze potvrdit.</p>{value.active.length > 1 && <p>Rozpracovaných úloh: {value.active.length === 20 ? 'alespoň ' : ''}{value.active.length}.</p>}</>}
     <button className="subtle-button enabled-button" type="button" onClick={open}>Otevřít generování</button>
   </div>
 }

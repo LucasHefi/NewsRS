@@ -57,3 +57,9 @@ Po změně obrazovky se nyní klávesový fokus předá hlavnímu obsahu a titul
 Sestavení rozhraní prošlo. V prohlížeči s dočasnou databází a fiktivním RSS se ověřil přechod z Přehledu do Zpráv, fokus hlavního obsahu, následující Tab do pole názvu zdroje a změna titulku. Vytvoření fiktivní zprávy a textu poté ověřilo návrat do Přehledu a zaměření filtrovaného seznamu souvisejících textů. Průchod proběhl nad zdrojovým backendem a nově sestaveným rozhraním, bez systémové instalace. Testovací sonda byla rozšířena o stejné kontroly, ale její automatizovaný běh se nyní nepodařilo spustit, protože v prostředí není dostupná její závislost Playwright.
 
 Pokus o skutečné zvětšení v použitém prohlížeči nezměnil měřítko; skutečný zoom a čtečka obrazovky tak nadále nebyly ověřeny. Při této kontrole neproběhl audit všech obrazovek ani celé přístupnosti.
+
+## 5. listopadu 2026 — aktuálnost stavu a limit počtu úloh
+
+Přehled při pravidelném načítání souhrnu, fronty a náhledu playlistu výslovně žádá odpověď bez využití mezipaměti. API pro rozpracované úlohy a náhled playlistu navíc označuje úspěšné odpovědi jako soukromé a neukládané. Pokud seznam rozpracovaných úloh dosáhne serverového limitu 20, Přehled uvádí „alespoň 20“, protože další položky mohou existovat. Stav fronty stále sám o sobě nepotvrzuje, že proces právě běží; zařízení úlohy nelze z těchto údajů spolehlivě určit.
+
+Prošlo sestavení rozhraní a osm cílených backendových testů včetně nových kontrol hlaviček. Původní pokus o testy v omezeném prostředí se zastavil bez výsledku, opakování s přístupem pro místní testy prošlo. Prohlížečová sonda byla rozšířena o scénář 20 simulovaných úloh; v této kontrole nebyla spuštěna, protože její Playwright není v prostředí dostupný. Balené verze, skutečné souběžné generování a čtečka obrazovky se nyní neověřovaly.

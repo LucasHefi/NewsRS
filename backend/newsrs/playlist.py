@@ -164,8 +164,9 @@ def put_rules(data: RulesInput, response: Response, session: Session = Depends(s
 
 
 @router.get("/preview")
-def preview_playlist(limit: int = Query(default=3, ge=1, le=10), after: str | None = Query(default=None, max_length=36),
+def preview_playlist(response: Response, limit: int = Query(default=3, ge=1, le=10), after: str | None = Query(default=None, max_length=36),
                      session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
     if after is not None and not _canonical(after):
         raise HTTPException(422, "Neplatný identifikátor přehrávané položky.")
     session.execute(text("BEGIN"))
