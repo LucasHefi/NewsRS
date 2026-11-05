@@ -41,8 +41,8 @@ def run_one(queue, expected, data_dir: Path, *, model: str, device='CPU', timeou
     """Claim one matching job and retain its private staging directory.
 
     The caller must provide separately trusted input identities. A Windows
-    file lock excludes another cooperating instance while this process lives;
-    it does not prove that descendants have exited after an abrupt crash.
+    file lock excludes another cooperating instance while held by this process
+    or the cooperative launcher and engine; further descendants are unproven.
     This internal experiment never runs from public API.
     """
     if sys.platform != 'win32': raise OSError('Windows worker není dostupný.')
@@ -52,11 +52,12 @@ def run_one(queue, expected, data_dir: Path, *, model: str, device='CPU', timeou
     with hold_directory_tree(Path(root.anchor), root):
         require_private_directory_acl(root)
         from newsrs.windows_bridge_lock import hold_music_worker_lock
-        with hold_music_worker_lock(root):
-            return _run_locked(queue, expected, root, model=model, device=device, timeout_seconds=timeout_seconds)
+        with hold_music_worker_lock(root) as lock_handle:
+            return _run_locked(queue, expected, root, model=model, device=device, timeout_seconds=timeout_seconds,
+                               lock_handle=lock_handle)
 
 
-def _run_locked(queue, expected, root, *, model, device, timeout_seconds):
+def _run_locked(queue, expected, root, *, model, device, timeout_seconds, lock_handle):
     from newsrs.windows_files import create_private_directory, hold_directory_tree
     staging_root = _ensure_private(root, 'music-staging')
     artifacts = _ensure_private(root, 'music-artifacts')
@@ -90,7 +91,8 @@ def _run_locked(queue, expected, root, *, model, device, timeout_seconds):
         lyric = queue.lyric_for_worker(job.id, lease.token)
         request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps,
                              prevent_early_end=job.prevent_early_end)
-        result = run_attempt(expected, request, staging, device=device, timeout_seconds=timeout_seconds, check=check)
+        result = run_attempt(expected, request, staging, device=device, timeout_seconds=timeout_seconds,
+                             check=check, lock_handle=lock_handle)
         check()
         if result['timed_out'] or result['exit_code'] != 0:
             return Outcome(queue.fail(job.id, lease.token, 'worker_error').status, job.id, str(staging))

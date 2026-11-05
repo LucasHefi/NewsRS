@@ -1,6 +1,8 @@
 """Exercise the internal Windows queue coordinator with a synthetic engine."""
 from contextlib import closing
 import hashlib
+import ctypes
+from ctypes import wintypes
 import json
 import os
 from pathlib import Path
@@ -27,6 +29,7 @@ def main():
     from newsrs.windows_yue_inputs import ExpectedInput
     from newsrs.windows_bridge_lock import MusicWorkerBusyError, hold_music_worker_lock
     from newsrs.windows_yue_supervisor import run_one
+    from newsrs.windows_yue_process import _LAUNCHER, _inheritable_copy
     from synthetic_restore_fixture import populate
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-supervisor-', dir=runner) as temporary:
         parent = Path(temporary); data = parent/'data'
@@ -106,11 +109,59 @@ def main():
             timeout = run_one(queue, expected, data, model='model', timeout_seconds=2)
             if timeout.status != 'failed' or queue.get(timeout_job.id).failure_code != 'worker_error':
                 raise RuntimeError('Timeout did not fail the synthetic job')
+            kernel = ctypes.WinDLL('kernel32.dll', use_last_error=True, winmode=0x00000800)
+            kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel.OpenProcess.restype = wintypes.HANDLE
+            kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel.WaitForSingleObject.restype = wintypes.DWORD
+            kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            kernel.TerminateProcess.restype = wintypes.BOOL
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]; kernel.CloseHandle.restype = wintypes.BOOL
+            marker = parent / 'inherited-engine-pid'; launcher = None; engine_handle = None
+            child_code = "from pathlib import Path\nimport os,sys,time\nPath(sys.argv[1]).write_text(str(os.getpid()))\ntime.sleep(120)"
+            try:
+                with hold_music_worker_lock(data) as owner_lock:
+                    with _inheritable_copy(owner_lock) as inherited:
+                        startup = subprocess.STARTUPINFO()
+                        startup.lpAttributeList = {'handle_list':[inherited]}
+                        launcher = subprocess.Popen([sys.executable, '-I', '-c', _LAUNCHER, str(inherited),
+                            sys.executable, '-I', '-c', child_code, str(marker)], stdin=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, startupinfo=startup)
+                        launcher.stdin.write(b'start\n'); launcher.stdin.flush()
+                    deadline = time.monotonic() + 15
+                    pid = None
+                    while time.monotonic() < deadline and launcher.poll() is None:
+                        try: pid = int(marker.read_text()); break
+                        except (OSError, ValueError): time.sleep(.05)
+                    if pid is None: raise RuntimeError('Inherited-lock engine did not start')
+                    engine_handle = kernel.OpenProcess(0x00100001, False, pid)  # SYNCHRONIZE | TERMINATE
+                    if not engine_handle: raise RuntimeError('Could not observe owned inherited-lock engine')
+                # The original owner has released its handle. Kill only the
+                # owned launcher and prove the engine alone retains the lock.
+                launcher.terminate(); launcher.wait(timeout=10)
+                if kernel.WaitForSingleObject(engine_handle, 0) != 258:
+                    raise RuntimeError('Engine did not outlive its launcher in the test')
+                try:
+                    with hold_music_worker_lock(data): pass
+                except MusicWorkerBusyError: pass
+                else: raise RuntimeError('Engine did not retain inherited lock')
+                if not kernel.TerminateProcess(engine_handle, 1): raise RuntimeError('Could not stop test engine')
+                if kernel.WaitForSingleObject(engine_handle, 10000) != 0: raise RuntimeError('Test engine did not exit')
+                with hold_music_worker_lock(data): pass
+            finally:
+                if launcher is not None and launcher.poll() is None:
+                    launcher.terminate(); launcher.wait(timeout=10)
+                if launcher is not None and launcher.stdin is not None: launcher.stdin.close()
+                if engine_handle:
+                    if kernel.WaitForSingleObject(engine_handle, 0) == 258:
+                        kernel.TerminateProcess(engine_handle, 1); kernel.WaitForSingleObject(engine_handle, 10000)
+                    kernel.CloseHandle(engine_handle)
             print(json.dumps({'synthetic_queue_success':True, 'audio_available_via_api':True,
                               'engine_failure_recorded':True, 'invalid_output_rejected':True,
                               'running_job_cancelled':True, 'timeout_recorded':True,
                               'other_worker_rejected':True, 'other_process_rejected':True,
-                              'lock_released_after_cancel':True, 'staging_retained':True}), flush=True)
+                              'lock_released_after_cancel':True, 'engine_retains_lock_after_owner_and_launcher_exit':True,
+                              'lock_released_after_engine_exit':True, 'staging_retained':True}), flush=True)
         finally:
             engine.dispose()
 

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from contextlib import contextmanager
 
 from newsrs.windows_yue_inputs import verified_inputs
 from newsrs.yue_worker import YueRequest
@@ -24,13 +25,37 @@ class ProcessExitUnconfirmed(ProcessError):
 _LAUNCHER = r'''
 import subprocess, sys
 if sys.stdin.buffer.readline(7) != b'start\n': raise SystemExit(2)
-raise SystemExit(subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL,
+handle = int(sys.argv[1]); startup = None
+if handle:
+    startup = subprocess.STARTUPINFO()
+    startup.lpAttributeList = {'handle_list': [handle]}
+raise SystemExit(subprocess.call(sys.argv[2:], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                close_fds=True))
+                                close_fds=True, startupinfo=startup))
 '''
 
 
-def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', timeout_seconds=600, check=None):
+@contextmanager
+def _inheritable_copy(handle):
+    """Duplicate only the worker lock for explicit child inheritance."""
+    if handle is None:
+        yield None; return
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32.dll', use_last_error=True, winmode=0x00000800)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.DuplicateHandle.argtypes = [wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
+                                       ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.DuplicateHandle.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]; kernel.CloseHandle.restype = wintypes.BOOL
+    process = kernel.GetCurrentProcess(); duplicate = wintypes.HANDLE()
+    if not kernel.DuplicateHandle(process, handle, process, ctypes.byref(duplicate), 0, True, 2):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try: yield duplicate.value
+    finally: kernel.CloseHandle(duplicate)
+
+
+def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', timeout_seconds=600, check=None, lock_handle=None):
     """Run one attempt in an existing empty private directory, retaining its files.
 
     The result is only the process exit code and timeout status. An exit code
@@ -76,9 +101,14 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
             child = None; timed_out = False
             with WindowsProcessJob() as job:
                 try:
-                    child = job.start_cooperative([sys.executable, '-I', '-c', _LAUNCHER, *command],
-                        cwd=str(work), env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                    with _inheritable_copy(lock_handle) as inherited:
+                        startup = None
+                        if inherited is not None:
+                            startup = subprocess.STARTUPINFO()
+                            startup.lpAttributeList = {'handle_list': [inherited]}
+                        child = job.start_cooperative([sys.executable, '-I', '-c', _LAUNCHER, str(inherited or 0), *command],
+                            cwd=str(work), env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup)
                     import time
                     deadline = time.monotonic() + timeout_seconds
                     while True:

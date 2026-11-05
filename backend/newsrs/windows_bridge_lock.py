@@ -28,8 +28,8 @@ def hold_bridge_lock(root: Path):
 @contextmanager
 def hold_music_worker_lock(root: Path):
     """Exclude a second cooperating music worker for this data directory."""
-    with _hold_lock(root, '.music-worker.lock', MusicWorkerBusyError):
-        yield
+    with _hold_lock(root, '.music-worker.lock', MusicWorkerBusyError) as handle:
+        yield handle
 
 
 @contextmanager
@@ -61,6 +61,6 @@ def _hold_lock(root: Path, name: str, busy_error):
             raise ctypes.WinError(ctypes.get_last_error())
         if kernel.GetFileType(handle) != 1 or info.attributes & (0x10 | 0x400) or info.links != 1:
             raise OSError('Unsafe bridge lock file')
-        yield
+        yield handle
     finally:
         kernel.CloseHandle(handle)
