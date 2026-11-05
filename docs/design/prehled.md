@@ -67,3 +67,7 @@ Prošlo sestavení rozhraní a osm cílených backendových testů včetně nov�
 ### Oprava návazného fokusu
 
 Předchozí obecné předání fokusu mohlo po přímém otevření skladeb k textu přebít zaměření knihovny. Po úpravě pořadí předání se nejprve zaměří hlavní obsah a cílová obrazovka může následně zaměřit konkrétní seznam. Sestavení prošlo; v prohlížeči se zdrojovou verzí a oddělenou databází s fiktivní zprávou a ručním textem se ověřil přechod do knihovny skladeb se zapnutým filtrem a fokusem knihovny, návrat do Přehledu a fokus seznamu souvisejících textů. Prohlížečová automatizační sonda obsahuje odpovídající nové kontroly, ale nebyla nyní spuštěna. Neověřovala se čtečka obrazovky ani zabalené verze.
+
+### Automatizované ověření návazných změn — 5. 11. 2026
+
+Tři dříve doplněné prohlížečové scénáře nyní prošly nad zdrojovým backendem a sestaveným rozhraním v Chrome 157 s dočasnými daty. Ověřily fokus a titulek při navigaci, přímé zaměření souvisejících textů a skladeb, výběr skladby po odebrání a obnovení schválení a popisek „alespoň 20“ při simulovaném seznamu úloh. Další stavy a výpadky v těchto sondách se ověřovaly s fiktivními nebo simulovanými daty. Playwright 1.64.1 se připravil offline do dočasného adresáře. [Evidence a otisky](../spikes/evidence/2026-11-05-overview-playlist-browser.json). Nebyl spuštěn skutečný hudební model, OBS, instalátor, Windows 11 ani čtečka obrazovky.

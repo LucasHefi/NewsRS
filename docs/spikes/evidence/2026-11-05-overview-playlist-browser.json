@@ -1,0 +1,41 @@
+{
+  "date": "2026-11-05",
+  "source_revision": "4c26bd7211125ef72739be2b5f7004fe988011e6",
+  "browser": "Google Chrome 157.0.8103.38",
+  "playwright": "1.64.1 (offline npm cache, disposable directory)",
+  "source_sha256": {
+    "tools/probes/overview_empty_browser.cjs": "7e2e59424032b00379f5ceb9dbf0dd6fe5bffa716e88de71021b9b7f7f12cda3",
+    "tools/probes/playlist_search_browser.cjs": "0920c82e6801cf5fcfdb56c13895bfd18523595eacb4c6395f000595b8b6423d",
+    "tools/probes/yue_progress_browser.cjs": "ac8fc33d68881b74c94d23d9119e9c68a66ce57ba7d1b05a7fbaba96844a82df",
+    "frontend/src/main.tsx": "20dbda7aed58beafd19ec9f3f341e86249b6c1b374d5111617200485371488f7",
+    "frontend/src/PlaylistPanel.tsx": "cd8165528d14cb946979fde6784b324c4686f0a4ed920f9941dab64c89dc3820",
+    "frontend/src/OverviewStatus.tsx": "f8abbc3efcb89e97c2fee21026a7bdbbf584d1f08c12868e89087891cb2cfbe9"
+  },
+  "results": {
+    "overview_empty_browser": {
+      "exit_code": 0,
+      "temporary_database": true,
+      "navigation_focus_and_title": true,
+      "related_lyrics_and_tracks_focused": true,
+      "simulated_workflow_scenarios": 5,
+      "viewport_width_px": 390
+    },
+    "playlist_search_browser": {
+      "exit_code": 0,
+      "synthetic_library": true,
+      "revoked_selection_cleared_and_not_restored": true,
+      "conflict_and_uncertain_write": true,
+      "library_failure_preserves_playlist_editing": true
+    },
+    "yue_progress_browser": {
+      "exit_code": 0,
+      "simulated_job_responses": true,
+      "twenty_active_shows_at_least": true,
+      "yue_and_acestep_progress_labeled": true,
+      "model_started": false
+    }
+  },
+  "limitations": [
+    "Source backend and built UI only; no installed package, real model, OBS, Windows 11, or screen reader."
+  ]
+}
