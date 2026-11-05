@@ -202,16 +202,18 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   async function change(action: 'start' | 'stop') {
     if (active.current) return
     active.current = true; sequence.current++; setBusy(true); setError(''); setPlaylistCheck(null)
+    const signal = AbortSignal.timeout(45000)
     try {
       const response = await apiRequest(`/api/v1/obs/hls-bridge/${action}`, action === 'start'
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allow_local_clients: true, ffmpeg_source: ffmpegSource, ffmpeg_path: ffmpegSource === 'system' ? ffmpeg.trim() || null : null, live_vst3: live && effectChoice.enabled ? effectChoice.config : null }) }
-        : { method: 'POST' })
+        ? { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allow_local_clients: true, ffmpeg_source: ffmpegSource, ffmpeg_path: ffmpegSource === 'system' ? ffmpeg.trim() || null : null, live_vst3: live && effectChoice.enabled ? effectChoice.config : null }) }
+        : { method: 'POST', signal })
       const value: unknown = await response.json()
+      signal.throwIfAborted()
       if (mounted.current) accept(value)
     } catch (err) {
       if (mounted.current) {
         invalidate()
-        setError(err instanceof Error ? `${err.message} Stav mostu se znovu ověří.` : 'Most se nepodařilo ovládat. Stav mostu se znovu ověří.')
+        setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Výsledek příkazu není známý. Stav mostu se znovu ověří.' : err instanceof Error ? `${err.message} Stav mostu se znovu ověří.` : 'Most se nepodařilo ovládat. Stav mostu se znovu ověří.')
       }
     } finally { active.current = false; if (mounted.current) setBusy(false) }
   }
@@ -221,7 +223,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
     active.current = true; const request = ++sequence.current
     setBusy(true); setError(''); setPlaylistCheck(null)
     try {
-      const response = await apiRequest('/api/v1/obs/hls-bridge/check-playlist', { cache: 'no-store' })
+      const response = await apiRequest('/api/v1/obs/hls-bridge/check-playlist', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
       const value: unknown = await response.json()
       if (!value || typeof value !== 'object' || !('state' in value) ||
           !['ready', 'stopped', 'changed', 'not_ready', 'unavailable'].includes(String(value.state)))
@@ -242,7 +244,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
     active.current = true; setBusy(true); setSkipNotice(''); setError('')
     try {
       const response = await apiRequest('/api/v1/obs/hls-bridge/live-skip', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playback_id: playbackId }),
+        method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playback_id: playbackId }),
       })
       const value: unknown = await response.json()
       if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid response')
@@ -261,7 +263,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
     const sessionId = effectControl.session_id
     active.current = true; setBusy(true); setEffectNotice('')
     try {
-      const response = await apiRequest('/api/v1/obs/hls-bridge/live-effect-bypass', { method:'POST', headers:{ 'Content-Type':'application/json' },
+      const response = await apiRequest('/api/v1/obs/hls-bridge/live-effect-bypass', { method:'POST', signal: AbortSignal.timeout(8000), headers:{ 'Content-Type':'application/json' },
         body:JSON.stringify({ session_id:sessionId, bypassed }) })
       const value: unknown = await response.json()
       if (!value || typeof value !== 'object' || !('state' in value)) throw new Error('invalid response')

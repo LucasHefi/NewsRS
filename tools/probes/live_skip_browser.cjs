@@ -43,6 +43,10 @@ async function main() {
         assert.equal(route.request().method(), 'POST')
         assert.deepEqual(route.request().postDataJSON(), { playback_id:playback })
         if (outcome === 'uncertain') return route.abort()
+        if (outcome === 'slow') {
+          await new Promise(resolve => setTimeout(resolve, 10000))
+          return route.fulfill({ json: { state:'accepted' } }).catch(() => {})
+        }
         return route.fulfill({ json: { state:outcome } })
       }
       if (path === '/api/v1/obs/hls-bridge') {
@@ -84,6 +88,13 @@ async function main() {
     await panel.getByText('Výsledek požadavku nelze potvrdit.', { exact:false }).waitFor()
     await page.waitForTimeout(250)
     assert.equal(calls, 3)
+    playback = 'd'.repeat(32); outcome = 'slow'
+    await page.waitForTimeout(5500)
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Přeskočit aktuální skladbu v průběžném toku' && !b.disabled), null, { timeout:8000 })
+    await button.click()
+    await panel.getByText('Výsledek požadavku nelze potvrdit.', { exact:false }).waitFor({ timeout:10000 })
+    assert.equal(calls, 4)
+    assert.equal(await panel.getByText('Zpracovávám požadavek…').count(), 0)
     const audioPort = panel.getByLabel('Port zvukového mostu')
     assert.equal(await audioPort.inputValue(), '12345')
     slowBridge = true
@@ -94,7 +105,7 @@ async function main() {
     await panel.getByText('Stav místního mostu není dostupný.').waitFor({ state:'hidden', timeout:10000 })
     await page.waitForFunction(() => document.querySelector('#obs-audio-port')?.value === '12345', null, { timeout:5000 })
     await button.waitFor({ timeout:10000 })
-    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, reconnect_explained:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true, slow_bridge_invalidated_and_recovered:true, capability_retry_after_failure:true }))
+    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, reconnect_explained:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true, slow_skip_times_out_without_retry:true, slow_bridge_invalidated_and_recovered:true, capability_retry_after_failure:true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
