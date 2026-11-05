@@ -458,6 +458,77 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, pas
             'stream_active': False, 'recording_active': False}
 
 
+def verify_installed_live_bridge(sock, runner, root, ffmpeg):
+    """Record installed bridge output in the disposable OBS instance."""
+    import queue
+    installed_python = runner / 'newsrs-installed/runtime/python.exe'
+    helper = Path(__file__).with_name('windows_installed_hls_runner.py')
+    bridge = subprocess.Popen([str(installed_python), '-I', '-u', str(helper), str(ffmpeg)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    source = 'NewsRS synthetic live bridge'
+    existing = 'NewsRS synthetic Windows tone'
+    recording = created = False
+    try:
+        lines = queue.Queue(maxsize=1)
+        threading.Thread(target=lambda: lines.put(bridge.stdout.readline(1025)), daemon=True).start()
+        raw = lines.get(timeout=35)
+        if not raw:
+            bridge.wait(timeout=5)
+            raise RuntimeError('Installed bridge did not start: ' + bridge.stderr.read(4096).decode('utf-8', 'replace'))
+        value = json.loads(raw)
+        if value.get('status') != 'running' or type(value.get('port')) is not int:
+            raise RuntimeError('Invalid installed bridge readiness')
+        if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+            raise RuntimeError('Unexpected active OBS output')
+        scene = call(sock, 'GetSceneList')['currentProgramSceneName']
+        call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': True})
+        call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
+             'inputSettings': {'is_local_file':False, 'input':f"http://127.0.0.1:{value['port']}/live/audio.ts",
+                               'input_format':'mpegts', 'restart_on_activate':True}, 'sceneItemEnabled':True})
+        created = True
+        call(sock, 'SetInputAudioMonitorType', {'inputName':source, 'monitorType':'OBS_MONITORING_TYPE_NONE'})
+        for _ in range(100):
+            if call(sock, 'GetMediaInputStatus', {'inputName':source}).get('mediaState') == 'OBS_MEDIA_STATE_PLAYING': break
+            time.sleep(.2)
+        else: raise RuntimeError('OBS did not play the installed live bridge')
+        call(sock, 'StartRecord'); recording = True
+        for _ in range(50):
+            if call(sock, 'GetRecordStatus')['outputActive']: break
+            time.sleep(.2)
+        else: raise RuntimeError('OBS recording did not start')
+        time.sleep(8)
+        stopped = call(sock, 'StopRecord'); recording = False
+        for _ in range(60):
+            if not call(sock, 'GetRecordStatus')['outputActive']: break
+            time.sleep(.2)
+        else: raise RuntimeError('OBS recording did not stop')
+        path = Path(stopped['outputPath']).resolve(strict=True)
+        if path.parent != (root / 'recordings').resolve() or path.stat().st_size > 100 * 1024 * 1024:
+            raise RuntimeError('Unexpected recording')
+        pcm = subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-i', str(path), '-map', '0:a:0',
+            '-ac', '2', '-ar', '48000', '-f', 's16le', '-'], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True).stdout
+        if len(pcm) < 7 * 48000 * 4 or len(pcm) % 4: raise RuntimeError('Recording audio is too short')
+        def strength(start, channel, frequency):
+            samples = struct.unpack('<96000h', pcm[start * 48000 * 4:(start + 1) * 48000 * 4])[channel::2]
+            return math.hypot(*(sum(value * fn(2 * math.pi * frequency * index / 48000)
+                                    for index, value in enumerate(samples)) for fn in (math.cos, math.sin))) / len(samples)
+        for start in (2, 5):
+            if (strength(start, 0, 440) < 200 or strength(start, 0, 440) < 3 * strength(start, 0, 660)
+                    or strength(start, 1, 660) < 200 or strength(start, 1, 660) < 3 * strength(start, 1, 440)):
+                raise RuntimeError('OBS recording did not contain expected stereo audio')
+        bridge.stdin.write(b'stop\n'); bridge.stdin.flush()
+        if bridge.wait(timeout=25) != 0: raise RuntimeError('Installed bridge did not stop')
+        return {'installed_bridge':True, 'obs_recorded_stereo':True, 'stream_active':False}
+    finally:
+        if recording and call(sock, 'GetRecordStatus')['outputActive']: call(sock, 'StopRecord')
+        if created: call(sock, 'RemoveInput', {'inputName':source})
+        call(sock, 'SetInputMute', {'inputName':existing, 'inputMuted':False})
+        if bridge.poll() is None: bridge.kill(); bridge.wait(timeout=10)
+        for stream in (bridge.stdin, bridge.stdout, bridge.stderr):
+            if stream is not None: stream.close()
+
+
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
     source = 'NewsRS synthetic Windows tone'
     call(sock, 'SetSourceFilterEnabled', {'sourceName': source, 'filterName': 'NewsRS VST2', 'filterEnabled': False})
@@ -560,6 +631,8 @@ def main():
     # sentinel prevents the test from running outside that prepared directory.
     if (root / 'verified-obs-archive.sha256').read_text().strip() != OBS_SHA:
         raise RuntimeError('OBS archive verification is missing')
+    from newsrs.windows_files import create_private_directory, hold_directory
+    with hold_directory(root): create_private_directory(root / 'data')
     print('Windows encoder pipe verified: '+json.dumps(verify_windows_encoder_pipe(ffmpeg)),flush=True)
     portable = root / 'obs'
     (portable / 'portable_mode.txt').write_text('')
@@ -659,6 +732,8 @@ def main():
                     print('Video scene verified: ' + json.dumps(video), flush=True)
                     playlist_audio = verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password)
                     print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
+                    live_bridge = verify_installed_live_bridge(sock, runner, root, ffmpeg)
+                    print('Installed live bridge in OBS: ' + json.dumps(live_bridge), flush=True)
                     browser_toggle_effect(root, sock, port, password)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
@@ -668,7 +743,7 @@ def main():
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
                     'installed_newsrs_http': True, 'browser_toggled_vst2': True, 'browser_password_cleared': True,
-                    'audio': audio, 'visual': visual, 'video': video, 'playlist_audio': playlist_audio}))
+                    'audio': audio, 'visual': visual, 'video': video, 'playlist_audio': playlist_audio, 'live_bridge': live_bridge}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []
