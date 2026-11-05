@@ -2,7 +2,7 @@
 
 The caller must bound startup, retain the supervisor process, and terminate it
 if it does not respond. The bridge and encoder are owned by a Windows job.
-This module is not yet connected to the public lifecycle API.
+The local lifecycle API starts and stops this supervisor.
 """
 import json
 import os
@@ -15,6 +15,18 @@ import sys
 import sysconfig
 import threading
 import time
+
+
+def serve_audio_pipe(server, app, child, disconnected):
+    """Serve until the child disconnects, including its shutdown cleanup."""
+    try:
+        server.connect(child._handle)
+        while True:
+            server.respond(app, server.receive())
+    except Exception:
+        pass
+    finally:
+        disconnected.set()
 
 
 def run(ffmpeg):
@@ -63,15 +75,8 @@ def run(ffmpeg):
             finally:
                 owner.Close()
 
-            def serve():
-                try:
-                    server.connect(child._handle)
-                    while not stopping.is_set(): server.respond(app, server.receive())
-                except Exception:
-                    pass
-                finally:
-                    disconnected.set()
-            pipe_thread = threading.Thread(target=serve, name='newsrs-windows-audio-pipe', daemon=True)
+            pipe_thread = threading.Thread(target=serve_audio_pipe, args=(server, app, child, disconnected),
+                                           name='newsrs-windows-audio-pipe', daemon=True)
             pipe_thread.start()
             lines = queue.Queue(maxsize=1)
             threading.Thread(target=lambda: lines.put(child.stdout.readline(1025)), daemon=True).start()

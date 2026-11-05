@@ -338,7 +338,25 @@ def browser_windows_bridge(root, ffmpeg, client):
         wait_for(lambda: script("return document.body.innerText.includes('Požadavek na přeskočení byl přijat.')"), timeout=15)
         click_label('Ukončit místní most')
         wait_for(lambda: client.get('/api/v1/obs/hls-bridge').json().get('status') == 'stopped', timeout=40)
-        return {'ui_started_and_stopped':True, 'ui_skip_accepted':True,
+        connection.close(); connection = None
+        reader.join(timeout=5); reader = None
+        # A live lease must be released during shutdown, before the next start.
+        wait_for(lambda: button('Spustit místní most'), timeout=30)
+        click_label('Spustit místní most')
+        wait_for(lambda: client.get('/api/v1/obs/hls-bridge').json().get('status') == 'running', timeout=50)
+        port = client.get('/api/v1/obs/hls-bridge').json()['port']
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=12)
+        connection.request('GET', '/live/audio.ts')
+        restarted = connection.getresponse()
+        if restarted.status != 200:
+            state = client.get('/api/v1/obs/hls-bridge/live-status')
+            raise RuntimeError('Listener could not reconnect after stop: ' + json.dumps({
+                'http_status':restarted.status, 'live_status_code':state.status_code,
+                'live_status':state.json() if state.status_code == 200 else None}))
+        wait_for(lambda: button('Ukončit místní most'), timeout=30)
+        click_label('Ukončit místní most')
+        wait_for(lambda: client.get('/api/v1/obs/hls-bridge').json().get('status') == 'stopped', timeout=40)
+        return {'ui_started_and_stopped':True, 'ui_skip_accepted':True, 'reconnected_after_stop':True,
                 'windows_notice_visible':True, 'linux_option_hidden':True}
     finally:
         client.post('/api/v1/obs/hls-bridge/stop')
