@@ -34,6 +34,17 @@ async function main(){
   const workflow=page.locator('section').filter({has:page.getByRole('heading',{name:'Průběh tvorby'})})
   for(const label of ['Vybraných zpráv: 1','Schválených textů: 1','Záznamů skladeb: 1','Položek playlistu: 1','Stav OBS není známý'])await workflow.getByText(label,{exact:true}).waitFor()
   await page.locator('.news-panel .article-list h3').first().waitFor()
+  const slowSelected=async route=>{
+   await new Promise(resolve=>setTimeout(resolve,6500))
+   await route.abort().catch(()=>{})
+  }
+  await page.route('**/api/v1/articles?decision=selected&current_only=true&limit=5',slowSelected)
+  const news=page.locator('.news-panel')
+  await news.getByText('Načítání zpráv trvalo příliš dlouho.',{exact:false}).waitFor({timeout:15000})
+  assert.equal(await news.locator('.article-list h3').count(),0)
+  await page.unroute('**/api/v1/articles?decision=selected&current_only=true&limit=5',slowSelected)
+  await news.locator('.article-list h3').first().waitFor({timeout:15000})
+  assert.equal(await news.getByText('Načítání zpráv trvalo příliš dlouho.',{exact:false}).count(),0)
   await page.locator('.news-panel').getByRole('button',{name:/^Zobrazit texty ke zprávě /}).click()
   await page.waitForFunction(()=>document.activeElement?.id==='lyrics-list')
   assert.equal(await page.locator('#lyrics-list').getByRole('checkbox',{name:'Jen texty k předané zprávě'}).isChecked(),true)
@@ -199,7 +210,7 @@ async function main(){
   await solo.getByRole('button',{name:'Načíst pravidla znovu'}).click();await solo.getByRole('alert').waitFor()
   await solo.locator('summary').click();assert.equal(await solo.getByRole('alert').isVisible(),true)
   await page.unroute('**/api/v1/playlist/rules',fail)
-  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,simulated_frozen_clock_stops_and_can_restart:true,workflow_counts_and_failure_recovery:true,empty_workflow_suggests_news:true,draft_suggests_text_review:true,playlist_suggests_review:true,unavailable_has_no_priority:true,article_lyrics_navigation:true,lyric_source_outage_draft_preserved:true,lyrics_outage_preserves_selection:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,simulated_frozen_clock_stops_and_can_restart:true,workflow_counts_and_failure_recovery:true,slow_selected_news_clears_and_recovers:true,empty_workflow_suggests_news:true,draft_suggests_text_review:true,playlist_suggests_review:true,unavailable_has_no_priority:true,article_lyrics_navigation:true,lyric_source_outage_draft_preserved:true,lyrics_outage_preserves_selection:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

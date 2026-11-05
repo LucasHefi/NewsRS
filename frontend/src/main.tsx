@@ -115,19 +115,21 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
 
   useEffect(() => {
     const controller = new AbortController()
+    const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(selectedOnly ? 4000 : 10000)])
     setLoading(true)
     if (!selectedOnly) { setArticles([]); setChecked([]) }
     const params = new URLSearchParams(selectedOnly ? { decision: 'selected', current_only: 'true', limit: '5' } : { limit: String(pageSize + 1), offset: String(page * pageSize) })
     if (!selectedOnly && filter) params.set('decision', filter)
     if (!selectedOnly && feedId) params.set('feed_id', feedId)
     if (!selectedOnly && query) params.set('q', query)
-    feedRequest(`/api/v1/articles?${params}`, { signal: controller.signal })
+    feedRequest(`/api/v1/articles?${params}`, { signal: requestSignal })
       .then(response => response.json())
       .then((result: unknown) => {
+        requestSignal.throwIfAborted()
         if (!Array.isArray(result)) throw new Error('Odpověď serveru není platná.')
         setArticles(result as Article[]); setError('')
       })
-      .catch(err => { if (!controller.signal.aborted) { setArticles([]); setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') } })
+      .catch(err => { if (!controller.signal.aborted) { setArticles([]); setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání zpráv trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [version, selectedOnly, query, filter, feedId, page, revision])
