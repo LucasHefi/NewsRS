@@ -1,0 +1,38 @@
+name: Windows YuE2 CPU build probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-yue:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Fetch pinned source and submodule
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/ServeurpersoCom/yue2.cpp.git "$env:RUNNER_TEMP/yue2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C "$env:RUNNER_TEMP/yue2" checkout --detach ecf74c145505acc5a726331a3e70a802656b7c31
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C "$env:RUNNER_TEMP/yue2" submodule update --init ggml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C "$env:RUNNER_TEMP/yue2/ggml" rev-parse HEAD) -ne '2be5947ac234d277714e824a5c7eb23880557543') { throw 'Unexpected ggml revision' }
+      - name: Build CPU-only synth
+        shell: pwsh
+        run: |
+          cmake -S "$env:RUNNER_TEMP/yue2" -B "$env:RUNNER_TEMP/yue-build" -A x64 -DGGML_BLAS=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/yue-build" --config Release --target yue-synth --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check isolated executable startup and invalid request
+        shell: pwsh
+        run: |
+          py -3.14 tools/probes/windows_yue_startup.py "$env:RUNNER_TEMP/yue-build/Release/yue-synth.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
