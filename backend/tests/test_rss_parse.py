@@ -45,6 +45,27 @@ def test_parses_atom_relative_links_and_timezone():
     assert article.summary == "Brief"
 
 
+def test_publication_date_precedes_update_regardless_of_atom_element_order():
+    import hashlib
+    xml = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Article</title>
+      <updated>2026-11-05T12:00:00Z</updated><published>2026-11-01T12:00:00Z</published>
+    </entry></feed>'''
+    article, = parse_feed(xml, 'https://example.org/feed')
+    assert article.published_at == datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
+    assert article.identity_key == hashlib.sha256(b'content:Article\n\n2026-11-05T12:00:00+00:00').hexdigest()
+
+
+def test_rss_pubdate_precedes_other_dates_and_invalid_dates_fall_back():
+    xml = b'''<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>
+      <item><guid>1</guid><title>First</title><dc:date>2026-11-05T12:00:00Z</dc:date>
+        <pubDate>Sun, 01 Nov 2026 12:00:00 +0000</pubDate></item>
+      <item><guid>2</guid><title>Second</title><pubDate>invalid</pubDate>
+        <dc:date>2026-11-02T12:00:00Z</dc:date></item></channel></rss>'''
+    first, second = parse_feed(xml, 'https://example.org/feed')
+    assert first.published_at == datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
+    assert second.published_at == datetime(2026, 11, 2, 12, tzinfo=timezone.utc)
+
+
 def test_atom_xml_base_is_inherited_at_feed_entry_and_link():
     xml = b'''<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://news.example/root/">
       <entry xml:base="region/"><id>tag:example:1</id><title>Article</title>

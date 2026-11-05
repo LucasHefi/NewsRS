@@ -64,6 +64,36 @@ def test_atom_base_correction_updates_existing_article_and_stales_selection(tmp_
     assert articles[0]['url'] == 'https://news.example/item' and articles[0]['decision_stale']
 
 
+def test_atom_publication_date_correction_updates_existing_idless_article(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Atom', 'url': 'https://example.org/feed'}).json()
+    body = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Zprava</title>
+      <updated>2026-11-05T12:00:00Z</updated><published>2026-11-01T12:00:00Z</published></entry></feed>'''
+    # Populate the old stored observation explicitly, as produced before the
+    # parser began preferring the publication date.
+    from newsrs.rss_parse import parse_feed
+    entry, = parse_feed(body, 'https://example.org/feed')
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        from datetime import datetime, timezone
+        with Session(engine) as session:
+            session.add(Article(feed_id=feed['id'], identity_key=entry.identity_key, title=entry.title,
+                                published_at=datetime(2026, 11, 5, 12, tzinfo=timezone.utc)))
+            session.commit()
+        before = client.get('/api/v1/articles').json()[0]
+        assert client.post(f"/api/v1/articles/{before['id']}/decision", json={'decision': 'selected'}).status_code == 200
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, body, None, None, url))
+        result = client.post(f"/api/v1/feeds/{feed['id']}/refresh").json()
+        assert (result['added'], result['updated'], result['changed'], result['selections_stale']) == (0, 1, 1, 1)
+        after = client.get('/api/v1/articles').json()
+        assert len(after) == 1 and after[0]['id'] == before['id'] and after[0]['decision_stale']
+        assert after[0]['published_at'].startswith('2026-11-01T12:00:00')
+    finally:
+        engine.dispose()
+
+
 def test_refresh_is_transactional_deduplicated_and_preserves_provenance(tmp_path, monkeypatch):
     monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
     upgrade_database(tmp_path / "newsrs.sqlite3")

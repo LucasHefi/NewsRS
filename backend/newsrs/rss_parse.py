@@ -206,8 +206,12 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         # Preserve the pre-normalization identity for items with neither ID
         # nor URL, so upgrading the parser does not manufacture a new item.
         legacy_summary = _text(_first(node, "summary", "description", "content"), 20000) or None
-        published = _date(_text(_first(node, "published", "pubdate", "date", "updated"), 128))
-        fallback = "\n".join((title, legacy_summary or "", published.isoformat() if published else ""))
+        legacy_published = _date(_text(_first(node, "published", "pubdate", "date", "updated"), 128))
+        # A publication date takes precedence over an update date regardless
+        # of XML element order. Keep the previous fallback identity stable.
+        names = ("published", "pubdate", "date", "updated") if atom else ("pubdate", "published", "date", "updated")
+        published = next((date for name in names if (date := _date(_text(_first(node, name), 128)))), None)
+        fallback = "\n".join((title, legacy_summary or "", legacy_published.isoformat() if legacy_published else ""))
         source = "id:" + external_id if external_id else "url:" + legacy_url if legacy_url else "content:" + fallback
         identity = hashlib.sha256(unicodedata.normalize("NFC", source).encode("utf-8")).hexdigest()
         entry = ParsedArticle(identity, external_id or None, url, title, summary, published)
