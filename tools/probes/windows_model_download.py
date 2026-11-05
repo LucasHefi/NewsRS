@@ -47,6 +47,8 @@ def main():
             else: raise RuntimeError('Invalid range was accepted')
             if partial.read_bytes() != content[:100000]: raise RuntimeError('Invalid range changed partial')
             mode[0] = 'resume'; download_one(client, target, item, cancel, report)
+            print(json.dumps({'phase':'first_resume', 'files':sorted(path.name for path in target.iterdir()),
+                              'range':observed[-1]}), flush=True)
             if final.read_bytes() != content or partial.exists() or observed[-1] != 'bytes=100000-':
                 raise RuntimeError('Resumed download differs')
             before = len(observed); download_one(client, target, item, cancel, report)
@@ -67,7 +69,12 @@ def main():
             if not cancelled_part.is_file() or (target/cancelled.name).exists():
                 raise RuntimeError('Cancelled partial was not retained')
             cancel.clear(); mode[0] = 'resume'
-            download_one(client, target, cancelled, cancel, report)
+            try: download_one(client, target, cancelled, cancel, report)
+            except DownloadError as error:
+                print(json.dumps({'phase':'cancel_resume_failed', 'message':str(error),
+                                  'files':sorted(path.name for path in target.iterdir()),
+                                  'range':observed[-1]}), flush=True)
+                raise
             if (target/cancelled.name).read_bytes() != content:
                 raise RuntimeError('Cancelled download did not resume correctly')
             linked = ModelFile('linked.gguf', len(content), item.sha256, 'test')
