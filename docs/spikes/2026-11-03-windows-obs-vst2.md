@@ -121,3 +121,9 @@ Sonda používá omezený protokol a rozdělení souboru do zpráv; uvnitř serv
 V [běhu 41977849171](https://github.com/LucasHefi/NewsRS/actions/runs/41977849171) předával testovací adaptér jednotlivé části odpovědi playlistového ASGI rozhraní přímo do pojmenovaného kanálu; klient průběžně počítal SHA-256 místo sestavení celé odpovědi v paměti. Syntetický WAV o 1 152 044 bajtech dorazil ve 141 blocích a jeho otisk souhlasil. Kontrola prvních 32 bajtů přes požadavek rozsahu a osm stavových kontrol playlistu a oprávnění rovněž prošly. Soubory použité při přípravě testovacích dat se přesto načítají do paměti.
 
 Jde nadále o pomocný ASGI adaptér a testovací protokol se syntetickou adresou klienta, nikoli o nasazený produkční server. Neprokazuje reálný čas, přehrávání v OBS, zotavení po pádu, tlak pomalého klienta, izolaci jiných účtů ani Windows 11. Windows most zůstává vypnutý.
+
+### Sdílené ohraničení zpráv
+
+Komponenta `newsrs.pipe_framing` nově poskytuje omezené JSON zprávy pro místní komunikaci: zvládá částečné zápisy i čtení, odmítá překročení limitu 16 384 bajtů, neúplné zprávy, opakované klíče a neplatná čísla. Deset testů ověřilo běžný přenos i chybové případy. [Windows běh 41978218303](https://github.com/LucasHefi/NewsRS/actions/runs/41978218303) ji použil v dosavadní testovací komunikaci playlistu a syntetického zvuku.
+
+Samotné ohraničení zpráv neověřuje totožnost ani nezabezpečuje kanál a zatím není zapojeno do produkčního zvukového mostu. Před jeho zpřístupněním zůstávají nutné ostatní kontroly uvedené výše.
