@@ -53,6 +53,8 @@ def test_windows_process_job_and_probe_refuse_other_platforms(tmp_path):
     root=Path(__file__).resolve().parents[2]
     result=subprocess.run([sys.executable,str(root/'tools/probes/windows_job_lifetime.py')],capture_output=True,text=True,timeout=10)
     assert result.returncode != 0 and not list(tmp_path.iterdir())
+    result=subprocess.run([sys.executable,str(root/'tools/probes/windows_unix_agent.py')],capture_output=True,text=True,timeout=10)
+    assert result.returncode != 0 and not list(tmp_path.iterdir())
 
 
 def test_windows_directory_chain_rejects_escape_before_opening(tmp_path, monkeypatch):
