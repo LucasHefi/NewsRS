@@ -889,11 +889,18 @@ def _restore_backup_impl(archive_path: Path, destination: Path, *, source_fd: in
                     if (actual_artifacts != sorted(manifest['artifacts'], key=lambda item: item['id']) or
                         actual_visuals != sorted(manifest['visual_assets'], key=lambda item: item['id'])):
                         raise BackupError('Soupis souborů neodpovídá databázi.')
-                    assets = payload / 'music-artifacts'; assets.mkdir(mode=0o700)
+                    assets = payload / 'music-artifacts'
+                    visuals = payload / 'visual-assets'
+                    if sys.platform == 'win32':
+                        with hold_directory_tree(destination.parent, payload):
+                            create_private_directory(assets)
+                            create_private_directory(visuals)
+                    else:
+                        assets.mkdir(mode=0o700)
+                        visuals.mkdir(mode=0o700)
                     for item in manifest['artifacts']:
                         name = item['id'] + '.wav'
                         _read_archive_file(archive, 'music-artifacts/' + name, assets / name, item['size'], item['sha256'], guard_root=destination.parent)
-                    visuals = payload / 'visual-assets'; visuals.mkdir(mode=0o700)
                     for item in manifest['visual_assets']:
                         name = item['id'] + '.bin'
                         _read_archive_file(archive, 'visual-assets/' + name, visuals / name, item['size'], item['sha256'], guard_root=destination.parent)

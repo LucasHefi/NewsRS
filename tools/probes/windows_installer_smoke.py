@@ -514,6 +514,19 @@ if (destination/'music-artifacts'/f"{fixture['audio_id']}.wav").read_bytes() != 
     raise RuntimeError('Restored audio differs')
 if (destination/'visual-assets'/f"{fixture['image_id']}.bin").read_bytes() != fixture['image']:
     raise RuntimeError('Restored image differs')
+require_private_directory_acl(destination/'music-artifacts')
+require_private_directory_acl(destination/'visual-assets')
+source_dir = os.environ['NEWSRS_DATA_DIR']; os.environ['NEWSRS_DATA_DIR'] = str(destination)
+try:
+    with TestClient(app) as restored_client:
+        restored_audio = restored_client.get(f'/api/v1/playlist/entries/{entry}/audio')
+        restored_image = restored_client.get(f"/api/v1/visual/assets/{fixture['image_id']}/content")
+        if restored_audio.status_code != 200 or restored_audio.content != fixture['audio']:
+            raise RuntimeError('Restored playlist audio was not usable by the application')
+        if restored_image.status_code != 200 or restored_image.content != fixture['image']:
+            raise RuntimeError('Restored image was not usable by the application')
+finally:
+    os.environ['NEWSRS_DATA_DIR'] = source_dir
 if not valid_archive.is_file() or not database.is_file(): raise RuntimeError('Restore removed its inputs')
 if hashlib.sha256(valid_archive.read_bytes()).hexdigest() != original_archive_digest:
     raise RuntimeError('Restore modified the source archive')
@@ -616,7 +629,8 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True,
                   'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True,
                   'fresh_private_visual_import_verified': True, 'visual_http_roundtrip_verified': True,
-                  'visual_ancestor_guard_verified': True, 'windows_track_playlist_verified': True}))
+                  'visual_ancestor_guard_verified': True, 'windows_track_playlist_verified': True,
+                  'restored_media_usable_by_app': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -770,6 +784,7 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
                 'windows_visual_http_roundtrip_verified':primitive_result['visual_http_roundtrip_verified'],
                 'windows_visual_ancestor_guard_verified':primitive_result['visual_ancestor_guard_verified'],
                 'windows_track_playlist_verified':primitive_result['windows_track_playlist_verified'],
+                'windows_restored_media_usable_by_app':primitive_result['restored_media_usable_by_app'],
                 'windows_synthetic_browser_playback_advanced':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
