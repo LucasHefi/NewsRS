@@ -8,9 +8,16 @@ async function main(){
  try{
   const config=external?{origin:arg('--url'),good:arg('--good'),bad:arg('--bad')}:await new Promise((ok,bad)=>{let out='';const timer=setTimeout(()=>bad(Error('server timeout')),30000);server.stdout.on('data',chunk=>{out+=chunk;const line=out.split('\n')[0];if(line.startsWith('{')){clearTimeout(timer);ok(JSON.parse(line))}});server.stderr.on('data',chunk=>process.stderr.write(chunk));server.on('exit',code=>bad(Error('server exited '+code)))})
   if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(config.origin)||![config.good,config.bad].every(x=>/^[a-f0-9-]{36}$/.test(x)))throw Error('Invalid synthetic fixture')
-  browser=await chromium.launch({headless:true,executablePath:process.argv[i+1],args:['--no-sandbox']});const page=await browser.newPage();await page.goto(config.origin)
+  browser=await chromium.launch({headless:true,executablePath:process.argv[i+1],args:['--no-sandbox']});const page=await browser.newPage()
+  const listUnavailable=route=>route.fulfill({status:503,json:{detail:'Testovací výpadek záloh'}})
+  await page.route('**/api/v1/backups',listUnavailable);await page.goto(config.origin)
   await page.getByRole('button',{name:'Nastavení',exact:true}).click()
   const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Záloha a obnova'})})
+  await panel.getByText('Testovací výpadek záloh').waitFor()
+  assert.equal(await panel.getByText('Zatím nejsou žádné zálohy.').count(),0)
+  assert.equal(await panel.getByRole('button',{name:'Vytvořit zálohu'}).count(),0)
+  await page.unroute('**/api/v1/backups',listUnavailable)
+  await panel.getByRole('button',{name:'Obnovit seznam'}).click()
   await panel.getByRole('button',{name:`Zkontrolovat zálohu ${config.good.slice(0,8)}`}).click()
   await panel.getByText(`Zkušební obnova zálohy ${config.good.slice(0,8)} byla úspěšná.`,{exact:false}).waitFor({timeout:30000})
   assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores.length,0)
@@ -34,7 +41,7 @@ async function main(){
   const remaining=await (await page.request.get(config.origin+'/api/v1/backups/verification/leftovers')).json()
   assert.equal(remaining.items.length,1);assert.equal(remaining.items[0].state,'manual')
   assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).backups.length,2)
-  console.log(JSON.stringify({ok:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
