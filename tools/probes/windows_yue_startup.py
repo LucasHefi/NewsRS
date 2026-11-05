@@ -11,6 +11,62 @@ import sys
 import tempfile
 
 
+def verify_input_handles(root, executable):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
+    from newsrs.windows_yue_inputs import ExpectedInput, InputError, verified_inputs
+    model = root / 'synthetic-model.gguf'; model.write_bytes(b'synthetic model, not weights')
+    vae = root / 'synthetic-vae.gguf'; vae.write_bytes(b'synthetic vae, not weights')
+    def descriptor(path):
+        data = path.read_bytes()
+        return ExpectedInput(path, len(data), hashlib.sha256(data).hexdigest())
+    expected = {'engine':descriptor(executable), 'model':descriptor(model), 'vae':descriptor(vae)}
+    with verified_inputs(expected) as (paths, descriptors):
+        if paths['model'] != model or os.read(descriptors['model'], 64) != model.read_bytes():
+            raise RuntimeError('Verified model bytes differ')
+        for operation in ("p.write_bytes(b'changed')", "p.rename(p.with_name('moved.gguf'))"):
+            attempt = subprocess.run([sys.executable, '-I', '-c',
+                'from pathlib import Path\nimport sys\np=Path(sys.argv[1])\n'+operation, str(model)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            if attempt.returncode == 0:
+                raise RuntimeError('Verified file could be modified or renamed')
+        attempt = subprocess.run([sys.executable, '-I', '-c',
+            "from pathlib import Path\nimport sys\np=Path(sys.argv[1])\np.rename(p.with_name(p.name+'-moved'))", str(root)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        if attempt.returncode == 0:
+            raise RuntimeError('Verified parent directory could be renamed')
+    if model.read_bytes() != b'synthetic model, not weights':
+        raise RuntimeError('Test model changed')
+    wrong = dict(expected, model=ExpectedInput(model, expected['model'].size, '0' * 64))
+    try:
+        with verified_inputs(wrong): pass
+    except InputError: pass
+    else: raise RuntimeError('Wrong model digest was accepted')
+    link = root / 'hardlink.gguf'; os.link(model, link)
+    try:
+        try:
+            with verified_inputs(expected): pass
+        except InputError: pass
+        else: raise RuntimeError('Hard-linked model was accepted')
+    finally:
+        link.unlink()
+    target = root / 'target'; target.mkdir()
+    (target / 'model.gguf').write_bytes(b'synthetic model, not weights')
+    junction = root / 'redirected'
+    subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'mklink', '/J', str(junction), str(target)],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, check=True)
+    try:
+        redirected = dict(expected, model=ExpectedInput(junction/'model.gguf', expected['model'].size,
+                                                         expected['model'].sha256))
+        try:
+            with verified_inputs(redirected): pass
+        except InputError: pass
+        else: raise RuntimeError('Redirected model directory was accepted')
+    finally:
+        junction.rmdir()
+    print(json.dumps({'windows_inputs_verified':True, 'concurrent_write_and_rename_blocked':True, 'parent_rename_blocked':True,
+                      'wrong_digest_rejected':True, 'hardlink_rejected':True, 'junction_rejected':True}), flush=True)
+
+
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
             or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 2):
@@ -21,6 +77,7 @@ def main():
         raise SystemExit('Expected the freshly built test executable.')
     with tempfile.TemporaryDirectory(prefix='newsrs-yue-probe-', dir=runner) as temporary:
         root = Path(temporary)
+        verify_input_handles(root, executable)
         usage = subprocess.run([str(executable)], cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
         if usage.returncode != 1 or b'Usage:' not in usage.stderr or b'--model' not in usage.stderr:
