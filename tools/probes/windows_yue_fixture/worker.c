@@ -19,6 +19,10 @@ int main(int argc, char **argv) {
         FILE *marker = fopen(output, "wb");
         if (!marker) return 6;
         fprintf(marker, "running %lu", (unsigned long)GetCurrentProcessId()); fclose(marker);
+        if (strstr(content, "fixture-progress")) {
+            fprintf(stderr, "[NAR] Step 1/4, 1 ms\n[NAR] Step 2/4, 1 ms\n[NAR] Step 1/4, old\n");
+            fflush(stderr);
+        }
         Sleep(120000); return 0;
     }
     if (strstr(content, "fixture-fail")) return 7;

@@ -6,9 +6,11 @@ Use only trusted engines and models. No output is validated or published here.
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from contextlib import contextmanager
+from threading import Lock, Thread
 
 from newsrs.windows_yue_inputs import verified_inputs
 from newsrs.yue_worker import YueRequest
@@ -30,9 +32,38 @@ if handle:
     startup = subprocess.STARTUPINFO()
     startup.lpAttributeList = {'handle_list': [handle]}
 raise SystemExit(subprocess.call(sys.argv[2:], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=sys.stderr,
                                 close_fds=True, startupinfo=startup))
 '''
+
+
+class NarProgress:
+    """Extract bounded complete NAR markers; never retain other log content."""
+    def __init__(self, expected_steps):
+        if type(expected_steps) is not int or not 1 <= expected_steps <= 64:
+            raise ValueError('Invalid step count')
+        self.expected = expected_steps; self.pending = b''; self.discard = False
+        self.highest = 0; self.lock = Lock()
+
+    def feed(self, chunk):
+        parts = chunk.split(b'\n')
+        for index, part in enumerate(parts):
+            if not self.discard:
+                if len(self.pending) + len(part) > 1024:
+                    self.pending = b''; self.discard = True
+                else:
+                    self.pending += part
+            if index < len(parts) - 1:
+                if not self.discard:
+                    match = re.match(rb'^\[NAR\] Step ([1-9][0-9]?)/([1-9][0-9]?),', self.pending)
+                    if match:
+                        step, total = map(int, match.groups())
+                        if total == self.expected and step <= total:
+                            with self.lock: self.highest = max(self.highest, step)
+                self.pending = b''; self.discard = False
+
+    def value(self):
+        with self.lock: return self.highest
 
 
 @contextmanager
@@ -55,7 +86,7 @@ def _inheritable_copy(handle):
     finally: kernel.CloseHandle(duplicate)
 
 
-def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', timeout_seconds=600, check=None, lock_handle=None):
+def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', timeout_seconds=600, check=None, lock_handle=None, progress=None):
     """Run one attempt in an existing empty private directory, retaining its files.
 
     The result is only the process exit code and timeout status. An exit code
@@ -63,7 +94,8 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
     """
     if sys.platform != 'win32':
         raise ProcessError('Windows proces je dostupný pouze ve Windows.')
-    if (not isinstance(request, YueRequest) or (check is not None and not callable(check)) or device not in ('CPU', 'Vulkan0', 'CUDA0')
+    if (not isinstance(request, YueRequest) or (check is not None and not callable(check))
+            or (progress is not None and not callable(progress)) or device not in ('CPU', 'Vulkan0', 'CUDA0')
             or type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 1800):
         raise ProcessError('Neplatné nastavení hudebního procesu.')
     work = Path(work)
@@ -98,7 +130,7 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
                        '--seed', str(request.seed), '--steps', str(request.steps)]
             environment = {'SystemRoot':str(system.parent), 'PATH':str(system),
                            'TEMP':str(work), 'TMP':str(work)}
-            child = None; timed_out = False
+            child = None; reader = None; timed_out = False; parser = NarProgress(request.steps)
             with WindowsProcessJob() as job:
                 try:
                     with _inheritable_copy(lock_handle) as inherited:
@@ -107,12 +139,22 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
                             startup = subprocess.STARTUPINFO()
                             startup.lpAttributeList = {'handle_list': [inherited]}
                         child = job.start_cooperative([sys.executable, '-I', '-c', _LAUNCHER, str(inherited or 0), *command],
-                            cwd=str(work), env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            cwd=str(work), env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup)
+                    def read_progress():
+                        try:
+                            while block := os.read(child.stderr.fileno(), 4096): parser.feed(block)
+                        except (OSError, ValueError): pass
+                    reader = Thread(target=read_progress, name='newsrs-windows-yue-progress', daemon=True)
+                    reader.start()
                     import time
                     deadline = time.monotonic() + timeout_seconds
+                    reported = 0
                     while True:
                         if check is not None: check()
+                        value = parser.value()
+                        if value > reported and progress is not None:
+                            progress(value); reported = value
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             timed_out = True; exit_code = None; break
@@ -128,4 +170,8 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
                         raise ProcessExitUnconfirmed('Ukončení hudebního procesu nelze potvrdit.') from None
                     finally:
                         if child is not None and child.stdin is not None: child.stdin.close()
+                        if reader is not None:
+                            reader.join(timeout=5)
+                            if not reader.is_alive(): child.stderr.close()
+            if progress is not None and parser.value() > reported: progress(parser.value())
             return {'exit_code':exit_code, 'timed_out':timed_out}

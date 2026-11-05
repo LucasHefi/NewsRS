@@ -6,7 +6,7 @@ Use only in explicitly provisioned experiments with trusted inputs.
 from dataclasses import dataclass
 from pathlib import Path
 import sys
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from newsrs.job_queue import LeaseLost
@@ -66,11 +66,14 @@ def _run_locked(queue, expected, root, *, model, device, timeout_seconds, lock_h
     job = lease.job
     staging = staging_root / f'{job.id}-{uuid4().hex}'
     with hold_directory_tree(root, staging_root): create_private_directory(staging)
-    stopped = Event(); cancelled = Event(); errors = []
+    stopped = Event(); cancelled = Event(); errors = []; progress_lock = Lock(); highest_step = [0]
+    def progress(step):
+        with progress_lock: highest_step[0] = max(highest_step[0], step)
     def monitor():
         while not stopped.is_set():
             try:
-                if queue.heartbeat(job.id, lease.token):
+                with progress_lock: value = highest_step[0] / job.steps if highest_step[0] else None
+                if queue.heartbeat(job.id, lease.token, progress=value):
                     cancelled.set(); return
             except Exception as error:
                 errors.append(error); return
@@ -92,7 +95,7 @@ def _run_locked(queue, expected, root, *, model, device, timeout_seconds, lock_h
         request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps,
                              prevent_early_end=job.prevent_early_end)
         result = run_attempt(expected, request, staging, device=device, timeout_seconds=timeout_seconds,
-                             check=check, lock_handle=lock_handle)
+                             check=check, lock_handle=lock_handle, progress=progress)
         check()
         if result['timed_out'] or result['exit_code'] != 0:
             return Outcome(queue.fail(job.id, lease.token, 'worker_error').status, job.id, str(staging))

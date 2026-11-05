@@ -73,8 +73,8 @@ def main():
                 value = path.read_bytes()
                 return ExpectedInput(path, len(value), hashlib.sha256(value).hexdigest())
             expected = {'engine':descriptor(fixture_binary), 'model':descriptor(model), 'vae':descriptor(vae)}
-            def enqueue(style):
-                spec = JobSpec(original.lyric_revision_id, 'yue2', 'model', 10, 42, style=style)
+            def enqueue(style, steps=8):
+                spec = JobSpec(original.lyric_revision_id, 'yue2', 'model', 10, 42, style=style, steps=steps)
                 return queue.enqueue('windows-supervisor-'+style, spec)[0]
             success = enqueue('fixture-success')
             result = run_one(queue, expected, data, model='model', timeout_seconds=30)
@@ -92,7 +92,7 @@ def main():
                 state = queue.get(job.id)
                 if result.status != 'failed' or state.failure_code != code or (data/'music-artifacts'/f'{job.id}.wav').exists():
                     raise RuntimeError('Synthetic failure was not handled: '+style)
-            hanging = enqueue('fixture-hang')
+            hanging = enqueue('fixture-hang-fixture-progress', steps=4)
             result_holder = []; errors = []
             def worker():
                 try: result_holder.append(run_one(queue, expected, data, model='model', timeout_seconds=30))
@@ -106,6 +106,11 @@ def main():
                 except OSError: pass
                 time.sleep(.1)
             else: raise RuntimeError('Synthetic hanging engine did not start')
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline and thread.is_alive():
+                if queue.get(hanging.id).progress == .5: break
+                time.sleep(.1)
+            else: raise RuntimeError('Synthetic engine progress was not recorded')
             contender = enqueue('fixture-success-contender')
             try: run_one(queue, expected, data, model='model', timeout_seconds=10)
             except MusicWorkerBusyError: pass
@@ -229,7 +234,7 @@ def main():
                     kernel.CloseHandle(crashed_engine)
             print(json.dumps({'synthetic_queue_success':True, 'audio_available_via_api':True,
                               'engine_failure_recorded':True, 'invalid_output_rejected':True,
-                              'running_job_cancelled':True, 'timeout_recorded':True,
+                              'running_job_cancelled':True, 'timeout_recorded':True, 'progress_recorded':True,
                               'other_worker_rejected':True, 'other_process_rejected':True,
                               'lock_released_after_cancel':True, 'engine_retains_lock_after_owner_and_launcher_exit':True,
                               'lock_released_after_engine_exit':True, 'worker_crash_engine_stopped':True,
