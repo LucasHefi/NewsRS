@@ -197,3 +197,9 @@ Test nevyvolal pád vlastníka během aktivního zvuku ani neověřil úplný au
 [Windows Server běh 41997407753](https://github.com/LucasHefi/NewsRS/actions/runs/41997407753) samostatně spustil testovacího vlastníka, který přiřadil proces mostu do Job objektu a začal přijímat průběžný výstup se syntetickým audiem. Test si ověřil, že proces mostu a jeho jediný proces kodéru skutečně běží jako potomci vlastníka, otevřel jejich procesní úchyty a následně vlastníka násilně ukončil. Oba držené úchyty potvrdily ukončení procesů, zatímco samostatný nesouvisející proces zůstal běžet. Prošlo také sedm místních souvisejících testů.
 
 Test prokázal úklid konkrétního procesu mostu a kodéru při jedné situaci na jednorázovém Windows Serveru. Neprokazuje obnovení přehrávání, uvolnění databázového oprávnění před jeho expirací, všechny varianty pádu, běžný dohled aplikace, OBS, Windows 11 ani veřejné vysílání. Produkční Windows most zůstává vypnutý.
+
+### Dohled nad Windows mostem
+
+Připravený samostatný `newsrs.windows_hls_supervisor` vytváří oddělená oprávnění a místní kanál, spouští přehrávač pod Job objektem a na požádání jej ukončuje. [Cílený běh 41999511932](https://github.com/LucasHefi/NewsRS/actions/runs/41999511932) na Windows Serveru ověřil jeho spuštění nad dočasnými soukromými daty, přenos a dekódování syntetického zvuku a řádné zastavení. Předchozí pokusy odhalily, že spouštěč virtuálního prostředí vytvořil mezilehlý proces a kontrola totožnosti připojení správně odmítla; finální verze proto spouští přímo ověřovaný interpret. Lokálně prošlo 16 souvisejících testů; ty samostatně nepokrývají všechny větve nového dohledu.
+
+Jde o dohled spouštěný z testu, který dosud není připojen k běžnému ovládání aplikace. Ještě je nutné ověřit časové limity a úklid při chybách, souběžné spouštění, cílový instalátor a návaznost na OBS. Windows 11 a skutečné vysílání nebyly ověřeny; Windows most zůstává vypnutý.
