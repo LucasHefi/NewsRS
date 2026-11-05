@@ -383,6 +383,10 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg):
             call(sock, 'StopRecord')
         if created: call(sock, 'RemoveInput', {'inputName': source})
         call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': False})
+    for _ in range(60):
+        if not call(sock, 'GetRecordStatus')['outputActive']: break
+        time.sleep(.2)
+    else: raise RuntimeError('OBS playlist recording did not stop')
     if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
         raise RuntimeError('OBS output active after playlist test')
     path = Path(stopped['outputPath']).resolve(strict=True)
