@@ -104,4 +104,4 @@ def download_one(client, directory: Path, item: ModelFile, cancel, report):
     except (httpx.HTTPError, OSError) as error:
         code = getattr(error, 'winerror', None)
         detail = f' (Windows {code})' if type(code) is int and 0 <= code <= 65535 else ''
-        raise DownloadError('Stahování nebo zápis selhaly' + detail + '; rozpracovaný soubor zůstal zachován.') from None
+        raise DownloadError('Stahování nebo zápis selhaly' + detail + '; před opakováním zkontrolujte stav souborů.') from None
