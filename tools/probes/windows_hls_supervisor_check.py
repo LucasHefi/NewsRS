@@ -58,7 +58,7 @@ def main():
             connection.request('GET', '/live/audio.ts')
             stream = connection.getresponse()
             if stream.status != 200: raise RuntimeError('Live stream was not available')
-            chunks = bytearray(); deadline = time.monotonic() + 3
+            chunks = bytearray(); deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 block = stream.read1(16384)
                 if not block: raise RuntimeError('Live stream stopped early')
