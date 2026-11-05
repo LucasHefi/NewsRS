@@ -229,6 +229,16 @@ def browser_toggle_effect(root, sock, port, password):
         value = browser.run('GET', '/element/' + browser.element('#vst-password') + '/property/value')
         if value:
             raise RuntimeError('Password was not cleared after browser toggle')
+    except Exception:
+        try:
+            details = browser.run('POST', '/execute/sync', {'script': '''
+const section = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'VST2 efekty v OBS');
+return section?.innerText || 'VST2 panel unavailable';
+''', 'args': []})
+            print('VST2 browser state: ' + str(details).replace(password, '[redacted]'), file=sys.stderr)
+        except Exception:
+            pass
+        raise
     finally:
         browser.close()
 
@@ -474,8 +484,9 @@ def main():
                     raise RuntimeError('Synthetic media source did not play')
                 with installed_product(runner, root) as client:
                     audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
-                    browser_toggle_effect(root, sock, port, password)
                     visual = verify_visual_scene(sock, client, port, password, ffmpeg)
+                    print('Visual scene verified: ' + json.dumps(visual), flush=True)
+                    browser_toggle_effect(root, sock, port, password)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
