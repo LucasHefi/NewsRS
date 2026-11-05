@@ -223,3 +223,11 @@ Ověření se týkalo dvou správců nad jednou dočasnou složkou ve Windows Se
 Dva předchozí krátké záznamy ([42001695955](https://github.com/LucasHefi/NewsRS/actions/runs/42001695955), [42003271025](https://github.com/LucasHefi/NewsRS/actions/runs/42003271025)) nezaznamenaly očekávaný signál ve zkoušených úsecích; ve druhém most současně hlásil odesílání skladby. Další pokus [42002310251](https://github.com/LucasHefi/NewsRS/actions/runs/42002310251) nepořídil záznam kvůli chybě v nastavení testovací složky, následně opravené. Zkoušky se liší přípravou a délkou; přesná příčina počátečního ticha nebyla určena.
 
 Most spouštěl interní testovací pomocník, nikoli běžné ovládání aplikace. Test neprokazuje okamžitý nástup, nepřerušený dlouhodobý provoz, skutečné skladby, Windows 11 ani veřejné vysílání. Veřejné Windows ovládání mostu zůstává vypnuté.
+
+### Experimentální Windows ovládání mostu
+
+Spuštění a zastavení místního mostu je nyní na Windows dostupné přes běžné API a ovládání aplikace. Rozhraní upozorňuje na možné počáteční ticho; přeskočení skladby a živý VST3 efekt v tomto mostu uvádí jako nedostupné. Nově vytvářená datová složka používá soukromá oprávnění; u existující složky je aplikace sama nemění a při nevyhovujících oprávněních spuštění odmítne. Souběžné požadavky na Windows kanálu nyní na dokončení předchozího omezeně čekají.
+
+[Cílený běh 42005533080](https://github.com/LucasHefi/NewsRS/actions/runs/42005533080) spustil most přes API nainstalovaného prototypu, během přehrávání úspěšně zkontroloval playlist a v odděleném OBS zaznamenal syntetické stereo. V záznamu splňovalo podmínky všech 16 sledovaných jednosekundových úseků začínajících ve 4.–19. sekundě; sledované úseky ve 2. a 3. sekundě podmínky nesplnily. Veřejný stream byl vypnutý. Místně prošlo 46 souvisejících testů, 2 byly přeskočeny, a sestavení rozhraní prošlo.
+
+Běh ověřoval API, nikoli kliknutí na nové ovládání v prohlížeči. Nepotvrzuje příčinu počátečního ticha, plynulost kratší než sekunda, dlouhodobý provoz, skutečné skladby, Windows 11 ani veřejné vysílání. Funkce zůstává experimentální a vyžaduje kontrolu zvuku v OBS.
