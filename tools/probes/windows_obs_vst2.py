@@ -425,7 +425,7 @@ def prepare_newsrs_playlist(client, root):
     from synthetic_restore_fixture import populate
     data = Path(os.environ['NEWSRS_DATA_DIR']).resolve(strict=True)
     if data != root / 'data': raise RuntimeError('Unexpected test data directory')
-    fixture = populate(data, audio_seconds=20)
+    fixture = populate(data, audio_seconds=20, intro_seconds=6 if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' else 0)
     track_id = fixture['audio_id']
     response = client.post(f'/api/v1/tracks/{track_id}/decisions', json={'decision': 'approved', 'expected_sequence': 0})
     response.raise_for_status()
@@ -523,23 +523,24 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg):
             raise RuntimeError('Unexpected OBS recording directory')
         scene = call(sock, 'GetSceneList')['currentProgramSceneName']
         call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': True})
-        call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
+        created_input = call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
              'inputSettings': {'is_local_file':False, 'input':f"http://127.0.0.1:{value['port']}/live/audio.ts",
                                'input_format':'mpegts', 'ffmpeg_options':'probesize=32768 analyzeduration=0',
-                               'restart_on_activate':True, 'close_when_inactive':True}, 'sceneItemEnabled':True})
+                               'restart_on_activate':True, 'close_when_inactive':True}, 'sceneItemEnabled':False})
         created = True
         call(sock, 'SetInputAudioMonitorType', {'inputName':source, 'monitorType':'OBS_MONITORING_TYPE_NONE'})
         call(sock, 'SetInputMute', {'inputName':source, 'inputMuted':False})
         call(sock, 'SetInputVolume', {'inputName':source, 'inputVolumeMul':1.0})
-        for _ in range(100):
-            if call(sock, 'GetMediaInputStatus', {'inputName':source}).get('mediaState') == 'OBS_MEDIA_STATE_PLAYING': break
-            time.sleep(.2)
-        else: raise RuntimeError('OBS did not play the installed live bridge')
         call(sock, 'StartRecord'); recording = True
         for _ in range(50):
             if call(sock, 'GetRecordStatus')['outputActive']: break
             time.sleep(.2)
         else: raise RuntimeError('OBS recording did not start')
+        call(sock, 'SetSceneItemEnabled', {'sceneName':scene, 'sceneItemId':created_input['sceneItemId'], 'sceneItemEnabled':True})
+        for _ in range(100):
+            if call(sock, 'GetMediaInputStatus', {'inputName':source}).get('mediaState') == 'OBS_MEDIA_STATE_PLAYING': break
+            time.sleep(.2)
+        else: raise RuntimeError('OBS did not play the installed live bridge')
         time.sleep(5)
         playlist_check = client.get('/api/v1/obs/hls-bridge/check-playlist')
         if playlist_check.status_code != 200 or playlist_check.json().get('state') != 'ready':
@@ -569,6 +570,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg):
             return math.hypot(*(sum(value * fn(2 * math.pi * frequency * index / 48000)
                                     for index, value in enumerate(samples)) for fn in (math.cos, math.sin))) / len(samples)
         matching = []
+        intro_matching = []
         all_measurements = []
         for start in range(2, 20):
             measurements = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (440, 660)]
@@ -576,16 +578,24 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg):
             if (measurements[0] >= 200 and measurements[0] >= 3 * measurements[1]
                     and measurements[3] >= 200 and measurements[3] >= 3 * measurements[2]):
                 matching.append(start)
+            if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
+                intro = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (880, 990)]
+                if intro[0] >= 200 and intro[0] >= 3 * intro[1] and intro[3] >= 200 and intro[3] >= 3 * intro[2]:
+                    intro_matching.append(start)
         if len(matching) < 3:
             source_state = {'mute':call(sock, 'GetInputMute', {'inputName':source}),
                             'tracks':call(sock, 'GetInputAudioTracks', {'inputName':source}),
                             'media':call(sock, 'GetMediaInputStatus', {'inputName':source})}
             raise RuntimeError('OBS recording did not contain expected stereo audio: ' +
                 json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state}))
+        if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
+            raise RuntimeError('OBS did not capture enough of the marked intro before the main tone: ' +
+                               json.dumps({'intro_windows':intro_matching, 'main_windows':matching, 'bridge':bridge_status}))
         stopped_bridge = client.post('/api/v1/obs/hls-bridge/stop')
         if stopped_bridge.status_code != 200 or stopped_bridge.json().get('status') != 'stopped':
             raise RuntimeError('Installed bridge did not stop')
-        return {'installed_bridge':True, 'started_via_api':True, 'obs_recorded_stereo':True, 'matching_one_second_windows':matching, 'stream_active':False}
+        return {'installed_bridge':True, 'started_via_api':True, 'obs_recorded_stereo':True,
+                'matching_one_second_windows':matching, 'intro_windows':intro_matching, 'stream_active':False}
     finally:
         if recording and call(sock, 'GetRecordStatus')['outputActive']: call(sock, 'StopRecord')
         if created: call(sock, 'RemoveInput', {'inputName':source})

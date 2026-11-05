@@ -12,9 +12,11 @@ import wave
 import zlib
 
 
-def populate(root: Path, *, audio_seconds: int = 6) -> dict:
+def populate(root: Path, *, audio_seconds: int = 6, intro_seconds: int = 0) -> dict:
     if type(audio_seconds) is not int or not 6 <= audio_seconds <= 30:
         raise ValueError('Synthetic audio duration must be between 6 and 30 seconds')
+    if type(intro_seconds) is not int or not 0 <= intro_seconds <= audio_seconds - 1:
+        raise ValueError('Synthetic intro duration is invalid')
     root = root.resolve(strict=True)
     allowed = Path(os.environ['RUNNER_TEMP'] if sys.platform == 'win32' else tempfile.gettempdir()).resolve(strict=True)
     if not root.is_relative_to(allowed) or root == allowed:
@@ -67,7 +69,7 @@ def populate(root: Path, *, audio_seconds: int = 6) -> dict:
         with wave.open(str(audio), 'wb') as out:
             out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000)
             out.writeframes(b''.join(struct.pack('<hh', *(int(6000 * math.sin(2 * math.pi * frequency * i / 48000))
-                for frequency in (440, 660))) for i in range(frames)))
+                for frequency in ((880, 990) if i < intro_seconds * 48000 else (440, 660)))) for i in range(frames)))
         audio_bytes = audio.read_bytes()
         queue.finish_artifact(job.id, lease.token, hashlib.sha256(audio_bytes).hexdigest(),
                               {'bytes': len(audio_bytes), 'frames': frames, 'sample_rate': 48000, 'channels': 2, 'sample_width': 2})
