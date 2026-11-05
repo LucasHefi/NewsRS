@@ -6,6 +6,10 @@ on:
         description: Download and resume the pinned public YuE2 VAE on the disposable runner
         type: boolean
         default: false
+      real_pair:
+        description: Download and resume the pinned Q8 model and VAE on the disposable runner
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -35,4 +39,11 @@ jobs:
         run: |
           $env:PYTHONPATH = "$env:GITHUB_WORKSPACE/backend"
           & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_model_download_real.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify coordinated real Q8 and VAE
+        if: ${{ inputs.real_pair }}
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "$env:GITHUB_WORKSPACE/backend"
+          & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_model_pair_real.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
