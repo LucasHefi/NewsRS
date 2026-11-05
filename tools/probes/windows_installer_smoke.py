@@ -303,6 +303,18 @@ try: _restore_backup_impl(bad_archive, bad_destination)
 except BackupError: pass
 else: raise RuntimeError('Corrupt test archive was accepted')
 if bad_destination.exists(): raise RuntimeError('Corrupt archive published a destination')
+bad_audio_archive = root/'corrupt-audio-fixture.zip'
+with zipfile.ZipFile(bad_audio_archive, 'w', compression=zipfile.ZIP_STORED) as archive:
+    archive.writestr('manifest.json', json.dumps(manifest).encode('utf-8'))
+    archive.writestr('newsrs.sqlite3', db_data)
+    archive.writestr('music-artifacts/' + fixture['audio_id'] + '.wav',
+                     fixture['audio'][:-1] + bytes([fixture['audio'][-1] ^ 1]))
+    archive.writestr('visual-assets/' + fixture['image_id'] + '.bin', fixture['image'])
+bad_audio_destination = root/'bad-audio-restore'
+try: _restore_backup_impl(bad_audio_archive, bad_audio_destination)
+except BackupError: pass
+else: raise RuntimeError('Corrupt audio archive was accepted')
+if bad_audio_destination.exists(): raise RuntimeError('Corrupt audio published a destination')
 acl_parent = root/'acl-parent'; acl_parent.mkdir()
 subprocess.run(['icacls', str(acl_parent), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
@@ -347,7 +359,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True,
                   'input_symlink_checked': input_symlink_checked, 'synthetic_full_restore': True,
                   'corrupt_restore_rejected': True, 'restored_audio_and_image': True,
-                  'unfinished_jobs_interrupted_only_in_restore': True}))
+                  'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -431,6 +443,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_corrupt_restore_rejected':primitive_result['corrupt_restore_rejected'],
                 'windows_internal_restored_audio_and_image':primitive_result['restored_audio_and_image'],
                 'windows_internal_unfinished_jobs_interrupted_only_in_restore':primitive_result['unfinished_jobs_interrupted_only_in_restore'],
+                'windows_internal_corrupt_audio_restore_rejected':primitive_result['corrupt_audio_rejected'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
