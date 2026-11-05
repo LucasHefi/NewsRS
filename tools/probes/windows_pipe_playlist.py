@@ -8,6 +8,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -15,7 +16,9 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import struct
 import uuid
+import wave
 
 if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
         or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
@@ -32,6 +35,7 @@ from newsrs.pipe_framing import read_frame, write_frame
 from newsrs.windows_pipe_peer import require_pipe_peer
 from newsrs.windows_audio_pipe_api import relay
 from newsrs.windows_audio_pipe_client import AudioPipeClient
+from newsrs.windows_audio_pipe_wave import verified_wave
 
 LIMIT = 16384
 
@@ -116,6 +120,33 @@ def client():
         lease = json_request('lease_acquire', cfg['playback'])
         token = lease['token']
         json_request('lease_heartbeat', cfg['playback'], {'token': token, 'entry_id': cfg['entry']})
+        if [item['id'] for item in results[2]['body']['entries']] != [cfg['entry'], cfg['entry2']]:
+            raise RuntimeError('Unexpected synthetic playlist order')
+        pcm = bytearray()
+        for entry_id in (cfg['entry'], cfg['entry2']):
+            with verified_wave(api, entry_id, cfg['audio'], 6 * 48000) as wav:
+                while block := wav.readframes(8192): pcm.extend(block)
+        ffmpeg = Path(os.environ['RUNNER_TEMP']) / 'newsrs-pipe-ffmpeg.exe'
+        if (not ffmpeg.is_file() or hashlib.sha256(ffmpeg.read_bytes()).hexdigest()
+                != '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3'):
+            raise RuntimeError('Pinned test encoder is unavailable')
+        encoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
+                                  '-c:a', 'aac', '-b:a', '128k', '-f', 'mpegts', 'pipe:1'],
+                                 input=pcm, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
+        decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
+                                  '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'],
+                                 input=encoded, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
+        if len(decoded) < 11 * 48000 * 4: raise RuntimeError('Encoded audio is unexpectedly short')
+        def strength(start_seconds, frequency):
+            samples = struct.unpack('<96000h', decoded[start_seconds * 48000 * 4:(start_seconds + 1) * 48000 * 4])
+            real = imag = 0.0
+            for index in range(48000):
+                angle = 2 * math.pi * frequency * index / 48000
+                real += samples[index * 2] * math.cos(angle); imag += samples[index * 2] * math.sin(angle)
+            return math.hypot(real, imag)
+        if strength(2, 440) < 10 * strength(2, 880) or strength(8, 880) < 10 * strength(8, 440):
+            raise RuntimeError('Two synthetic tracks did not reach the encoder in order')
+        results[0]['two_verified_tracks_encoded_in_order'] = True
         json_request('lease_release', cfg['playback'], {'token': token})
         # Disconnect during a subsequent full response. The server must stop
         # writing and release the test session rather than hang.
@@ -147,8 +178,26 @@ def main():
         upgrade_database(data / 'newsrs.sqlite3')
         from synthetic_restore_fixture import populate
         from fastapi.testclient import TestClient
+        from newsrs.db import create_sqlite_engine
+        from newsrs.job_queue import JobQueue
         from newsrs.main import app as ordinary_app
         fixture = populate(data)
+        engine = create_sqlite_engine(data / 'newsrs.sqlite3')
+        try:
+            queue = JobQueue(engine)
+            lease = queue.claim()
+            if lease is None or lease.job.id != fixture['queued_id']:
+                raise RuntimeError('Second synthetic track job was not available')
+            second_audio = data / 'music-artifacts' / f'{lease.job.id}.wav'
+            with wave.open(str(second_audio), 'wb') as output:
+                output.setnchannels(2); output.setsampwidth(2); output.setframerate(48000)
+                output.writeframes(b''.join(struct.pack('<hh', *(int(6000 * math.sin(2 * math.pi * frequency * i / 48000))
+                    for frequency in (880, 990))) for i in range(6 * 48000)))
+            contents = second_audio.read_bytes()
+            queue.finish_artifact(lease.job.id, lease.token, hashlib.sha256(contents).hexdigest(),
+                {'bytes':len(contents), 'frames':6 * 48000, 'sample_rate':48000, 'channels':2, 'sample_width':2})
+        finally:
+            engine.dispose()
         with TestClient(ordinary_app) as ordinary:
             decision = ordinary.post(f"/api/v1/tracks/{fixture['audio_id']}/decisions",
                                      json={'decision': 'approved', 'expected_sequence': 0})
@@ -158,6 +207,12 @@ def main():
             if added.status_code != 201:
                 raise RuntimeError('Fixture playlist addition failed')
             entry = added.json()['entries'][0]['id']
+            decision = ordinary.post(f"/api/v1/tracks/{fixture['queued_id']}/decisions",
+                                     json={'decision': 'approved', 'expected_sequence': 0})
+            if decision.status_code != 201: raise RuntimeError('Second fixture approval failed')
+            added = ordinary.post('/api/v1/playlist/entries', json={'artifact_id':fixture['queued_id'], 'expected_revision':1})
+            if added.status_code != 201: raise RuntimeError('Second fixture playlist addition failed')
+            entry2 = added.json()['entries'][1]['id']
         from newsrs.agent_audio_api import app
         name = r'\\.\pipe\newsrs-playlist-test-' + uuid.uuid4().hex
         token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
@@ -189,7 +244,7 @@ def main():
                 inherited_server_handle = int(server_handle)
             finally:
                 server_handle.Close()
-            process.stdin.write(json.dumps({'name': name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry,
+            process.stdin.write(json.dumps({'name': name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry, 'entry2': entry2,
                 'sha256': hashlib.sha256(fixture['audio']).hexdigest(), 'size': len(fixture['audio']),
                 'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}) + '\n')
             process.stdin.close(); process.stdin = None
@@ -200,7 +255,7 @@ def main():
                     raise
             require_pipe_peer(int(pipe), int(process._handle), peer='client')
             win32file.WriteFile(pipe, b'R')
-            for _ in range(12):
+            for _ in range(14):
                 request = receive(pipe)
                 asyncio.run(relay(app, request, lambda frame: send(pipe, frame)))
             request = receive(pipe)
@@ -231,10 +286,11 @@ def main():
             responses = json.loads(stdout)
             statuses = [item['status'] for item in responses]
             if (statuses != [401, 403, 200, 403, 401, 403, 200, 206]
-                    or len(responses[2]['body']['entries']) != 1 or responses[6]['chunks'] < 2):
+                    or len(responses[2]['body']['entries']) != 2 or responses[6]['chunks'] < 2
+                    or responses[0].get('two_verified_tracks_encoded_in_order') is not True):
                 raise RuntimeError('Unexpected scoped results: ' + json.dumps(statuses))
             print(json.dumps({'separate_client': True, 'asgi_in_server': True,
-                              'statuses': statuses, 'playlist_entries': 1,
+                              'statuses': statuses, 'playlist_entries': 2, 'two_verified_tracks_encoded_in_order': True,
                               'audio_bytes': responses[6]['size'], 'audio_sha256_matches': True,
                               'audio_chunks': responses[6]['chunks'],
                               'client_disconnect_detected': True, 'playlist_rules_and_playback_lease': True,
