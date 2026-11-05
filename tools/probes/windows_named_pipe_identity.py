@@ -45,8 +45,10 @@ def client():
         _, ready = win32file.ReadFile(handle, 1)
         if ready != b'R':
             raise RuntimeError('Missing readiness signal')
-        actual = peer_pid(handle, 'GetNamedPipeServerProcessId')
-        if actual != config['server']:
+        try:
+            expected = ctypes.c_void_p(-1).value if config['bad_server'] else config['server_handle']
+            require_pipe_peer(int(handle), expected, peer='server')
+        except PipePeerError:
             print(json.dumps({'server_rejected': True, 'sent': False}), flush=True)
             return
         win32file.WriteFile(handle, b'probe')
@@ -75,10 +77,18 @@ def roundtrip(mode):
         # process. Launch the base interpreter directly so Popen owns the peer.
         bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
                      "sys.argv[0]=sys.argv.pop(1); runpy.run_path(sys.argv[0],run_name='__main__')")
-        process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
-                                    sysconfig.get_path('purelib'), __file__, '--client'], stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        config = {'name': name, 'server': os.getpid() + (1 if mode == 'bad-server' else 0)}
+        server_handle = win32api.OpenProcess(0x1000 | 0x100000, True, os.getpid())
+        try:
+            startup = subprocess.STARTUPINFO()
+            startup.lpAttributeList = {'handle_list': [int(server_handle)]}
+            process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
+                                        sysconfig.get_path('purelib'), __file__, '--client'], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                       close_fds=True, startupinfo=startup)
+            inherited_server_handle = int(server_handle)
+        finally:
+            server_handle.Close()
+        config = {'name': name, 'server_handle': inherited_server_handle, 'bad_server': mode == 'bad-server'}
         process.stdin.write(json.dumps(config) + '\n'); process.stdin.close(); process.stdin = None
         try:
             win32pipe.ConnectNamedPipe(pipe, None)

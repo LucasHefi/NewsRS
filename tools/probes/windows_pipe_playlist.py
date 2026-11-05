@@ -27,7 +27,6 @@ import win32con
 import win32file
 import win32pipe
 import win32security
-from windows_named_pipe_identity import peer_pid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 from newsrs.pipe_framing import read_frame, write_frame
 from newsrs.windows_pipe_peer import require_pipe_peer
@@ -63,8 +62,9 @@ def client():
     pipe = win32file.CreateFile(cfg['name'], win32con.GENERIC_READ | win32con.GENERIC_WRITE,
                                 0, None, win32con.OPEN_EXISTING, 0, None)
     try:
-        if read_exact(pipe, 1) != b'R' or peer_pid(pipe, 'GetNamedPipeServerProcessId') != cfg['server']:
+        if read_exact(pipe, 1) != b'R':
             raise RuntimeError('Unexpected server identity')
+        require_pipe_peer(int(pipe), cfg['server_handle'], peer='server')
         results = []
         requests = [
             ({}, False), ({'authorization': 'Bearer ' + cfg['audio']}, False),
@@ -183,10 +183,18 @@ def main():
                          "runpy.run_path(sys.argv[0],run_name='__main__')")
             child_env = {key: value for key, value in os.environ.items()
                          if not key.startswith('NEWSRS_AGENT_') and key != 'NEWSRS_DATA_DIR'}
-            process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
-                sysconfig.get_path('purelib'), __file__, str(Path(__file__).resolve().parent), '--client'],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=child_env)
-            process.stdin.write(json.dumps({'name': name, 'server': os.getpid(), 'playlist': playlist, 'audio': audio,
+            server_handle = win32api.OpenProcess(0x1000 | 0x100000, True, os.getpid())
+            try:
+                startup = subprocess.STARTUPINFO()
+                startup.lpAttributeList = {'handle_list': [int(server_handle)]}
+                process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
+                    sysconfig.get_path('purelib'), __file__, str(Path(__file__).resolve().parent), '--client'],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=child_env,
+                    close_fds=True, startupinfo=startup)
+                inherited_server_handle = int(server_handle)
+            finally:
+                server_handle.Close()
+            process.stdin.write(json.dumps({'name': name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio,
                 'sha256': hashlib.sha256(fixture['audio']).hexdigest(), 'size': len(fixture['audio']),
                 'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}) + '\n')
             process.stdin.close(); process.stdin = None
