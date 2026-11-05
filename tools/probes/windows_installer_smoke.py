@@ -3,6 +3,7 @@
 from contextlib import closing
 import ctypes
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 from windows_ui_smoke import BASE, Browser, app_ready, request, stop, wait_for
 
@@ -459,10 +461,6 @@ with Session(engine) as session:
     if session.get(VisualAsset, imported['id']): raise RuntimeError('Deleted visual record remains')
 engine.dispose()
 valid_archive = root/'restore-fixture.zip'
-try: create_backup(database.parent, valid_archive)
-except BackupError: pass
-else: raise RuntimeError('Public Windows backup must remain disabled')
-if valid_archive.exists(): raise RuntimeError('Disabled backup created an archive')
 redirect_target = root/'backup-target'; redirect_target.mkdir()
 redirect = root/'backup-target-link'
 subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'mklink', '/J', str(redirect), str(redirect_target)],
@@ -735,14 +733,29 @@ return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeigh
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return ![...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Odebrat ze scény')", 'args': []}))
                 browser.click('aside nav li:nth-child(9) button')
-                def unavailable_backups():
+                def backup_controls():
                     return browser.run('POST', '/execute/sync', {'script': '''
 const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Záloha a obnova');
-if (!panel || !panel.textContent.includes('Zálohování a obnova nejsou v tomto sestavení dostupné.')) return false;
-return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
-       ![...panel.querySelectorAll('button')].some(x => ['Vytvořit zálohu', 'Obnovit do nové složky'].includes(x.textContent.trim()));
+if (!panel || !panel.textContent.includes('Kontrola a obnova záloh nejsou na Windows zatím dostupné.')) return false;
+return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 'Vytvořit zálohu' && !x.disabled) &&
+       ![...panel.querySelectorAll('button')].some(x => ['Zkontrolovat zálohu', 'Obnovit do nové složky'].includes(x.textContent.trim()));
 ''', 'args': []})
-                wait_for(unavailable_backups)
+                wait_for(backup_controls)
+                wait_for(lambda: click_text('Vytvořit zálohu'))
+                def completed_backup():
+                    state = json.loads(request(BASE+'/api/v1/backups')[1])
+                    if state['status']['state'] == 'failed': raise RuntimeError('Backup failed: '+str(state['status']['error']))
+                    return state if state['status']['state'] == 'complete' and state['backups'] else None
+                backup = wait_for(completed_backup, timeout=60)
+                if backup['restore_available']: raise RuntimeError('Unavailable Windows restore was advertised')
+                archive_bytes = request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download')[1]
+                with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+                    if 'newsrs.sqlite3' not in archive.namelist() or 'manifest.json' not in archive.namelist():
+                        raise RuntimeError('Downloaded backup is incomplete')
+                    copied_db = root/'downloaded-backup.sqlite3'; copied_db.write_bytes(archive.read('newsrs.sqlite3'))
+                with closing(sqlite3.connect(copied_db)) as db:
+                    if db.execute('SELECT count(*) FROM feeds').fetchone()[0] != 1:
+                        raise RuntimeError('Downloaded backup did not contain the saved feed')
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
@@ -799,7 +812,7 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
                 'schema_read_attempts_after_forced_stop':schema_read_attempts,
                 'failed_fresh_initialization_left_no_database':True,
                 'fresh_initialization_succeeded_on_retry':True,
-                'windows_backup_limitation_shown_in_browser':True,
+                'windows_backup_creation_and_download_verified':True,
                 'windows_generation_limitation_shown_in_browser':True,
                 'windows_visual_browser_preview_verified':True,
                 'windows_backup_space_and_no_overwrite_primitives':True,

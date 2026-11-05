@@ -358,11 +358,11 @@ def test_manifest_schema_version_matches_migration_head():
     config = Config()
     config.set_main_option('script_location', str(Path(__file__).parents[1] / 'newsrs' / 'migrations'))
     assert ScriptDirectory.from_config(config).get_current_head() == SCHEMA
-def test_windows_backup_list_reports_unavailable_without_creating_files(tmp_path, monkeypatch):
+def test_unsupported_system_backup_list_reports_unavailable_without_creating_files(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from fastapi import HTTPException
     from newsrs import backup_api
-    monkeypatch.setattr(backup_api, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(backup_api, 'sys', SimpleNamespace(platform='darwin'))
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path / 'not-created'))
     with pytest.raises(HTTPException) as error:
         backup_api.list_backups()
@@ -389,10 +389,7 @@ def test_windows_public_restore_remains_disabled(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
-def test_windows_public_backup_remains_disabled(tmp_path, monkeypatch):
-    from types import SimpleNamespace
+def test_public_backup_uses_platform_implementation(tmp_path, monkeypatch):
     from newsrs import backup_bundle
-    monkeypatch.setattr(backup_bundle, 'sys', SimpleNamespace(platform='win32'))
-    with pytest.raises(BackupError, match='není na Windows dostupné'):
-        backup_bundle.create_backup(tmp_path, tmp_path / 'archive.zip')
-    assert not list(tmp_path.iterdir())
+    monkeypatch.setattr(backup_bundle, '_create_backup_impl', lambda source, destination, **kwargs: (source, destination))
+    assert backup_bundle.create_backup(tmp_path, tmp_path / 'archive.zip') == (tmp_path, tmp_path / 'archive.zip')

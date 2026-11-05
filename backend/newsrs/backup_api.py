@@ -24,6 +24,23 @@ BUFFER = 1024 * 1024
 
 
 def _directory(name: str) -> Path:
+    if sys.platform == 'win32':
+        if name != 'backups':
+            raise BackupError('Obnova a kontrola záloh nejsou na Windows zatím dostupné.')
+        from newsrs.windows_files import create_private_directory, hold_directory_tree, require_private_directory_acl
+        root = default_database_path().parent.absolute()
+        target = root / name
+        try:
+            with hold_directory_tree(Path(root.anchor), root):
+                try:
+                    create_private_directory(target)
+                except FileExistsError:
+                    pass
+                with hold_directory_tree(root, target):
+                    require_private_directory_acl(target)
+        except OSError:
+            raise BackupError('Složku záloh nelze bezpečně otevřít.') from None
+        return target
     if not sys.platform.startswith('linux'):
         raise BackupError('Zálohování je v tomto sestavení zatím ověřené pouze na Linuxu.')
     root = default_database_path().parent
@@ -88,7 +105,13 @@ class BackupManager:
 
     def _run(self, directory, identifier):
         try:
-            create_backup(default_database_path().parent, directory / f'{identifier}.zip')
+            if sys.platform == 'win32':
+                from newsrs.windows_files import hold_directory_tree, require_private_directory_acl
+                with hold_directory_tree(Path(directory.anchor), directory):
+                    require_private_directory_acl(directory)
+                    create_backup(default_database_path().parent, directory / f'{identifier}.zip')
+            else:
+                create_backup(default_database_path().parent, directory / f'{identifier}.zip')
             with self.lock: self.state = 'complete'
         except Exception as error:
             with self.lock:
@@ -110,6 +133,8 @@ class VerificationManager:
                     'running':bool(self.thread and self.thread.is_alive())}
 
     def start(self, identifier):
+        if sys.platform == 'win32':
+            raise BackupError('Kontrola záloh není na Windows zatím dostupná.')
         if not _id(identifier): raise BackupError('Záloha nebyla nalezena.')
         with self.lock:
             if self.thread and self.thread.is_alive(): raise BackupError('Kontrola zálohy již probíhá.')
@@ -218,13 +243,32 @@ def update_dataset_selection(data: DatasetSelectionInput, response: Response):
 
 @router.get('')
 def list_backups():
-    if not sys.platform.startswith('linux'):
+    if not sys.platform.startswith('linux') and sys.platform != 'win32':
         raise HTTPException(501, {'code': 'backups_unsupported',
                                  'message': 'Zálohování a obnova nejsou v tomto sestavení dostupné.'},
                             headers={'Cache-Control': 'no-store'})
     try:
         directory = _directory('backups')
         files = []
+        if sys.platform == 'win32':
+            from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+            with hold_directory_tree(Path(directory.anchor), directory):
+                require_private_directory_acl(directory)
+                for path in directory.iterdir():
+                    if path.suffix != '.zip' or not _id(path.stem):
+                        continue
+                    try:
+                        fd = open_existing_regular_file(path)
+                        try:
+                            info = os.fstat(fd)
+                            files.append({'id': path.stem, 'size': info.st_size, 'modified': info.st_mtime})
+                        finally:
+                            os.close(fd)
+                    except OSError:
+                        continue
+            files.sort(key=lambda item: (-item['modified'], item['id']))
+            return {'backups': files[:200], 'restores': [], 'status': manager.status(),
+                    'verification': verification.status(), 'restore_available': False}
         for path in directory.iterdir():
             if path.suffix != '.zip' or not _id(path.stem):
                 continue
@@ -249,8 +293,8 @@ def list_backups():
             except OSError:
                 continue
         restored.sort(key=lambda item: (-item['modified'], item['id']))
-        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(), 'verification':verification.status()}
-    except BackupError as error:
+        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(), 'verification':verification.status(), 'restore_available': True}
+    except (BackupError, OSError) as error:
         raise HTTPException(409, str(error)) from None
 
 
@@ -289,6 +333,16 @@ def download_backup(backup_id: str):
         raise HTTPException(404, 'Záloha nebyla nalezena.')
     try:
         directory = _directory('backups')
+        if sys.platform == 'win32':
+            from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+            with hold_directory_tree(Path(directory.anchor), directory):
+                require_private_directory_acl(directory)
+                fd = open_existing_regular_file(directory / f'{backup_id}.zip')
+            try:
+                return BackupResponse(fd, os.fstat(fd).st_size)
+            except Exception:
+                os.close(fd)
+                raise
         parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fd = os.open(f'{backup_id}.zip', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent)

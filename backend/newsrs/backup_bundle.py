@@ -543,13 +543,11 @@ def _write_assets(output, source: Path, directory: str, extension: str, items: l
 
 
 def create_backup(data_dir: Path, destination: Path, *, source_schema: str | None = None):
-    if sys.platform == 'win32':
-        raise BackupError('Vytvoření zálohy zatím není na Windows dostupné.')
     return _create_backup_impl(data_dir, destination, source_schema=source_schema)
 
 
 def _create_backup_impl(data_dir: Path, destination: Path, *, source_schema: str | None = None):
-    """Create an archive; Windows invocation is limited to isolated probes."""
+    """Create an archive with platform-specific path protections."""
     if sys.platform == 'win32':
         from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
         source = data_dir.expanduser().absolute()
