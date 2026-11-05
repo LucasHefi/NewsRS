@@ -872,7 +872,7 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
                            stdin=subprocess.DEVNULL,check=True,timeout=120)
             if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Uninstall removed user data.')
             with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
-                if database.execute('SELECT COUNT(*) FROM feeds').fetchone()[0]!=1:raise RuntimeError('Uninstall changed user data.')
+                if database.execute('SELECT COUNT(*) FROM feeds').fetchone()[0]!=2:raise RuntimeError('Uninstall changed user data.')
             print(json.dumps({'ok':True,'installer_sha256':installer_hash,'fresh_database':True,'browser_saved_feed':True,
                 'restart_preserved_feed':True,'unsupported_schema_not_migrated':True,'uninstall_preserved_data':True,
                 'default_user_data_directory':True,'unrelated_python_environment_ignored':True,
