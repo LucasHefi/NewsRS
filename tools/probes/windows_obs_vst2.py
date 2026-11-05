@@ -197,6 +197,40 @@ def installed_product(runner, root):
                 stop(process, tree=True)
 
 
+def browser_toggle_effect(root, sock, port, password):
+    """Exercise the installed UI against the same verified disposable OBS."""
+    from windows_ui_smoke import BASE, Browser, wait_for
+    browser = Browser(root)
+    def element(xpath):
+        return wait_for(lambda: browser.run('POST', '/element', {'using': 'xpath', 'value': xpath})
+                        .get('element-6066-11e4-a52e-4f735466cecf'))
+    def click(xpath):
+        browser.run('POST', '/element/' + element(xpath) + '/click', {})
+    try:
+        browser.run('POST', '/url', {'url': BASE + '/'})
+        click("//aside//button[normalize-space()='Stream']")
+        field = browser.element('#vst-port')
+        browser.run('POST', '/element/' + field + '/clear', {})
+        browser.fill('#vst-port', str(port))
+        browser.fill('#vst-password', password)
+        browser.fill('#vst-source', 'NewsRS synthetic Windows tone')
+        panel = "//section[.//h2[normalize-space()='VST2 efekty v OBS']]"
+        click(panel + "//button[normalize-space()='Načíst efekty zdroje']")
+        click(panel + "//li[contains(., 'NewsRS test bitcrusher')]//button[normalize-space()='Připravit zapnutí']")
+        click(panel + "//label[contains(., 'Potvrzuji přepnutí filtru na tomto zdroji.')]//input")
+        click(panel + "//button[normalize-space()='Přepnout efekt']")
+        element(panel + "//*[contains(text(), 'OBS potvrdilo přepnutí a nově načtený stav filtru odpovídá.')]")
+        state = call(sock, 'GetSourceFilter', {'sourceName': 'NewsRS synthetic Windows tone',
+                     'filterName': 'NewsRS test bitcrusher'})
+        if state.get('filterEnabled') is not True:
+            raise RuntimeError('Browser toggle did not change the OBS filter')
+        value = browser.run('GET', '/element/' + browser.element('#vst-password') + '/property/value')
+        if value:
+            raise RuntimeError('Password was not cleared after browser toggle')
+    finally:
+        browser.close()
+
+
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
     source = 'NewsRS synthetic Windows tone'
     call(sock, 'SetSourceFilterEnabled', {'sourceName': source, 'filterName': 'NewsRS VST2', 'filterEnabled': False})
@@ -388,6 +422,7 @@ def main():
                     raise RuntimeError('Synthetic media source did not play')
                 with installed_product(runner, root) as client:
                     audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
+                    browser_toggle_effect(root, sock, port, password)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
@@ -395,7 +430,8 @@ def main():
                     'websocket_version': version['obsWebSocketVersion'], 'vst2_module_loaded': True,
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
-                    'installed_newsrs_http': True, 'audio': audio}))
+                    'installed_newsrs_http': True, 'browser_toggled_vst2': True, 'browser_password_cleared': True,
+                    'audio': audio}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []
