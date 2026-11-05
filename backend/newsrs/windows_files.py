@@ -292,7 +292,9 @@ def rename_open_file_no_replace(fd: int, destination: Path) -> None:
     encoded = str(destination).encode('utf-16-le')
     if not encoded or len(encoded) > 65534:
         raise OSError('Invalid destination length')
-    buffer = ctypes.create_string_buffer(RenameInfo.name.offset + len(encoded))
+    # Keep the filename NUL-terminated in addition to its explicit byte
+    # length. Some Windows filesystems otherwise read beyond this buffer.
+    buffer = ctypes.create_string_buffer(RenameInfo.name.offset + len(encoded) + 2)
     header = RenameInfo.from_buffer(buffer)
     header.replace = 0; header.root = None; header.name_length = len(encoded)
     ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.name.offset, encoded, len(encoded))

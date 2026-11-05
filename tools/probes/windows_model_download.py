@@ -84,9 +84,19 @@ def main():
                 except DownloadError: pass
                 else: raise RuntimeError('Hard-linked partial was accepted')
             finally: partial_link.unlink()
+            for index in range(6):
+                name = f'synthetic-{index}-' + ('x' * index) + '.gguf'
+                variant = ModelFile(name, len(content), item.sha256, 'test')
+                mode[0] = 'full'; download_one(client, target, variant, cancel, report)
+                if (target/name).read_bytes() != content:
+                    raise RuntimeError('Published model filename or content differs')
+            expected_names = {item.name, cancelled.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
+            if {path.name for path in target.iterdir()} != expected_names:
+                raise RuntimeError('Published model produced an unexpected filename')
         print(json.dumps({'short_download_retained':True, 'invalid_range_rejected':True,
                           'range_resume_verified':True, 'existing_file_preserved':True,
-                          'cancellation_resumed':True, 'hardlinked_partial_rejected':True}), flush=True)
+                          'cancellation_resumed':True, 'hardlinked_partial_rejected':True,
+                          'multiple_exact_names_verified':True}), flush=True)
 
 
 if __name__ == '__main__': main()
