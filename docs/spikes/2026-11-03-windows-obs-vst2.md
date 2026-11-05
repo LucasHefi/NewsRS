@@ -185,3 +185,9 @@ Jde o sestavení a spuštění testem, nikoli o automatické vytvoření bezpeč
 Vytváření pojmenovaného kanálu, jeho omezení na aktuální účet a systém a kontrola protějšího procesu pomocí drženého úchytu jsou nyní ve společné součásti `newsrs.windows_audio_pipe_server`. Před přijetím požadavku i po jeho přečtení znovu kontroluje protější proces; před předáním odpovědi kontrolu opakuje. [Windows Server běh 41996310746](https://github.com/LucasHefi/NewsRS/actions/runs/41996310746) tuto součást použil v odděleném testu skutečného kanálu a průběžného přehrávače se dvěma syntetickými skladbami. Místně prošlo 24 souvisejících testů včetně ztráty procesu při čtení.
 
 Volající musí dále sám bezpečně vytvořit a držet proces, zajistit dostupnost a ukončení blokujícího spojení a kanál uzavřít. Test neověřil jiný uživatelský účet ani automatické spuštění aplikací. Komponenta není sandbox a Windows most zůstává vypnutý; OBS, Windows 11 a veřejné vysílání tímto během nebyly ověřeny.
+
+### Samostatný proces průběžného mostu
+
+Nový spolupracující proces `newsrs.windows_hls_bridge` čeká na přiřazení do Windows Job objektu, načítá omezenou konfiguraci ze standardního vstupu, ověřuje úchyt serverového procesu a obsluhuje místní průběžný přehrávač. [Windows Server běh 41996885521](https://github.com/LucasHefi/NewsRS/actions/runs/41996885521) jej spustil testovacím dohledem v Job objektu, předal mu oprávnění přes vstup, navázal skutečný pojmenovaný kanál, přehrál dvě syntetické položky a běžně jej zastavil. Z dekódovaného výstupu byly ověřeny tóny ve správném pořadí; místně prošlo 16 souvisejících testů.
+
+Test nevyvolal pád vlastníka během aktivního zvuku ani neověřil úplný automatický životní cyklus v aplikaci. Volající musí stále zajistit bezpečné předání úchytů, ukončení blokujících operací a přístup k místnímu výstupu. Windows most není zapnutý; OBS, Windows 11, skutečné skladby a veřejný stream nebyly tímto během ověřeny.
