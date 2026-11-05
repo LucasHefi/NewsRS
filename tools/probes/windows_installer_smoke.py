@@ -97,6 +97,7 @@ import hashlib, io, json, os, pathlib, sys, zipfile
 installed, root = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
 from newsrs.backup_bundle import BackupError, _read_archive_file, _rename_noreplace, _require_space
+from newsrs.windows_files import hold_directory
 root.mkdir()
 _require_space(root, 0)
 try:
@@ -148,7 +149,24 @@ with zipfile.ZipFile(memory) as archive:
         except OSError: symlink_checked = True
         else: raise RuntimeError('Symbolic link destination was accepted')
         if existing.read_bytes() != b'original': raise RuntimeError('Link target changed')
-print(json.dumps({'symbolic_link_checked': symlink_checked}))
+    guarded = root / 'guarded-parent'; guarded.mkdir()
+    moved = root / 'renamed-parent'
+    with hold_directory(guarded):
+        try: guarded.rename(moved)
+        except OSError: pass
+        else: raise RuntimeError('Held destination directory was renamed')
+        _read_archive_file(archive, 'item', guarded / 'inside', len(content), digest)
+    guarded.rename(moved)
+    if (moved / 'inside').read_bytes() != content: raise RuntimeError('Guarded extraction differs')
+    directory_link = root / 'directory-link'; directory_link_checked = False
+    try: directory_link.symlink_to(moved, target_is_directory=True)
+    except OSError: pass
+    else:
+        try: _read_archive_file(archive, 'item', directory_link / 'unexpected', len(content), digest)
+        except OSError: directory_link_checked = True
+        else: raise RuntimeError('Reparse-point parent was accepted')
+        if (moved / 'unexpected').exists(): raise RuntimeError('Link target was modified')
+print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_checked': directory_link_checked}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives')], env=env,
@@ -219,6 +237,8 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_backup_space_and_no_overwrite_primitives':True,
                 'windows_archive_file_extraction_and_collision_checked':True,
                 'windows_archive_symlink_checked':primitive_result['symbolic_link_checked'],
+                'windows_archive_parent_held_against_rename':True,
+                'windows_archive_parent_link_checked':primitive_result['directory_link_checked'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

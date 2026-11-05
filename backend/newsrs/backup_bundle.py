@@ -3,7 +3,7 @@
 The archive is unencrypted and deliberately excludes keyrings, models, runtimes,
 work directories and unrelated files. Complete backup and restore flows remain Linux-only.
 """
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 from hashlib import sha256
 import argparse
@@ -634,13 +634,18 @@ def _validate_manifest(raw: bytes):
 
 def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, expected_size: int, expected_hash: str):
     if sys.platform == 'win32':
-        from newsrs.windows_files import create_new_regular_file
-        fd = create_new_regular_file(destination)
+        from newsrs.windows_files import create_new_regular_file, hold_directory
+        guard = hold_directory(destination.parent)
     else:
-        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, 'wb') as out, archive.open(name, 'r') as src:
-        digest = _copy_and_hash(src, out, expected_size)
-        out.flush(); os.fsync(out.fileno())
+        guard = nullcontext()
+    with guard:
+        if sys.platform == 'win32':
+            fd = create_new_regular_file(destination)
+        else:
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as out, archive.open(name, 'r') as src:
+            digest = _copy_and_hash(src, out, expected_size)
+            out.flush(); os.fsync(out.fileno())
     if digest != expected_hash:
         raise BackupError('Kontrolní součet souboru v záloze nesouhlasí.')
 
