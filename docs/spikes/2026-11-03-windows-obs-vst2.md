@@ -127,3 +127,9 @@ Jde nadále o pomocný ASGI adaptér a testovací protokol se syntetickou adreso
 Komponenta `newsrs.pipe_framing` nově poskytuje omezené JSON zprávy pro místní komunikaci: zvládá částečné zápisy i čtení, odmítá překročení limitu 16 384 bajtů, neúplné zprávy, opakované klíče a neplatná čísla. Deset testů ověřilo běžný přenos i chybové případy. [Windows běh 41978218303](https://github.com/LucasHefi/NewsRS/actions/runs/41978218303) ji použil v dosavadní testovací komunikaci playlistu a syntetického zvuku.
 
 Samotné ohraničení zpráv neověřuje totožnost ani nezabezpečuje kanál a zatím není zapojeno do produkčního zvukového mostu. Před jeho zpřístupněním zůstávají nutné ostatní kontroly uvedené výše.
+
+### Ověření klienta proti drženému procesu
+
+Nová komponenta `newsrs.windows_pipe_peer` porovná PID připojeného protějšku Windows pojmenovaného kanálu s PID získaným z již drženého procesního úchytu a před kontrolou i po ní ověří, že tento proces běží. Volající musí držet správný otevřený úchyt po celou dobu použití kanálu a nesmí jej souběžně zavírat. Podle [popisu `PROCESS_INFORMATION` od Microsoftu](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-process_information) může být identifikátor znovu použit po uzavření všech úchytů a uvolnění procesního objektu.
+
+[Běh 41978496085](https://github.com/LucasHefi/NewsRS/actions/runs/41978496085) na Windows Serveru 2025 ověřil přijetí úchytu vlastního běžícího klienta, odmítnutí úchytu jiného procesu a odmítnutí již ukončeného procesu; také test playlistu a syntetického zvuku použil novou kontrolu klienta. Kontrola serveru prostřednictvím předaného procesního úchytu, útoky jiného uživatele, race podmínky, Windows 11 a integrace do produkčního mostu nebyly ověřeny. Tato kontrola sama o sobě není sandbox ani úplná ochrana kanálu; Windows most zůstává vypnutý.
