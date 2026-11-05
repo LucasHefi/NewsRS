@@ -513,6 +513,13 @@ class HlsManager:
 manager = HlsManager()
 
 
+@router.get('/capabilities')
+def bridge_capabilities(request: Request, response: Response):
+    local_only(request)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return {'available': sys.platform.startswith('linux')}
+
+
 @router.get('')
 def bridge_status(request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'

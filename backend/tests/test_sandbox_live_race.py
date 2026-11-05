@@ -1,5 +1,7 @@
 """Concurrent removals during exact live-stream validation windows."""
 import io
+import subprocess
+import sys
 import threading
 import wave
 
@@ -7,6 +9,21 @@ import pytest
 
 from newsrs import sandbox_hls_bridge as bridge
 import sandbox_live_audio as live
+
+
+def test_pipe_reader_handles_timeout_data_and_eof():
+    process = subprocess.Popen([sys.executable, '-u', '-c',
+        "import sys,time; time.sleep(.2); sys.stdout.buffer.write(b'abc'); sys.stdout.flush()"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    reader = live.WindowsPipeReader(process.stdout)
+    try:
+        assert reader.read(.01) is None
+        assert reader.read(5) == b'abc'
+        assert reader.read(5) == b''
+        assert process.wait(timeout=5) == 0
+    finally:
+        if process.poll() is None: process.kill(); process.wait(timeout=5)
+        process.stdout.close(); reader.close()
 
 
 def test_feed_pacer_absorbs_short_transition_without_unbounded_burst():

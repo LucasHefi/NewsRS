@@ -6,8 +6,10 @@ the authority for playlist validity and for each complete, verified WAV.
 """
 import io
 import os
+import queue
 import select
 import subprocess
+import sys
 import threading
 import time
 import wave
@@ -22,6 +24,39 @@ CHECK_SECONDS = 1.0
 MAX_SKIPPED_IDENTITIES = 1000
 # A scheduling target, not a bound on downstream buffering or revocation time.
 ENCODER_LEAD_SECONDS = 0.3
+
+
+class WindowsPipeReader:
+    """Bounded, interruptible polling of a Windows subprocess pipe."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.items = queue.Queue(maxsize=8)
+        self.stopping = threading.Event()
+        self.thread = threading.Thread(target=self._read, name='newsrs-encoder-output', daemon=True)
+        self.thread.start()
+
+    def _read(self):
+        while not self.stopping.is_set():
+            try: item = os.read(self.stream.fileno(), 16384)
+            except OSError as error: item = error
+            while not self.stopping.is_set():
+                try:
+                    self.items.put(item, timeout=.2)
+                    break
+                except queue.Full:
+                    pass
+            if isinstance(item, OSError) or not item:
+                break
+
+    def read(self, timeout=1):
+        try: item = self.items.get(timeout=timeout)
+        except queue.Empty: return None
+        if isinstance(item, OSError): raise item
+        return item
+
+    def close(self):
+        self.stopping.set()
+        self.thread.join(timeout=2)
 
 
 class FeedPacer:
@@ -395,6 +430,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
     feeder = threading.Thread(target=feed, name='newsrs-live-feed', daemon=True)
     feeder.start()
     sent_headers = False
+    windows_reader = WindowsPipeReader(process.stdout) if sys.platform == 'win32' else None
     try:
         handler.send_response_only(200)
         for key, value in (('Content-Type', 'video/mp2t'), ('Cache-Control', 'private, no-store'),
@@ -407,9 +443,12 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
         while True:
             if server.stopping.is_set():
                 break
-            ready, _, _ = select.select([process.stdout], [], [], 1)
-            if ready:
-                chunk = os.read(process.stdout.fileno(), 16384)
+            if windows_reader is not None:
+                chunk = windows_reader.read()
+            else:
+                ready, _, _ = select.select([process.stdout], [], [], 1)
+                chunk = os.read(process.stdout.fileno(), 16384) if ready else None
+            if chunk is not None:
                 if not chunk:
                     if not stop.is_set():
                         server.update_live(status_token, 'failed')
@@ -447,5 +486,7 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
             effect.abort()
             feeder.join(timeout=1)
         process.stdout.close()
+        if windows_reader is not None:
+            windows_reader.close()
         if not sent_headers:
             handler.close_connection = True

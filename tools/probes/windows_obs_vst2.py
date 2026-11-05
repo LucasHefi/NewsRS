@@ -19,6 +19,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 from uuid import uuid4
 import wave
@@ -30,6 +31,42 @@ OBS_SHA = '0d9436451c2d772b33428e3fdae9776f071895c335de17283176306fb72651d3'
 PLUGIN_SHA = '1d97d46f6faef872a4003ed7118a8451c6f1be1d83560726a73fd56a124cb504'
 BITCRUSH_SHA = '5a813fe35cbff61cd90de7bd4cb69324efde453edbaf028eafe59fa3e2919c71'
 FFMPEG_SHA = '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3'
+
+
+def verify_windows_encoder_pipe(ffmpeg):
+    """Exercise the portable reader with a real, synthetic FFmpeg subprocess."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend' / 'newsrs'))
+    from sandbox_live_audio import WindowsPipeReader
+    process = subprocess.Popen([str(ffmpeg), '-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe',
+        '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0', '-vn', '-sn', '-dn',
+        '-c:a', 'aac', '-b:a', '160k', '-muxdelay', '0', '-flush_packets', '1', '-f', 'mpegts', 'pipe:1'],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    reader = WindowsPipeReader(process.stdout)
+    def feed():
+        try:
+            data = memoryview(bytes(48000 * 4))
+            while data:
+                written = process.stdin.write(data)
+                if not written: raise OSError('Encoder input closed')
+                data = data[written:]
+        finally:
+            process.stdin.close()
+    feeder = threading.Thread(target=feed, daemon=True); feeder.start()
+    transport = bytearray(); deadline = time.monotonic() + 20
+    try:
+        while time.monotonic() < deadline:
+            chunk = reader.read(.5)
+            if chunk is None: continue
+            if not chunk: break
+            transport.extend(chunk)
+            if len(transport) > 1024 * 1024: raise RuntimeError('Unexpected synthetic transport size')
+        else: raise RuntimeError('Windows encoder pipe did not finish')
+        if process.wait(timeout=5) or not transport or len(transport) % 188 or any(transport[i] != 0x47 for i in range(0, len(transport), 188)):
+            raise RuntimeError('Invalid synthetic MPEG-TS output')
+        return {'synthetic_mpegts_bytes': len(transport), 'encoder_exit_code': process.returncode}
+    finally:
+        if process.poll() is None: process.kill(); process.wait(timeout=5)
+        feeder.join(timeout=2); process.stdout.close(); reader.close()
 
 
 def digest(path):
@@ -519,6 +556,7 @@ def main():
         raise RuntimeError('Expected OBS or verified VST2 effect is missing')
     if not bitcrush.is_file() or digest(bitcrush) != BITCRUSH_SHA or not ffmpeg.is_file() or digest(ffmpeg) != FFMPEG_SHA:
         raise RuntimeError('Expected verified audio test files are missing')
+    print('Windows encoder pipe verified: '+json.dumps(verify_windows_encoder_pipe(ffmpeg)),flush=True)
     # The workflow verifies the official OBS archive before extraction. This
     # sentinel prevents the test from running outside that prepared directory.
     if (root / 'verified-obs-archive.sha256').read_text().strip() != OBS_SHA:

@@ -54,6 +54,17 @@ def port_closed(port, timeout=8):
     return False
 
 
+def test_capabilities_report_unsupported_system_without_starting_bridge(monkeypatch):
+    from types import SimpleNamespace
+    from newsrs import obs_hls_runtime
+    monkeypatch.setattr(obs_hls_runtime, 'sys', SimpleNamespace(platform='win32'))
+    client = TestClient(app, client=('127.0.0.1', 12345))
+    result = client.get('/api/v1/obs/hls-bridge/capabilities')
+    assert result.status_code == 200 and result.json() == {'available': False}
+    assert result.headers['cache-control'] == 'private, no-store'
+    assert client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients': True}).status_code == 409
+
+
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
 def test_start_use_stop_and_validation(configured):
     client, encoder, _ = configured
