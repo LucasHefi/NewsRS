@@ -98,7 +98,7 @@ installed, root, probes = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
 sys.path.insert(0, str(probes))
 from newsrs.backup_bundle import BackupError, _create_backup_impl, _read_archive_file, _rename_noreplace, _require_space, _restore_backup_impl, _restore_input, create_backup, restore_backup
-from newsrs.windows_files import _current_user_sid, create_private_directory, hold_directory, hold_directory_tree
+from newsrs.windows_files import _current_user_sid, create_private_directory, hold_directory, hold_directory_tree, require_private_directory_acl
 root.mkdir()
 _require_space(root, 0)
 try:
@@ -463,6 +463,15 @@ ps = pathlib.Path(os.environ['SystemRoot'])/'System32'/'WindowsPowerShell'/'v1.0
 acl_check = subprocess.run([str(ps), '-NoProfile', '-NonInteractive', '-Command', check_acl], env=acl_env,
                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
 if acl_check.returncode: raise RuntimeError('ACL inspection failed: ' + acl_check.stderr.decode(errors='replace'))
+require_private_directory_acl(private)
+try: require_private_directory_acl(acl_parent)
+except OSError: pass
+else: raise RuntimeError('Directory with wider ACL was accepted')
+subprocess.run(['icacls', str(private), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
+               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
+try: require_private_directory_acl(private)
+except OSError: pass
+else: raise RuntimeError('Modified private directory ACL was accepted')
 print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_checked': directory_link_checked,
                   'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True,
                   'input_symlink_checked': input_symlink_checked, 'synthetic_full_restore': True,
@@ -470,7 +479,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True,
                   'synthetic_backup_created': True, 'invalid_source_media_rejected': True,
                   'internal_visual_read_verified': True, 'internal_visual_import_verified': True,
-                  'internal_visual_cancel_verified': True}))
+                  'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -568,6 +577,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_visual_read_verified':primitive_result['internal_visual_read_verified'],
                 'windows_internal_visual_import_verified':primitive_result['internal_visual_import_verified'],
                 'windows_internal_visual_cancel_verified':primitive_result['internal_visual_cancel_verified'],
+                'windows_private_acl_validator_verified':primitive_result['private_acl_validator_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

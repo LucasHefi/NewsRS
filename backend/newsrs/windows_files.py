@@ -79,6 +79,81 @@ def create_private_directory(path: Path) -> None:
         kernel.LocalFree(descriptor)
 
 
+def require_private_directory_acl(path: Path) -> None:
+    """Accept only our exact protected user-and-SYSTEM inheritable DACL.
+
+    This is a conservative metadata check, not an access check for another
+    user. Callers must also secure ancestors and guard against ACL changes.
+    """
+    if sys.platform != 'win32':
+        raise OSError('Windows security primitive used on another platform')
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    advapi = ctypes.WinDLL('advapi32', use_last_error=True, winmode=0x00000800)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.LocalFree.restype = ctypes.c_void_p
+    advapi.GetSecurityInfo.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    advapi.GetSecurityInfo.restype = wintypes.DWORD
+    advapi.GetSecurityDescriptorControl.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.WORD), ctypes.POINTER(wintypes.DWORD)]
+    advapi.GetAclInformation.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_int]
+    advapi.GetAce.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    class AclInfo(ctypes.Structure):
+        _fields_ = [('count', wintypes.DWORD), ('used', wintypes.DWORD), ('free', wintypes.DWORD)]
+    class AceHeader(ctypes.Structure):
+        _fields_ = [('kind', ctypes.c_ubyte), ('flags', ctypes.c_ubyte), ('size', wintypes.WORD)]
+    def sid_string(sid):
+        value = ctypes.c_void_p()
+        if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(value)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try: return ctypes.wstring_at(value)
+        finally: kernel.LocalFree(value)
+    with hold_directory(path):
+        handle = kernel.CreateFileW(str(path), 0x00020000, 0x1 | 0x2, None, 3,
+                                    0x02000000 | 0x00200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        descriptor, owner, dacl = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+        try:
+            error = advapi.GetSecurityInfo(handle, 1, 0x1 | 0x4, ctypes.byref(owner), None,
+                                           ctypes.byref(dacl), None, ctypes.byref(descriptor))
+            if error: raise ctypes.WinError(error)
+            current = _current_user_sid()
+            control, revision = wintypes.WORD(), wintypes.DWORD()
+            if (not owner.value or not dacl.value or sid_string(owner) != current or
+                    not advapi.GetSecurityDescriptorControl(descriptor, ctypes.byref(control), ctypes.byref(revision)) or
+                    not control.value & 0x1000):
+                raise OSError('Directory owner or protected DACL is invalid')
+            info = AclInfo()
+            if not advapi.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), 2):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if info.count != 2:
+                raise OSError('Directory DACL is not private')
+            found = set()
+            for index in range(info.count):
+                entry = ctypes.c_void_p()
+                if not advapi.GetAce(dacl, index, ctypes.byref(entry)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                header = AceHeader.from_address(entry.value)
+                if header.kind != 0 or header.flags != 0x3 or header.size < 16:
+                    raise OSError('Unsupported directory access rule')
+                mask = wintypes.DWORD.from_address(entry.value + 4).value
+                sid = sid_string(ctypes.c_void_p(entry.value + 8))
+                if mask != 0x1f01ff or sid not in (current, 'S-1-5-18') or sid in found:
+                    raise OSError('Directory access rule is not private')
+                found.add(sid)
+            if found != {current, 'S-1-5-18'}:
+                raise OSError('Directory access rules are incomplete')
+        finally:
+            if descriptor.value: kernel.LocalFree(descriptor)
+            kernel.CloseHandle(handle)
+
+
 @contextmanager
 def hold_directory(path: Path):
     """Hold a non-reparse directory open without granting delete sharing.
