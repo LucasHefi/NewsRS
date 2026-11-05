@@ -1,0 +1,18 @@
+{
+  "initial_test_failure": "https://github.com/LucasHefi/NewsRS/actions/runs/41946184920",
+  "initial_failure_reason": "PowerShell ACL inspection module could not be loaded",
+  "successful_run": "https://github.com/LucasHefi/NewsRS/actions/runs/41946523298",
+  "tested_commit": "5348719",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "installed_code_used": true,
+  "parent_grants_everyone_read": true,
+  "private_root_protected_dacl_and_user_owner": true,
+  "root_child_and_file_user_and_system_full_access_only": true,
+  "existing_directory_preserved": true,
+  "linux_related_tests_passed": 27,
+  "actual_other_user_access_attempt": false,
+  "administrator_resistance_claimed": false,
+  "ancestor_path_security_verified": false,
+  "windows_11_tested": false,
+  "windows_backup_or_restore_enabled": false
+}
