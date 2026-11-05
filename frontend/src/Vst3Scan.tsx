@@ -295,6 +295,7 @@ export function Vst3Scan({ tracks, onSaved }: { tracks: PreviewTrack[]; onSaved:
         <button className="subtle-button enabled-button" type="button" disabled={!!phase || !previewConfirmed || !currentTrack || !current || changedParameters.length > 128} onClick={() => void renderPreview()}>Vytvořit náhled</button>
         {phase === 'rendering' && <p role="status">Připravuji náhled v odděleném procesu…</p>}
         {preview && trackCheck === 'ready' && <div><p role="status">Náhled: {preview.title} · vyrovnané zpoždění: {preview.latency.toLocaleString('cs-CZ')} vzorků · oříznutých vzorků: {preview.clipped.toLocaleString('cs-CZ')}</p>
+          {preview.clipped > 0 && <p role="alert" className="error-message">Výstup efektu překročil povolený rozsah a část vzorků byla omezena. Zvuk může být zkreslený; upravte úroveň nebo nastavení efektu, vytvořte nový náhled a zkontrolujte jej poslechem.</p>}
           <audio controls preload="none" aria-label={`Náhled efektu: ${preview.title}`} src={preview.url} />
           <p><a className="subtle-button enabled-button" href={preview.url} download="NewsRS-VST3-nahled.wav">Uložit náhled WAV</a></p>
           <p>Pro uložení do knihovny se skladba znovu zpracuje stejným efektem; výsledek se proto může od náhledu lišit. Vznikne nový návrh s vazbou na původní skladbu; po odvolání jejího schválení nebude kopie připravená k přehrání v playlistu. Nejde o efekt v reálném čase.</p>

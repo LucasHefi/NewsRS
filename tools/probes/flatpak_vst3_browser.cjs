@@ -50,8 +50,14 @@ async function main() {
     assert.equal(await panel.getByLabel('Délka dozvuku za koncem skladby').inputValue(), '1')
     await panel.getByLabel('Skladba pro náhled').selectOption(data.track)
     await panel.getByLabel('Souhlasím se zpracováním kopie vybrané skladby tímto efektem.').check()
+    // Inject a synthetic clipping count while retaining the real rendered WAV.
+    await page.route('**/api/v1/vst3/preview', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, headers: { ...response.headers(), 'x-newsrs-clipped-samples':'12' } })
+    }, { times:1 })
     await panel.getByRole('button', { name: 'Vytvořit náhled' }).click()
     await panel.getByRole('link', { name: 'Uložit náhled WAV' }).waitFor({ timeout: 60000 })
+    await panel.getByRole('alert').filter({ hasText:'Výstup efektu překročil povolený rozsah' }).waitFor()
     if (data.test_pinned_selection) {
       const lib = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Knihovna skladeb' }) })
       await lib.getByLabel('Název skladby, zprávy, zdroje nebo modelu').fill('syntetický neexistující název')

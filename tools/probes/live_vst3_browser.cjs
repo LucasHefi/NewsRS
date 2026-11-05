@@ -89,6 +89,7 @@ async function main() {
     assert.deepEqual(startPayload.live_vst3, { host_path:'/tmp/host', plugin_path:'/tmp/effect.vst3', class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, value:0.25 }], on_failure:'dry', confirmed:true })
     await panel.getByText('VST3 efekt zpracovává zvuk.', { exact:false }).waitFor()
     await panel.getByText('omezené přebuzené vzorky: 12', { exact:false }).waitFor()
+    await panel.getByRole('alert').filter({ hasText:'Výstup VST3 efektu obsahuje omezené přebuzené vzorky' }).waitFor()
     await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).click()
     await panel.getByText('Požadavek byl přijat.', { exact:false }).waitFor()
     await panel.getByRole('button', { name:'Znovu zapnout účinek VST3' }).waitFor({ timeout:10000 })
