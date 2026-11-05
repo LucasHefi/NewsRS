@@ -4,6 +4,8 @@ Only explicitly trusted, pinned binaries may be supplied. This does not stage
 complete plugin bundles, constrain native code, or expose an application API.
 """
 from contextlib import ExitStack
+import ctypes
+from ctypes import wintypes
 import math
 import os
 from pathlib import Path
@@ -38,6 +40,7 @@ def forward_input():
  finally:
   try:p.stdin.close()
   except OSError:pass
+write_all(sys.stdout.fileno(), b'NRSI' + p.pid.to_bytes(4, 'little'))
 threading.Thread(target=forward_input,daemon=True).start()
 try:
  while True:
@@ -48,6 +51,30 @@ finally:
  p.stdout.close()
 sys.exit(p.wait())
 '''
+
+# Keep verified file handles alive if termination cannot be confirmed. This is
+# intentionally fail-closed until process exit; no native code is sandboxed.
+_unconfirmed_inputs = []
+
+
+def _open_job_process(job, pid):
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+    kernel.IsProcessInJob.restype = wintypes.BOOL
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.OpenProcess(0x00100000 | 0x1000, False, pid)
+    if not handle: raise OSError('Nelze sledovat proces efektu.')
+    member = wintypes.BOOL()
+    if (not kernel.IsProcessInJob(handle, job._handle, ctypes.byref(member)) or not member.value
+            or kernel.WaitForSingleObject(handle, 0) != 0x102):
+        kernel.CloseHandle(handle)
+        raise OSError('Proces efektu nelze bezpečně sledovat.')
+    return kernel, handle
 
 
 class WindowsVst3Process:
@@ -66,7 +93,8 @@ class WindowsVst3Process:
         from newsrs.windows_yue_inputs import verified_inputs
         from newsrs.windows_process_job import WindowsProcessJob
         self.block_timeout = block_timeout
-        self._stack = ExitStack(); self._process = None; self._job = None; self._lock = threading.RLock()
+        self._stack = ExitStack(); self._process = None; self._job = None; self._native = None; self._lock = threading.RLock()
+        self._launch_attempted = False; self._native_pid = None; self.termination_confirmed = None; self._finished = False
         try:
             paths, _ = self._stack.enter_context(verified_inputs({'engine':host, 'model':plugin},
                 required_names=frozenset({'engine', 'model'})))
@@ -78,11 +106,16 @@ class WindowsVst3Process:
                         or os.path.normcase(str(expected_binary)) != os.path.normcase(str(paths['model']))):
                     raise Vst3Error('Neplatná cesta k VST3 balíku.')
                 plugin_argument = bundle
-            self._job = self._stack.enter_context(WindowsProcessJob())
+            self._job = WindowsProcessJob()
             mode = ('--realtime-configured=' if params else '--realtime=') + class_id.upper()
+            self._launch_attempted = True
             self._process = self._job.start_cooperative([sys.executable, '-I', '-u', '-c', _LAUNCHER,
                 str(paths['engine']), str(plugin_argument), mode], stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, bufsize=0, close_fds=True)
+            identity = self._exchange(b'', 8, startup_timeout)
+            if identity[:4] != b'NRSI': raise Vst3Error('Nelze sledovat proces efektu.')
+            self._native_pid = struct.unpack('<I', identity[4:])[0]
+            self._native = _open_job_process(self._job, self._native_pid)
             header = self._exchange(b'', 12, startup_timeout)
             if header[:8] != (b'NRSV3\x05\x00\x00' if params else b'NRSV3\x04\x00\x00'):
                 raise Vst3Error('Hostitel VST3 vrátil neplatnou hlavičku.')
@@ -142,22 +175,42 @@ class WindowsVst3Process:
 
     def close(self, *, graceful=True):
         with self._lock:
+            if self._finished: return
+            self._finished = True
             process, self._process = self._process, None
             failure = False
             if process is not None and graceful and process.poll() is None:
                 try:
-                    os.write(process.stdin.fileno(), struct.pack('<I', 0))
+                    if os.write(process.stdin.fileno(), struct.pack('<I', 0)) != 4:
+                        raise OSError('Incomplete termination request')
                     process.stdin.close()
                     process.wait(timeout=3)
                     failure = process.returncode != 0
                 except (OSError, subprocess.SubprocessError): failure = True
-            self._stack.close()
+            elif process is not None and graceful:
+                failure = process.returncode != 0
+            job, self._job = self._job, None
+            if job is not None: job.close()
             if process is not None:
                 try: process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill(); process.wait(timeout=5); failure = True
                 for stream in (process.stdin, process.stdout):
                     if stream and not stream.closed: stream.close()
+            native, self._native = self._native, None
+            if native is not None:
+                kernel, handle = native
+                if kernel.WaitForSingleObject(handle, 5000) == 0:
+                    kernel.CloseHandle(handle); self._stack.close(); self.termination_confirmed = True
+                else:
+                    # Retain the handles until this process ends if termination
+                    # cannot be observed. Never claim successful cleanup.
+                    _unconfirmed_inputs.append((self._stack, kernel, handle)); self.termination_confirmed = False
+                    failure = True
+            elif self._launch_attempted:
+                _unconfirmed_inputs.append((self._stack, None, None)); self.termination_confirmed = False; failure = True
+            else:
+                self._stack.close()
             if failure and graceful: raise Vst3Error('Proces efektu neskončil úspěšně.')
 
     def __enter__(self): return self

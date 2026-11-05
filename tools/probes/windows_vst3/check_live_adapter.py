@@ -1,4 +1,6 @@
 """Exercise the internal Python Windows VST3 adapter with disposable fixtures."""
+import ctypes
+from ctypes import wintypes
 import hashlib
 import json
 import os
@@ -44,9 +46,18 @@ def main():
     try: WindowsVst3Process(host, wrong, class_id)
     except InputError: pass
     else: raise RuntimeError('Changed plugin identity was accepted')
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
     for broken in (crash, stall):
         effect = Vst3LivePCM(host, broken, class_id, _effect_factory=WindowsVst3Process,
                              block_timeout=.5, chunk_timeout=.8)
+        tracked = kernel.OpenProcess(0x00100000, False, effect.effect._native_pid)
+        if not tracked: raise RuntimeError('Cannot independently track native host')
         try:
             if effect.process(pcm[:512*4]) != bytes(512*4): raise RuntimeError('Unexpected first block')
             started = time.monotonic()
@@ -55,10 +66,14 @@ def main():
             else: raise RuntimeError('Effect failure was accepted')
             if time.monotonic() - started > 10: raise RuntimeError('Effect failure did not stop promptly')
             if not effect.failed or effect.effect._process is not None: raise RuntimeError('Failed process remains active')
-        finally: effect.close(graceful=False)
+            if effect.effect.termination_confirmed is not True or kernel.WaitForSingleObject(tracked, 0) != 0:
+                raise RuntimeError('Native host termination was not independently confirmed')
+        finally:
+            effect.close(graceful=False)
+            kernel.CloseHandle(tracked)
     print(json.dumps({'ok':True, 'trusted_test_binaries_only':True, 'stereo_frames':1536,
         'latency_frames':513, 'exact_output':True, 'wrong_digest_refused':True,
-        'crash_and_stall_stopped':True, 'native_code_isolation':False,
+        'crash_and_stall_stopped':True, 'native_host_termination_confirmed':True, 'native_code_isolation':False,
         'public_audio_bridge_tested':False}), flush=True)
 
 
