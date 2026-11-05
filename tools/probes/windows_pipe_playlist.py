@@ -4,7 +4,6 @@
 The ASGI transport is in-process; only the test client communicates over the pipe.
 This is not a production pipe server or a replacement for its security design.
 """
-import asyncio
 import base64
 import hashlib
 import http.client
@@ -20,26 +19,22 @@ import tempfile
 import struct
 import threading
 import time
-import uuid
 import wave
 
 if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
         or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
     raise SystemExit('Use only a disposable GitHub-hosted Windows runner.')
 
-import pywintypes
 import win32api
 import win32con
 import win32file
-import win32pipe
-import win32security
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend' / 'newsrs'))
 from newsrs.pipe_framing import read_frame, write_frame
 from newsrs.windows_pipe_peer import require_pipe_peer
-from newsrs.windows_audio_pipe_api import relay
 from newsrs.windows_audio_pipe_client import AudioPipeClient
 from newsrs.windows_audio_pipe_wave import verified_wave
+from newsrs.windows_audio_pipe_server import WindowsAudioPipeServer
 from sandbox_playback_lease import PipePlaybackLease
 from sandbox_hls_bridge import HlsServer
 
@@ -250,18 +245,7 @@ def main():
             if added.status_code != 201: raise RuntimeError('Second fixture playlist addition failed')
             entry2 = added.json()['entries'][1]['id']
         from newsrs.agent_audio_api import app
-        name = r'\\.\pipe\newsrs-playlist-test-' + uuid.uuid4().hex
-        token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
-        try:
-            sid = win32security.ConvertSidToStringSid(win32security.GetTokenInformation(token, win32security.TokenUser)[0])
-        finally:
-            token.Close()
-        security = pywintypes.SECURITY_ATTRIBUTES()
-        security.SECURITY_DESCRIPTOR = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
-            'D:P(A;;GA;;;' + sid + ')(A;;GA;;;SY)', win32security.SDDL_REVISION_1)
-        pipe = win32pipe.CreateNamedPipe(name, win32pipe.PIPE_ACCESS_DUPLEX | 0x00080000,
-            win32pipe.PIPE_TYPE_BYTE | win32pipe.PIPE_READMODE_BYTE | win32pipe.PIPE_WAIT | 8,
-            1, 4096, 4096, 1000, security)
+        server = WindowsAudioPipeServer()
         process = None
         try:
             bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
@@ -280,25 +264,20 @@ def main():
                 inherited_server_handle = int(server_handle)
             finally:
                 server_handle.Close()
-            process.stdin.write(json.dumps({'name': name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry, 'entry2': entry2,
+            process.stdin.write(json.dumps({'name': server.name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry, 'entry2': entry2,
                 'sha256': hashlib.sha256(fixture['audio']).hexdigest(), 'size': len(fixture['audio']),
                 'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}) + '\n')
             process.stdin.close(); process.stdin = None
-            try:
-                win32pipe.ConnectNamedPipe(pipe, None)
-            except pywintypes.error as exc:
-                if exc.winerror != 535:
-                    raise
-            require_pipe_peer(int(pipe), int(process._handle), peer='client')
-            win32file.WriteFile(pipe, b'R')
+            server.connect(process._handle)
+            win32file.WriteFile(server.pipe, b'R')
             while True:
-                request = receive(pipe)
+                request = server.receive()
                 if request == {'probe': 'live_done'}:
                     break
-                asyncio.run(relay(app, request, lambda frame: send(pipe, frame)))
-            request = receive(pipe)
+                server.respond(app, request)
+            request = server.receive()
             try:
-                asyncio.run(relay(app, request, lambda frame: send(pipe, frame)))
+                server.respond(app, request)
             except Exception as error:
                 pending = [error]
                 errors = []
@@ -335,7 +314,7 @@ def main():
                               'client_disconnect_detected': True, 'playlist_rules_and_playback_lease': True,
                               'range_bytes': responses[7]['size'], 'range_sha256_matches': True}), flush=True)
         finally:
-            pipe.Close()
+            server.close()
             if process is not None and process.poll() is None:
                 process.kill(); process.wait(timeout=10)
 
