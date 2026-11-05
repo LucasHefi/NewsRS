@@ -13,7 +13,7 @@ import sys
 
 @contextmanager
 def hold_directory(path: Path):
-    """Hold a non-reparse directory open without permitting its rename/delete.
+    """Hold a non-reparse directory open without granting delete sharing.
 
     This protects the final directory while held, not its ancestors or ACL.
     """

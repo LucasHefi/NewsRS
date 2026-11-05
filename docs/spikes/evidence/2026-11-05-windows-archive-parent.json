@@ -1,0 +1,17 @@
+{
+  "failed_initial_run": "https://github.com/LucasHefi/NewsRS/actions/runs/41944561943",
+  "initial_failure": "Directory was renamed while opened for attributes only",
+  "successful_run": "https://github.com/LucasHefi/NewsRS/actions/runs/41944865216",
+  "commit": "71116c0",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "installed_code_used": true,
+  "same_process_rename_blocked_while_held": true,
+  "rename_succeeded_after_release": true,
+  "direct_directory_symlink_rejected": true,
+  "linux_related_tests_passed": 26,
+  "ancestor_replacement_prevented": false,
+  "acl_privacy_verified": false,
+  "network_storage_tested": false,
+  "windows_11_tested": false,
+  "complete_windows_backup_or_restore_enabled": false
+}
