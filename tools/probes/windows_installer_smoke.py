@@ -877,6 +877,42 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content:
                     raise RuntimeError('Original image changed after restore and dataset switching')
                 stop(process,tree=True);process=None;wait_listener_closed()
+                # Use the dataset restored by the earlier archive test. This
+                # is a separate launch, not the UI dataset-selection flow
+                # already exercised above for the image fixture.
+                restored_audio_data = root/'backup-primitives'/'restored-test'
+                restored_env = dict(env, NEWSRS_DATA_DIR=str(restored_audio_data))
+                process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=restored_env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                wait_for(lambda: app_ready(process), timeout=60)
+                restored_playlist = json.loads(request(BASE+'/api/v1/playlist')[1])
+                if len(restored_playlist['entries']) != 1:
+                    raise RuntimeError('Restored synthetic playlist is not available')
+                restored_entry = restored_playlist['entries'][0]
+                saved_audio = (restored_audio_data/'music-artifacts'/(restored_entry['artifact_id']+'.wav')).read_bytes()
+                if request(BASE+'/api/v1/playlist/entries/'+restored_entry['id']+'/audio')[1] != saved_audio:
+                    raise RuntimeError('Restored audio delivered to player differs')
+                browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
+                browser.click('aside nav li:nth-child(5) button')
+                selector = 'button[aria-label^="Přehrát playlist od 1."]'
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = document.querySelector(arguments[0]); return !!button && !button.disabled;
+''', 'args': [selector]}))
+                browser.click(selector)
+                restored_playback = wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const audio = document.querySelector('audio');
+if (!audio || audio.paused || audio.error || audio.currentTime < 1) return null;
+return {time: audio.currentTime, duration: audio.duration};
+''', 'args': []}), timeout=20)
+                if not 1 <= restored_playback['time'] < restored_playback['duration'] or restored_playback['duration'] < 5:
+                    raise RuntimeError('Restored synthetic browser audio did not advance')
+                browser.click('button[aria-label="Zastavit"]')
+                browser.close();browser=None
+                process.send_signal(signal.CTRL_BREAK_EVENT)
+                process.wait(timeout=30);process=None;wait_listener_closed()
+                print(json.dumps({'restored_playlist_audio_matches_file':True,
+                                  'restored_synthetic_browser_playback_advanced':True}), flush=True)
                 playback_env = dict(env, NEWSRS_DATA_DIR=str(failure_dir))
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=playback_env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
