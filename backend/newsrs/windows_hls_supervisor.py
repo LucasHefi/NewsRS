@@ -60,8 +60,11 @@ def run(ffmpeg):
                 try:
                     server.connect(child._handle)
                     while not stopping.is_set(): server.respond(app, server.receive())
-                except Exception:
-                    pass
+                except Exception as error:
+                    if diagnostic:
+                        import traceback
+                        frames = traceback.extract_tb(error.__traceback__)
+                        print(json.dumps({'pipe_error_type':type(error).__name__, 'frames':[f'{frame.name}:{frame.lineno}' for frame in frames]}), file=sys.stderr, flush=True)
                 finally:
                     disconnected.set()
             pipe_thread = threading.Thread(target=serve, name='newsrs-windows-audio-pipe', daemon=True)
