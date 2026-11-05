@@ -61,6 +61,23 @@ async function main(){
   assert.equal(await jobCard.getByRole('button',{name:'Zrušit úlohu'}).isEnabled(),true)
   await page.unroute('**/api/v1/music/runtime',failRuntime)
   await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({state:'hidden',timeout:15000})
+  let watchState = 'offline'
+  const externalRuntime = async route => {
+    const upstream = await route.fetch()
+    const runtime = await upstream.json()
+    runtime.worker_mode = 'external'
+    runtime.external_worker = watchState === 'error' ? { state:'recent', phase:'error', age_seconds:1 } : { state:watchState, phase:null, age_seconds:null }
+    return route.fulfill({ response:upstream, json:runtime })
+  }
+  await page.route('**/api/v1/music/runtime', externalRuntime)
+  await panel.getByText('Při poslední kontrole externí dohled neběžel.',{exact:false}).waitFor({timeout:15000})
+  assert.equal(await start.count(),0)
+  watchState = 'stale'
+  await panel.getByText('Stav externího dohledu nelze potvrdit.',{exact:false}).waitFor({timeout:15000})
+  watchState = 'error'
+  await panel.getByText('Externí dohled při poslední kontrole hlásil problém.',{exact:false}).waitFor({timeout:15000})
+  await page.unroute('**/api/v1/music/runtime', externalRuntime)
+  await start.waitFor({timeout:15000})
   await jobCard.getByRole('button',{name:'Zobrazit zadání úlohy'}).click()
   await jobCard.getByText('Text při zařazení:',{exact:false}).waitFor()
   const input=await (await fetch(config.origin+`/api/v1/music/jobs/${config.job_id}/input`)).json()
@@ -87,7 +104,7 @@ async function main(){
   await audit.getByText('Hudební úloha zařazena přes agentní API',{exact:true}).waitFor()
   await audit.getByText('Hudební úloha zrušena přes agentní API',{exact:true}).waitFor()
   await audit.getByText('Skladba schválena přes agentní API',{exact:true}).waitFor()
-  console.log(JSON.stringify({ok:true,actual_backend:true,old_job_found_beyond_first_page:true,filter_and_cancel:true,original_job_input_and_stale_warning:true,action_feedback:true,agent_origin_and_history_visible:true,agent_track_decision_visible:true,uncertain_start_not_retried:true,failure_drops_stale_state_and_recovers:true,queue_failure_distinct_from_empty:true,queue_visible_during_runtime_failure:true,worker_start_simulated:true,no_model_started:true,packaged_backend_and_ui:Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT)}))
+  console.log(JSON.stringify({ok:true,actual_backend:true,old_job_found_beyond_first_page:true,filter_and_cancel:true,original_job_input_and_stale_warning:true,action_feedback:true,agent_origin_and_history_visible:true,agent_track_decision_visible:true,uncertain_start_not_retried:true,failure_drops_stale_state_and_recovers:true,queue_failure_distinct_from_empty:true,queue_visible_during_runtime_failure:true,external_watcher_offline_stale_error_explained:true,worker_start_simulated:true,no_model_started:true,packaged_backend_and_ui:Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT)}))
  }finally{
   if(browser)await browser.close();server.kill('SIGTERM')
   await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})
