@@ -633,6 +633,49 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
                 wait_for(lambda: b'Application shutdown complete.' in (root/'application.log').read_bytes(), timeout=15)
+                # A separately started installed backend overrides the Windows
+                # feature gate only in this disposable test process.
+                visual_data = root/'backup-primitives'/'fresh-parent'/'fresh-media-data'
+                image_path = next((visual_data/'visual-assets').glob('*.bin'))
+                upload_path = root/'synthetic-image.png'; upload_path.write_bytes(image_path.read_bytes())
+                test_env = dict(env, NEWSRS_DATA_DIR=str(visual_data))
+                visual_server = '''
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+sys.path.insert(0, str(root / 'app' / 'backend'))
+from newsrs.main import app
+from newsrs.visual_media import _windows_media_enabled
+app.dependency_overrides[_windows_media_enabled] = lambda: True
+from newsrs.local_ui import main
+sys.argv = ['newsrs-test', '--web-dir', str(root / 'app' / 'web')]
+raise SystemExit(main())
+'''
+                process=subprocess.Popen([str(python), '-I', '-X', 'utf8', '-c', visual_server, str(installed)],
+                    env=test_env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                wait_for(lambda: app_ready(process), timeout=60)
+                browser=Browser(root); browser.run('POST','/url',{'url':BASE+'/'})
+                browser.click('aside nav li:nth-child(6) button')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return !!document.querySelector('#visual-file') && !document.querySelector('#visual-file').disabled", 'args': []}))
+                browser.fill('#visual-file', str(upload_path))
+                def click_text(label):
+                    return browser.run('POST', '/execute/sync', {'script': '''
+const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === arguments[0] && !x.disabled);
+if (!button) return false; button.click(); return true;
+''', 'args': [label]})
+                wait_for(lambda: click_text('Importovat médium'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return document.body.textContent.includes('Médium je uložené v knihovně.')", 'args': []}))
+                wait_for(lambda: click_text('Přidat do scény'))
+                wait_for(lambda: click_text('Spustit místní náhled'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const image = document.querySelector('[aria-label="Náhled scény"] img');
+return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+''', 'args': []}))
+                browser.close(); browser=None
+                process.send_signal(signal.CTRL_BREAK_EVENT)
+                process.wait(timeout=30);process=None;wait_listener_closed()
                 if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Fresh database was not created.')
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
@@ -664,6 +707,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'failed_fresh_initialization_left_no_database':True,
                 'fresh_initialization_succeeded_on_retry':True,
                 'windows_backup_limitation_shown_in_browser':True,'windows_visual_media_limitation_shown_in_browser':True,
+                'windows_internal_visual_browser_preview_verified':True,
                 'windows_backup_space_and_no_overwrite_primitives':True,
                 'windows_archive_file_extraction_and_collision_checked':True,
                 'windows_archive_symlink_checked':primitive_result['symbolic_link_checked'],
