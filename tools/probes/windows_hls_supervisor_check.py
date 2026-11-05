@@ -5,11 +5,9 @@ import http.client
 import json
 import os
 from pathlib import Path
-import queue
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
@@ -41,22 +39,11 @@ def main():
                 raise RuntimeError('Approval failed')
             if client.post('/api/v1/playlist/entries', json={'artifact_id':fixture['audio_id'], 'expected_revision':0}).status_code != 201:
                 raise RuntimeError('Playlist failed')
-        bootstrap = ("import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
-                     "sys.argv=['newsrs.windows_hls_supervisor','--ffmpeg',sys.argv.pop(1)]; "
-                     "runpy.run_module('newsrs.windows_hls_supervisor',run_name='__main__')")
-        env = {key:value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
-        child = subprocess.Popen([sys.executable, '-I', '-c', bootstrap,
-            str(Path(__file__).resolve().parents[2] / 'backend'), str(ffmpeg)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        from newsrs.obs_hls_runtime import HlsManager
+        manager = HlsManager()
         connection = None
         try:
-            lines = queue.Queue(maxsize=1)
-            threading.Thread(target=lambda: lines.put(child.stdout.readline(1025)), daemon=True).start()
-            raw = lines.get(timeout=25)
-            if not raw:
-                child.wait(timeout=5)
-                raise RuntimeError('Supervisor exited before readiness: ' + child.stderr.read(4096).decode('utf-8', 'replace'))
-            response = json.loads(raw)
+            response = manager._start_windows(str(ffmpeg))
             if response.get('status') != 'running' or type(response.get('port')) is not int:
                 raise RuntimeError('Supervisor was not ready')
             connection = http.client.HTTPConnection('127.0.0.1', response['port'], timeout=20)
@@ -73,16 +60,11 @@ def main():
                 '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'], input=chunks,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True).stdout
             if len(decoded) < 48000 * 4 or not any(decoded): raise RuntimeError('No decoded audio')
-            child.stdin.write(b'stop\n'); child.stdin.flush()
-            if child.wait(timeout=20) != 0: raise RuntimeError('Supervisor failed to stop')
+            if manager.stop() != {'status':'stopped', 'port':None}: raise RuntimeError('Supervisor failed to stop')
             print(json.dumps({'supervisor_started':True, 'synthetic_audio_decoded':True, 'supervisor_stopped':True}), flush=True)
         finally:
             if connection is not None: connection.close()
-            if child.poll() is None: child.kill(); child.wait(timeout=10)
-            if child.returncode != 0:
-                print(child.stderr.read(4096).decode('utf-8', 'replace'), file=sys.stderr, flush=True)
-            for stream in (child.stdin, child.stdout, child.stderr):
-                if stream is not None: stream.close()
+            manager.close()
 
 
 if __name__ == '__main__': main()

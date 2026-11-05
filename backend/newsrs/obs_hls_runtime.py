@@ -17,6 +17,7 @@ import stat
 import subprocess
 import struct
 import sys
+import sysconfig
 import tempfile
 import threading
 from typing import Literal
@@ -321,6 +322,7 @@ class HlsManager:
         if self._process is not None and self._process.poll() is not None:
             self._process.wait()
             if self._process.stdout: self._process.stdout.close()
+            if self._process.stdin: self._process.stdin.close()
             self._process = None; self._port = None
             self._effect_config = None
             if self._control is not None:
@@ -410,6 +412,47 @@ class HlsManager:
                 self._control.close(); self._control = None
                 return {'state': 'unavailable'}
 
+    def _start_windows(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system', live_vst3=None):
+        """Start the Windows supervisor; the public API remains disabled pending validation."""
+        if sys.platform != 'win32':
+            raise HTTPException(409, 'Tento způsob spuštění je určený pro Windows.')
+        if ffmpeg_source != 'system' or live_vst3 is not None:
+            raise HTTPException(409, 'Tato volba zvukového mostu zatím není na Windows dostupná.')
+        with self._lock:
+            if self._status()['status'] == 'running':
+                return self._status()
+            process = None
+            try:
+                executable = find_ffmpeg(ffmpeg_path)
+                root = default_database_path().parent.absolute()
+                env = {key: value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
+                env['NEWSRS_DATA_DIR'] = str(root)
+                bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
+                             "sys.path.insert(0,sys.argv.pop(1)); "
+                             "sys.argv=['newsrs.windows_hls_supervisor','--ffmpeg',sys.argv.pop(1)]; "
+                             "runpy.run_module('newsrs.windows_hls_supervisor',run_name='__main__')")
+                process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
+                    sysconfig.get_path('purelib'), str(Path(__file__).resolve().parents[1]), str(executable)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, close_fds=True)
+                lines = queue.Queue(maxsize=1)
+                threading.Thread(target=lambda: lines.put(process.stdout.readline(1025)), daemon=True).start()
+                try: raw = lines.get(timeout=20)
+                except queue.Empty: raise RuntimeError('Supervisor startup timed out') from None
+                value = json.loads(raw) if raw and len(raw) <= 1024 else {}
+                if (not isinstance(value, dict) or set(value) != {'status', 'port'} or value['status'] != 'running'
+                        or type(value['port']) is not int or not 1 <= value['port'] <= 65535 or process.poll() is not None):
+                    raise RuntimeError('Supervisor startup failed')
+                self._process, self._port = process, value['port']
+                self._control = None
+                self._effect_config = None
+                return self._status()
+            except HTTPException:
+                if process is not None: self._stop_process(process)
+                raise
+            except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError):
+                if process is not None: self._stop_process(process)
+                raise HTTPException(503, 'Zvukový most se nepodařilo spustit. Ověřte databázi a FFmpeg.') from None
+
     def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system', live_vst3=None):
         if not sys.platform.startswith('linux'):
             raise HTTPException(409, 'Automatické spuštění mostu je zatím dostupné pouze na Linuxu.')
@@ -479,14 +522,22 @@ class HlsManager:
     @staticmethod
     def _stop_process(process):
         if process.poll() is None:
-            try: process.terminate()
-            except ProcessLookupError: pass
+            if process.stdin is not None and not process.stdin.closed:
+                try:
+                    process.stdin.write(b'stop\n'); process.stdin.flush(); process.stdin.close()
+                except (OSError, ValueError):
+                    pass
+            elif process.stdin is None:
+                try: process.terminate()
+                except ProcessLookupError: pass
         try:
             process.wait(timeout=12)
         except subprocess.TimeoutExpired:
             process.kill(); process.wait(timeout=4)
         if process.stdout:
             process.stdout.close()
+        if process.stdin and not process.stdin.closed:
+            process.stdin.close()
 
     def stop(self):
         with self._lock:
