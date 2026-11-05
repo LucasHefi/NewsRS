@@ -1,0 +1,24 @@
+{
+  "run": "https://github.com/LucasHefi/NewsRS/actions/runs/41940290259",
+  "commit": "752528e",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "newsrs_installed_and_accessed_over_http": true,
+  "obs_version": "33.0.1",
+  "obs_websocket_version": "5.7.6",
+  "effect": "DISTRHO MaBitcrush VST2",
+  "effect_sha256": "5a813fe35cbff61cd90de7bd4cb69324efde453edbaf028eafe59fa3e2919c71",
+  "audio_dry_wet_dry_verified": true,
+  "right_channel_frequency_strengths": [
+    {"hz440": 0.0000035262780938308576, "hz660": 0.13717594997090468},
+    {"hz440": 0.14445042272616768, "hz660": 0.0000036747457173252465},
+    {"hz440": 0.000002576406564733968, "hz660": 0.1372691462640195}
+  ],
+  "decoded_seconds": 12.096,
+  "stream_active_at_end": false,
+  "recording_active_at_end": false,
+  "temporary_source_removed": true,
+  "graphical_newsrs_control_tested": false,
+  "windows_11_tested": false,
+  "physical_audio_tested": false,
+  "live_service_tested": false
+}

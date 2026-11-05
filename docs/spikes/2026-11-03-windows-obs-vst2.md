@@ -1,5 +1,13 @@
 # Zkouška OBS a VST2 na Windows
 
+## 5. 11. 2026 — nainstalovaný prototyp a skutečné OBS
+
+[Běh 41940290259](https://github.com/LucasHefi/NewsRS/actions/runs/41940290259) na commitu `752528e` spojil dosud oddělené části: na jednorázovém Windows Serveru 2025 x64 sestavil a nainstaloval NewsRS, spustil jeho vlastní server a přes místní HTTP ovládal samostatné přenosné OBS 33.0.1 s novým testovacím profilem. Sonda před požadavky ověřila, že místní port patří jí spuštěnému procesu aplikace; OBS používalo zvláštní ověřený proces a náhodné testovací heslo.
+
+Při místním záznamu umělého stereo signálu aplikace dvakrát změnila stav VST2 filtru DISTRHO MaBitcrush; pravý kanál zachytil očekávané střídání původního signálu, efektu a původního signálu. V jednosenkundových úsecích se složka 660 Hz změnila přibližně `0,13718 / 0,0000037 / 0,13727` a složka 440 Hz `0,0000035 / 0,14445 / 0,0000026`. Jde o test jednoho konkrétního efektu; záznam měl přibližně 12,096 s. Dočasný zdroj byl odstraněn a záznam i stream byly na konci vypnuté. [Strojová evidence](evidence/2026-11-05-windows-installed-obs-vst2.json).
+
+Ovládání proběhlo přes API, nikoli grafické rozhraní. Neověřilo Windows 11, uživatelský profil OBS, fyzický zvuk, přenos na skutečný účet, VST3, dlouhodobý provoz, latenci ani chování při pádu. Nainstalovaný NewsRS a OBS test po skončení ukončil vynuceně; nejde o ověření jejich běžného ukončení. Systém byl jednorázový a systémová instalace na počítač uživatele se neprováděla. NEWSRS-006, 024, 029 a 039 zůstávají otevřené.
+
 Ručně spouštěná úloha `.github/workflows/windows-obs-vst2-check.yml` připravuje v jednorázovém GitHub-hosted Windows prostředí přenosné OBS 33.0.1 a VST2 3 Band EQ z balíku DISTRHO DPF-Plugins v1.7. Oba veřejné archivy a vybraný soubor pluginu ověřuje kontrolními součty před spuštěním. Test vytváří dočasný profil OBS i syntetický stereo WAV, nastaví nové náhodné heslo a posílá požadavky jen po ověření, že místní port vlastní jeho nově spuštěný proces OBS. Zjišťuje načtení konkrétního souboru DLL do procesu, stav filtru a aktivitu zdroje; nepoužívá účet streamovací služby ani uživatelův profil. Po skončení ukončí vlastní proces; prostředí a data jsou dočasná.
 
 Samotný skript ani kontrola proměnných prostředí nejsou bezpečnostní izolací pro libovolný nedůvěryhodný plugin nebo běh na uživatelově počítači. Zkouška spoléhá na jednorázový hostovaný počítač. Před zveřejněním či distribucí je nutné zvlášť posoudit původ a licence OBS i pluginu. Výsledek každého běhu je nutné zaznamenat jednotlivě; příprava testu neprokazuje jeho úspěch, průchod zvuku efektem ani funkčnost aplikace na Windows.

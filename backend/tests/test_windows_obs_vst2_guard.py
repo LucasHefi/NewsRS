@@ -26,6 +26,14 @@ def test_requires_hosted_windows_runner(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
+def test_missing_installed_product_fails_before_start(tmp_path, monkeypatch):
+    probe = load_probe(monkeypatch)
+    monkeypatch.setattr(probe.subprocess, 'Popen', lambda *a, **kw: pytest.fail('Application must not start'))
+    with pytest.raises(RuntimeError, match='installer-created test launcher'):
+        with probe.installed_product(tmp_path, tmp_path):
+            pytest.fail('No client should be provided')
+
+
 def test_only_retries_readiness_status_on_read_only_request(monkeypatch):
     probe = load_probe(monkeypatch)
     calls = []
