@@ -47,10 +47,9 @@ def run(ffmpeg):
                              "runpy.run_module('newsrs.windows_hls_bridge',run_name='__main__')")
                 env = {key:value for key, value in os.environ.items()
                        if not key.startswith('NEWSRS_AGENT_') and key != 'NEWSRS_DATA_DIR'}
-                diagnostic = os.environ.get('NEWSRS_TEST_DIAGNOSTICS') == '1' and os.environ.get('GITHUB_ACTIONS') == 'true'
                 child = job.start_cooperative([sys._base_executable, '-I', '-c', bootstrap,
                     sysconfig.get_path('purelib'), str(Path(__file__).resolve().parents[1])], stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE if diagnostic else subprocess.DEVNULL, env=env, close_fds=True, startupinfo=startup)
+                    stderr=subprocess.DEVNULL, env=env, close_fds=True, startupinfo=startup)
                 config = {'pipe':server.name, 'server_handle':int(owner), 'ffmpeg':str(ffmpeg), **tokens}
                 child.stdin.write(json.dumps(config, separators=(',', ':')).encode('utf-8') + b'\n')
                 child.stdin.flush()
@@ -61,11 +60,8 @@ def run(ffmpeg):
                 try:
                     server.connect(child._handle)
                     while not stopping.is_set(): server.respond(app, server.receive())
-                except Exception as error:
-                    if diagnostic:
-                        import traceback
-                        frames = traceback.extract_tb(error.__traceback__)
-                        print(json.dumps({'pipe_error_type':type(error).__name__, 'frames':[f'{frame.name}:{frame.lineno}' for frame in frames]}), file=sys.stderr, flush=True)
+                except Exception:
+                    pass
                 finally:
                     disconnected.set()
             pipe_thread = threading.Thread(target=serve, name='newsrs-windows-audio-pipe', daemon=True)
@@ -75,8 +71,6 @@ def run(ffmpeg):
             deadline = time.monotonic() + 15
             while True:
                 if disconnected.is_set() or child.poll() is not None or time.monotonic() >= deadline:
-                    if diagnostic and child.poll() is not None:
-                        print(child.stderr.read(4096).decode('utf-8', 'replace'), file=sys.stderr, flush=True)
                     raise RuntimeError('Bridge failed to start')
                 try: raw = lines.get(timeout=.1); break
                 except queue.Empty: pass
@@ -113,11 +107,7 @@ def main():
     if sys.platform != 'win32' or len(sys.argv) != 3 or sys.argv[1] != '--ffmpeg': return 2
     try:
         return run(sys.argv[2])
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
-        if os.environ.get('NEWSRS_TEST_DIAGNOSTICS') == '1' and os.environ.get('GITHUB_ACTIONS') == 'true':
-            import traceback
-            frames = traceback.extract_tb(error.__traceback__)
-            print(json.dumps({'error_type':type(error).__name__, 'frames':[f'{frame.name}:{frame.lineno}' for frame in frames]}), file=sys.stderr, flush=True)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
         return 2
 
 
