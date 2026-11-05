@@ -58,6 +58,7 @@ async function main() {
     await page.unroute('**/api/v1/workflow/articles/*/lyrics');await page.reload()
     await page.getByRole('button',{name:'Zobrazit texty ke zprávě Fiktivni zprava'}).click()
     await page.waitForFunction(()=>document.activeElement?.id==='lyrics-list')
+    assert.equal(await page.title(), 'Texty a prompty — NewsRS')
     const lyrics=page.locator('#lyrics-list')
     await lyrics.getByText('Fiktivní text',{exact:false}).first().waitFor()
     assert.equal(await lyrics.getByRole('checkbox',{name:'Jen texty k předané zprávě'}).isChecked(),true)
@@ -86,8 +87,12 @@ async function main() {
     assert.equal(await workflow.getByRole('button', { name: 'Vybrat zprávy' }).isVisible(), true)
     await workflow.getByRole('button', { name: 'Vybrat zprávy' }).click()
     await page.getByRole('heading', { name: 'Zprávy', level: 1 }).waitFor()
+    await page.waitForFunction(() => document.activeElement?.id === 'main')
+    assert.equal(await page.title(), 'Zprávy — NewsRS')
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'feed-title')
     console.log(JSON.stringify({ ok: true, actual_empty_database: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
-      no_horizontal_overflow_390: true, simulated_workflow_scenarios: scenarios.length, no_recommendation_on_error:true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
+      no_horizontal_overflow_390: true, page_navigation_focus_and_title:true, simulated_workflow_scenarios: scenarios.length, no_recommendation_on_error:true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

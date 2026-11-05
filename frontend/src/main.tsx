@@ -396,6 +396,8 @@ function App() {
   const [streamDirty, setStreamDirty] = useState(false)
   const [articleHandoff, setArticleHandoff] = useState<ArticleHandoff | null>(null)
   const [musicHandoff, setMusicHandoff] = useState<MusicHandoff | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const initialPage = useRef(true)
   const obs = useObsMonitor()
   const obsSnapshot = obs.state.snapshot
   const player = usePlaylistPlayback()
@@ -414,6 +416,13 @@ function App() {
     setMusicHandoff(value)
     navigate('music')
   }
+
+  useEffect(() => {
+    const titles: Record<typeof page, string> = { overview: 'Přehled', sources: 'Zprávy', prompts: 'Texty a prompty', music: 'Generování a skladby', playlist: 'Playlist', stream: 'Stream a kvalita', models: 'Modely', settings: 'Nastavení' }
+    document.title = `${titles[page]} — NewsRS`
+    if (initialPage.current) { initialPage.current = false; return }
+    mainRef.current?.focus()
+  }, [page])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -464,7 +473,7 @@ function App() {
       <div className="sidebar-note"><span className="eyebrow">VÝVOJOVÁ VERZE</span><p>Další funkce postupně doplňujeme.</p></div>
     </aside>
 
-    <main id="main" tabIndex={-1}>
+    <main id="main" ref={mainRef} tabIndex={-1}>
       <audio ref={player.audioRef} hidden preload="none" onEnded={player.ended} onPause={player.paused} onTimeUpdate={player.updated} onLoadedMetadata={player.updated} onError={player.failed} />
       {page === 'overview' ? <>
       <div className="page-heading"><div><p className="eyebrow">VAŠE ZPRÁVY V HUDBĚ</p><h1>Přehled</h1><p>Od vybrané zprávy až k živému vysílání.</p></div></div>
