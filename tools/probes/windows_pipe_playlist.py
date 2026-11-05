@@ -76,11 +76,23 @@ def client():
         for headers, audio_request in requests:
             send(pipe, {'headers': headers, 'audio': audio_request})
             result = receive(pipe)
-            if result.get('chunks'):
-                parts = [base64.b64decode(receive(pipe)['data'], validate=True) for _ in range(result['chunks'])]
-                content = b''.join(parts)
-                result['size'] = len(content)
-                result['sha256'] = hashlib.sha256(content).hexdigest()
+            digest = hashlib.sha256()
+            size = chunks = 0
+            small_body = bytearray()
+            while True:
+                frame = receive(pipe)
+                content = base64.b64decode(frame['data'], validate=True)
+                digest.update(content); size += len(content); chunks += bool(content)
+                if not audio_request or result['status'] not in (200, 206):
+                    small_body.extend(content)
+                    if len(small_body) > LIMIT:
+                        raise RuntimeError('Unexpectedly large JSON response')
+                if frame['end']:
+                    break
+            if audio_request and result['status'] in (200, 206):
+                result.update(size=size, sha256=digest.hexdigest(), chunks=chunks)
+            else:
+                result['body'] = json.loads(small_body)
             results.append(result)
         if (results[6].get('sha256') != cfg['sha256'] or results[6].get('size') != cfg['size']
                 or results[7].get('sha256') != cfg['range_sha256'] or results[7].get('size') != 32):
@@ -90,17 +102,36 @@ def client():
         pipe.Close()
 
 
-async def api_request(app, headers, audio_request, entry):
-    import httpx
-    # Explicitly supplied loopback address models the trusted local transport;
-    # it does not prove the production transport's peer handling.
-    transport = httpx.ASGITransport(app=app, client=('127.0.0.1', 1))
-    async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1') as api:
-        path = f'/api/v1/playlist/entries/{entry}/audio' if audio_request else '/api/v1/playlist'
-        response = await api.get(path, headers=headers)
-        if audio_request and response.status_code in (200, 206):
-            return {'status': response.status_code}, response.content
-        return {'status': response.status_code, 'body': response.json()}, None
+async def api_request(app, headers, audio_request, entry, pipe):
+    # This synthetic ASGI scope is a test harness, not a production transport.
+    path = f'/api/v1/playlist/entries/{entry}/audio' if audio_request else '/api/v1/playlist'
+    scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.4'},
+             'http_version': '1.1', 'method': 'GET', 'scheme': 'http', 'path': path,
+             'raw_path': path.encode('ascii'), 'query_string': b'', 'root_path': '',
+             'headers': [(b'host', b'127.0.0.1')] + [(k.encode('ascii'), v.encode('ascii')) for k, v in headers.items()],
+             'client': ('127.0.0.1', 1), 'server': ('127.0.0.1', 80)}
+    request_received = False
+
+    async def recv():
+        nonlocal request_received
+        if not request_received:
+            request_received = True
+            return {'type': 'http.request', 'body': b'', 'more_body': False}
+        await asyncio.Event().wait()
+
+    async def transmit(message):
+        if message['type'] == 'http.response.start':
+            send(pipe, {'status': message['status']})
+        elif message['type'] == 'http.response.body':
+            body = message.get('body', b'')
+            for offset in range(0, len(body), 8192):
+                send(pipe, {'data': base64.b64encode(body[offset:offset + 8192]).decode('ascii'), 'end': False})
+            if not message.get('more_body', False):
+                send(pipe, {'data': '', 'end': True})
+        else:
+            raise RuntimeError('Unexpected ASGI message')
+
+    await app(scope, recv, transmit)
 
 
 def main():
@@ -168,24 +199,19 @@ def main():
             win32file.WriteFile(pipe, b'R')
             for _ in range(8):
                 request = receive(pipe)
-                response, content = asyncio.run(api_request(app, request['headers'], request['audio'], entry))
-                if content is not None:
-                    chunks = [content[offset:offset + 8192] for offset in range(0, len(content), 8192)]
-                    response['chunks'] = len(chunks)
-                send(pipe, response)
-                if content is not None:
-                    for chunk in chunks:
-                        send(pipe, {'data': base64.b64encode(chunk).decode('ascii')})
+                asyncio.run(api_request(app, request['headers'], request['audio'], entry, pipe))
             stdout, stderr = process.communicate(timeout=15)
             if process.returncode:
                 raise RuntimeError('Client failed: ' + stderr[-1000:])
             responses = json.loads(stdout)
             statuses = [item['status'] for item in responses]
-            if statuses != [401, 403, 200, 403, 401, 403, 200, 206] or len(responses[2]['body']['entries']) != 1:
+            if (statuses != [401, 403, 200, 403, 401, 403, 200, 206]
+                    or len(responses[2]['body']['entries']) != 1 or responses[6]['chunks'] < 2):
                 raise RuntimeError('Unexpected scoped results: ' + json.dumps(statuses))
             print(json.dumps({'separate_client': True, 'asgi_in_server': True,
                               'statuses': statuses, 'playlist_entries': 1,
                               'audio_bytes': responses[6]['size'], 'audio_sha256_matches': True,
+                              'audio_chunks': responses[6]['chunks'],
                               'range_bytes': responses[7]['size'], 'range_sha256_matches': True}), flush=True)
         finally:
             pipe.Close()
