@@ -36,6 +36,10 @@ print(json.dumps({'missing':empty,'wrong_scope':wrong,'valid':correct,'origin':b
 def main():
     if sys.platform!='win32' or os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('RUNNER_ENVIRONMENT')!='github-hosted' or len(sys.argv)!=1:
         raise SystemExit('Use only a disposable GitHub-hosted Windows runner.')
+    if not hasattr(socket,'AF_UNIX'):
+        print(json.dumps({'ok':False,'supported':False,'reason':'python_af_unix_unavailable',
+                          'python_has_so_peercred':hasattr(socket,'SO_PEERCRED')}),flush=True)
+        return
     runner=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     from newsrs.windows_files import create_private_directory,hold_directory,require_private_directory_acl
     from newsrs.migrate import upgrade_database
