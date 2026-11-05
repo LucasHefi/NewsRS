@@ -342,6 +342,68 @@ def verify_video_scene(sock, client, port, password, ffmpeg, root):
             'stream_active': False, 'recording_active': False}
 
 
+def verify_newsrs_playlist_audio(sock, client, root, ffmpeg):
+    """Record OBS playing a synthetic, approved NewsRS playlist entry."""
+    from synthetic_restore_fixture import populate
+    data = Path(os.environ['NEWSRS_DATA_DIR']).resolve(strict=True)
+    if data != root / 'data': raise RuntimeError('Unexpected test data directory')
+    fixture = populate(data)
+    track_id = fixture['audio_id']
+    response = client.post(f'/api/v1/tracks/{track_id}/decisions', json={'decision': 'approved', 'expected_sequence': 0})
+    response.raise_for_status()
+    response = client.post('/api/v1/playlist/entries', json={'artifact_id': track_id, 'expected_revision': 0})
+    response.raise_for_status(); entry_id = response.json()['entries'][0]['id']
+    audio_url = f'http://127.0.0.1:18765/api/v1/playlist/entries/{entry_id}/audio'
+    scene = call(sock, 'GetSceneList')['currentProgramSceneName']
+    existing = 'NewsRS synthetic Windows tone'
+    source = 'NewsRS synthetic playlist audio'
+    if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+        raise RuntimeError('OBS output active before playlist test')
+    call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': True})
+    created = False; recording = False; stopped = None
+    try:
+        call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
+            'inputSettings': {'is_local_file': False, 'input': audio_url, 'input_format': 'wav',
+                              'looping': True, 'restart_on_activate': True}, 'sceneItemEnabled': True})
+        created = True
+        call(sock, 'SetInputAudioMonitorType', {'inputName': source, 'monitorType': 'OBS_MONITORING_TYPE_NONE'})
+        for _ in range(100):
+            if call(sock, 'GetMediaInputStatus', {'inputName': source}).get('mediaState') == 'OBS_MEDIA_STATE_PLAYING': break
+            time.sleep(.2)
+        else: raise RuntimeError('OBS did not play NewsRS playlist audio')
+        call(sock, 'StartRecord'); recording = True
+        for _ in range(50):
+            if call(sock, 'GetRecordStatus')['outputActive']: break
+            time.sleep(.2)
+        else: raise RuntimeError('OBS playlist recording did not start')
+        time.sleep(4)
+        stopped = call(sock, 'StopRecord'); recording = False
+    finally:
+        if recording and call(sock, 'GetRecordStatus')['outputActive']:
+            call(sock, 'StopRecord')
+        if created: call(sock, 'RemoveInput', {'inputName': source})
+        call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': False})
+    if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+        raise RuntimeError('OBS output active after playlist test')
+    path = Path(stopped['outputPath']).resolve(strict=True)
+    if path.parent != (root/'recordings').resolve() or path.stat().st_size > 100 * 1024 * 1024:
+        raise RuntimeError('Unexpected playlist recording')
+    decoded = subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-i', str(path), '-map', '0:a:0',
+                              '-ac', '2', '-ar', '48000', '-f', 's16le', '-'], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True).stdout
+    if len(decoded) < 3 * 48000 * 4 or len(decoded) % 4: raise RuntimeError('Playlist recording too short')
+    values = struct.unpack('<' + str(len(decoded) // 2) + 'h', decoded)
+    def strength(channel, frequency):
+        samples = values[48000 * 2 + channel:2 * 48000 * 2:2]
+        real = sum(value * math.cos(2 * math.pi * frequency * i / 48000) for i, value in enumerate(samples))
+        imag = sum(value * math.sin(2 * math.pi * frequency * i / 48000) for i, value in enumerate(samples))
+        return math.hypot(real, imag) / len(samples) / 32768
+    left, right = strength(0, 440), strength(1, 660)
+    if left < .04 or right < .04: raise RuntimeError(f'Expected playlist stereo tones missing: {left}, {right}')
+    return {'left_440_hz': left, 'right_660_hz': right, 'decoded_seconds': len(decoded) / (48000 * 4),
+            'stream_active': False, 'recording_active': False}
+
+
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
     source = 'NewsRS synthetic Windows tone'
     call(sock, 'SetSourceFilterEnabled', {'sourceName': source, 'filterName': 'NewsRS VST2', 'filterEnabled': False})
@@ -538,6 +600,7 @@ def main():
                     video = verify_video_scene(sock, client, port, password, ffmpeg, root)
                     print('Video scene verified: ' + json.dumps(video), flush=True)
                     browser_toggle_effect(root, sock, port, password)
+                    playlist_audio = verify_newsrs_playlist_audio(sock, client, root, ffmpeg)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
@@ -546,7 +609,7 @@ def main():
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
                     'installed_newsrs_http': True, 'browser_toggled_vst2': True, 'browser_password_cleared': True,
-                    'audio': audio, 'visual': visual, 'video': video}))
+                    'audio': audio, 'visual': visual, 'video': video, 'playlist_audio': playlist_audio}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []
