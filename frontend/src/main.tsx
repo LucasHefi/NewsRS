@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AudioLines, BarChart3, Box, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { apiRequest as feedRequest } from './api'
@@ -417,7 +417,7 @@ function App() {
     navigate('music')
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const titles: Record<typeof page, string> = { overview: 'Přehled', sources: 'Zprávy', prompts: 'Texty a prompty', music: 'Generování a skladby', playlist: 'Playlist', stream: 'Stream a kvalita', models: 'Modely', settings: 'Nastavení' }
     document.title = `${titles[page]} — NewsRS`
     if (initialPage.current) { initialPage.current = false; return }
