@@ -106,6 +106,10 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
   const [onlySource, setOnlySource] = useState(Boolean(handoff))
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [unknownOutcome, setUnknownOutcome] = useState(false)
+  const [reviewReady, setReviewReady] = useState(false)
+  const [reviewVersion, setReviewVersion] = useState(0)
+  const mutationInFlight = useRef(false)
   const [error, setError] = useState('')
   const [sourceLoadError, setSourceLoadError] = useState('')
   const [lyricsLoadError, setLyricsLoadError] = useState('')
@@ -131,6 +135,7 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
       setError('')
       if (documents.status === 'fulfilled' && Array.isArray(documents.value)) {
         setLyrics(documents.value as Lyric[]); setLyricsLoadError('')
+        if (unknownOutcome && !onlySource && page === 0) setReviewReady(true)
       } else {
         setLyrics([]); setLyricsLoadError('Seznam textů není dostupný. Zkuste jej obnovit.')
       }
@@ -148,17 +153,32 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
     } catch { if (!signal?.aborted && request === loadSequence.current) { setArticles([]); setLyrics([]); setSourceLoadError('Potvrzené zprávy se nepodařilo načíst. Před uložením návrhu je znovu ověřte.'); setLyricsLoadError('Seznam textů není dostupný. Zkuste jej obnovit.') } }
     finally { if (!signal?.aborted && request === loadSequence.current) setLoading(false) }
   }
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [page, refreshVersion, onlySource, handoff?.id, handoff?.revisionId])
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [page, refreshVersion, onlySource, reviewVersion, handoff?.id, handoff?.revisionId])
 
   async function mutate(path: string, payload: object, message: string) {
+    if (mutationInFlight.current || unknownOutcome) return false
+    mutationInFlight.current = true
+    ++loadSequence.current
     setBusy(true); setError(''); setNotice('')
     try {
-      await apiRequest(path, { method: 'POST', headers, body: JSON.stringify(payload) })
+      let response: Response
+      try { response = await fetch(path, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) }) }
+      catch { throw new Error('unknown-outcome') }
+      if (response.status >= 500) throw new Error('unknown-outcome')
+      if (!response.ok) {
+        const data: unknown = await response.json().catch(() => null)
+        throw new Error(typeof data === 'object' && data !== null && 'detail' in data && typeof data.detail === 'string' ? data.detail : 'Změnu nelze uložit.')
+      }
       setNotice(message)
       await load()
       return true
-    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Změnu nelze uložit.'); return false }
-    finally { setBusy(false) }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'unknown-outcome') {
+        ++loadSequence.current; setLoading(false); setLyrics([]); setReviewReady(false); setUnknownOutcome(true)
+      } else setError(err instanceof Error ? err.message : 'Změnu nelze uložit.')
+      return false
+    }
+    finally { mutationInFlight.current = false; setBusy(false) }
   }
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -205,18 +225,19 @@ export function LyricsPanel({ refreshVersion = 0, handoff = null, onCreateMusic 
         <label htmlFor="lyric-title">Název textu</label><input id="lyric-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
         <label htmlFor="lyric-body">Text písně</label><textarea id="lyric-body" required rows={8} maxLength={20000} value={body} onChange={event => setBody(event.target.value)} />
         <p>Text se uloží jako ruční návrh společně s původním zněním vybraných zpráv.</p>
-        <button className="primary-button" type="submit" disabled={busy || loading || !!sourceLoadError || !articleId || changedPrimary || changedAdditional}>Uložit návrh</button>
+        <button className="primary-button" type="submit" disabled={busy || loading || unknownOutcome || !!sourceLoadError || !articleId || changedPrimary || changedAdditional}>Uložit návrh</button>
       </form>
     </section>
     <section id="lyrics-list" tabIndex={-1} className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Texty písní</h2></div></div><div className="article-content">
       {error && <p className="error-message" role="alert">{error}</p>}{lyricsLoadError && <p className="error-message" role="alert">{lyricsLoadError}</p>}{notice && <p role="status">{notice}</p>}
+      {unknownOutcome && <div role="alert" className="error-message"><p>Výsledek uložení není známý. Rozepsaný text zůstal zachovaný. Obnovte a zkontrolujte seznam textů a jejich historie, než budete pokračovat.</p><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => { setReviewReady(false); setOnlySource(false); setPage(0); setReviewVersion(value => value + 1) }}>Obnovit seznam textů</button>{reviewReady && <button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => { setUnknownOutcome(false); setReviewReady(false) }}>Zkontroloval(a) jsem texty</button>}</div>}
       {handoff && <><label><input type="checkbox" checked={onlySource} disabled={busy} onChange={event => { setLyrics([]); setLoading(true); setPage(0); setOnlySource(event.target.checked) }} /> Jen texty k předané zprávě</label>{onlySource && <p>Včetně textů ze starších znění a textů, kde je zpráva dalším zdrojem.</p>}</>}
       {loading ? <p role="status">Načítání textů…</p> : lyricsLoadError ? null : lyrics.length === 0 ? <p>{onlySource && handoff ? 'K této zprávě zatím nejsou uložené žádné texty.' : 'Zatím zde nejsou žádné texty.'}</p> : <ul className="article-list">{lyrics.slice(0, pageSize).map(lyric => <li key={lyric.id}>
         <div className="feed-row-title"><strong>{lyric.current.title}</strong><span className="tag">{lyric.current.status === 'approved' ? 'Schváleno' : 'Návrh'} · {lyric.origin === 'agent' ? 'agentní API' : lyric.origin === 'manual' ? 'ručně' : lyric.origin === 'plugin' ? 'plugin' : lyric.origin === 'cloud_ai' ? 'cloudová AI' : 'místní AI'} · verze {lyric.current.sequence}{lyric.current.editor === 'agent' && lyric.origin !== 'agent' ? ' · úprava agentním API' : ''}</span></div>
         {!lyric.sources_current && <p className="error-message">Některý zdroj se změnil, není vybraný nebo byl po vytvoření návrhu odmítnut či odložen. Ani opětovný výběr starý návrh neobnoví; pro další použití vytvořte nový návrh z aktuálně potvrzených zpráv.</p>}
         {lyric.sources.map(source => <details key={source.article_revision_id}><summary>Zdroj: {source.feed_title} · {source.title}{!source.confirmed_current && ' · neaktuální'}</summary><p>Znění zprávy {source.revision_sequence} · zachyceno <time dateTime={source.captured_at}>{new Date(source.captured_at).toLocaleString('cs-CZ')}</time>{source.inferred && ' · záznam vytvořený při migraci'}</p>{source.summary && <p>{source.summary}</p>}{safeUrl(source.url) && <a href={safeUrl(source.url)!} target="_blank" rel="noopener noreferrer">Otevřít původní článek</a>}</details>)}
         {lyric.generation && <details><summary>Původ návrhu</summary><p>Poskytovatel: {lyric.generation.provider === 'plugin' ? `plugin ${lyric.generation.plugin_id} · verze ${lyric.generation.plugin_version}` : lyric.generation.provider === 'local' ? 'místní služba' : lyric.generation.provider === 'openai' ? 'OpenAI' : 'Anthropic'}. Prompt: {lyric.generation.prompt_name}, verze {lyric.generation.prompt_sequence}. Model: {lyric.generation.model_returned || lyric.generation.model_requested}.</p>{lyric.generation.provider === 'plugin' && <p>Otisk manifestu: {lyric.generation.plugin_manifest_sha256}<br />Otisk kódu: {lyric.generation.plugin_entrypoint_sha256}</p>}<p>Vstupní tokeny: {lyric.generation.input_tokens ?? 'nezjištěno'} · výstupní tokeny: {lyric.generation.output_tokens ?? 'nezjištěno'}.</p><GenerationInput lyric={lyric} /><p>Výstup je třeba redakčně zkontrolovat.</p></details>}
-        {editing === lyric.id ? <form className="edit-feed prompt-edit" onSubmit={event => void save(event, lyric)}><label htmlFor={`lyric-edit-title-${lyric.id}`}>Název textu</label><input id={`lyric-edit-title-${lyric.id}`} required maxLength={200} value={editTitle} onChange={event => setEditTitle(event.target.value)} /><label htmlFor={`lyric-edit-body-${lyric.id}`}>Text písně</label><textarea id={`lyric-edit-body-${lyric.id}`} rows={8} required maxLength={20000} value={editBody} onChange={event => setEditBody(event.target.value)} /><p>Změna schváleného textu vytvoří nový návrh.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit změny</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setEditing(null)}>Zrušit</button></div></form> : <><p className="prompt-instruction">{lyric.current.body}</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setEditing(lyric.id); setEditTitle(lyric.current.title); setEditBody(lyric.current.body); setExpected(lyric.current.id) }}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy || !lyric.sources_current || lyric.current.status === 'approved'} onClick={() => void approve(lyric)}>Schválit text</button>{lyric.current.status === "approved" && lyric.sources_current && <button className="subtle-button enabled-button" type="button" disabled={busy || editing !== null} aria-label={"Vytvořit hudbu z textu " + lyric.current.title} onClick={() => onCreateMusic({ documentId: lyric.id, revisionId: lyric.current.id })}>Vytvořit hudbu</button>}<button className="subtle-button enabled-button" type="button" disabled={busy || editing !== null} aria-label={"Zobrazit skladby k textu " + lyric.current.title} onClick={() => onCreateMusic({ documentId: lyric.id, revisionId: lyric.current.id, intent: 'browse' })}>Zobrazit skladby</button></div></>}
+        {editing === lyric.id ? <form className="edit-feed prompt-edit" onSubmit={event => void save(event, lyric)}><label htmlFor={`lyric-edit-title-${lyric.id}`}>Název textu</label><input id={`lyric-edit-title-${lyric.id}`} required maxLength={200} value={editTitle} onChange={event => setEditTitle(event.target.value)} /><label htmlFor={`lyric-edit-body-${lyric.id}`}>Text písně</label><textarea id={`lyric-edit-body-${lyric.id}`} rows={8} required maxLength={20000} value={editBody} onChange={event => setEditBody(event.target.value)} /><p>Změna schváleného textu vytvoří nový návrh.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy || unknownOutcome}>Uložit změny</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setEditing(null)}>Zrušit</button></div></form> : <><p className="prompt-instruction">{lyric.current.body}</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy || unknownOutcome} onClick={() => { setEditing(lyric.id); setEditTitle(lyric.current.title); setEditBody(lyric.current.body); setExpected(lyric.current.id) }}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy || unknownOutcome || !lyric.sources_current || lyric.current.status === 'approved'} onClick={() => void approve(lyric)}>Schválit text</button>{lyric.current.status === "approved" && lyric.sources_current && <button className="subtle-button enabled-button" type="button" disabled={busy || unknownOutcome || editing !== null} aria-label={"Vytvořit hudbu z textu " + lyric.current.title} onClick={() => onCreateMusic({ documentId: lyric.id, revisionId: lyric.current.id })}>Vytvořit hudbu</button>}<button className="subtle-button enabled-button" type="button" disabled={busy || editing !== null} aria-label={"Zobrazit skladby k textu " + lyric.current.title} onClick={() => onCreateMusic({ documentId: lyric.id, revisionId: lyric.current.id, intent: 'browse' })}>Zobrazit skladby</button></div></>}
         <LyricComparison lyric={lyric} draft={editing === lyric.id ? editBody : null} />
         <LyricHistory lyric={lyric} />
       </li>)}</ul>}
