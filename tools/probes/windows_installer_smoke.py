@@ -340,20 +340,14 @@ from fastapi.testclient import TestClient
 from newsrs.main import app
 from newsrs.visual_media import _delete_windows_asset_for_internal_test
 with TestClient(app) as client:
-    response = client.post('/api/v1/visual/scenes', json={'name': 'Synthetic scene', 'items': [{'asset_id': imported['id']}]})
-    response.raise_for_status(); scene_id = response.json()['id']
+    response = client.post('/api/v1/visual/scenes', json={'name': 'Synthetic scene', 'items': [{'asset_id': fixture['image_id']}]})
+    response.raise_for_status()
 with Session(engine) as session:
-    try: _delete_windows_asset_for_internal_test(imported['id'], session)
+    try: _delete_windows_asset_for_internal_test(fixture['image_id'], session)
     except HTTPException as error:
         if error.status_code != 409: raise
     else: raise RuntimeError('Scene-referenced asset was removed')
-if not imported_path.is_file(): raise RuntimeError('Referenced media disappeared')
-with sqlite3.connect(database) as db:
-    db.execute('PRAGMA foreign_keys=ON')
-    db.execute('DELETE FROM visual_scene_items WHERE scene_id=?', (scene_id,))
-    db.execute('DELETE FROM visual_scene_revisions WHERE scene_id=?', (scene_id,))
-    db.execute('DELETE FROM visual_scenes WHERE id=?', (scene_id,))
-    db.commit()
+if not visual.is_file(): raise RuntimeError('Referenced media disappeared')
 link = imported_path.with_name('delete-test-link.bin'); os.link(imported_path, link)
 try:
     with Session(engine) as session:
