@@ -511,6 +511,7 @@ def arguments():
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--shared-test-parent', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--synthetic-acestep-root', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--record-new-generated', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--run-synthetic-recording', action='store_true')
     parser.add_argument('--control-audio', action='store_true', help='Record the independent synthetic control source in the same private network.')
@@ -540,6 +541,8 @@ def arguments():
     args=parser.parse_args()
     if bool(args.shared_test_parent) != bool(args.synthetic_acestep_root):
         parser.error('Shared data and synthetic ACE-Step root must be supplied together.')
+    if args.record_new_generated and not args.shared_test_parent:
+        parser.error('Newly generated recording requires the disposable shared dataset.')
     if args.shared_test_parent:
         shared=args.shared_test_parent
         if (not shared.is_absolute() or shared.is_symlink() or not shared.is_dir()
@@ -681,6 +684,24 @@ def inner(args):
     (root.parent/'ready').touch()
 """.replace('ACE_ROOT',repr(str(args.synthetic_acestep_root)))
             runner=runner.replace(ready_marker,setup+ready_marker,1)
+            if args.record_new_generated:
+                insertion="    print(json.dumps({'phase':'ready','port':port,"
+                wait_new="""    deadline=time.monotonic()+300
+    while not (root.parent/'ace-complete').is_file():
+     if (root.parent/'ace-error.txt').exists() or time.monotonic()>deadline:raise RuntimeError('Generated job did not complete')
+     time.sleep(.1)
+    generated_id=json.loads((root.parent/'ace-job.json').read_text())['job_id']
+    if str(uuid.UUID(generated_id))!=generated_id:raise RuntimeError('Invalid generated job')
+    check(client.post(f'/api/v1/tracks/{generated_id}/decisions',json={'decision':'approved','expected_sequence':0}),201)
+    old=check(client.get('/api/v1/playlist'))
+    if len(old['entries'])!=1:raise RuntimeError('Unexpected initial playlist')
+    changed=check(client.post('/api/v1/playlist/entries/'+old['entries'][0]['id']+'/remove',json={'expected_revision':old['revision']}))
+    check(client.post('/api/v1/playlist/entries',json={'artifact_id':generated_id,'expected_revision':changed['revision']}),201)
+    current=check(client.get('/api/v1/playlist'))
+    if len(current['entries'])!=1 or current['entries'][0]['artifact_id']!=generated_id:raise RuntimeError('New song not in playlist')
+"""
+                if insertion not in runner:raise RuntimeError('New generation readiness fixture changed.')
+                runner=runner.replace(insertion,wait_new+insertion,1)
         if args.tone_long:
             if 'out.writeframes(pcm*6)' not in runner or "'frames':288000," not in runner:
                 raise RuntimeError('Long tone fixture mismatch.')
@@ -862,6 +883,8 @@ def inner(args):
 """
             if anchor not in runner:raise RuntimeError('Edit coordination fixture mismatch.')
             runner=runner.replace(anchor,before+anchor,1)
+        # Fail before launching an application if generated test code is invalid.
+        compile(runner, '<packaged HLS test runner>', 'exec')
         common=['--sandbox','--no-session-bus','--nodevice=all','--nosocket=wayland','--nosocket=x11','--nosocket=fallback-x11','--nosocket=pulseaudio']
         if args.shared_test_parent: common.append('--filesystem='+str(args.shared_test_parent)+':rw')
         if fixture:common.append('--filesystem='+str(fixture)+':ro')
@@ -870,7 +893,7 @@ def inner(args):
         with tempfile.TemporaryFile(mode='w+t') as errors:
             try:
                 process=subprocess.Popen(command,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errors,text=True,start_new_session=True,bufsize=1)
-                ready=hls.read_event(process)
+                ready=hls.read_event(process, timeout=360 if args.record_new_generated else 90)
                 port=ready.get('port')
                 if (ready.get('phase')!='ready' or type(port) is not int or not 1<=port<=65535 or
                     ready.get('application_name')!=hls.APP or ready.get('marker_regular') is not True or
@@ -886,6 +909,15 @@ def inner(args):
                     recovery_listener=socket.socket();recovery_listener.bind(('127.0.0.1',0));recovery_listener.listen(1);recovery_listener.settimeout(60)
                 if args.observe_transport:
                     transport_relay=ts_timing_observer.LoopbackRelay(port,root/'observed-synthetic.ts');transport_relay.start()
+                reference_digest=args.expected_audio_sha256
+                if args.record_new_generated:
+                    generated_id=json.loads((args.shared_test_parent/'ace-job.json').read_text())['job_id']
+                    if not re.fullmatch(r'[0-9a-f-]{36}',str(generated_id)):raise RuntimeError('Invalid generated reference identity.')
+                    generated=args.shared_test_parent/'data'/'music-artifacts'/(generated_id+'.wav')
+                    if generated.is_symlink() or not generated.is_file() or generated.stat().st_size>20*1024*1024:
+                        raise RuntimeError('Invalid generated reference file.')
+                    reference_digest=hashlib.sha256(generated.read_bytes()).hexdigest()
+                    reference_pcm=decode_reference(generated)
                 experiment=generated_audio_experiment(OBS_EXPERIMENT,reference_pcm,args.full_track) if reference_pcm is not None else OBS_EXPERIMENT
                 if args.vst2_product:
                     allowed="'SetRecordDirectory','GetRecordDirectory','StartRecord'"
@@ -1226,8 +1258,9 @@ def inner(args):
                     'tone_long_test':args.tone_long,
                     'transport_observation':transport_report,
                     'vst2_product_toggles':vst_result if args.vst2_product else None,
-                    'generated_audio_reference_sha256':args.expected_audio_sha256 if args.generated_audio else None,
-                    'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio else None,
+                    'generated_audio_reference_sha256':reference_digest if args.generated_audio else None,
+                    'generated_audio_reference_read_only':ready.get('reference_read_only_confirmed') if args.generated_audio and not args.record_new_generated else None,
+                    'new_generated_track_from_shared_dataset':args.record_new_generated,
                     'full_track_test':args.full_track,
                     'soak_seconds':args.soak_seconds,
                     'user_installation_changed':False,'runtime_choice_status':ready['runtime_choice_status'],
@@ -1275,6 +1308,7 @@ def main():
         if args.generated_audio:command.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.expected_audio_sha256])
         if args.full_track:command.append('--full-track')
         if args.shared_test_parent:command.extend(['--shared-test-parent',str(args.shared_test_parent),'--synthetic-acestep-root',str(args.synthetic_acestep_root)])
+        if args.record_new_generated:command.append('--record-new-generated')
         return subprocess.run(command,stdin=subprocess.DEVNULL,timeout=max(180,args.soak_seconds+240)).returncode
 
 if __name__=='__main__':

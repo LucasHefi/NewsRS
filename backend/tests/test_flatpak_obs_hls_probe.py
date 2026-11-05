@@ -84,6 +84,15 @@ def test_soak_guards_reject_unsupported_scenarios_before_start(probe,tmp_path,mo
     assert error.value.code==2
 
 
+def test_new_generated_recording_requires_disposable_shared_data(probe, tmp_path, monkeypatch):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256',
+        hashlib.sha256(bundle.read_bytes()).hexdigest(), '--run-synthetic-recording', '--record-new-generated'])
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    with pytest.raises(SystemExit) as error: probe.main()
+    assert error.value.code == 2
+
+
 def test_soak_summary_includes_end_and_detects_missing_windows(probe):
     window=[1000,0,0,1000]
     good=[window[:] for _ in range(124)]

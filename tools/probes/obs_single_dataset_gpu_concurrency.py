@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-concurrency',action='store_true')
+    parser.add_argument('--record-new-generated',action='store_true',help='Record the just-generated song after generation completes.')
     parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--upstream',type=Path,required=True)
     parser.add_argument('--generated-audio',type=Path,required=True);parser.add_argument('--audio-sha256',required=True)
@@ -36,10 +37,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix='newsrs-shared-',dir='/tmp') as directory, tempfile.TemporaryFile(mode='w+t') as output:
             shared=Path(directory);data=shared/'data'
             try:
-                obs=subprocess.Popen([sys.executable,str(ROOT/'tools/probes/flatpak_obs_hls_smoke.py'),
+                command=[sys.executable,str(ROOT/'tools/probes/flatpak_obs_hls_smoke.py'),
                     '--run-synthetic-recording','--bundle',str(args.bundle),'--expected-sha256',args.bundle_sha256,
                     '--live-audio','--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.audio_sha256,
-                    '--full-track','--shared-test-parent',str(shared),'--synthetic-acestep-root',str(args.upstream)],
+                    '--full-track','--shared-test-parent',str(shared),'--synthetic-acestep-root',str(args.upstream)]
+                if args.record_new_generated:command.append('--record-new-generated')
+                obs=subprocess.Popen(command,
                     stdin=subprocess.DEVNULL,stdout=output,close_fds=True)
                 deadline=time.monotonic()+120
                 while not (shared/'ready').is_file():
@@ -86,14 +89,19 @@ def main():
                 if recording.get('time_namespace')!=os.stat('/proc/self/ns/time').st_ino:
                     raise RuntimeError('Recording clock namespace differs.')
                 overlap=[sample for sample in samples if recording['recording_start_monotonic']<=sample[0]<=recording['recording_end_monotonic']]
-                if not result.get('ok') or not recording.get('generated_audio_similarity',{}).get('matched') or not overlap:
+                if (not result.get('ok') or not recording.get('generated_audio_similarity',{}).get('matched')
+                        or (not args.record_new_generated and not overlap)
+                        or (args.record_new_generated and (not result.get('new_generated_track_from_shared_dataset')
+                            or result.get('generated_audio_reference_sha256') != artifact_sha256))):
                     raise RuntimeError('Audio, recording or GPU overlap was not confirmed: '+json.dumps({'samples':len(samples),'overlap':len(overlap)}))
                 print(json.dumps({'ok':True,'single_flatpak_dataset':True,'job_id':job_id,
+                    'just_generated_song_recorded':args.record_new_generated,
                     'cuda_diffusion_marker_observed':saw_cuda,'generated_audio':{'frames':frames,'sample_rate':rate,'channels':channels,'nonzero':nonzero,'sha256':artifact_sha256},
                     'gpu_memory_samples_during_confirmed_obs_recording':len(overlap),
-                    'first_observed_offset_seconds':round(overlap[0][0]-recording['recording_start_monotonic'],3),
-                    'last_observed_offset_seconds':round(overlap[-1][0]-recording['recording_start_monotonic'],3),
-                    'max_own_model_gpu_bytes_sampled':max(sample[1] for sample in overlap),
+                    'first_observed_offset_seconds':round(overlap[0][0]-recording['recording_start_monotonic'],3) if overlap else None,
+                    'last_observed_offset_seconds':round(overlap[-1][0]-recording['recording_start_monotonic'],3) if overlap else None,
+                    'max_own_model_gpu_bytes_sampled':max((sample[1] for sample in overlap),default=None),
+                    'max_own_model_gpu_bytes_during_generation':max((sample[1] for sample in samples),default=None),
                     'sample_delay_seconds':.2,'obs':result},indent=2))
             finally:
                 stop(obs);stop_music(watcher)
