@@ -206,12 +206,12 @@ else: raise RuntimeError('Existing private directory was accepted')
 if file.read_text() != 'private test data': raise RuntimeError('Existing private data changed')
 check_acl = r"""
 $ErrorActionPreference = 'Stop'
-$parent = Get-Acl -LiteralPath $env:NEWSRS_TEST_ACL_PARENT
+$parent = [System.IO.Directory]::GetAccessControl($env:NEWSRS_TEST_ACL_PARENT)
 $everyone = 'S-1-1-0'
 if (-not @($parent.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $everyone }).Count) { throw 'Test parent did not grant Everyone access' }
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 foreach ($path in @($env:NEWSRS_TEST_ACL_PRIVATE, $env:NEWSRS_TEST_ACL_CHILD, $env:NEWSRS_TEST_ACL_FILE)) {
-  $acl = Get-Acl -LiteralPath $path
+  $acl = if ($path -eq $env:NEWSRS_TEST_ACL_FILE) { [System.IO.File]::GetAccessControl($path) } else { [System.IO.Directory]::GetAccessControl($path) }
   if ($path -eq $env:NEWSRS_TEST_ACL_PRIVATE -and -not $acl.AreAccessRulesProtected) { throw 'DACL was not protected' }
   $owner = ([System.Security.Principal.NTAccount]::new($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value
   if ($path -eq $env:NEWSRS_TEST_ACL_PRIVATE -and $owner -ne $user) { throw 'Unexpected owner' }
