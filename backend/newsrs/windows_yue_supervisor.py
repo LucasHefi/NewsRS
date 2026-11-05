@@ -40,67 +40,76 @@ def _ensure_private(parent: Path, name: str) -> Path:
 def run_one(queue, expected, data_dir: Path, *, model: str, device='CPU', timeout_seconds=600):
     """Claim one matching job and retain its private staging directory.
 
-    The caller must provide separately trusted input identities and exclusive
-    worker coordination. This internal experiment never runs from public API.
+    The caller must provide separately trusted input identities. A Windows
+    file lock excludes another cooperating instance while this process lives;
+    it does not prove that descendants have exited after an abrupt crash.
+    This internal experiment never runs from public API.
     """
     if sys.platform != 'win32': raise OSError('Windows worker není dostupný.')
-    from newsrs.windows_files import create_private_directory, hold_directory_tree, require_private_directory_acl
+    from newsrs.windows_files import hold_directory_tree, require_private_directory_acl
     root = Path(data_dir)
     if not root.is_absolute() or '..' in root.parts: raise ValueError('Neplatná datová složka.')
     with hold_directory_tree(Path(root.anchor), root):
         require_private_directory_acl(root)
-        staging_root = _ensure_private(root, 'music-staging')
-        artifacts = _ensure_private(root, 'music-artifacts')
-        lease = queue.claim(engine='yue2', model=model)
-        if lease is None: return Outcome('idle', None)
-        job = lease.job
-        staging = staging_root / f'{job.id}-{uuid4().hex}'
-        with hold_directory_tree(root, staging_root): create_private_directory(staging)
-        stopped = Event(); cancelled = Event(); errors = []
-        def monitor():
-            while not stopped.is_set():
-                try:
-                    if queue.heartbeat(job.id, lease.token):
-                        cancelled.set(); return
-                except Exception as error:
-                    errors.append(error); return
-                stopped.wait(3)
-        watcher = Thread(target=monitor, name='newsrs-windows-yue-heartbeat', daemon=True)
-        watcher.start()
-        def check():
-            if errors: raise _HeartbeatFailed() from errors[0]
-            if cancelled.is_set(): raise _Cancelled()
-        def finish_state(code='worker_error'):
-            current = queue.get(job.id)
-            if current.status == 'cancel_requested':
-                current = queue.acknowledge_cancel(job.id, lease.token)
-            elif current.status == 'running':
-                current = queue.fail(job.id, lease.token, code)
-            return Outcome(current.status, job.id, str(staging))
-        try:
-            lyric = queue.lyric_for_worker(job.id, lease.token)
-            request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps,
-                                 prevent_early_end=job.prevent_early_end)
-            result = run_attempt(expected, request, staging, device=device, timeout_seconds=timeout_seconds, check=check)
-            check()
-            if result['timed_out'] or result['exit_code'] != 0:
-                return Outcome(queue.fail(job.id, lease.token, 'worker_error').status, job.id, str(staging))
-            if queue.heartbeat(job.id, lease.token): raise _Cancelled()
-            publish_staged(queue, job.id, lease.token, staging, artifacts)
-            return Outcome('succeeded', job.id, str(staging))
-        except ProcessExitUnconfirmed:
-            return Outcome('unknown', job.id, str(staging))
-        except _HeartbeatFailed:
-            return Outcome('lease_lost' if errors and isinstance(errors[0], LeaseLost) else 'unknown', job.id, str(staging))
-        except LeaseLost:
-            return Outcome('lease_lost', job.id, str(staging))
-        except OutputError:
-            try: return finish_state('invalid_output')
-            except LeaseLost: return Outcome('lease_lost', job.id, str(staging))
-            except Exception: return Outcome('unknown', job.id, str(staging))
-        except Exception:
-            try: return finish_state()
-            except LeaseLost: return Outcome('lease_lost', job.id, str(staging))
-            except Exception: return Outcome('unknown', job.id, str(staging))
-        finally:
-            stopped.set(); watcher.join(timeout=10)
+        from newsrs.windows_bridge_lock import hold_music_worker_lock
+        with hold_music_worker_lock(root):
+            return _run_locked(queue, expected, root, model=model, device=device, timeout_seconds=timeout_seconds)
+
+
+def _run_locked(queue, expected, root, *, model, device, timeout_seconds):
+    from newsrs.windows_files import create_private_directory, hold_directory_tree
+    staging_root = _ensure_private(root, 'music-staging')
+    artifacts = _ensure_private(root, 'music-artifacts')
+    lease = queue.claim(engine='yue2', model=model)
+    if lease is None: return Outcome('idle', None)
+    job = lease.job
+    staging = staging_root / f'{job.id}-{uuid4().hex}'
+    with hold_directory_tree(root, staging_root): create_private_directory(staging)
+    stopped = Event(); cancelled = Event(); errors = []
+    def monitor():
+        while not stopped.is_set():
+            try:
+                if queue.heartbeat(job.id, lease.token):
+                    cancelled.set(); return
+            except Exception as error:
+                errors.append(error); return
+            stopped.wait(3)
+    watcher = Thread(target=monitor, name='newsrs-windows-yue-heartbeat', daemon=True)
+    watcher.start()
+    def check():
+        if errors: raise _HeartbeatFailed() from errors[0]
+        if cancelled.is_set(): raise _Cancelled()
+    def finish_state(code='worker_error'):
+        current = queue.get(job.id)
+        if current.status == 'cancel_requested':
+            current = queue.acknowledge_cancel(job.id, lease.token)
+        elif current.status == 'running':
+            current = queue.fail(job.id, lease.token, code)
+        return Outcome(current.status, job.id, str(staging))
+    try:
+        lyric = queue.lyric_for_worker(job.id, lease.token)
+        request = YueRequest(lyric, job.style, job.duration_seconds, job.seed, job.steps,
+                             prevent_early_end=job.prevent_early_end)
+        result = run_attempt(expected, request, staging, device=device, timeout_seconds=timeout_seconds, check=check)
+        check()
+        if result['timed_out'] or result['exit_code'] != 0:
+            return Outcome(queue.fail(job.id, lease.token, 'worker_error').status, job.id, str(staging))
+        if queue.heartbeat(job.id, lease.token): raise _Cancelled()
+        publish_staged(queue, job.id, lease.token, staging, artifacts)
+        return Outcome('succeeded', job.id, str(staging))
+    except ProcessExitUnconfirmed:
+        return Outcome('unknown', job.id, str(staging))
+    except _HeartbeatFailed:
+        return Outcome('lease_lost' if errors and isinstance(errors[0], LeaseLost) else 'unknown', job.id, str(staging))
+    except LeaseLost:
+        return Outcome('lease_lost', job.id, str(staging))
+    except OutputError:
+        try: return finish_state('invalid_output')
+        except LeaseLost: return Outcome('lease_lost', job.id, str(staging))
+        except Exception: return Outcome('unknown', job.id, str(staging))
+    except Exception:
+        try: return finish_state()
+        except LeaseLost: return Outcome('lease_lost', job.id, str(staging))
+        except Exception: return Outcome('unknown', job.id, str(staging))
+    finally:
+        stopped.set(); watcher.join(timeout=10)

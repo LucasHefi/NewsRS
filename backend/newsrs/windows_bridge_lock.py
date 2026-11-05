@@ -10,6 +10,10 @@ class BridgeBusyError(OSError):
     pass
 
 
+class MusicWorkerBusyError(OSError):
+    pass
+
+
 @contextmanager
 def hold_bridge_lock(root: Path):
     """Hold an ordinary single-link file without sharing until exit.
@@ -17,6 +21,19 @@ def hold_bridge_lock(root: Path):
     The caller must hold and validate the directory and its ancestors.
     The lock file is retained; the OS releases the handle on process death.
     """
+    with _hold_lock(root, '.hls-bridge.lock', BridgeBusyError):
+        yield
+
+
+@contextmanager
+def hold_music_worker_lock(root: Path):
+    """Exclude a second cooperating music worker for this data directory."""
+    with _hold_lock(root, '.music-worker.lock', MusicWorkerBusyError):
+        yield
+
+
+@contextmanager
+def _hold_lock(root: Path, name: str, busy_error):
     if sys.platform != 'win32': raise OSError('Windows lock requires Windows')
     class FileInformation(ctypes.Structure):
         _fields_ = [('attributes', wintypes.DWORD), ('created', wintypes.FILETIME),
@@ -32,11 +49,11 @@ def hold_bridge_lock(root: Path):
     kernel.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileInformation)]
     kernel.GetFileInformationByHandle.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]; kernel.CloseHandle.restype = wintypes.BOOL
-    handle = kernel.CreateFileW(str(Path(root) / '.hls-bridge.lock'), 0x80000000 | 0x40000000,
+    handle = kernel.CreateFileW(str(Path(root) / name), 0x80000000 | 0x40000000,
                                 0, None, 4, 0x80 | 0x00200000, None)
     if handle == ctypes.c_void_p(-1).value:
         code = ctypes.get_last_error()
-        if code in (32, 33): raise BridgeBusyError('Audio bridge already running')
+        if code in (32, 33): raise busy_error('Exclusive process lock is busy')
         raise ctypes.WinError(code)
     try:
         info = FileInformation()

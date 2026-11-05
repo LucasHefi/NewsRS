@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -24,6 +25,7 @@ def main():
     from newsrs.migrate import upgrade_database
     from newsrs.windows_files import create_private_directory, hold_directory
     from newsrs.windows_yue_inputs import ExpectedInput
+    from newsrs.windows_bridge_lock import MusicWorkerBusyError, hold_music_worker_lock
     from newsrs.windows_yue_supervisor import run_one
     from synthetic_restore_fixture import populate
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-supervisor-', dir=runner) as temporary:
@@ -79,12 +81,27 @@ def main():
                 except OSError: pass
                 time.sleep(.1)
             else: raise RuntimeError('Synthetic hanging engine did not start')
+            contender = enqueue('fixture-success-contender')
+            try: run_one(queue, expected, data, model='model', timeout_seconds=10)
+            except MusicWorkerBusyError: pass
+            else: raise RuntimeError('Concurrent worker was not rejected')
+            if queue.get(contender.id).status != 'queued':
+                raise RuntimeError('Rejected worker changed the queued job')
+            code = ("from pathlib import Path\nimport sys\n"
+                    "from newsrs.windows_bridge_lock import hold_music_worker_lock, MusicWorkerBusyError\n"
+                    "try:\n with hold_music_worker_lock(Path(sys.argv[1])): pass\n"
+                    "except MusicWorkerBusyError: raise SystemExit(23)\n")
+            other = subprocess.run([sys.executable, '-c', code, str(data)], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            if other.returncode != 23: raise RuntimeError('Independent worker was not excluded')
+            queue.cancel(contender.id)
             queue.cancel(hanging.id)
             thread.join(timeout=20)
             if (thread.is_alive() or errors or len(result_holder) != 1 or result_holder[0].status != 'cancelled'
                     or queue.get(hanging.id).status != 'cancelled'
                     or (data/'music-artifacts'/f'{hanging.id}.wav').exists()):
                 raise RuntimeError('Cancellation did not stop and cancel the job')
+            with hold_music_worker_lock(data): pass
             timeout_job = enqueue('fixture-hang-timeout')
             timeout = run_one(queue, expected, data, model='model', timeout_seconds=2)
             if timeout.status != 'failed' or queue.get(timeout_job.id).failure_code != 'worker_error':
@@ -92,7 +109,8 @@ def main():
             print(json.dumps({'synthetic_queue_success':True, 'audio_available_via_api':True,
                               'engine_failure_recorded':True, 'invalid_output_rejected':True,
                               'running_job_cancelled':True, 'timeout_recorded':True,
-                              'staging_retained':True}), flush=True)
+                              'other_worker_rejected':True, 'other_process_rejected':True,
+                              'lock_released_after_cancel':True, 'staging_retained':True}), flush=True)
         finally:
             engine.dispose()
 
