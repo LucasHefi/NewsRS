@@ -108,6 +108,15 @@ check_database(target)
                 browser.click('form.feed-form button[type="submit"]')
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
+                browser.click('aside nav li:nth-child(9) button')
+                def unavailable_backups():
+                    return browser.run('POST', '/execute/sync', {'script': '''
+const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Záloha a obnova');
+if (!panel || !panel.textContent.includes('Zálohování a obnova nejsou v tomto sestavení dostupné.')) return false;
+return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
+       ![...panel.querySelectorAll('button')].some(x => ['Vytvořit zálohu', 'Obnovit do nové složky'].includes(x.textContent.trim()));
+''', 'args': []})
+                wait_for(unavailable_backups)
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
@@ -142,6 +151,7 @@ check_database(target)
                 'schema_read_attempts_after_forced_stop':schema_read_attempts,
                 'failed_fresh_initialization_left_no_database':True,
                 'fresh_initialization_succeeded_on_retry':True,
+                'windows_backup_limitation_shown_in_browser':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

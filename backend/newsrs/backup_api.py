@@ -218,6 +218,10 @@ def update_dataset_selection(data: DatasetSelectionInput, response: Response):
 
 @router.get('')
 def list_backups():
+    if not sys.platform.startswith('linux'):
+        raise HTTPException(501, {'code': 'backups_unsupported',
+                                 'message': 'Zálohování a obnova nejsou v tomto sestavení dostupné.'},
+                            headers={'Cache-Control': 'no-store'})
     try:
         directory = _directory('backups')
         files = []

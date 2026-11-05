@@ -219,6 +219,7 @@ function bytes(size: number) { return size >= 1024 ** 3 ? `${(size / 1024 ** 3).
 
 export function SettingsPanel() {
   const [data, setData] = useState<BackupList | null>(null)
+  const [unsupported, setUnsupported] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -232,7 +233,16 @@ export function SettingsPanel() {
     const request = ++sequence.current
     if (!quiet) setLoading(true)
     try {
-      const response = await apiRequest('/api/v1/backups', { signal, cache: 'no-store' })
+      const response = await fetch('/api/v1/backups', { signal, cache: 'no-store' })
+      if (!response.ok) {
+        const body: unknown = await response.json().catch(() => null)
+        const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : null
+        if (response.status === 501 && detail && typeof detail === 'object' && 'code' in detail && detail.code === 'backups_unsupported') {
+          if (!signal?.aborted && request === sequence.current) { setData(null); setUnsupported(true); setError(''); setPollError(false) }
+          return
+        }
+        throw new Error(typeof detail === 'string' ? detail : 'Zálohy nelze načíst.')
+      }
       const result: unknown = await response.json()
       if (!result || typeof result !== 'object' || !('backups' in result) || !Array.isArray(result.backups) || !('restores' in result) || !Array.isArray(result.restores) || !('status' in result) || !('verification' in result) || !result.verification || typeof result.verification!=='object' || !('state' in result.verification) || !['idle','running','complete','failed'].includes(String(result.verification.state)) || !('running' in result.verification) || typeof result.verification.running!=='boolean' || !('backup_id' in result.verification) || !(result.verification.backup_id===null || typeof result.verification.backup_id==='string') || !('error' in result.verification) || !(result.verification.error===null || typeof result.verification.error==='string')) throw new Error('Odpověď serveru není platná.')
       if (!signal?.aborted && request === sequence.current) { setData(result as BackupList); setPollError(false); if (!quiet) setError('') }
@@ -243,7 +253,7 @@ export function SettingsPanel() {
       }
     } finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
   }, [])
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); const timer = window.setInterval(() => void load(controller.signal, true), 3000); return () => { controller.abort(); window.clearInterval(timer) } }, [load])
+  useEffect(() => { if (unsupported) return; const controller = new AbortController(); void load(controller.signal); const timer = window.setInterval(() => void load(controller.signal, true), 3000); return () => { controller.abort(); window.clearInterval(timer) } }, [load, unsupported])
   async function create() {
     if (active.current) return
     active.current = true; setBusy(true); setError(''); setMessage('')
@@ -278,10 +288,12 @@ export function SettingsPanel() {
     <ProviderCredentials />
     <TextPlugins />
     <ActivityPanel />
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div>
-      <div className="article-content"><p>Záloha obsahuje databázi, texty, zaznamenané skladby a importované obrázky a videa. Neobsahuje systémovou klíčenku, stažené modely, engine ani rozpracované soubory. Není šifrovaná a může obsahovat soukromý obsah; uložte ji na vhodné místo.</p>
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div>{!unsupported && <button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button>}</div>
+      <div className="article-content">{unsupported ? <p role="status">Zálohování a obnova nejsou v tomto sestavení dostupné. Podpora pro Windows se připravuje.</p> : <>
+        {error && <p role="alert" className="error-message">{error}</p>}{pollError && <p role="alert" className="error-message">Stav záloh se nyní nedaří aktualizovat.</p>}{loading && !data && <p role="status">Načítání záloh…</p>}
+        {data && <><p>Záloha obsahuje databázi, texty, zaznamenané skladby a importované obrázky a videa. Neobsahuje systémovou klíčenku, stažené modely, engine ani rozpracované soubory. Není šifrovaná a může obsahovat soukromý obsah; uložte ji na vhodné místo.</p>
         <p>Záloha se nejdříve uloží do místní datové složky aplikace. Odtud si ji můžete stáhnout jinam; aplikace je zatím automaticky nemaže. Obnovení vytvoří novou složku a nepřepíše běžící data.</p>
-        {error && <p role="alert" className="error-message">{error}</p>}{pollError && <p role="alert" className="error-message">Stav záloh se nyní nedaří aktualizovat.</p>}{message && <p role="status">{message}</p>}
+        {message && <p role="status">{message}</p>}
         <button type="button" className="primary-button" disabled={busy || loading || Boolean(data?.status?.running)} onClick={() => void create()}>Vytvořit zálohu</button>
         {data?.status?.running && <p role="status">Záloha se vytváří; při ukončení aplikace může být nutné ji spustit znovu.</p>}{!data?.status?.running && data?.status?.state === 'complete' && <p role="status">Poslední záloha byla vytvořena.</p>}{!data?.status?.running && data?.status?.state === 'failed' && <p role="alert" className="error-message">{data.status.error || 'Zálohu nelze vytvořit.'}</p>}
         <h3>Místní zálohy</h3><p>Kontrola zkusí obnovit zálohu do dočasné složky a potom ji odstraní. Může trvat dlouho a potřebuje dost volného místa pro rozbalená data. Při pádu nebo násilném ukončení aplikace může dočasná složka obsahující data zůstat ve složce záloh. Kontrola neověřuje klíčenku, modely ani kopie uložené jinde.</p>
@@ -295,6 +307,8 @@ export function SettingsPanel() {
         {busy && <p role="status">Probíhá načítání nebo ověřování, vyčkejte…</p>}{restored && <div><p>Obnovená data: <code className="dataset-path">{restored.directory}</code></p><p>Skladby: {restored.artifacts} · obrázky a videa: {restored.visual_assets} · přerušené hudební úlohy: {restored.music_jobs_interrupted} · přerušené textové požadavky: {restored.lyric_requests_interrupted}.</p></div>}
         <DatasetSelection restores={data?.restores ?? []} disabled={busy} />
         <p>Další provozní nastavení se připravuje.</p>
+        </>}
+        </>}
       </div></section>
   </>
 }

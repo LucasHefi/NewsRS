@@ -358,3 +358,14 @@ def test_manifest_schema_version_matches_migration_head():
     config = Config()
     config.set_main_option('script_location', str(Path(__file__).parents[1] / 'newsrs' / 'migrations'))
     assert ScriptDirectory.from_config(config).get_current_head() == SCHEMA
+def test_windows_backup_list_reports_unavailable_without_creating_files(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from newsrs import backup_api
+    monkeypatch.setattr(backup_api, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path / 'not-created'))
+    with pytest.raises(HTTPException) as error:
+        backup_api.list_backups()
+    assert error.value.status_code == 501
+    assert error.value.detail['code'] == 'backups_unsupported'
+    assert not list(tmp_path.iterdir())
