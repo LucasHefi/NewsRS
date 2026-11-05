@@ -23,9 +23,23 @@ async function main() {
     })
     browser = await chromium.launch({ headless: true, executablePath: process.argv[index + 1], args: ['--no-sandbox'] })
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
-    let firstCatalog = true
+    let firstCatalog = true, fakeProgress = null, activeSize = 0, expectedRemaining = 0
     await page.route('**/api/v1/models', async route => {
       if (firstCatalog) { firstCatalog = false; await new Promise(resolve => setTimeout(resolve, 3200)) }
+      if (fakeProgress) {
+        const response = await route.fetch(), data = await response.json()
+        const active = data.variants.find(item => item.model === 'yue2-3b-q6_k')
+        activeSize = active.expected_size_bytes
+        const selected = data.variants.find(item => item.model === 'yue2-3b-q8_0').sources[1]
+        Object.assign(selected, { present:false, size_bytes:null, partial_bytes:1073741824, removal_identity:null })
+        const vae = data.sources[1].files[1]
+        Object.assign(vae, { present:false, size_bytes:null, partial_bytes:512 })
+        expectedRemaining = selected.expected_size_bytes - selected.partial_bytes + vae.expected_size_bytes - vae.partial_bytes
+        data.disk_free_bytes = 0
+        data.download = { running:true, external:false, state:fakeProgress, file:active.name,
+          bytes:Math.floor(activeSize / 4), error:null, operation:'download', model:active.model }
+        return route.fulfill({ response, json:data })
+      }
       return route.continue().catch(() => {})
     })
     await page.goto(origin)
@@ -50,8 +64,20 @@ async function main() {
     assert.equal(existsSync(target), false)
     assert.equal(readFileSync(join(folder, 'YuE2-3B-Q6_K.gguf'), 'utf8'), 'synthetic other model')
     assert.equal(readFileSync(join(folder, 'YuE2-Vae-F32.gguf'), 'utf8'), 'synthetic shared vae')
+    fakeProgress = 'downloading'
+    const progress = page.getByLabel('Průběh aktuálního souboru')
+    await progress.waitFor({ timeout:10000 })
+    assert.equal(Number(await progress.getAttribute('max')), activeSize)
+    assert.equal(Number(await progress.getAttribute('value')), Math.floor(activeSize / 4))
+    const estimated = (expectedRemaining / 1024 ** 3).toLocaleString('cs-CZ', { maximumFractionDigits:2 })
+    await page.getByText(`Pro vybranou variantu zbývá přibližně ${estimated} GiB`, { exact:false }).waitFor()
+    await page.getByText('Podle poslední kontroly nemusí být v cílovém úložišti dost místa', { exact:false }).waitFor()
+    fakeProgress = 'verifying'
+    await progress.waitFor({ state:'hidden', timeout:10000 })
+    await page.getByText('Ověřuji soubor', { exact:false }).waitFor()
     console.log(JSON.stringify({ ok: true, synthetic_files: true, real_backend: true, confirmation_required: true,
       changed_file_requires_reconfirmation: true, selected_variant_removed: true, other_variant_and_vae_preserved: true, slow_initial_catalog_recovers: true,
+      active_variant_file_progress: true, resume_estimate: true, insufficient_space_warning: true, verification_not_misreported_as_progress: true,
       packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_WEB_ROOT && process.env.NEWSRS_TEST_BACKEND_ROOT) }))
   } finally {
     if (browser) await browser.close()

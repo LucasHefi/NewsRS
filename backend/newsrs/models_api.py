@@ -16,7 +16,7 @@ from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.model_catalog import (ALTERNATIVES, ENGINE_REVISION, ENGINE_URL, FILES, MODEL_IDS, LICENSE_URL, MODEL_URL,
                                   PUBLISHER, REPOSITORY, REVISION, UPSTREAM_URL, license_acknowledged)
-from newsrs.model_downloads import DownloadError, discard_partials, manager, remove_managed_model
+from newsrs.model_downloads import DownloadError, RESERVE, discard_partials, manager, remove_managed_model
 from newsrs.model_lifecycle import model_operation_lock, removable_identity
 from newsrs.models import GenerationJob, ModelLicenseAcknowledgment, MusicModelPreference
 from newsrs.local_ui_error import LocalUIError
@@ -126,7 +126,7 @@ def catalog(session: Session = Depends(session_for_request)):
         'upstream_url': UPSTREAM_URL, 'license_id': 'CC BY-NC 4.0', 'license_url': LICENSE_URL,
         'engine_url': ENGINE_URL, 'engine_revision': ENGINE_REVISION, 'managed_engine_state': managed_engine_state()[0],
         'license_acknowledged': _ack(session), 'selected_source': preference.source, 'preference_revision': preference.revision,
-        'disk_free_bytes': free, 'download': manager.status(),
+        'disk_free_bytes': free, 'disk_reserve_bytes': RESERVE, 'download': manager.status(),
         'sources': [{'id': source, 'detected': runtime_for_source(source) is not None,
                      'files': [{'name': f.name, 'sha256': f.sha256, 'variant': f.variant,
                                 **_file_status(path, f.name, f.size)} for f in FILES]}

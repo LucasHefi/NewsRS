@@ -77,6 +77,7 @@ def test_catalog_license_gate_and_source_revision(tmp_path, monkeypatch):
 
     _, _, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
     catalog = client.get('/api/v1/models').json()
+    assert catalog['disk_reserve_bytes'] == 128 * 1024 * 1024
     assert catalog['selected_source'] == 'local_studio' and catalog['preference_revision'] == 0
     assert catalog['license_acknowledged'] is False and catalog['sources'][1]['files'][0]['integrity'] == 'not_checked'
     assert client.post('/api/v1/models/download').status_code == 409

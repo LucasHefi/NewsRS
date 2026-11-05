@@ -6,7 +6,7 @@ type SourceId = 'local_studio' | 'managed'
 type ModelId = 'yue2-3b-q8_0' | 'yue2-3b-q5_k_m' | 'yue2-3b-q6_k'
 type ModelFile = { name: string; variant: string; sha256: string; present: boolean; size_bytes: number | null; partial_bytes: number | null; expected_size_bytes: number; integrity: 'not_checked' }
 type Source = { id: SourceId; detected: boolean; files: ModelFile[] }
-type Catalog = { repository: string; publisher: string; revision: string; model_url: string; upstream_url: string; license_id: string; license_url: string; engine_url: string; engine_revision: string; managed_engine_state: 'absent' | 'present' | 'unsafe' | 'unsupported'; license_acknowledged: boolean; selected_source: SourceId; preference_revision: number; disk_free_bytes: number | null; sources: Source[]; variants: { model: ModelId; variant: string; name: string; expected_size_bytes: number; sha256: string; sources: ({ id: SourceId; detected: boolean; removal_identity: string | null } & Omit<ModelFile, 'name' | 'variant' | 'sha256'>)[] }[]; alternatives: { name: string; variant: string; size_bytes: number; available: boolean }[]; download: { state: string; file: string | null; bytes: number; error: string | null; running: boolean; external: boolean; operation: 'download' | 'import' | null; model: ModelId | null } }
+type Catalog = { repository: string; publisher: string; revision: string; model_url: string; upstream_url: string; license_id: string; license_url: string; engine_url: string; engine_revision: string; managed_engine_state: 'absent' | 'present' | 'unsafe' | 'unsupported'; license_acknowledged: boolean; selected_source: SourceId; preference_revision: number; disk_free_bytes: number | null; disk_reserve_bytes: number; sources: Source[]; variants: { model: ModelId; variant: string; name: string; expected_size_bytes: number; sha256: string; sources: ({ id: SourceId; detected: boolean; removal_identity: string | null } & Omit<ModelFile, 'name' | 'variant' | 'sha256'>)[] }[]; alternatives: { name: string; variant: string; size_bytes: number; available: boolean }[]; download: { state: string; file: string | null; bytes: number; error: string | null; running: boolean; external: boolean; operation: 'download' | 'import' | null; model: ModelId | null } }
 const sourceLabels: Record<SourceId, string> = { local_studio: 'Local Recording Studio', managed: 'Úložiště NewsRS' }
 function bytes(size: number | null) { return size === null ? 'není známo' : `${(size / 1024 ** 3).toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} GiB` }
 function isCatalog(data: unknown): data is Catalog {
@@ -16,7 +16,23 @@ function isCatalog(data: unknown): data is Catalog {
     value.sources[0]?.id === 'local_studio' && value.sources[1]?.id === 'managed' &&
     value.sources.every(source => Array.isArray(source.files) && source.files.length === 2 && source.files.every(file => typeof file.expected_size_bytes === 'number')) &&
     Array.isArray(value.alternatives) && Array.isArray(value.variants) && value.variants.length === 3 && value.variants.every(v => typeof v.model === 'string' && typeof v.name === 'string' && typeof v.variant === 'string' && typeof v.sha256 === 'string' && typeof v.expected_size_bytes === 'number' && Array.isArray(v.sources) && v.sources.length === 2 && v.sources.every((s, i) => s.id === value.sources[i].id && typeof s.detected === 'boolean' && (s.removal_identity === null || (typeof s.removal_identity === 'string' && /^[a-f0-9]{64}$/.test(s.removal_identity))))) && typeof value.download === 'object' && value.download !== null &&
-    ['absent', 'present', 'unsafe', 'unsupported'].includes(value.managed_engine_state) && typeof value.license_acknowledged === 'boolean' && typeof value.preference_revision === 'number'
+    ['absent', 'present', 'unsafe', 'unsupported'].includes(value.managed_engine_state) && typeof value.license_acknowledged === 'boolean' && typeof value.preference_revision === 'number' &&
+    Number.isSafeInteger(value.disk_reserve_bytes) && value.disk_reserve_bytes >= 0
+}
+
+function remainingBytes(files: ModelFile[]): number | null {
+  let total = 0
+  for (const file of files) {
+    if (!Number.isSafeInteger(file.expected_size_bytes) || file.expected_size_bytes <= 0) return null
+    if (file.present) {
+      if (file.size_bytes !== file.expected_size_bytes) return null
+    } else {
+      const partial = file.partial_bytes ?? 0
+      if (!Number.isSafeInteger(partial) || partial < 0 || partial > file.expected_size_bytes) return null
+      total += file.expected_size_bytes - partial
+    }
+  }
+  return Number.isSafeInteger(total) ? total : null
 }
 
 export function ModelsPanel() {
@@ -64,6 +80,13 @@ export function ModelsPanel() {
   const download = catalog?.download
   const variant = catalog?.variants.find(item => item.model === model)
   const modelSources = catalog && variant ? catalog.sources.map((source, i) => ({ ...source, detected: variant.sources[i].detected, files: [{ ...variant.sources[i], name: variant.name, variant: variant.variant, sha256: variant.sha256 }, source.files[1]] })) : []
+  const remaining = modelSources[1] ? remainingBytes(modelSources[1].files) : null
+  const activeVariant = catalog?.variants.find(item => item.model === download?.model)
+  const activeFileSize = download?.file === activeVariant?.name ? activeVariant?.expected_size_bytes
+    : catalog?.sources[1]?.files.find(file => file.name === download?.file)?.expected_size_bytes
+  const progress = download && ['downloading', 'copying'].includes(download.state) && Number.isSafeInteger(download.bytes) && download.bytes >= 0 &&
+    typeof activeFileSize === 'number' && Number.isSafeInteger(activeFileSize) && activeFileSize > 0 && download.bytes <= activeFileSize
+    ? { value: download.bytes, max: activeFileSize } : null
   return <>
     <div className="page-heading"><p className="eyebrow">HUDEBNÍ ENGINE</p><h1>Modely</h1><p>Ověřte místní YuE2 nebo připravte jeho soubory v úložišti NewsRS.</p></div>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>YuE2 3B</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div><div className="article-content">
@@ -78,6 +101,8 @@ export function ModelsPanel() {
         <p>Vydavatel převedených vah uvádí <a href={catalog.license_url} target="_blank" rel="noopener noreferrer">{catalog.license_id}</a>. Před použitím zkontrolujte všechny podmínky modelu, zdrojů a zamýšleného použití. Potvrzení níže samo nezakládá oprávnění ke komerčnímu využití ani nedokládá původ místní kopie.</p>
         {catalog.license_acknowledged ? <p>Seznámení s podmínkami této konkrétní revize je zaznamenáno.</p> : <div><label><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> Seznámil/a jsem se s podmínkami této konkrétní verze modelu.</label> <button type="button" className="subtle-button enabled-button" disabled={busy || !accepted} onClick={() => void action('/api/v1/models/acknowledgment', { acknowledge: true }, 'Potvrzení bylo uloženo pro tuto revizi modelu.')}>Uložit potvrzení</button></div>}
         <p>Odhad volného místa v cílovém úložišti modelů: {bytes(catalog.disk_free_bytes)}. Potřebné soubory celkem: {bytes(modelSources[0]?.files.reduce((sum, file) => sum + file.expected_size_bytes, 0) ?? null)}. Místo včetně rezervy se znovu ověří při zahájení přípravy.</p>
+        <p>Pro vybranou variantu zbývá přibližně {bytes(remaining)}; navíc je potřeba rezerva {bytes(catalog.disk_reserve_bytes)}. Odhad předpokládá, že nalezené a rozpracované soubory jsou platné; jejich integrita se ověřuje při přípravě.</p>
+        {!pollError && remaining !== null && catalog.disk_free_bytes !== null && catalog.disk_free_bytes < remaining + catalog.disk_reserve_bytes && <p role="status" className="error-message">Podle poslední kontroly nemusí být v cílovém úložišti dost místa pro zbývající soubory a rezervu.</p>}
         <ul className="article-list">{modelSources.map(source => <li key={source.id}><div className="feed-row-title"><strong>{sourceLabels[source.id]}</strong><span className="tag">{catalog.selected_source === source.id ? 'Vybráno' : 'Nevybráno'}</span></div>
           <p>{source.detected ? 'Hlavní soubory a engine nalezeny. Knihovny a integritu je nutné ověřit.' : 'Některé soubory nebo engine chybí.'}</p>
           <ul>{source.files.map(file => <li key={file.name}>{file.name} · {bytes(file.expected_size_bytes)} · {file.present ? 'soubor nalezen, aktuální stav integrity není znám' : file.partial_bytes !== null ? `rozpracováno ${bytes(file.partial_bytes)}` : 'chybí'}</li>)}</ul>
@@ -85,6 +110,7 @@ export function ModelsPanel() {
         </li>)}</ul>
         <p>Zvolenou variantu a společný VAE lze stáhnout ze sítě nebo převzít z Local Recording Studio, pokud je tam máte. Obojí lze po přerušení opakovat; hotové soubory se nepřepisují. Pro provoz bez Local Recording Studio je nutné samostatně převzít i engine a vybrat úložiště NewsRS.</p>
         {download?.running ? <><p role="status">{download.external ? 'Příprava modelů probíhá v jiné instanci aplikace.' : download.state === 'verifying' ? 'Ověřuji soubor' : download.state === 'starting' ? 'Připravuji soubory' : download.state === 'copying' ? 'Kopíruji místní soubor' : 'Stahuji'}{download.file ? `: ${download.file}` : ''}{['downloading', 'copying'].includes(download.state) ? ` · ${bytes(download.bytes)}` : ''}</p>{!download.external && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action('/api/v1/models/download/cancel', null, 'Požádáno o zastavení. Rozpracovaný soubor zůstane pro pokračování.')}>Zastavit přípravu</button>}</> : <div className="feed-actions"><button type="button" className="primary-button" disabled={busy || !catalog.license_acknowledged || catalog.managed_engine_state === 'unsupported'} onClick={() => void action('/api/v1/models/download', { model }, 'Stahování se připravuje.')}>Stáhnout nebo pokračovat</button><button type="button" className="subtle-button enabled-button" disabled={busy || !catalog.license_acknowledged || catalog.managed_engine_state === 'unsupported'} onClick={() => void action('/api/v1/models/import-local', { model }, 'Převzetí místních modelových souborů se připravuje.')}>Převzít místní modely</button></div>}
+        {progress && <div><label htmlFor="model-file-progress">Průběh aktuálního souboru</label> <progress id="model-file-progress" value={progress.value} max={progress.max} /> <span>{Math.floor(100 * progress.value / progress.max)} % · {bytes(progress.value)} z {bytes(progress.max)}</span><p>Po dokončení přenosu se soubor ještě ověří.</p></div>}
         {!download?.running && download?.state === 'complete' && download?.model === model && variant?.sources[1]?.present && <p role="status">Soubory v úložišti NewsRS byly zkontrolovány. {catalog.selected_source === 'managed' ? 'Tento zdroj je vybraný.' : 'Pro použití zvolte tento zdroj.'}</p>}{!download?.running && download?.state === 'cancelled' && download?.model === model && <p>Příprava souborů byla zastavena; lze v ní pokračovat.</p>}{download?.error && download.model === model && <p className="error-message" role="alert">{download.error}</p>}
         {!download?.running && modelSources[1]?.files.some(file => file.partial_bytes !== null) && <details><summary>Začít přípravu souborů znovu</summary><p>Odstraní se rozpracovaná část vybrané varianty a společného VAE v úložišti NewsRS. Hotové soubory zůstanou zachovány.</p><label><input type="checkbox" checked={resetConfirmed} onChange={event => setResetConfirmed(event.target.checked)} /> Chci odstranit rozpracované části.</label> <button type="button" className="subtle-button enabled-button" disabled={busy || !resetConfirmed} onClick={() => { setResetConfirmed(false); void action('/api/v1/models/download/reset', { confirm: true, model }, 'Rozpracované části byly odstraněny.') }}>Odstranit rozpracované části</button></details>}
         {!download?.running && variant?.sources[1]?.removal_identity && <details><summary>Odstranit tuto variantu z NewsRS</summary><p>Odstraní se pouze soubor {variant.name} ({bytes(variant.sources[1].size_bytes)}) z úložiště NewsRS. Společný VAE, engine, soubory Local Recording Studio a hotové skladby zůstanou. Pro opětovné použití bude nutné variantu znovu připravit. Nejprve ukončete hudební dohled a dokončete nebo zrušte čekající úlohy této varianty.</p>
