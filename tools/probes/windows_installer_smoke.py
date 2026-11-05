@@ -868,7 +868,21 @@ if (!button || button.disabled) return false; button.click(); return true;
                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
                 wait_for(lambda: app_ready(process), timeout=60)
                 browser=Browser(root); browser.run('POST', '/url', {'url': BASE+'/'})
+                browser.run('POST', '/execute/sync', {'script': '''
+window.newsrsOriginalFetch = window.fetch;
+window.fetch = function(input, options) {
+  const url = typeof input === 'string' ? input : input.url;
+  if (url.startsWith('/api/v1/tracks?'))
+    return Promise.resolve(new Response(JSON.stringify({detail:'syntetický výpadek'}),
+      {status:503, headers:{'Content-Type':'application/json'}}));
+  return window.newsrsOriginalFetch.call(this, input, options);
+};
+''', 'args': []})
                 browser.click('aside nav li:nth-child(5) button')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+return document.body.textContent.includes('Nabídku skladeb se nepodařilo načíst.') &&
+       document.querySelector('#playlist-track')?.disabled === true;
+''', 'args': []}))
                 selector = 'button[aria-label^="Přehrát playlist od 1."]'
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const button = document.querySelector(arguments[0]); return !!button && !button.disabled;
@@ -881,6 +895,23 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
 ''', 'args': []}), timeout=20)
                 if not 1 <= playback['time'] < playback['duration'] or playback['duration'] < 5 or playback['muted']:
                     raise RuntimeError('Synthetic browser playback did not advance as expected')
+                browser.click('button[aria-label="Zastavit"]')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = document.querySelector('button[aria-label^="Odebrat skladbu"]');
+return !!button && !button.disabled;
+''', 'args': []}))
+                browser.click('button[aria-label^="Odebrat skladbu"]')
+                wait_for(lambda: len(json.loads(request(BASE+'/api/v1/playlist')[1])['entries']) == 0)
+                browser.run('POST', '/execute/sync', {'script': 'window.fetch = window.newsrsOriginalFetch;', 'args': []})
+                browser.run('POST', '/execute/sync', {'script': '''
+const section = [...document.querySelectorAll('section')].find(s => s.textContent.includes('Pořadí skladeb'));
+const button = [...section.querySelectorAll('button')].find(b => b.textContent.trim() === 'Obnovit');
+button.click();
+''', 'args': []})
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const selector = document.querySelector('#playlist-track');
+return !!selector && !selector.disabled && !document.body.textContent.includes('Nabídku skladeb se nepodařilo načíst.');
+''', 'args': []}))
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
@@ -943,6 +974,7 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
                 'windows_live_database_snapshot_verified':primitive_result['live_database_snapshot_verified'],
                 'windows_backup_destination_and_media_acl_verified':primitive_result['backup_destination_and_media_acl_verified'],
                 'windows_synthetic_browser_playback_advanced':True,
+                'windows_playlist_editable_during_library_failure':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
