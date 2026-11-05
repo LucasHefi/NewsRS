@@ -93,10 +93,11 @@ check_database(target)
                         str(installed), str(failure_dir/'newsrs.sqlite3')],
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
         backup_primitives = '''
-import hashlib, io, json, os, pathlib, subprocess, sys, zipfile
+import hashlib, io, json, os, pathlib, sqlite3, subprocess, sys, zipfile
 installed, root = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
-from newsrs.backup_bundle import BackupError, _read_archive_file, _rename_noreplace, _require_space, _restore_input
+from newsrs.backup_bundle import BackupError, SCHEMA, _read_archive_file, _rename_noreplace, _require_space, _restore_backup_impl, _restore_input, restore_backup
+from newsrs.backup import backup_database
 from newsrs.windows_files import _current_user_sid, create_private_directory, hold_directory, hold_directory_tree
 root.mkdir()
 _require_space(root, 0)
@@ -226,6 +227,51 @@ else:
     except OSError: input_symlink_checked = True
     else: raise RuntimeError('Symbolic-link archive was accepted')
 archive_file.rename(root/'moved.zip')
+database = root.parent/'failed-first-start'/'newsrs.sqlite3'
+from newsrs.db import create_sqlite_engine
+from newsrs.models import Feed
+from sqlalchemy.orm import Session
+engine = create_sqlite_engine(database)
+with Session(engine) as session:
+    session.add(Feed(title='Fiktivni zdroj pro obnovu', url='https://example.org/restore.xml', enabled=True))
+    session.commit()
+engine.dispose()
+snapshot = root/'snapshot.sqlite3'; backup_database(database, snapshot)
+db_data = snapshot.read_bytes()
+manifest = {'format': 'newsrs-backup-v1', 'schema': SCHEMA,
+            'database': {'size': len(db_data), 'sha256': hashlib.sha256(db_data).hexdigest()},
+            'artifacts': [], 'visual_assets': []}
+valid_archive = root/'restore-fixture.zip'
+with zipfile.ZipFile(valid_archive, 'w', compression=zipfile.ZIP_STORED) as archive:
+    archive.writestr('manifest.json', json.dumps(manifest).encode('utf-8'))
+    archive.writestr('newsrs.sqlite3', db_data)
+destination = root/'restored-test'
+try: restore_backup(valid_archive, destination)
+except BackupError: pass
+else: raise RuntimeError('Public Windows restore must remain disabled')
+if destination.exists(): raise RuntimeError('Disabled restore created a destination')
+result = _restore_backup_impl(valid_archive, destination)
+if result != {'artifacts': 0, 'visual_assets': 0, 'music_jobs_interrupted': 0, 'lyric_requests_interrupted': 0}:
+    raise RuntimeError('Unexpected test restore result')
+with sqlite3.connect(destination/'newsrs.sqlite3') as db:
+    if db.execute('SELECT title FROM feeds').fetchall() != [('Fiktivni zdroj pro obnovu',)]:
+        raise RuntimeError('Restored database does not contain the test feed')
+if not valid_archive.is_file() or not database.is_file(): raise RuntimeError('Restore removed its inputs')
+try: _restore_backup_impl(valid_archive, destination)
+except BackupError: pass
+else: raise RuntimeError('Restore accepted an existing destination')
+with sqlite3.connect(destination/'newsrs.sqlite3') as db:
+    if db.execute('SELECT count(*) FROM feeds').fetchone()[0] != 1:
+        raise RuntimeError('Restore modified an existing destination')
+bad_archive = root/'corrupt-fixture.zip'
+with zipfile.ZipFile(bad_archive, 'w', compression=zipfile.ZIP_STORED) as archive:
+    archive.writestr('manifest.json', json.dumps(manifest).encode('utf-8'))
+    archive.writestr('newsrs.sqlite3', bytes([db_data[0] ^ 1]) + db_data[1:])
+bad_destination = root/'bad-restore'
+try: _restore_backup_impl(bad_archive, bad_destination)
+except BackupError: pass
+else: raise RuntimeError('Corrupt test archive was accepted')
+if bad_destination.exists(): raise RuntimeError('Corrupt archive published a destination')
 acl_parent = root/'acl-parent'; acl_parent.mkdir()
 subprocess.run(['icacls', str(acl_parent), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
@@ -268,7 +314,8 @@ acl_check = subprocess.run([str(ps), '-NoProfile', '-NonInteractive', '-Command'
 if acl_check.returncode: raise RuntimeError('ACL inspection failed: ' + acl_check.stderr.decode(errors='replace'))
 print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_checked': directory_link_checked,
                   'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True,
-                  'input_symlink_checked': input_symlink_checked}))
+                  'input_symlink_checked': input_symlink_checked, 'synthetic_full_restore': True,
+                  'corrupt_restore_rejected': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives')], env=env,
@@ -348,6 +395,8 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_archive_input_concurrent_write_and_rename_blocked':True,
                 'windows_archive_input_hardlink_rejected':True,
                 'windows_archive_input_symlink_checked':primitive_result['input_symlink_checked'],
+                'windows_internal_synthetic_database_restore':primitive_result['synthetic_full_restore'],
+                'windows_internal_corrupt_restore_rejected':primitive_result['corrupt_restore_rejected'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

@@ -494,6 +494,10 @@ def _entry(name: str):
 
 
 def _fsync_directory(path: Path):
+    if sys.platform == 'win32':
+        from newsrs.windows_files import flush_directory
+        flush_directory(path)
+        return
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try: os.fsync(fd)
     finally: os.close(fd)
@@ -807,6 +811,13 @@ def _restore_input(archive_path: Path, source_fd: int | None):
 
 
 def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | None = None):
+    if sys.platform == 'win32':
+        raise BackupError('Obnova zálohy zatím není na Windows dostupná.')
+    return _restore_backup_impl(archive_path, destination, source_fd=source_fd)
+
+
+def _restore_backup_impl(archive_path: Path, destination: Path, *, source_fd: int | None = None):
+    """Restore implementation; Windows invocation is limited to isolated probes."""
     destination = destination.expanduser().absolute()
     if destination.exists() or destination.is_symlink():
         raise BackupError('Cílová složka již existuje; nebyla změněna.')

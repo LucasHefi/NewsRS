@@ -134,6 +134,29 @@ def hold_directory_tree(root: Path, target: Path):
         yield
 
 
+def flush_directory(path: Path) -> None:
+    """Request a Windows directory flush; fail if the filesystem rejects it."""
+    if sys.platform != 'win32':
+        raise OSError('Windows directory primitive used on another platform')
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+    kernel.FlushFileBuffers.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    with hold_directory(path):
+        handle = kernel.CreateFileW(str(path), 0x40000000, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not kernel.FlushFileBuffers(handle):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            kernel.CloseHandle(handle)
+
+
 def create_new_regular_file(path: Path) -> int:
     """Return a binary writable fd for a newly created, non-reparse disk file."""
     if sys.platform != 'win32':
