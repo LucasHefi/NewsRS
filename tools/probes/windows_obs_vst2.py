@@ -283,6 +283,45 @@ return section?.innerText || 'VST2 panel unavailable';
         browser.close()
 
 
+def browser_windows_bridge(root, ffmpeg, client):
+    """Use the installed UI to start and stop its Windows audio bridge."""
+    from windows_ui_smoke import BASE, Browser, wait_for
+    browser = Browser(root)
+    def script(code, *args):
+        return browser.run('POST', '/execute/sync', {'script':code, 'args':list(args)})
+    def button(label):
+        return script("return Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === arguments[0] && !b.disabled)", label)
+    def click_label(label):
+        browser.run('POST', '/element/' + wait_for(lambda: browser.run('POST', '/element',
+            {'using':'xpath', 'value':"//button[normalize-space()=" + json.dumps(label, ensure_ascii=False) + "]"})
+            .get('element-6066-11e4-a52e-4f735466cecf')) + '/click', {})
+    try:
+        browser.run('POST', '/url', {'url':BASE + '/'})
+        wait_for(lambda: button('Stream'))
+        click_label('Stream')
+        browser.fill('#visual-scene-name', 'Syntetická scéna mostu')
+        click_label('Uložit scénu')
+        wait_for(lambda: script("return document.body.innerText.includes('Vytvořit obrazovou scénu v OBS')"))
+        if not script("const e=Array.from(document.querySelectorAll('label')).find(x=>x.textContent.includes('Připravit také vypnutý zvukový zdroj playlistu')); if (!e) return false; e.querySelector('input').click(); return true"):
+            raise RuntimeError('Audio selection was unavailable')
+        wait_for(lambda: script("return !!document.querySelector('#obs-audio-kind')"))
+        script("const e=document.querySelector('#obs-audio-kind'); e.value='live'; e.dispatchEvent(new Event('change',{bubbles:true}));")
+        wait_for(lambda: script("return document.body.innerText.includes('Windows propojení s OBS je experimentální')"))
+        if script("return !!document.querySelector('#hls-ffmpeg-source option[value=flatpak_runtime]')"):
+            raise RuntimeError('Linux-only FFmpeg choice was offered on Windows')
+        browser.fill('#hls-ffmpeg-path', str(ffmpeg))
+        wait_for(lambda: button('Spustit místní most'), timeout=40)
+        click_label('Spustit místní most')
+        wait_for(lambda: client.get('/api/v1/obs/hls-bridge').json().get('status') == 'running', timeout=50)
+        wait_for(lambda: button('Ukončit místní most'), timeout=30)
+        click_label('Ukončit místní most')
+        wait_for(lambda: client.get('/api/v1/obs/hls-bridge').json().get('status') == 'stopped', timeout=40)
+        return {'ui_started_and_stopped':True, 'windows_notice_visible':True, 'linux_option_hidden':True}
+    finally:
+        client.post('/api/v1/obs/hls-bridge/stop')
+        browser.close()
+
+
 def screenshot_pixels(sock, input_name, ffmpeg):
     shot = call(sock, 'GetSourceScreenshot', {'sourceName': input_name, 'imageFormat': 'png',
                                                'imageWidth': 64, 'imageHeight': 36})
@@ -763,6 +802,8 @@ def main():
                         print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
                     live_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg)
                     print('Installed live bridge in OBS: ' + json.dumps(live_bridge), flush=True)
+                    bridge_ui = browser_windows_bridge(root, ffmpeg, client)
+                    print('Installed Windows bridge UI: ' + json.dumps(bridge_ui), flush=True)
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') != 'true':
                         browser_toggle_effect(root, sock, port, password)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
@@ -773,7 +814,7 @@ def main():
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
                     'installed_newsrs_http': True, 'browser_toggled_vst2': audio is not None, 'browser_password_cleared': audio is not None,
-                    'audio': audio, 'visual': visual, 'video': video, 'playlist_audio': playlist_audio, 'live_bridge': live_bridge}))
+                    'audio': audio, 'visual': visual, 'video': video, 'playlist_audio': playlist_audio, 'live_bridge': live_bridge, 'bridge_ui': bridge_ui}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []
