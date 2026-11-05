@@ -20,6 +20,7 @@ from synthetic_restore_fixture import populate
 
 
 def main():
+    from fastapi import HTTPException
     from fastapi.testclient import TestClient
     from newsrs.main import app
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
@@ -41,11 +42,18 @@ def main():
                 raise RuntimeError('Playlist failed')
         from newsrs.obs_hls_runtime import HlsManager
         manager = HlsManager()
+        second = HlsManager()
         connection = None
         try:
             response = manager._start_windows(str(ffmpeg))
             if response.get('status') != 'running' or type(response.get('port')) is not int:
                 raise RuntimeError('Supervisor was not ready')
+            try:
+                second._start_windows(str(ffmpeg))
+            except HTTPException as error:
+                if error.status_code != 409: raise
+            else:
+                raise RuntimeError('Second supervisor was not rejected')
             connection = http.client.HTTPConnection('127.0.0.1', response['port'], timeout=20)
             connection.request('GET', '/live/audio.ts')
             stream = connection.getresponse()
@@ -61,10 +69,23 @@ def main():
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True).stdout
             if len(decoded) < 48000 * 4 or not any(decoded): raise RuntimeError('No decoded audio')
             if manager.stop() != {'status':'stopped', 'port':None}: raise RuntimeError('Supervisor failed to stop')
-            print(json.dumps({'supervisor_started':True, 'synthetic_audio_decoded':True, 'supervisor_stopped':True}), flush=True)
+            if second._start_windows(str(ffmpeg)).get('status') != 'running':
+                raise RuntimeError('Lock was not released after stopping')
+            if second.stop() != {'status':'stopped', 'port':None}: raise RuntimeError('Second supervisor failed to stop')
+            os.link(data / '.hls-bridge.lock', data / 'extra-lock-link')
+            try:
+                try: manager._start_windows(str(ffmpeg))
+                except HTTPException as error:
+                    if error.status_code != 503: raise
+                else: raise RuntimeError('Multi-link lock file was accepted')
+            finally:
+                (data / 'extra-lock-link').unlink()
+            print(json.dumps({'supervisor_started':True, 'synthetic_audio_decoded':True, 'supervisor_stopped':True,
+                              'second_start_rejected':True, 'lock_released_after_stop':True, 'multi_link_rejected':True}), flush=True)
         finally:
             if connection is not None: connection.close()
             manager.close()
+            second.close()
 
 
 if __name__ == '__main__': main()

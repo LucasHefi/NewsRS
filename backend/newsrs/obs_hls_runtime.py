@@ -442,6 +442,8 @@ class HlsManager:
                 try: raw = lines.get(timeout=20)
                 except queue.Empty: raise RuntimeError('Supervisor startup timed out') from None
                 value = json.loads(raw) if raw and len(raw) <= 1024 else {}
+                if value == {'status':'busy'}:
+                    raise HTTPException(409, 'Pro tuto datovou složku už běží jiný zvukový most.')
                 if (not isinstance(value, dict) or set(value) != {'status', 'port'} or value['status'] != 'running'
                         or type(value['port']) is not int or not 1 <= value['port'] <= 65535 or process.poll() is not None):
                     raise RuntimeError('Supervisor startup failed')

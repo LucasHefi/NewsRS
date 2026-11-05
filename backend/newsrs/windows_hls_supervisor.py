@@ -6,6 +6,7 @@ This module is not yet connected to the public lifecycle API.
 """
 import json
 import os
+from contextlib import ExitStack
 from pathlib import Path
 import queue
 import secrets
@@ -19,6 +20,7 @@ import time
 def run(ffmpeg):
     import win32api
     from newsrs.windows_audio_pipe_server import WindowsAudioPipeServer
+    from newsrs.windows_bridge_lock import hold_bridge_lock
     from newsrs.windows_files import hold_directory, require_private_directory_acl
     from newsrs.windows_process_job import WindowsProcessJob
 
@@ -29,8 +31,9 @@ def run(ffmpeg):
         raise ValueError('Invalid local inputs')
     if not site_dir.is_absolute() or not site_dir.is_dir():
         raise ValueError('Invalid runtime dependencies')
-    with hold_directory(root):
+    with hold_directory(root), ExitStack() as locks:
         require_private_directory_acl(root)
+        locks.enter_context(hold_bridge_lock(root))
         for key in tuple(os.environ):
             if key.startswith('NEWSRS_AGENT_'): del os.environ[key]
         tokens = {name: secrets.token_urlsafe(32) for name in ('audio', 'playlist', 'playback')}
@@ -108,8 +111,12 @@ def run(ffmpeg):
 
 def main():
     if sys.platform != 'win32' or len(sys.argv) != 3 or sys.argv[1] != '--ffmpeg': return 2
+    from newsrs.windows_bridge_lock import BridgeBusyError
     try:
         return run(sys.argv[2])
+    except BridgeBusyError:
+        print(json.dumps({'status':'busy'}), flush=True)
+        return 2
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
         return 2
 
