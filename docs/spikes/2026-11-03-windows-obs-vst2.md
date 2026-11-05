@@ -1,5 +1,13 @@
 # Zkouška OBS a VST2 na Windows
 
+## 5. 11. 2026 — zvuk z playlistu NewsRS do OBS
+
+[Test 41961898036](https://github.com/LucasHefi/NewsRS/actions/runs/41961898036) na jednorázovém Windows Serveru 2025 připravil syntetický stereo WAV, schválil jej a přidal do playlistu nainstalovaného NewsRS. Sonda nastavila zdroj `ffmpeg_source` v samostatném přenosném OBS 33.0.1 na místní adresu audia konkrétní položky playlistu. V místním záznamu OBS délky 4,096 s našla očekávané frekvence 440 Hz vlevo a 660 Hz vpravo; měřené normalizované amplitudy byly přibližně 0,091 a 0,092. Stream byl před a po zkoušce vypnutý, záznam byl zastaven a testovací zdroj odebrán. Prošlo 12 souvisejících linuxových testů.
+
+[První běh 41961135192](https://github.com/LucasHefi/NewsRS/actions/runs/41961135192) selhal v přípravě, protože obrazový test už vytvořil cílovou složku; příprava byla upravena, aby ověřila její oprávnění. [Druhý běh 41961540753](https://github.com/LucasHefi/NewsRS/actions/runs/41961540753) vytvořil místní záznam, ale okamžitá kontrola po povelu StopRecord zachytila ještě aktivní stav. Po doplnění čekání prošel výše uvedený běh.
+
+Zdroj OBS nastavila testovací sonda přímo; nejde o automatickou synchronizaci playlistu, HLS most, živé vysílání, poslech, Windows 11, uživatelův profil OBS ani skladbu vytvořenou hudebním modelem. Zkouška neprokazuje dlouhodobý provoz nebo synchronizaci obrazu a zvuku. NEWSRS-023, 024 a 039 zůstávají OPEN.
+
 ## 5. 11. 2026 — syntetické video ve scéně OBS
 
 [Test 41959311279](https://github.com/LucasHefi/NewsRS/actions/runs/41959311279) na Windows Serveru 2025 vytvořil krátké syntetické MP4 s červenou a modrou částí, nahrál je do nainstalovaného NewsRS a přes aplikaci vytvořil scénu v samostatném přenosném OBS 33.0.1. V obrazovém zdroji pozoroval obě barvy; u každé odpovídalo všech 2 304 bodů kontrolního snímku. Před testem a po něm byly vysílání i záznam vypnuté, sonda obnovila předchozí scénu a testovací scénu odstranila. Ve stejném běhu prošly také syntetické testy PNG a VST2. Prošlo 42 cílených linuxových testů.
