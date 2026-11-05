@@ -1,0 +1,28 @@
+{
+  "date": "2026-11-05",
+  "workflow_run": "https://github.com/LucasHefi/NewsRS/actions/runs/41938662825",
+  "commit": "23f5856",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "private_repository_confirmed": true,
+  "artifact": {
+    "id": 13375725516,
+    "name": "NewsRS-interni-prototyp-windows-x64",
+    "expires_at_utc": "2026-11-12T00:07:16Z",
+    "installer_sha256": "192212d04afee04bcf990baf7ff262587b826ae969aa91061b4c56a6498cc95e"
+  },
+  "checks": {
+    "fresh_database": true,
+    "browser_saved_fictitious_feed": true,
+    "restart_preserved_feed": true,
+    "unsupported_schema_not_migrated": true,
+    "uninstall_preserved_data": true,
+    "default_user_data_directory": true,
+    "unrelated_python_environment_ignored": true,
+    "schema_read_attempts_after_forced_stop": 1,
+    "network_rss_used": false,
+    "windows_11_tested": false
+  },
+  "earlier_disk_io_failures_after_forced_stop": [41938183687, 41938293866],
+  "failure_cause_confirmed": false,
+  "production_release": false
+}
