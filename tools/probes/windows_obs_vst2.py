@@ -615,7 +615,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
                     if state.get('entry_id') == rows[1]['id'] and state.get('last_skipped_entry_id') == rows[0]['id']: break
                     time.sleep(.25)
                 else: raise RuntimeError('Invalidated track did not transition to the next entry')
-            time.sleep(17)
+            time.sleep(32 if test_invalidation else 17)
         else:
             time.sleep(20)
         status_connection = http.client.HTTPConnection('127.0.0.1', value['port'], timeout=4)
@@ -645,7 +645,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
         intro_matching = []
         second_matching = []
         all_measurements = []
-        for start in range(2, 20):
+        for start in range(2, 35 if test_invalidation else 20):
             measurements = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (440, 660)]
             all_measurements.append([round(value, 2) for value in measurements])
             if (measurements[0] >= 200 and measurements[0] >= 3 * measurements[1]
