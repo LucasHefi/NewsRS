@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Exercise only a just-built installer on a disposable hosted Windows runner."""
 from contextlib import closing
+import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
 import socket
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -44,6 +46,11 @@ def main():
     if not installer.is_relative_to(runner) or installer.name != 'NewsRS-prototype-setup.exe':
         raise SystemExit('Expected the newly built test installer below RUNNER_TEMP.')
     installer_hash = hashlib.sha256(installer.read_bytes()).hexdigest()
+    # Console control events target only our new child process group. Hosted
+    # runners may start without a console, so allocate one for this test.
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    if not kernel32.AllocConsole() and ctypes.get_last_error() != 5:
+        raise ctypes.WinError(ctypes.get_last_error())
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-installer-', dir=runner) as temporary:
         root = Path(temporary).resolve(); installed = root / 'installed'; data = root / 'Data česká' / 'NewsRS-prototype'
         env = os.environ.copy(); env.pop('NEWSRS_DATA_DIR', None)
@@ -60,7 +67,8 @@ def main():
         try:
             with (root/'application.log').open('wb') as log:
                 process = subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
                 wait_for(lambda: app_ready(process), timeout=60)
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
                 browser.element('aside[aria-label="Hlavní navigace"]')
@@ -70,7 +78,11 @@ def main():
                 browser.click('form.feed-form button[type="submit"]')
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
-                browser.close();browser=None;stop(process,tree=True);process=None;wait_listener_closed()
+                browser.close();browser=None
+                process.send_signal(signal.CTRL_BREAK_EVENT)
+                process.wait(timeout=30);process=None;wait_listener_closed()
+                if b'Application shutdown complete.' not in (root/'application.log').read_bytes():
+                    raise RuntimeError('Server did not complete graceful shutdown.')
                 if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Fresh database was not created.')
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
@@ -97,6 +109,7 @@ def main():
             print(json.dumps({'ok':True,'installer_sha256':installer_hash,'fresh_database':True,'browser_saved_feed':True,
                 'restart_preserved_feed':True,'unsupported_schema_not_migrated':True,'uninstall_preserved_data':True,
                 'default_user_data_directory':True,'unrelated_python_environment_ignored':True,
+                'graceful_ctrl_break_shutdown':True,
                 'schema_read_attempts_after_forced_stop':schema_read_attempts,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:

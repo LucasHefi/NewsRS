@@ -35,7 +35,7 @@ def main():
         print(f'Data nelze připravit: {error}', file=sys.stderr)
         return 2
     print('NewsRS se spouští. V prohlížeči otevřete http://127.0.0.1:18765/', flush=True)
-    print('Pro ukončení zavřete toto okno. Data zůstávají v místní složce uživatele.', flush=True)
+    print('Pro řádné ukončení stiskněte Ctrl+C v tomto okně. Data zůstávají v místní složce uživatele.', flush=True)
     from newsrs.local_ui import main as serve
     sys.argv = [sys.argv[0], '--web-dir', str(root / 'app' / 'web')]
     return serve()
