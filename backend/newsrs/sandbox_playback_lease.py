@@ -86,3 +86,46 @@ class PlaybackLease:
             except LeaseProblem:
                 # A lost lease cannot be safely recreated or released blindly.
                 pass
+
+
+class PipePlaybackLease(PlaybackLease):
+    """Use the same lease lifecycle with an already authenticated pipe client.
+
+    Authentication and ownership of the pipe and peer remain the caller's
+    responsibility. A failed client session must not be reused.
+    """
+    def __init__(self, client, scope_token):
+        super().__init__(None, scope_token)
+        self.client = client
+
+    def _post(self, endpoint, payload=None):
+        if endpoint not in ('acquire', 'heartbeat', 'release'):
+            raise LeaseProblem('unavailable')
+        message = {'operation': 'lease_' + endpoint,
+                   'headers': {'authorization': 'Bearer ' + self.scope_token}}
+        if payload is not None:
+            message['body'] = payload
+        body = bytearray()
+        def consume(chunk):
+            if len(body) + len(chunk) > 4096:
+                raise ValueError('Lease response too large')
+            body.extend(chunk)
+        try:
+            response = self.client.request(message, consume)
+            if response.status == 409:
+                if endpoint == 'acquire': raise LeaseProblem('busy')
+                if response.headers.get('x-newsrs-playback-error') == 'not_playable':
+                    raise LeaseProblem('not_playable')
+                raise LeaseProblem('lost')
+            length = response.headers.get('content-length', '')
+            if (response.status != 200
+                    or response.headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json'
+                    or not re.fullmatch(r'\d{1,4}', length)
+                    or not 0 < int(length) <= 4096 or len(body) != int(length)):
+                raise LeaseProblem('unavailable')
+            result = json.loads(body)
+            if not isinstance(result, dict):
+                raise LeaseProblem('unavailable')
+            return result
+        except (OSError, ValueError, TypeError, RecursionError, UnicodeError):
+            raise LeaseProblem('unavailable') from None

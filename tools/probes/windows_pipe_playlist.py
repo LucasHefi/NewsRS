@@ -31,11 +31,13 @@ import win32file
 import win32pipe
 import win32security
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend' / 'newsrs'))
 from newsrs.pipe_framing import read_frame, write_frame
 from newsrs.windows_pipe_peer import require_pipe_peer
 from newsrs.windows_audio_pipe_api import relay
 from newsrs.windows_audio_pipe_client import AudioPipeClient
 from newsrs.windows_audio_pipe_wave import verified_wave
+from sandbox_playback_lease import PipePlaybackLease
 
 LIMIT = 16384
 
@@ -117,9 +119,9 @@ def client():
             return json.loads(data)
         rules = json_request('rules', cfg['playlist'])
         if not isinstance(rules.get('repeat'), bool): raise RuntimeError('Invalid playlist rules')
-        lease = json_request('lease_acquire', cfg['playback'])
-        token = lease['token']
-        json_request('lease_heartbeat', cfg['playback'], {'token': token, 'entry_id': cfg['entry']})
+        lease = PipePlaybackLease(api, cfg['playback'])
+        lease.acquire()
+        lease.report(cfg['entry'])
         if [item['id'] for item in results[2]['body']['entries']] != [cfg['entry'], cfg['entry2']]:
             raise RuntimeError('Unexpected synthetic playlist order')
         pcm = bytearray()
@@ -147,7 +149,7 @@ def client():
         if strength(2, 440) < 10 * strength(2, 880) or strength(8, 880) < 10 * strength(8, 440):
             raise RuntimeError('Two synthetic tracks did not reach the encoder in order')
         results[0]['two_verified_tracks_encoded_in_order'] = True
-        json_request('lease_release', cfg['playback'], {'token': token})
+        lease.close()
         # Disconnect during a subsequent full response. The server must stop
         # writing and release the test session rather than hang.
         send(pipe, {'headers': {'authorization': 'Bearer ' + cfg['audio']}, 'operation': 'audio', 'entry_id': cfg['entry']})
