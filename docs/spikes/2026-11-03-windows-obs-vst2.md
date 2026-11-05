@@ -209,3 +209,9 @@ Jde o dohled spouštěný z testu, který dosud není připojen k běžnému ovl
 Správce mostu má připravené interní spuštění Windows dohledu s časovým limitem, ověřením FFmpegu a řádným zastavením; přístupové tokeny z prostředí nepředává. [Windows Server běh 42000364661](https://github.com/LucasHefi/NewsRS/actions/runs/42000364661) použil přímo tohoto správce, přenesl a dekódoval syntetický zvuk a most zastavil. Starší pokus odhalil chybějící předání umístění závislostí a chybu při uzavírání rozpojeného vstupu; obojí bylo opraveno. Lokálně prošlo 35 linuxových testů správy mostu (2 přeskočené) a samostatné testy Windows správy a chybného vstupu.
 
 Tato cesta zatím není vystavena přes běžné API ani rozhraní. Mezní časy a souběh více instancí, chování instalátoru, skutečné OBS, Windows 11 a veřejné vysílání vyžadují další ověření; Windows most zůstává uživatelsky nedostupný.
+
+### Výhradní spuštění pro datovou složku
+
+Windows dohled drží ve chráněné datové složce výhradně otevřený soubor zámku a odmítá soubor s více pevnými odkazy nebo přesměrováním. [Windows Server běh 42001103849](https://github.com/LucasHefi/NewsRS/actions/runs/42001103849) ověřil odmítnutí druhého správce nad stejnými testovacími daty, nové spuštění po řádném zastavení i po násilném ukončení vlastníka a odmítnutí souboru zámku s dalším pevným odkazem. Při jednom běhu prošel také přenos a dekódování syntetického audia. Místně prošly tři související testy správy procesu a konfigurace.
+
+Ověření se týkalo dvou správců nad jednou dočasnou složkou ve Windows Serveru; neprokazuje všechny možné souběhy, přesměrované předky ani chování jiných účtů. Veřejné spuštění v aplikaci, Windows instalátor, OBS, Windows 11 a skutečné vysílání zůstávají neověřené; Windows most je nadále uživatelsky nedostupný.
