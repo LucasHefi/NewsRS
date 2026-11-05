@@ -98,7 +98,7 @@ def test_watch_is_idle_without_jobs_and_backs_off_failed_worker(tmp_path, monkey
     monkeypatch.setattr(music_watch.subprocess, 'Popen', launch)
     stopped = StopAfterWait(2); music_watch.watch(tmp_path, stopped, 2)
     assert stopped.calls == [2, 4] and len(launches) == 2
-    assert launches[0][0][0][1:] == ['-m', 'newsrs.music_daemon']
+    assert launches[0][0][0][1:] == ['-m', 'newsrs.music_daemon', '--parent-pid', str(os.getpid())]
     assert launches[0][1]['env']['NEWSRS_DATA_DIR'] == str(tmp_path)
 
 
@@ -192,5 +192,58 @@ def test_short_status_lock_does_not_prevent_watcher_start(tmp_path, monkeypatch)
     finally:
         os.close(fd)
         if watcher.poll() is None: watcher.kill(); watcher.wait(timeout=10)
+        if watcher.stderr: watcher.stderr.close()
+        engine.dispose()
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux') or not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
+def test_crashed_watcher_stops_its_waiting_worker_without_losing_queue(tmp_path, monkeypatch):
+    import fcntl
+    import select
+    from newsrs.music_watch_status import observe
+
+    database, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_MUSIC_WORKER_MODE', 'external')
+    job, _ = queue.enqueue('watcher-crash-fixture', JobSpec(spec.lyric_revision_id, 'yue2', 'yue2-3b-q8_0', 10, 42))
+    lock = os.open(tmp_path / '.music-worker.lock', os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    backend = Path(__file__).resolve().parents[1]
+    env = os.environ.copy(); env.update(NEWSRS_DATA_DIR=str(database.parent), PYTHONPATH=str(backend))
+    watcher = subprocess.Popen([sys.executable, '-m', 'newsrs.music_watch', '--run', '--poll-seconds', '1'],
+                               cwd=backend, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE)
+    pidfd = None
+    last_observation = None
+    try:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if watcher.poll() is not None:
+                pytest.fail('watcher stopped prematurely')
+            children = (Path('/proc') / str(watcher.pid) / 'task' / str(watcher.pid) / 'children').read_text().split()
+            if len(children) == 1:
+                pid = int(children[0]); proc = Path('/proc') / str(pid)
+                try:
+                    args = (proc / 'cmdline').read_bytes().split(b'\0')
+                    state = (proc / 'wchan').read_text().strip()
+                    last_observation = (args, state)
+                    if b'newsrs.music_daemon' in args and b'--parent-pid' in args and 'lock' in state:
+                        pidfd = os.pidfd_open(pid)
+                        break
+                except (FileNotFoundError, ProcessLookupError):
+                    pass
+            time.sleep(.05)
+        else:
+            pytest.fail(f'watcher did not launch the locked test worker: {last_observation!r}')
+        assert observe(tmp_path)['state'] == 'recent'
+        watcher.kill(); watcher.wait(timeout=10)
+        assert select.select([pidfd], [], [], 10)[0], 'worker survived watcher crash'
+        assert observe(tmp_path)['state'] == 'offline'
+        assert client.get('/api/v1/music/runtime').json()['external_worker']['state'] == 'offline'
+        assert queue.get(job.id).status == 'queued'
+        assert client.get('/api/v1/music/jobs/next').json()['job']['id'] == job.id
+    finally:
+        if watcher.poll() is None: watcher.kill(); watcher.wait(timeout=10)
+        if pidfd is not None: os.close(pidfd)
+        fcntl.flock(lock, fcntl.LOCK_UN); os.close(lock)
         if watcher.stderr: watcher.stderr.close()
         engine.dispose()

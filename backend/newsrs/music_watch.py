@@ -105,7 +105,7 @@ def watch(root: Path, stop: StopFlag, interval: int, report=None) -> None:
                 was_error = False
                 wait_reported(stop, interval, report, 'waiting')
                 continue
-            worker = subprocess.Popen([sys.executable, '-m', 'newsrs.music_daemon'], stdin=subprocess.DEVNULL,
+            worker = subprocess.Popen([sys.executable, '-m', 'newsrs.music_daemon', '--parent-pid', str(os.getpid())], stdin=subprocess.DEVNULL,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
             try:
                 while worker.poll() is None:

@@ -1,5 +1,6 @@
 """One bounded music worker process; invoked only after explicit enqueue."""
 import fcntl
+import argparse
 import os
 from pathlib import Path
 import stat
@@ -55,6 +56,12 @@ def main() -> int:
 
 if __name__ == '__main__':
     try:
+        parser = argparse.ArgumentParser(description='Interní pracovní proces hudební fronty.')
+        parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
+        args = parser.parse_args()
+        if args.parent_pid is not None:
+            from newsrs.parent_death import stop_when_parent_exits
+            stop_when_parent_exits(args.parent_pid)
         sys.exit(main())
     except Exception:
         # No source text, absolute paths, or upstream logs on stderr.
