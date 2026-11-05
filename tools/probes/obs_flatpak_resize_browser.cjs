@@ -44,7 +44,29 @@ async function main(){
   await control.getByLabel('Potvrzuji tuto změnu v OBS.').check()
   await control.getByRole('button',{name:'Umístit přes celé plátno',exact:true}).click()
   await control.getByText('Požadovaný stav už v OBS platil; nic se neměnilo.').waitFor()
-  console.log(JSON.stringify({ok:true,real_obs:true,packaged_flatpak:true,confirmed_resize:true,confirmed_fit:true,readback_confirmed:true}))
+  // The resize checks above use actual isolated OBS. Bridge failures below are
+  // deliberately simulated in the browser; no synthetic control reaches OBS.
+  let slow=false
+  await page.route('**/api/v1/obs/hls-bridge**',async route=>{
+   const path=new URL(route.request().url()).pathname
+   if(path.endsWith('/capabilities'))return route.fulfill({json:{available:true}})
+   if(path==='/api/v1/obs/hls-bridge'){
+    if(slow)await new Promise(resolve=>setTimeout(resolve,6500))
+    return route.fulfill({json:{status:'running',port:12345}}).catch(()=>{})
+   }
+   return route.fulfill({json:{state:'unavailable'}})
+  })
+  await scenes.getByLabel('Připravit také vypnutý zvukový zdroj playlistu').check()
+  await scenes.getByLabel('Druh zvukového zdroje').selectOption('live')
+  const port=scenes.getByLabel('Port zvukového mostu')
+  await page.waitForFunction(()=>document.querySelector('#obs-audio-port')?.value==='12345')
+  slow=true
+  await scenes.getByText('Stav místního mostu není dostupný.').waitFor({timeout:12000})
+  assert.equal(await port.inputValue(),'')
+  slow=false
+  await scenes.getByText('Stav místního mostu není dostupný.').waitFor({state:'hidden',timeout:10000})
+  await page.waitForFunction(()=>document.querySelector('#obs-audio-port')?.value==='12345')
+  console.log(JSON.stringify({ok:true,real_obs:true,packaged_flatpak:true,confirmed_resize:true,confirmed_fit:true,readback_confirmed:true,simulated_slow_bridge_invalidated_and_recovered:true}))
  }finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

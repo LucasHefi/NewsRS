@@ -1,0 +1,114 @@
+{
+  "ok": true,
+  "bundle_sha256": "52f79506b3382e537fadbaa38b441c00a5bc055551848b78006513b834bef0ec",
+  "negative_control_pass": true,
+  "client": {
+    "status": 200,
+    "snapshot": {
+      "port": 37159,
+      "obs_version": "33.0.1",
+      "websocket_version": "5.7.6",
+      "active": false,
+      "reconnecting": false,
+      "duration_ms": 0,
+      "output_bytes": 0,
+      "skipped_frames": 0,
+      "total_frames": 0,
+      "current_scene": "Scene",
+      "scenes": [
+        "Scene"
+      ],
+      "scenes_truncated": false,
+      "width": 640,
+      "height": 480,
+      "fps_numerator": 30,
+      "fps_denominator": 1,
+      "checked_at": "2026-11-05T07:34:33.384058+00:00",
+      "render_stats": {
+        "active_fps": 30.000000300000007,
+        "average_render_ms": 3.318814,
+        "render_skipped_frames": 0,
+        "render_total_frames": 117,
+        "output_skipped_frames": 0,
+        "output_total_frames": 0
+      }
+    },
+    "wrong_status": 502,
+    "wrong_code": "authentication",
+    "resize": {
+      "detected_mismatch": true,
+      "confirmed_change": true,
+      "readback": [
+        640,
+        360
+      ],
+      "browser_scene": "NewsRS sc\u00e9na 1d7b1d1bbd6f462aadf68039db21da86"
+    }
+  },
+  "browser": {
+    "ok": true,
+    "real_obs": true,
+    "packaged_flatpak": true,
+    "confirmed_resize": true,
+    "confirmed_fit": true,
+    "readback_confirmed": true,
+    "simulated_slow_bridge_invalidated_and_recovered": true,
+    "app_listener_closed": true
+  },
+  "obs": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": false,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: true"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "direct_test": {
+        "client_finished": true
+      },
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "relay_exit_code": 0,
+      "relay_socket_removed": true,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "x_entries": [
+      "X87"
+    ]
+  }
+}

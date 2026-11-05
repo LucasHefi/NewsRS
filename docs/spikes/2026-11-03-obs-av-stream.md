@@ -57,3 +57,9 @@ Tato společná zkouška nekontrolovala vykreslený obraz ani zvuk: položka pou
 Kontrola stavu mostu v rozhraní má nyní čtyřsekundový limit a nespouští souběžné požadavky. Při nedostupnosti či vypršení limitu zneplatní předchozí stav a automaticky předaný port; po obnovení spojení je načte znovu. Pozdní odpověď z již zrušeného požadavku nesmí obnovit zastaralý stav. Informaci o dostupnosti funkce se rozhraní po chybě pokouší zjišťovat znovu každých 30 sekund.
 
 Sestavení rozhraní a prohlížečová zkouška `tools/probes/live_skip_browser.cjs` prošly proti simulovanému stavu mostu. Zkouška zdržela odpověď o 6,5 sekundy, ověřila odstranění portu a ovládání, následnou obnovu a po počáteční chybě i opakované zjištění dostupnosti; pro poslední kontrolu zkrátila testovací interval na sekundu. Nejde o zkoušku skutečného OBS, přenosu audia, Windows ani nových instalačních balíků.
+
+### Dodatečné ověření současného Flatpaku
+
+Místní Flatpak sestavený z revize `1251a24` (SHA-256 `52f79506b3382e537fadbaa38b441c00a5bc055551848b78006513b834bef0ec`) prošel v dočasné instalaci společnou zkouškou s izolovaným OBS 33.0.1 a testovacím místním předávacím spojením. Zabalený backend a prohlížeč ověřily potvrzené přizpůsobení rozměrů a umístění syntetické scény, včetně následného načtení stavu z OBS. V témže prohlížeči simulovaná odpověď mostu zpožděná o 6,5 sekundy vedla k odstranění zastaralého portu a po obnovení k jeho opětovnému načtení. OBS a posluchač aplikace skončily; negativní kontrola izolace prošla. [Strojová evidence](evidence/2026-11-05-obs-bridge-status-flatpak.json).
+
+Skutečné OBS se použilo pro ovládání scény; zpoždění zvukového mostu bylo simulováno pouze v prohlížeči. Zkouška neměřila přenos zvuku, GPU, běžný uživatelský profil, veřejné vysílání, Windows ani systémovou instalaci. Prototyp je dočasný, nikoli vydaný instalační balík.
