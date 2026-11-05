@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import struct
 import subprocess
 import sys
 import sysconfig
@@ -29,6 +28,8 @@ import win32file
 import win32pipe
 import win32security
 from windows_named_pipe_identity import peer_pid
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
+from newsrs.pipe_framing import read_frame, write_frame
 
 LIMIT = 16384
 
@@ -44,17 +45,16 @@ def read_exact(handle, size):
 
 
 def receive(handle):
-    size = struct.unpack('!I', read_exact(handle, 4))[0]
-    if size > LIMIT:
-        raise RuntimeError('Oversized test frame')
-    return json.loads(read_exact(handle, size))
+    return read_frame(lambda size: win32file.ReadFile(handle, size)[1])
 
 
 def send(handle, value):
-    data = json.dumps(value, separators=(',', ':')).encode('utf-8')
-    if len(data) > LIMIT:
-        raise RuntimeError('Oversized test frame')
-    win32file.WriteFile(handle, struct.pack('!I', len(data)) + data)
+    def write(data):
+        error, written = win32file.WriteFile(handle, data)
+        if error:
+            raise OSError('Windows pipe write did not complete')
+        return written
+    write_frame(write, value)
 
 
 def client():
