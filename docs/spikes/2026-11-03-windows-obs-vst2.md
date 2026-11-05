@@ -145,3 +145,9 @@ Jde o izolovaný test na Windows Serveru 2025 a pomocný adaptér, nikoli o spu�
 [Běh 41979063482](https://github.com/LucasHefi/NewsRS/actions/runs/41979063482) po úspěšném přenosu požádal o další kopii syntetického zvuku a klient záměrně zavřel kanál po začátku odpovědi. Testovací adaptér rozpoznal chybu zavřeného kanálu a běh se dokončil. Nejde o test automatického pokračování, opětovného připojení, produkčního přehrávače ani pádu serveru.
 
 Validace `newsrs.pipe_framing` také nově odmítá čísla, která po převodu na `float` nejsou konečná, například `1e999`; 12 souvisejících místních testů prošlo. Windows most zůstává vypnutý.
+
+### 5. 11. 2026 — společný spouštěč pod Windows dohledem
+
+Pomocná třída Windows Job objektu nyní umí spustit spolupracující proces čekající na příkaz, přiřadit ho do skupiny a teprve potom mu povolit práci. Při neúspěchu před povolením se pokusí vlastní proces ukončit a počkat na něj. Místních devět testů platformních a instalačních pojistek prošlo; cíleně kontrolují i pořadí přiřazení a úklid po odmítnutí nebo chybě předání příkazu.
+
+[Windows Server běh 41987180547](https://github.com/LucasHefi/NewsRS/actions/runs/41987180547) na revizi `0b683d2` použil nový postup v testovacím VST3 spouštěči: po spuštění a zpracování syntetického bloku ukončení vlastníka ukončilo i spouštěč a hostitel. Následné místní zpřesnění ošetřuje souběžný zánik procesu během úklidu a přidává test chyby předání; tato chybová větev nebyla v uvedeném Windows běhu vyvolána. Spolupráce spouštěče je nutným předpokladem a Job objekt není bezpečnostní sandbox. Windows průběžný playlistový most, OBS, Windows 11 ani živé vysílání tento test neověřoval; NEWSRS-023, 024 a 039 zůstávají otevřené.

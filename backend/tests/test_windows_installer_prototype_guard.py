@@ -158,6 +158,17 @@ def test_cooperative_job_releases_only_after_assignment_and_cleans_up(monkeypatc
         job.start_cooperative(['cooperative'])
     assert events == [('spawn',), ('assign',), ('kill',), ('wait', 5)]
     assert children[-1].stdin.closed
+    events.clear()
+    job.assign = assigned
+    class BrokenInput(Input):
+        def write(self, _data): raise BrokenPipeError('launcher exited')
+    def spawn_broken(*_args, **_options):
+        child = Child(); child.stdin = BrokenInput(); children.append(child); events.append(('spawn',)); return child
+    monkeypatch.setattr(windows_process_job.subprocess, 'Popen', spawn_broken)
+    with pytest.raises(BrokenPipeError):
+        job.start_cooperative(['cooperative'])
+    assert events == [('spawn',), ('assign',), ('kill',), ('wait', 5)]
+    assert children[-1].stdin.closed
     with pytest.raises(ValueError):
         job.start_cooperative(['cooperative'], text=True)
     job._handle = None

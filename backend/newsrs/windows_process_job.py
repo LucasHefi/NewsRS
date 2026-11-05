@@ -79,7 +79,10 @@ class WindowsProcessJob:
         except BaseException:
             try:
                 if child.poll() is None:
-                    child.kill()
+                    try:
+                        child.kill()
+                    except ProcessLookupError:
+                        pass
                 child.wait(timeout=5)
             finally:
                 for stream in (child.stdin, child.stdout, child.stderr):
