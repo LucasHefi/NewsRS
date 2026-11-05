@@ -264,6 +264,40 @@ try:
     except OSError: pass
     else: raise RuntimeError('Modified visual file was accepted')
 finally: visual.write_bytes(fixture['image'])
+import asyncio
+from starlette.requests import Request
+from fastapi import HTTPException
+from newsrs.visual_media import _import_windows_asset_for_internal_test
+def upload_request(payload):
+    sent = False
+    async def receive():
+        nonlocal sent
+        if sent: return {'type': 'http.disconnect'}
+        sent = True
+        return {'type': 'http.request', 'body': payload, 'more_body': False}
+    return Request({'type': 'http', 'method': 'POST', 'path': '/internal',
+        'headers': [(b'content-length', str(len(payload)).encode()), (b'x-newsrs-title', b'Synthetic')]}, receive)
+engine = create_sqlite_engine(database)
+before_files = {p.name for p in visual.parent.iterdir()}
+with Session(engine) as session:
+    try: asyncio.run(_import_windows_asset_for_internal_test(upload_request(b'not an image'), session))
+    except HTTPException as error:
+        if error.status_code != 415: raise
+    else: raise RuntimeError('Invalid visual upload was accepted')
+if {p.name for p in visual.parent.iterdir()} != before_files:
+    raise RuntimeError('Invalid visual upload left a file')
+with Session(engine) as session:
+    imported = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+imported_path = visual.parent / (imported['id'] + '.bin')
+if imported_path.read_bytes() != fixture['image'] or imported['media_type'] != 'image/png':
+    raise RuntimeError('Imported visual file differs')
+with Session(engine) as session:
+    from newsrs.models import VisualAsset
+    record = session.get(VisualAsset, imported['id'])
+    if not record or record.sha256 != hashlib.sha256(fixture['image']).hexdigest():
+        raise RuntimeError('Imported visual database record is missing')
+    session.delete(record); session.commit()
+imported_path.unlink(); engine.dispose()
 valid_archive = root/'restore-fixture.zip'
 try: create_backup(database.parent, valid_archive)
 except BackupError: pass
@@ -410,7 +444,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'corrupt_restore_rejected': True, 'restored_audio_and_image': True,
                   'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True,
                   'synthetic_backup_created': True, 'invalid_source_media_rejected': True,
-                  'internal_visual_read_verified': True}))
+                  'internal_visual_read_verified': True, 'internal_visual_import_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -506,6 +540,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_synthetic_backup_created':primitive_result['synthetic_backup_created'],
                 'windows_internal_invalid_source_media_rejected':primitive_result['invalid_source_media_rejected'],
                 'windows_internal_visual_read_verified':primitive_result['internal_visual_read_verified'],
+                'windows_internal_visual_import_verified':primitive_result['internal_visual_import_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import os
 import re
+import shutil
 import stat
 import sys
 from threading import BoundedSemaphore, Lock
@@ -305,6 +306,85 @@ async def import_asset(request: Request, session: Session = Depends(session_for_
                 os.close(directory_fd)
     finally:
         _upload_slots.release()
+
+
+async def _import_windows_asset_for_internal_test(request: Request, session: Session):
+    """Prepare a Windows import, only for isolated tests with a secured root.
+
+    The caller must establish ACL privacy for the existing directory and its
+    ancestors. Public Windows imports remain disabled until that is enforced.
+    """
+    if sys.platform != 'win32':
+        raise OSError('Windows asset import is unavailable')
+    from newsrs.windows_files import create_new_regular_file, flush_directory, hold_directory_tree
+    title = _title(request)
+    length = request.headers.get('content-length')
+    try:
+        expected = None if length is None else int(length)
+        if expected is not None and not 0 < expected <= MAX_FILE: raise ValueError
+    except ValueError:
+        raise HTTPException(413, 'Soubor je prázdný nebo přesahuje 1 GiB.') from None
+    root = default_database_path().parent.absolute()
+    folder = root / 'visual-assets'
+    temporary = folder / ('.' + str(uuid4()) + '.partial')
+    identifier = str(uuid4())
+    final = folder / (identifier + '.bin')
+    with hold_directory_tree(root, folder):
+        fd = None
+        created_temporary = published = transaction_started = False
+        try:
+            if shutil.disk_usage(folder).free < MIN_FREE + (expected or 0):
+                raise HTTPException(507, 'Pro import není dost volného místa.')
+            fd = create_new_regular_file(temporary)
+            created_temporary = True
+            digest = sha256(); size = 0; head = b''; checked = 0
+            try:
+                async with asyncio.timeout(UPLOAD_TIMEOUT_SECONDS):
+                    async for chunk in request.stream():
+                        for offset in range(0, len(chunk), 1024 * 1024):
+                            block = chunk[offset:offset + 1024 * 1024]
+                            size += len(block)
+                            if size > MAX_FILE: raise HTTPException(413, 'Soubor přesahuje 1 GiB.')
+                            if len(head) < 16: head += block[:16 - len(head)]
+                            digest.update(block)
+                            # The exclusive handle remains owned here through the
+                            # write, including when the request is cancelled.
+                            _write_all(fd, block)
+                            if size - checked >= 4 * 1024**2:
+                                if shutil.disk_usage(folder).free < MIN_FREE:
+                                    raise HTTPException(507, 'Pro import není dost volného místa.')
+                                checked = size
+            except TimeoutError:
+                raise HTTPException(408, 'Import trval příliš dlouho; zkuste jej znovu.') from None
+            if not size: raise HTTPException(422, 'Soubor je prázdný.')
+            if expected is not None and size != expected: raise HTTPException(400, 'Soubor není úplný.')
+            media_type = _media_type(head)
+            if media_type is None: raise HTTPException(415, 'Podporovány jsou PNG, JPEG, WebP, MP4 a WebM.')
+            os.fsync(fd)
+            os.close(fd); fd = None
+            os.link(temporary, final)
+            published = True
+            temporary.unlink(); created_temporary = False
+            flush_directory(folder)
+            transaction_started = True
+            session.execute(text('BEGIN IMMEDIATE'))
+            if session.execute(text('SELECT count(*) FROM visual_assets')).scalar_one() >= MAX_ASSETS:
+                raise HTTPException(409, 'Knihovna dosáhla limitu souborů.')
+            created = _now()
+            session.execute(text('INSERT INTO visual_assets (id,title,media_type,size_bytes,sha256,created_at) VALUES (:id,:title,:type,:size,:digest,:created)'),
+                {'id': identifier, 'title': title, 'type': media_type, 'size': size, 'digest': digest.hexdigest(), 'created': created})
+            session.commit()
+            return {'id': identifier, 'title': title, 'media_type': media_type, 'size_bytes': size, 'created_at': created}
+        finally:
+            if fd is not None: os.close(fd)
+            if created_temporary:
+                try: temporary.unlink()
+                except FileNotFoundError: pass
+            # A commit failure can be ambiguous; do not remove a file that may
+            # already have acquired a durable database reference.
+            if published and not transaction_started:
+                try: final.unlink()
+                except FileNotFoundError: pass
 
 
 def _open_asset(row) -> int:
