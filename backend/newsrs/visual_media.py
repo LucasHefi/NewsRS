@@ -177,6 +177,27 @@ async def _disk_work(fd: int, function, *args):
     return await asyncio.shield(task)
 
 
+async def _disk_work_wait(fd: int, function, *args):
+    """Keep the handle open until its worker exits, even after cancellation."""
+    task = asyncio.create_task(asyncio.to_thread(function, fd, *args))
+    cancelled = False
+    while True:
+        try:
+            result = await asyncio.shield(task)
+            break
+        except asyncio.CancelledError:
+            if task.cancelled():
+                raise
+            cancelled = True
+        except Exception:
+            if cancelled:
+                raise asyncio.CancelledError from None
+            raise
+    if cancelled:
+        raise asyncio.CancelledError
+    return result
+
+
 def _space(directory_fd: int, needed: int = 0):
     info = os.fstatvfs(directory_fd)
     if info.f_bavail * info.f_frsize < MIN_FREE + needed:
@@ -347,9 +368,7 @@ async def _import_windows_asset_for_internal_test(request: Request, session: Ses
                             if size > MAX_FILE: raise HTTPException(413, 'Soubor přesahuje 1 GiB.')
                             if len(head) < 16: head += block[:16 - len(head)]
                             digest.update(block)
-                            # The exclusive handle remains owned here through the
-                            # write, including when the request is cancelled.
-                            _write_all(fd, block)
+                            await _disk_work_wait(fd, _write_all, block)
                             if size - checked >= 4 * 1024**2:
                                 if shutil.disk_usage(folder).free < MIN_FREE:
                                     raise HTTPException(507, 'Pro import není dost volného místa.')
@@ -360,7 +379,7 @@ async def _import_windows_asset_for_internal_test(request: Request, session: Ses
             if expected is not None and size != expected: raise HTTPException(400, 'Soubor není úplný.')
             media_type = _media_type(head)
             if media_type is None: raise HTTPException(415, 'Podporovány jsou PNG, JPEG, WebP, MP4 a WebM.')
-            os.fsync(fd)
+            await _disk_work_wait(fd, os.fsync)
             os.close(fd); fd = None
             os.link(temporary, final)
             published = True

@@ -286,6 +286,31 @@ with Session(engine) as session:
     else: raise RuntimeError('Invalid visual upload was accepted')
 if {p.name for p in visual.parent.iterdir()} != before_files:
     raise RuntimeError('Invalid visual upload left a file')
+import threading
+import newsrs.visual_media as visual_module
+started, release = threading.Event(), threading.Event()
+original_write = visual_module._write_all
+def delayed_write(fd, block):
+    started.set()
+    if not release.wait(10): raise RuntimeError('Synthetic write timed out')
+    original_write(fd, block)
+async def cancelled_import(session):
+    task = asyncio.create_task(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+    try:
+        if not await asyncio.to_thread(started.wait, 5): raise RuntimeError('Synthetic write did not start')
+        task.cancel(); await asyncio.sleep(0); task.cancel(); await asyncio.sleep(.05)
+        if task.done(): raise RuntimeError('Import closed its handle while writing')
+        release.set()
+        try: await task
+        except asyncio.CancelledError: pass
+        else: raise RuntimeError('Cancelled import completed')
+    finally: release.set()
+visual_module._write_all = delayed_write
+try:
+    with Session(engine) as session: asyncio.run(cancelled_import(session))
+finally: visual_module._write_all = original_write
+if {p.name for p in visual.parent.iterdir()} != before_files:
+    raise RuntimeError('Cancelled visual upload left a file')
 with Session(engine) as session:
     imported = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
 imported_path = visual.parent / (imported['id'] + '.bin')
@@ -444,7 +469,8 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'corrupt_restore_rejected': True, 'restored_audio_and_image': True,
                   'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True,
                   'synthetic_backup_created': True, 'invalid_source_media_rejected': True,
-                  'internal_visual_read_verified': True, 'internal_visual_import_verified': True}))
+                  'internal_visual_read_verified': True, 'internal_visual_import_verified': True,
+                  'internal_visual_cancel_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -541,6 +567,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_invalid_source_media_rejected':primitive_result['invalid_source_media_rejected'],
                 'windows_internal_visual_read_verified':primitive_result['internal_visual_read_verified'],
                 'windows_internal_visual_import_verified':primitive_result['internal_visual_import_verified'],
+                'windows_internal_visual_cancel_verified':primitive_result['internal_visual_cancel_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import threading
 from types import SimpleNamespace
 import zipfile
 
@@ -31,6 +32,28 @@ def visual_client(tmp_path, monkeypatch):
 
 def upload(client, data=PNG, title='Testovaci%20obrazek'):
     return client.post('/api/v1/visual/assets', content=data, headers={'Content-Type': 'application/octet-stream', 'X-NewsRS-Title': title})
+
+
+def test_windows_disk_worker_waits_for_active_write_after_repeated_cancellation():
+    from newsrs.visual_media import _disk_work_wait
+    started, release = threading.Event(), threading.Event()
+    def write(_fd):
+        started.set()
+        if not release.wait(5): raise RuntimeError('Test worker timed out')
+    async def exercise():
+        task = asyncio.create_task(_disk_work_wait(0, write))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            task.cancel()
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.sleep(0.01)
+            assert not task.done()
+            release.set()
+            with pytest.raises(asyncio.CancelledError): await task
+        finally:
+            release.set()
+    asyncio.run(exercise())
 
 
 def test_windows_media_files_report_unavailable_without_changing_data(visual_client, tmp_path, monkeypatch):
