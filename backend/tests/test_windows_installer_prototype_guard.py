@@ -1,9 +1,19 @@
 """Platform guards for the internal Windows packaging tools."""
 from pathlib import Path
+import importlib.util
+import os
 import subprocess
 import sys
 
 import pytest
+
+
+def windows_launcher():
+    path = Path(__file__).resolve().parents[2] / 'packaging/windows/launch.py'
+    spec = importlib.util.spec_from_file_location('newsrs_windows_launch_test', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Exercises the non-Windows guard')
@@ -14,3 +24,38 @@ def test_builder_and_launcher_refuse_other_platforms_without_creating_stage(tmp_
     assert built.returncode!=0 and not stage.exists()
     launched=subprocess.run([sys.executable,str(root/'packaging/windows/launch.py')],capture_output=True,text=True,timeout=10)
     assert launched.returncode!=0 and not list(tmp_path.iterdir())
+
+
+def test_first_database_is_complete_before_publication(tmp_path):
+    from newsrs.local_ui import check_database
+    target = tmp_path / 'newsrs.sqlite3'
+    windows_launcher().initialize_database(target)
+    check_database(target)
+    assert not list(tmp_path.glob('.newsrs-init-*'))
+
+
+def test_failed_initialization_does_not_leave_database(tmp_path, monkeypatch):
+    from newsrs.local_ui_error import LocalUIError
+    import newsrs.migrate
+    def fail(candidate):
+        candidate.write_bytes(b'partial')
+        raise RuntimeError('simulated migration failure')
+    monkeypatch.setattr(newsrs.migrate, 'upgrade_database', fail)
+    with pytest.raises(LocalUIError, match='nepodařilo připravit'):
+        windows_launcher().initialize_database(tmp_path / 'newsrs.sqlite3')
+    assert not list(tmp_path.iterdir())
+
+
+def test_database_created_during_initialization_is_never_replaced(tmp_path, monkeypatch):
+    from newsrs.local_ui_error import LocalUIError
+    launcher = windows_launcher()
+    target = tmp_path / 'newsrs.sqlite3'
+    original_link = os.link
+    def race(source, destination):
+        target.write_bytes(b'existing data')
+        return original_link(source, destination)
+    monkeypatch.setattr(launcher.os, 'link', race)
+    with pytest.raises(LocalUIError, match='mezitím vznikla'):
+        launcher.initialize_database(target)
+    assert target.read_bytes() == b'existing data'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['newsrs.sqlite3']

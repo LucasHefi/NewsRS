@@ -62,6 +62,31 @@ def main():
         python = installed / 'runtime' / 'python.exe'; launcher = installed / 'launch.py'; shortcut = installed / 'NewsRS.cmd'
         if not all(path.is_file() for path in (python, launcher, shortcut, installed/'app'/'web'/'index.html')):
             raise RuntimeError('Installed files missing.')
+        failure_dir = root/'failed-first-start'; failure_dir.mkdir()
+        failure_check = '''
+import importlib.util, pathlib, sys
+root, target = map(pathlib.Path, sys.argv[1:])
+sys.path.insert(0, str(root / 'app' / 'backend'))
+spec = importlib.util.spec_from_file_location('installed_launcher', root / 'launch.py')
+launcher = importlib.util.module_from_spec(spec); spec.loader.exec_module(launcher)
+import newsrs.migrate
+from newsrs.local_ui_error import LocalUIError
+def fail(candidate):
+    candidate.write_bytes(b'partial')
+    raise RuntimeError('simulated first-start failure')
+newsrs.migrate.upgrade_database = fail
+try:
+    launcher.initialize_database(target)
+except LocalUIError:
+    pass
+else:
+    raise RuntimeError('Failure was not reported')
+if list(target.parent.iterdir()):
+    raise RuntimeError('Failed first start left database files')
+'''
+        subprocess.run([str(python), '-I', '-X', 'utf8', '-c', failure_check,
+                        str(installed), str(failure_dir/'newsrs.sqlite3')],
+                       env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
         with closing(socket.socket()) as listener: listener.bind(('127.0.0.1', 18765))
         process = browser = None
         try:
@@ -110,6 +135,7 @@ def main():
                 'default_user_data_directory':True,'unrelated_python_environment_ignored':True,
                 'graceful_ctrl_break_shutdown':True,
                 'schema_read_attempts_after_forced_stop':schema_read_attempts,
+                'failed_fresh_initialization_left_no_database':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

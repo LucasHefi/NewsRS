@@ -1,7 +1,39 @@
 """Internal Windows prototype launcher; no implicit upgrades of existing data."""
 import os
+from contextlib import closing
 from pathlib import Path
+import sqlite3
 import sys
+import tempfile
+
+
+def initialize_database(path: Path) -> None:
+    """Install only a completed fresh database; never replace existing data."""
+    from newsrs.dataset_selection import MARKER
+    from newsrs.local_ui import check_database
+    from newsrs.local_ui_error import LocalUIError
+    from newsrs.migrate import upgrade_database
+
+    with tempfile.TemporaryDirectory(prefix='.newsrs-init-', dir=path.parent) as directory:
+        candidate = Path(directory) / 'newsrs.sqlite3'
+        try:
+            upgrade_database(candidate)
+            with closing(sqlite3.connect(candidate)) as connection:
+                busy, _, _ = connection.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+                if busy:
+                    raise LocalUIError('Novou databázi nelze bezpečně dokončit.')
+            check_database(candidate)
+            if os.path.lexists(path.parent / MARKER):
+                raise LocalUIError('Výběr dat se mezitím změnil. Spusťte NewsRS znovu.')
+            # Hard-link creation is exclusive: unlike replacement it cannot
+            # overwrite a file created since the initial check.
+            os.link(candidate, path)
+        except FileExistsError as error:
+            raise LocalUIError('Databáze mezitím vznikla. Spusťte NewsRS znovu.') from error
+        except LocalUIError:
+            raise
+        except Exception as error:
+            raise LocalUIError('Novou databázi se nepodařilo připravit.') from error
 
 
 def main():
@@ -20,17 +52,12 @@ def main():
     from newsrs.dataset_selection import MARKER
     from newsrs.db import default_database_path
     from newsrs.local_ui_error import LocalUIError
-    from newsrs.migrate import upgrade_database
     database = default_database_path()
     try:
         database.parent.mkdir(parents=True, exist_ok=True)
         with desktop_lock(database):
             if not os.path.lexists(database) and not os.path.lexists(database.parent / MARKER):
-                # Reserve a fresh file under the application lock. Existing
-                # databases are never silently migrated by this launcher.
-                fd = os.open(database, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                os.close(fd)
-                upgrade_database(database)
+                initialize_database(database)
     except (LocalUIError, OSError) as error:
         print(f'Data nelze připravit: {error}', file=sys.stderr)
         return 2
