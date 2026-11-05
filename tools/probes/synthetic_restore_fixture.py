@@ -80,8 +80,11 @@ def populate(root: Path) -> dict:
                        + png_chunk(b'IDAT', zlib.compress(b'\x00\xe0\x20\x20\xff')) + png_chunk(b'IEND', b''))
         visuals = root/'visual-assets'
         if sys.platform == 'win32':
-            from newsrs.windows_files import create_private_directory, hold_directory
-            with hold_directory(root): create_private_directory(visuals)
+            from newsrs.windows_files import create_private_directory, hold_directory, require_private_directory_acl
+            with hold_directory(root):
+                try: create_private_directory(visuals)
+                except FileExistsError: pass
+                require_private_directory_acl(visuals)
         else:
             visuals.mkdir(mode=0o700, exist_ok=True)
         (visuals/f'{image_id}.bin').write_bytes(image_bytes)
