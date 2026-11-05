@@ -934,6 +934,49 @@ return !!queue && queue.textContent.includes('Frontu úloh se nepodařilo načí
 const queue = [...document.querySelectorAll('section')].find(s => [...s.querySelectorAll('h2')].some(h => h.textContent.trim() === 'Fronta generování'));
 return !!queue && !queue.textContent.includes('Frontu úloh se nepodařilo načíst.') && !!queue.querySelector('ul.article-list li');
 ''', 'args': []}), timeout=20)
+                browser.click('aside nav li:nth-child(3) button')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const select = document.querySelector('#lyric-article');
+return !!select && !select.disabled && select.options.length > 1 && !!document.querySelector('#lyrics-list ul.article-list li');
+''', 'args': []}))
+                browser.run('POST', '/execute/sync', {'script': '''
+const select = document.querySelector('#lyric-article');
+select.value = select.options[1].value;
+select.dispatchEvent(new Event('change', {bubbles:true}));
+window.newsrsSelectedSource = select.value;
+''', 'args': []})
+                browser.fill('#lyric-title', 'Rozepsaný zkušební text')
+                browser.fill('#lyric-body', 'Rozepsaná zkušební sloka')
+                browser.run('POST', '/execute/sync', {'script': '''
+window.fetch = function(input, options) {
+  const url = typeof input === 'string' ? input : input.url;
+  if (url.startsWith('/api/v1/articles?decision=selected'))
+    return Promise.resolve(new Response(JSON.stringify({detail:'syntetický výpadek zpráv'}),
+      {status:503, headers:{'Content-Type':'application/json'}}));
+  return window.newsrsOriginalFetch.call(this, input, options);
+};
+const panel = document.querySelector('#lyric-article').closest('section');
+[...panel.querySelectorAll('button')].find(b => b.textContent.trim() === 'Obnovit').click();
+''', 'args': []})
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const select = document.querySelector('#lyric-article'), panel = select?.closest('section');
+return !!panel && panel.textContent.includes('Potvrzené zprávy se nepodařilo načíst.') && select.disabled &&
+       panel.querySelector('button[type="submit"]').disabled && !!document.querySelector('#lyrics-list ul.article-list li') &&
+       document.querySelector('#lyric-title').value === 'Rozepsaný zkušební text' &&
+       document.querySelector('#lyric-body').value === 'Rozepsaná zkušební sloka';
+''', 'args': []}))
+                browser.run('POST', '/execute/sync', {'script': '''
+window.fetch = window.newsrsOriginalFetch;
+const panel = document.querySelector('#lyric-article').closest('section');
+[...panel.querySelectorAll('button')].find(b => b.textContent.trim() === 'Obnovit').click();
+''', 'args': []})
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const select = document.querySelector('#lyric-article'), panel = select?.closest('section');
+return !!panel && !select.disabled && select.value === window.newsrsSelectedSource &&
+       !panel.querySelector('button[type="submit"]').disabled &&
+       document.querySelector('#lyric-title').value === 'Rozepsaný zkušební text' &&
+       document.querySelector('#lyric-body').value === 'Rozepsaná zkušební sloka';
+''', 'args': []}), timeout=20)
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
@@ -998,6 +1041,7 @@ return !!queue && !queue.textContent.includes('Frontu úloh se nepodařilo nač�
                 'windows_synthetic_browser_playback_advanced':True,
                 'windows_playlist_editable_during_library_failure':True,
                 'windows_music_queue_error_distinct_and_recovers':True,
+                'windows_lyric_source_outage_draft_and_recovery':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
