@@ -5,6 +5,7 @@ test lyric and does not access user content, a public stream, or user accounts.
 """
 from contextlib import closing
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -12,8 +13,10 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 from urllib.parse import urljoin, urlsplit
+import wave
 
 import httpx
 
@@ -89,7 +92,7 @@ def main():
             queue.cancel(fixture['running_id']); queue.acknowledge_cancel(fixture['running_id'], token)
             queue.cancel(fixture['queued_id'])
             job, _ = queue.enqueue('real-windows-yue-test', JobSpec(original.lyric_revision_id, 'yue2',
-                'yue2-3b-q8_0', 5, 42, style='calm acoustic song', steps=1))
+                'yue2-3b-q8_0', 10, 42, style='calm acoustic song', steps=4))
             def describe(path):
                 with path.open('rb') as stream: digest = hashlib.file_digest(stream, 'sha256').hexdigest()
                 return ExpectedInput(path, path.stat().st_size, digest)
@@ -99,7 +102,20 @@ def main():
                 expected[f'library_{index}'] = describe(library)
             started = time.monotonic()
             print(json.dumps({'phase':'generation_attempt', 'device':'CPU', 'timeout_seconds':1800}), flush=True)
-            result = run_one(queue, expected, data, model='yue2-3b-q8_0', device='CPU', timeout_seconds=1800)
+            outcomes = []; errors = []; progress = []
+            def generate():
+                try: outcomes.append(run_one(queue, expected, data, model='yue2-3b-q8_0', device='CPU', timeout_seconds=1800))
+                except Exception as error: errors.append(type(error).__name__)
+            worker = threading.Thread(target=generate, name='real-yue-test', daemon=True); worker.start()
+            while worker.is_alive():
+                state = queue.get(job.id)
+                if state.status == 'running' and state.progress is not None and (not progress or state.progress != progress[-1]):
+                    progress.append(state.progress)
+                    print(json.dumps({'phase':'nar_progress', 'step':round(state.progress * 4), 'steps':4}), flush=True)
+                worker.join(timeout=1)
+            if errors or len(outcomes) != 1:
+                raise RuntimeError('Windows YuE2 coordinator failed: '+str(errors))
+            result = outcomes[0]
             elapsed = round(time.monotonic() - started, 2)
             state = queue.get(job.id)
             if result.status != 'succeeded' or state.status != 'succeeded':
@@ -114,8 +130,15 @@ def main():
                 if response.status_code != 200 or response.content[:4] != b'RIFF':
                     raise RuntimeError('Generated audio is not available through the application')
                 length = len(response.content)
+                with wave.open(io.BytesIO(response.content), 'rb') as audio:
+                    frames, rate = audio.getnframes(), audio.getframerate()
+            print(json.dumps({'phase':'generation_complete', 'running_progress':progress,
+                              'actual_seconds':round(frames / rate, 3)}), flush=True)
+            if not progress or any(current < previous for previous, current in zip(progress, progress[1:])):
+                raise RuntimeError('Live NAR progress was not observed or regressed')
             print(json.dumps({'ok':True, 'engine':'yue2.cpp', 'model':'yue2-3b-q8_0', 'device':'CPU',
-                              'requested_seconds':5, 'steps':1, 'audio_bytes':length,
+                              'requested_seconds':10, 'actual_seconds':round(frames / rate, 3), 'steps':4,
+                              'running_progress':progress, 'audio_bytes':length,
                               'elapsed_seconds':elapsed, 'download_seconds':download_seconds,
                               'synthetic_lyric':True, 'audio_available_via_api':True}), flush=True)
         finally:
