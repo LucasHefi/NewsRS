@@ -8,6 +8,14 @@ Při [předchozím běhu 41972714036](https://github.com/LucasHefi/NewsRS/action
 
 OBS zdroj směřoval přímo na zvuk jedné položky, nikoli na průběžný playlistový most. Test nepoužil skutečné vysílání, fyzický zvuk, uživatelský OBS profil, Windows 11, generovanou skladbu ani VST3 a neměří dlouhodobou stabilitu. NEWSRS-006 a 039 zůstávají OPEN.
 
+### Příprava průběžného mostu pro Windows
+
+Spuštění průběžného zvukového mostu je nadále omezeno na Linux. Rozhraní nově podle odpovědi backendu označuje nedostupný most a nezpřístupní jeho spuštění; při neznámé dostupnosti zůstává spuštění rovněž vypnuté. Pro budoucí Windows implementaci přibylo omezené čtení výstupu procesu, které nevyužívá linuxové čekání na rouru.
+
+[Test 41974900627](https://github.com/LucasHefi/NewsRS/actions/runs/41974900627) na Windows Serveru 2025 ověřil syntetický průchod přes FFmpeg 7.1 a načtení 13 160 B platných paketů MPEG-TS tímto čtením; nainstalovaná aplikace současně správně hlásila most jako nedostupný. Předchozí [běh 41974476508](https://github.com/LucasHefi/NewsRS/actions/runs/41974476508) ověřil tentýž čtecí mechanismus, ale sonda ještě spouštěla FFmpeg před závěrečnou kontrolou přípravy testovacího prostředí. Po opravě pořadí prošlo 10 cílených kontrol; širší linuxová sada před opravou měla 76 úspěšných, dva přeskočené a tuto jednu selhanou kontrolu. Sestavení rozhraní prošlo.
+
+Nejde o zprovoznění celého mostu ani přehrávání více skladeb na Windows. Zbývá přenést a ověřit dohled a životní cyklus procesů, bezpečné propojení komponent, přístup k playlistu a samotný přenos do OBS. Windows 11 a skutečné vysílání nebyly testovány. NEWSRS-023, 024 a 039 zůstávají OPEN.
+
 ## 5. 11. 2026 — zvuk z playlistu NewsRS do OBS
 
 [Test 41961898036](https://github.com/LucasHefi/NewsRS/actions/runs/41961898036) na jednorázovém Windows Serveru 2025 připravil syntetický stereo WAV, schválil jej a přidal do playlistu nainstalovaného NewsRS. Sonda nastavila zdroj `ffmpeg_source` v samostatném přenosném OBS 33.0.1 na místní adresu audia konkrétní položky playlistu. V místním záznamu OBS délky 4,096 s našla očekávané frekvence 440 Hz vlevo a 660 Hz vpravo; měřené normalizované amplitudy byly přibližně 0,091 a 0,092. Stream byl před a po zkoušce vypnutý, záznam byl zastaven a testovací zdroj odebrán. Prošlo 12 souvisejících linuxových testů.
