@@ -633,7 +633,11 @@ def _validate_manifest(raw: bytes):
 
 
 def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, expected_size: int, expected_hash: str):
-    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    if sys.platform == 'win32':
+        from newsrs.windows_files import create_new_regular_file
+        fd = create_new_regular_file(destination)
+    else:
+        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'wb') as out, archive.open(name, 'r') as src:
         digest = _copy_and_hash(src, out, expected_size)
         out.flush(); os.fsync(out.fileno())

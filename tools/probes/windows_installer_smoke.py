@@ -93,10 +93,10 @@ check_database(target)
                         str(installed), str(failure_dir/'newsrs.sqlite3')],
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
         backup_primitives = '''
-import pathlib, sys
+import hashlib, io, json, os, pathlib, sys, zipfile
 installed, root = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
-from newsrs.backup_bundle import BackupError, _rename_noreplace, _require_space
+from newsrs.backup_bundle import BackupError, _read_archive_file, _rename_noreplace, _require_space
 root.mkdir()
 _require_space(root, 0)
 try:
@@ -125,10 +125,37 @@ source = root / 'source-new'; source.mkdir(); (source / 'item.txt').write_text('
 target = root / 'obnovena data'; _rename_noreplace(source, target)
 if source.exists() or (target / 'item.txt').read_text() != 'restored':
     raise RuntimeError('New destination was not published')
+content = b'synthetic archive content'
+digest = hashlib.sha256(content).hexdigest()
+memory = io.BytesIO()
+with zipfile.ZipFile(memory, 'w') as archive: archive.writestr('item', content)
+with zipfile.ZipFile(memory) as archive:
+    extracted = root / 'archive-item'
+    _read_archive_file(archive, 'item', extracted, len(content), digest)
+    if extracted.read_bytes() != content: raise RuntimeError('Extracted content differs')
+    existing = root / 'existing-item'; existing.write_bytes(b'original')
+    linked = root / 'linked-item'; os.link(existing, linked)
+    for occupied in (existing, linked, root):
+        try: _read_archive_file(archive, 'item', occupied, len(content), digest)
+        except OSError: pass
+        else: raise RuntimeError('An existing destination was overwritten')
+    if existing.read_bytes() != b'original': raise RuntimeError('Existing data changed')
+    symlink = root / 'symlink-item'; symlink_checked = False
+    try: symlink.symlink_to(existing)
+    except OSError: pass
+    else:
+        try: _read_archive_file(archive, 'item', symlink, len(content), digest)
+        except OSError: symlink_checked = True
+        else: raise RuntimeError('Symbolic link destination was accepted')
+        if existing.read_bytes() != b'original': raise RuntimeError('Link target changed')
+print(json.dumps({'symbolic_link_checked': symlink_checked}))
 '''
-        subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
+        primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives')], env=env,
-                       stdin=subprocess.DEVNULL, check=True, timeout=30)
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        if primitive_check.returncode:
+            raise RuntimeError('Windows backup primitive check failed: ' + primitive_check.stderr.decode('utf-8', errors='replace'))
+        primitive_result = json.loads(primitive_check.stdout)
         with closing(socket.socket()) as listener: listener.bind(('127.0.0.1', 18765))
         process = browser = None
         try:
@@ -190,6 +217,8 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'fresh_initialization_succeeded_on_retry':True,
                 'windows_backup_limitation_shown_in_browser':True,
                 'windows_backup_space_and_no_overwrite_primitives':True,
+                'windows_archive_file_extraction_and_collision_checked':True,
+                'windows_archive_symlink_checked':primitive_result['symbolic_link_checked'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

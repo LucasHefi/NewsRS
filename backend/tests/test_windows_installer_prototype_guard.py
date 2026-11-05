@@ -26,6 +26,14 @@ def test_builder_and_launcher_refuse_other_platforms_without_creating_stage(tmp_
     assert launched.returncode!=0 and not list(tmp_path.iterdir())
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Exercises the non-Windows guard')
+def test_windows_file_primitive_refuses_other_platforms(tmp_path):
+    from newsrs.windows_files import create_new_regular_file
+    with pytest.raises(OSError, match='another platform'):
+        create_new_regular_file(tmp_path / 'archive-item')
+    assert not list(tmp_path.iterdir())
+
+
 def test_first_database_is_complete_before_publication(tmp_path):
     from newsrs.local_ui import check_database
     target = tmp_path / 'newsrs.sqlite3'
