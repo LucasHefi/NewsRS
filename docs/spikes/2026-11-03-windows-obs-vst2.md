@@ -1,5 +1,11 @@
 # Zkouška OBS a VST2 na Windows
 
+## 5. 11. 2026 — syntetické video ve scéně OBS
+
+[Test 41959311279](https://github.com/LucasHefi/NewsRS/actions/runs/41959311279) na Windows Serveru 2025 vytvořil krátké syntetické MP4 s červenou a modrou částí, nahrál je do nainstalovaného NewsRS a přes aplikaci vytvořil scénu v samostatném přenosném OBS 33.0.1. V obrazovém zdroji pozoroval obě barvy; u každé odpovídalo všech 2 304 bodů kontrolního snímku. Před testem a po něm byly vysílání i záznam vypnuté, sonda obnovila předchozí scénu a testovací scénu odstranila. Ve stejném běhu prošly také syntetické testy PNG a VST2. Prošlo 42 cílených linuxových testů.
+
+Jde o jedno krátké video bez zvukové stopy a dva kontrolní snímky; neprokazuje plynulost, přesné časování, opakování, synchronizaci se zvukem, další kodeky, uživatelův profil OBS, Windows 11 ani skutečné vysílání. NEWSRS-024, 025 a 039 zůstávají OPEN.
+
 ## 5. 11. 2026 — obrazová scéna z nainstalovaného NewsRS
 
 [Test 41958656267](https://github.com/LucasHefi/NewsRS/actions/runs/41958656267) na jednorázovém Windows Serveru 2025 nahrál syntetický červený PNG do nainstalovaného NewsRS, uložil návrh scény a přes místní API požádal aplikaci o vytvoření scény ve vlastním přenosném OBS 33.0.1. Po přepnutí na vytvořenou scénu zobrazoval obrazový zdroj OBS správnou barvu ve všech 2 304 bodech kontrolního snímku 64 × 36. Sonda obnovila předchozí scénu a testovací scénu odstranila; vysílání i záznam byly před obrazovým testem a po něm vypnuté. Ve stejném běhu prošel i dosavadní syntetický zvukový test VST2 a ovládání jeho filtru v prohlížeči.
