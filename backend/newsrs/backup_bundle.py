@@ -853,12 +853,19 @@ def _restore_input(archive_path: Path, source_fd: int | None):
 
 def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | None = None):
     if sys.platform == 'win32':
-        raise BackupError('Obnova zálohy zatím není na Windows dostupná.')
+        from newsrs.windows_files import hold_directory_tree
+        source_parent = archive_path.expanduser().absolute().parent
+        target_parent = destination.expanduser().absolute().parent
+        try:
+            with hold_directory_tree(Path(source_parent.anchor), source_parent), hold_directory_tree(Path(target_parent.anchor), target_parent):
+                return _restore_backup_impl(archive_path, destination, source_fd=source_fd)
+        except OSError as error:
+            raise BackupError('Cestu k záloze nebo obnoveným datům nelze bezpečně otevřít.') from error
     return _restore_backup_impl(archive_path, destination, source_fd=source_fd)
 
 
 def _restore_backup_impl(archive_path: Path, destination: Path, *, source_fd: int | None = None):
-    """Restore implementation; Windows invocation is limited to isolated probes."""
+    """Restore into a new directory after validating the archive."""
     destination = destination.expanduser().absolute()
     if destination.exists() or destination.is_symlink():
         raise BackupError('Cílová složka již existuje; nebyla změněna.')

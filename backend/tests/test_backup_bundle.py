@@ -380,13 +380,10 @@ def test_backup_space_reserve_uses_available_space(tmp_path, monkeypatch):
         backup_bundle._require_space(tmp_path, 11)
 
 
-def test_windows_public_restore_remains_disabled(tmp_path, monkeypatch):
-    from types import SimpleNamespace
+def test_public_restore_uses_platform_implementation(tmp_path, monkeypatch):
     from newsrs import backup_bundle
-    monkeypatch.setattr(backup_bundle, 'sys', SimpleNamespace(platform='win32'))
-    with pytest.raises(BackupError, match='není na Windows dostupná'):
-        backup_bundle.restore_backup(tmp_path / 'archive.zip', tmp_path / 'destination')
-    assert not list(tmp_path.iterdir())
+    monkeypatch.setattr(backup_bundle, '_restore_backup_impl', lambda source, destination, **kwargs: (source, destination))
+    assert backup_bundle.restore_backup(tmp_path / 'archive.zip', tmp_path / 'destination') == (tmp_path / 'archive.zip', tmp_path / 'destination')
 
 
 def test_public_backup_uses_platform_implementation(tmp_path, monkeypatch):

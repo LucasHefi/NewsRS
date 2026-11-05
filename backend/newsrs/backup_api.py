@@ -25,7 +25,7 @@ BUFFER = 1024 * 1024
 
 def _directory(name: str) -> Path:
     if sys.platform == 'win32':
-        if name != 'backups':
+        if name not in ('backups', 'backup-incoming', 'restores'):
             raise BackupError('Obnova a kontrola záloh nejsou na Windows zatím dostupné.')
         from newsrs.windows_files import create_private_directory, hold_directory_tree, require_private_directory_acl
         root = default_database_path().parent.absolute()
@@ -267,8 +267,28 @@ def list_backups():
                     except OSError:
                         continue
             files.sort(key=lambda item: (-item['modified'], item['id']))
-            return {'backups': files[:200], 'restores': [], 'status': manager.status(),
-                    'verification': verification.status(), 'restore_available': False}
+            restored = []
+            restores = _directory('restores')
+            with hold_directory_tree(Path(restores.anchor), restores):
+                require_private_directory_acl(restores)
+                for path in restores.iterdir():
+                    if not _id(path.name):
+                        continue
+                    try:
+                        with hold_directory_tree(restores, path):
+                            require_private_directory_acl(path)
+                            fd = open_existing_regular_file(path / 'newsrs.sqlite3', allow_writers=True)
+                            try:
+                                info = os.fstat(fd)
+                                restored.append({'id': path.name, 'directory': str(path), 'modified': info.st_mtime})
+                            finally:
+                                os.close(fd)
+                    except OSError:
+                        continue
+            restored.sort(key=lambda item: (-item['modified'], item['id']))
+            return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(),
+                    'verification': verification.status(), 'restore_available': True,
+                    'verification_available': False, 'selection_available': False}
         for path in directory.iterdir():
             if path.suffix != '.zip' or not _id(path.stem):
                 continue
@@ -293,7 +313,7 @@ def list_backups():
             except OSError:
                 continue
         restored.sort(key=lambda item: (-item['modified'], item['id']))
-        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(), 'verification':verification.status(), 'restore_available': True}
+        return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(), 'verification':verification.status(), 'restore_available': True, 'verification_available': True, 'selection_available': True}
     except (BackupError, OSError) as error:
         raise HTTPException(409, str(error)) from None
 
@@ -370,6 +390,8 @@ async def restore_upload(request: Request):
         raise HTTPException(400, 'Neplatná velikost zálohy.') from None
     if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/zip':
         raise HTTPException(415, 'Vyberte soubor zálohy NewsRS ve formátu ZIP.')
+    if sys.platform == 'win32':
+        return await _restore_upload_windows(request, length)
     try:
         incoming = _directory('backup-incoming')
         restores = _directory('restores')
@@ -404,3 +426,53 @@ async def restore_upload(request: Request):
     finally:
         try: partial.unlink()
         except FileNotFoundError: pass
+
+
+async def _restore_upload_windows(request: Request, length: str | None):
+    from newsrs.windows_files import (create_new_regular_file, delete_open_file_on_close,
+                                      hold_directory_tree, open_existing_regular_file,
+                                      require_private_directory_acl)
+    try:
+        incoming, restores = _directory('backup-incoming'), _directory('restores')
+        with hold_directory_tree(Path(incoming.anchor), incoming), hold_directory_tree(Path(restores.anchor), restores):
+            require_private_directory_acl(incoming)
+            require_private_directory_acl(restores)
+            if length is not None and shutil.disk_usage(incoming).free < int(length) * 2 + 128 * 1024**2:
+                raise HTTPException(409, 'Pro načtení a obnovu zálohy není dost volného místa.')
+            identifier = str(uuid4())
+            partial = incoming / f'{identifier}.upload'
+            fd = create_new_regular_file(partial)
+            try:
+                total = last_check = 0
+                with os.fdopen(fd, 'wb') as output:
+                    async for block in request.stream():
+                        total += len(block)
+                        if total > MAX_UPLOAD:
+                            raise HTTPException(413, 'Záloha je příliš velká.')
+                        if total - last_check >= 64 * 1024**2:
+                            if shutil.disk_usage(incoming).free < 128 * 1024**2:
+                                raise HTTPException(409, 'V úložišti dochází místo; obnova byla zastavena.')
+                            last_check = total
+                        output.write(block)
+                    output.flush()
+                    os.fsync(output.fileno())
+                operation = asyncio.create_task(asyncio.to_thread(restore_backup, partial, restores / identifier))
+                try:
+                    result = await asyncio.shield(operation)
+                except asyncio.CancelledError:
+                    # Keep the guarded paths and uploaded input alive until the
+                    # worker actually stops, even if the request disconnects.
+                    try: await operation
+                    finally: raise
+                return {'restore_id': identifier, 'directory': str(restores / identifier), **result}
+            finally:
+                try:
+                    cleanup_fd = open_existing_regular_file(partial, for_delete=True)
+                    try: delete_open_file_on_close(cleanup_fd)
+                    finally: os.close(cleanup_fd)
+                except FileNotFoundError:
+                    pass
+    except BackupError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(409, 'Zálohu nelze bezpečně uložit nebo obnovit.') from None

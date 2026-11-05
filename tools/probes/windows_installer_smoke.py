@@ -539,11 +539,7 @@ finally:
     source_audio.write_bytes(fixture['audio'])
 if (root/'changed-media-fixture.zip').exists(): raise RuntimeError('Modified media published an archive')
 destination = root/'restored-test'
-try: restore_backup(valid_archive, destination)
-except BackupError: pass
-else: raise RuntimeError('Public Windows restore must remain disabled')
-if destination.exists(): raise RuntimeError('Disabled restore created a destination')
-result = _restore_backup_impl(valid_archive, destination)
+result = restore_backup(valid_archive, destination)
 if result != {'artifacts': 1, 'visual_assets': 1, 'music_jobs_interrupted': 2, 'lyric_requests_interrupted': 0}:
     raise RuntimeError('Unexpected test restore result')
 with sqlite3.connect(destination/'newsrs.sqlite3') as db:
@@ -737,9 +733,10 @@ return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeigh
                 def backup_controls():
                     return browser.run('POST', '/execute/sync', {'script': '''
 const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Záloha a obnova');
-if (!panel || !panel.textContent.includes('Kontrola a obnova záloh nejsou na Windows zatím dostupné.')) return false;
+if (!panel || !panel.textContent.includes('Přepnutí aplikace na obnovená data zatím není dostupné.')) return false;
 return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 'Vytvořit zálohu' && !x.disabled) &&
-       ![...panel.querySelectorAll('button')].some(x => ['Zkontrolovat zálohu', 'Obnovit do nové složky'].includes(x.textContent.trim()));
+       ![...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 'Zkontrolovat zálohu') &&
+       !!panel.querySelector('#restore-file');
 ''', 'args': []})
                 wait_for(backup_controls)
                 wait_for(lambda: click_text('Vytvořit zálohu'))
@@ -748,7 +745,8 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                     if state['status']['state'] == 'failed': raise RuntimeError('Backup failed: '+str(state['status']['error']))
                     return state if state['status']['state'] == 'complete' and state['backups'] else None
                 backup = wait_for(completed_backup, timeout=60)
-                if backup['restore_available']: raise RuntimeError('Unavailable Windows restore was advertised')
+                if not backup['restore_available'] or backup['selection_available'] or backup['verification_available']:
+                    raise RuntimeError('Windows backup capabilities are incorrect')
                 archive_bytes = request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download')[1]
                 with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                     if 'newsrs.sqlite3' not in archive.namelist() or 'manifest.json' not in archive.namelist():
@@ -757,6 +755,18 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                 with closing(sqlite3.connect(copied_db)) as db:
                     if db.execute('SELECT count(*) FROM feeds').fetchone()[0] != 1:
                         raise RuntimeError('Downloaded backup did not contain the saved feed')
+                upload = root/'downloaded-backup.zip'; upload.write_bytes(archive_bytes)
+                browser.fill('#restore-file', str(upload))
+                wait_for(lambda: click_text('Obnovit do nové složky'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return document.body.textContent.includes('Obnova do nové složky je dokončena.')", 'args': []}), timeout=60)
+                state = json.loads(request(BASE+'/api/v1/backups')[1])
+                if len(state['restores']) != 1: raise RuntimeError('Restored dataset is not listed')
+                restored_path = Path(state['restores'][0]['directory'])
+                with closing(sqlite3.connect(restored_path/'newsrs.sqlite3')) as db:
+                    if db.execute('SELECT count(*) FROM feeds').fetchone()[0] != 1:
+                        raise RuntimeError('Restored database did not contain the saved feed')
+                if list((data/'backup-incoming').iterdir()): raise RuntimeError('Uploaded archive was not cleaned up')
                 backup_file = data/'backups'/(backup['backups'][0]['id']+'.zip')
                 linked_backup = backup_file.with_suffix('.link'); os.link(backup_file, linked_backup)
                 try:
