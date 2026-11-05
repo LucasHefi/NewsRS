@@ -275,6 +275,10 @@ if (destination/'visual-assets'/f"{fixture['image_id']}.bin").read_bytes() != fi
 if not valid_archive.is_file() or not database.is_file(): raise RuntimeError('Restore removed its inputs')
 if hashlib.sha256(valid_archive.read_bytes()).hexdigest() != original_archive_digest:
     raise RuntimeError('Restore modified the source archive')
+if (database.parent/'music-artifacts'/f"{fixture['audio_id']}.wav").read_bytes() != fixture['audio']:
+    raise RuntimeError('Restore modified source audio')
+if (database.parent/'visual-assets'/f"{fixture['image_id']}.bin").read_bytes() != fixture['image']:
+    raise RuntimeError('Restore modified source image')
 with sqlite3.connect(database) as db:
     original_statuses = dict(db.execute('SELECT id,status FROM generation_jobs WHERE id IN (?,?)',
                                        (fixture['running_id'], fixture['queued_id'])).fetchall())
@@ -286,6 +290,8 @@ else: raise RuntimeError('Restore accepted an existing destination')
 with sqlite3.connect(destination/'newsrs.sqlite3') as db:
     if db.execute("SELECT count(*) FROM feeds WHERE title='Fiktivni zdroj pro obnovu'").fetchone()[0] != 1:
         raise RuntimeError('Restore modified an existing destination')
+if (destination/'music-artifacts'/f"{fixture['audio_id']}.wav").read_bytes() != fixture['audio']:
+    raise RuntimeError('Restore modified an existing destination audio file')
 bad_archive = root/'corrupt-fixture.zip'
 with zipfile.ZipFile(bad_archive, 'w', compression=zipfile.ZIP_STORED) as archive:
     archive.writestr('manifest.json', json.dumps(manifest).encode('utf-8'))
