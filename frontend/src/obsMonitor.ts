@@ -67,6 +67,16 @@ export class ObsMonitor {
   }
   stop() { this.clear(); this.state = initial; this.publish(this.state) }
   dispose() { this.clear() }
+  resume() {
+    if (!this.credentials?.repeat) return
+    this.sequence++
+    if (this.timer !== null) this.deps.cancel(this.timer)
+    this.timer = null
+    this.controller?.abort(); this.controller = null
+    this.previous = null
+    this.emit({ phase: 'checking', snapshot: null, bitrateKbps: null, error: '', retrySeconds: null })
+    void this.poll(this.sequence)
+  }
   start(port: number, password: string, repeat: boolean) {
     this.clear()
     if (!Number.isInteger(port) || port < 1 || port > 65535 || !password) {

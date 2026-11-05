@@ -69,6 +69,39 @@ test('stop cancels a pending request and ignores its late result', async () => {
   assert.equal(h.current().phase, 'idle'); assert.equal(h.current().snapshot, null); assert.equal(h.timers.length, 0)
 })
 
+test('resuming monitoring clears old state, refreshes immediately, and ignores an older response', async () => {
+  let finish
+  const h = harness([success(), () => new Promise(resolve => { finish = resolve }), success()])
+  h.monitor.start(4455, 'secret', true); await tick()
+  h.run(); await tick()
+  const oldSignal = h.calls[1][1].signal
+  h.monitor.resume()
+  assert.equal(oldSignal.aborted, true)
+  assert.equal(h.current().phase, 'checking'); assert.equal(h.current().snapshot, null)
+  assert.equal(h.current().bitrateKbps, null); assert.equal(h.calls.length, 3)
+  await tick(); assert.equal(h.current().phase, 'watching')
+  finish(new Response(JSON.stringify({ ...snapshot, active: false }), { status: 200 }))
+  await tick(); assert.equal(h.current().snapshot.active, true); assert.equal(h.timers.length, 1)
+  h.monitor.stop()
+})
+
+test('resuming does not repeat a one-shot check or restart stopped monitoring', async () => {
+  const h = harness([success()])
+  h.monitor.start(4455, 'secret', false); await tick()
+  h.monitor.resume(); assert.equal(h.calls.length, 1); assert.equal(h.current().phase, 'snapshot')
+  h.monitor.stop(); h.monitor.resume(); assert.equal(h.calls.length, 1); assert.equal(h.current().phase, 'idle')
+})
+
+test('resuming still detects that a previously active stream became inactive', async () => {
+  const inactive = new Response(JSON.stringify({ ...snapshot, active: false }), { status: 200 })
+  const h = harness([success(), inactive])
+  h.monitor.startBroker(true); await tick()
+  h.monitor.resume(); await tick()
+  assert.equal(h.current().snapshot.active, false)
+  assert.equal(h.current().inactiveAfterActive, true)
+  h.monitor.stop()
+})
+
 test('one-shot check does not schedule retries or automatic polling', async () => {
   const h = harness([success()])
   h.monitor.start(4455, 'secret', false); await tick()

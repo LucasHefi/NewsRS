@@ -4,7 +4,11 @@ import { ObsMonitor, type ObsState } from './obsMonitor'
 export function useObsMonitor() {
   const [state, setState] = useState<ObsState>({ phase: 'idle', snapshot: null, bitrateKbps: null, inactiveAfterActive: false, error: '', repeat: false, retrySeconds: null, port: null, source: null })
   const [monitor] = useState(() => new ObsMonitor(setState))
-  useEffect(() => () => monitor.dispose(), [monitor])
+  useEffect(() => {
+    const visible = () => { if (document.visibilityState === 'visible') monitor.resume() }
+    document.addEventListener('visibilitychange', visible)
+    return () => { document.removeEventListener('visibilitychange', visible); monitor.dispose() }
+  }, [monitor])
   return { state, monitor }
 }
 
