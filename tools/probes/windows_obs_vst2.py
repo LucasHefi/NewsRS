@@ -287,6 +287,8 @@ def browser_windows_bridge(root, ffmpeg, client):
     """Use the installed UI to start and stop its Windows audio bridge."""
     from windows_ui_smoke import BASE, Browser, wait_for
     browser = Browser(root)
+    connection = None
+    reader = None
     def script(code, *args):
         return browser.run('POST', '/execute/sync', {'script':code, 'args':list(args)})
     def button(label):
@@ -314,11 +316,29 @@ def browser_windows_bridge(root, ffmpeg, client):
         click_label('Spustit místní most')
         wait_for(lambda: client.get('/api/v1/obs/hls-bridge').json().get('status') == 'running', timeout=50)
         wait_for(lambda: button('Ukončit místní most'), timeout=30)
+        port = client.get('/api/v1/obs/hls-bridge').json()['port']
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=12)
+        connection.request('GET', '/live/audio.ts')
+        stream = connection.getresponse()
+        if stream.status != 200: raise RuntimeError('Browser test listener did not connect')
+        def drain():
+            try:
+                while stream.read1(16384): pass
+            except (OSError, http.client.HTTPException):
+                pass
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        wait_for(lambda: button('Přeskočit aktuální skladbu v průběžném toku'), timeout=25)
+        click_label('Přeskočit aktuální skladbu v průběžném toku')
+        wait_for(lambda: script("return document.body.innerText.includes('Požadavek na přeskočení byl přijat.')"), timeout=15)
         click_label('Ukončit místní most')
         wait_for(lambda: client.get('/api/v1/obs/hls-bridge').json().get('status') == 'stopped', timeout=40)
-        return {'ui_started_and_stopped':True, 'windows_notice_visible':True, 'linux_option_hidden':True}
+        return {'ui_started_and_stopped':True, 'ui_skip_accepted':True,
+                'windows_notice_visible':True, 'linux_option_hidden':True}
     finally:
         client.post('/api/v1/obs/hls-bridge/stop')
+        if connection is not None: connection.close()
+        if reader is not None: reader.join(timeout=5)
         browser.close()
 
 
