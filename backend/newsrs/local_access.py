@@ -28,6 +28,7 @@ from newsrs.local_ui_error import LocalUIError
 
 _COOKIE = '__Host-newsrs-session'
 _TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
+_SESSION_REF = re.compile(r'[0-9a-f]{32}\Z', re.ASCII)
 _N, _R, _P = 2**17, 8, 1
 _MAXMEM = 160 * 1024 * 1024
 _MAX_BODY = 4096
@@ -214,6 +215,30 @@ class AccessControl:
             self._generation += 1
             return references
 
+    def sessions(self, token: str | None) -> list[dict] | None:
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token): return None
+        digest = hashlib.sha256(token.encode('ascii')).digest()
+        now = time.monotonic()
+        with self._lock:
+            self._purge(now)
+            if digest not in self._sessions: return None
+            return [{'id': ref, 'current': key == digest, 'age_seconds': int(now - created),
+                     'idle_seconds': int(now - last)}
+                    for key, (created, last, ref) in self._sessions.items()]
+
+    def revoke_other(self, token: str | None, reference: str) -> str:
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token): return 'unauthorized'
+        digest = hashlib.sha256(token.encode('ascii')).digest()
+        with self._lock:
+            self._purge(time.monotonic())
+            if digest not in self._sessions: return 'unauthorized'
+            for key, (_, _, ref) in self._sessions.items():
+                if ref == reference:
+                    if key == digest: return 'current'
+                    del self._sessions[key]
+                    return 'revoked'
+            return 'missing'
+
 
 def _headers():
     return {'Cache-Control':'no-store', 'Pragma':'no-cache', 'X-Content-Type-Options':'nosniff',
@@ -281,6 +306,32 @@ async def handle_access(request, control: AccessControl):
         return JSONResponse({'detail':'Přihlášení vypršelo nebo chybí. Otevřete přihlašovací stránku.'}, status_code=401, headers={'Cache-Control':'no-store'})
     if path == '/auth/status' and method == 'GET':
         return JSONResponse({'enabled':True}, headers={'Cache-Control':'no-store'})
+    if path == '/auth/sessions' and method == 'GET':
+        sessions = control.sessions(token)
+        if sessions is None:
+            return JSONResponse({'detail':'Přihlášení vypršelo nebo chybí.'}, status_code=401, headers={'Cache-Control':'no-store'})
+        return JSONResponse({'sessions':sessions}, headers={'Cache-Control':'no-store'})
+    if path == '/auth/sessions/revoke' and method == 'POST':
+        if request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'application/json':
+            return JSONResponse({'detail':'Neplatný požadavek.'}, status_code=400, headers={'Cache-Control':'no-store'})
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 1024:
+                return JSONResponse({'detail':'Neplatný požadavek.'}, status_code=413, headers={'Cache-Control':'no-store'})
+        try:
+            data = json.loads(body)
+            if (not isinstance(data, dict) or set(data) != {'id'} or not isinstance(data['id'], str)
+                    or not _SESSION_REF.fullmatch(data['id'])): raise ValueError
+        except (ValueError, UnicodeError, RecursionError):
+            return JSONResponse({'detail':'Neplatný požadavek.'}, status_code=400, headers={'Cache-Control':'no-store'})
+        result = control.revoke_other(token, data['id'])
+        if result != 'revoked':
+            return JSONResponse({'detail':'Relaci nelze ukončit; obnovte seznam.'}, status_code=401 if result == 'unauthorized' else 409,
+                                headers={'Cache-Control':'no-store'})
+        recorded = await asyncio.to_thread(control.record, 'logout', data['id'])
+        return JSONResponse({'revoked':True, 'recorded':recorded}, status_code=200 if recorded else 503,
+                            headers={'Cache-Control':'no-store'})
     if path == '/auth/logout-all' and method == 'POST':
         references = control.revoke_all(token)
         if references is None:

@@ -75,6 +75,7 @@ def main():
     parser.add_argument('--chromium', required=True)
     parser.add_argument('--package', type=Path)
     parser.add_argument('--expected-sha256')
+    parser.add_argument('--sessions-only', action='store_true', help='Exercise active-session management instead of the general login scenario.')
     args = parser.parse_args()
     if not args.run_synthetic_local or not Path(args.chromium).is_absolute() or not Path(args.chromium).is_file():
         parser.error('Explicit synthetic run and absolute Chromium path required.')
@@ -128,7 +129,8 @@ def main():
                         time.sleep(.05)
                 else:
                     raise RuntimeError('Test service did not become ready.')
-                browser = subprocess.run(['node',str(ROOT/'tools/probes/ssh_access_browser.cjs'),
+                script = 'session_management_browser.cjs' if args.sessions_only else 'ssh_access_browser.cjs'
+                browser = subprocess.run(['node',str(ROOT/'tools/probes'/script),
                                           '--run-synthetic-auth','--chromium',args.chromium],
                                          capture_output=True,text=True,timeout=60)
                 if browser.returncode:

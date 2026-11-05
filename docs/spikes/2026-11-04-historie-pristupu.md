@@ -31,3 +31,11 @@ Automatické testy používají pouze dočasná data a pokrývají dvě relace, 
 Cílená sada měla 25 úspěšných testů. Základní spuštění dočasného Flatpaku `.83` prošlo; přihlášení ve Flatpaku tato zkouška neověřovala. [Strojová evidence](evidence/2026-11-04-logout-all.json).
 
 Úplná backendová regrese po této změně: **1 273 úspěšných a 22 přeskočených testů**.
+
+## Přehled aktivních relací a ukončení vybrané — 5. 11. 2026
+
+V heslem chráněném režimu lze v Nastavení výslovně načíst aktivní relace této běžící instance a po dalším potvrzení ukončit jinou vybranou relaci. Vlastní je označena a ukončuje se dosavadním tlačítkem pro odhlášení. Zobrazuje se pouze náhodné označení, přibližné stáří a doba nečinnosti; nejde o identitu uživatele ani zařízení. Seznam je okamžitý snímek, ne aktualizovaný přehled. Při nejisté odpovědi se před dalším pokusem vyžaduje nové načtení.
+
+Ukončení a ověření oprávnění probíhá pod společným zámkem relací. Stejně jako při běžném odhlášení se následně pokusí zapsat událost do historie; při chybě zápisu zůstává relace zrušená a rozhraní upozorní. Zápis historie a zrušení nejsou atomické; již probíhající požadavky mohou doběhnout. Funkce neruší SSH spojení, přihlášení jiného procesu ani možnost nového přihlášení sdíleným heslem.
+
+Prošlo 22 testů přihlášení a pět testů historie přístupů, sestavení rozhraní a prohlížečová zkouška dvou nezávislých relací nad lokálním serverem a dočasnou databází: potvrzené ukončení druhé relace ji skutečně zneplatnilo, vlastní zůstala dostupná a vznikl záznam. Chyba zápisu historie se ověřila backendovým testem, nikoli prohlížečem. První spuštění testů bez cesty ke zdrojům neprošlo; opakování s `PYTHONPATH=backend` prošlo. Zkouška neobsahovala skutečný vzdálený počítač, SSH, instalátor, Windows ani nezávislý bezpečnostní audit. Sonda `tools/probes/local_access_browser.py --sessions-only`; NEWSRS-038 zůstává OPEN.

@@ -52,6 +52,43 @@ def cookie(response):
     return c[_COOKIE].value
 
 
+def test_list_and_revoke_another_session(protected):
+    client, control = protected
+    first, second = cookie(login(client)), cookie(login(client))
+    headers = {'Cookie':f'{_COOKIE}={first}', 'Origin':'http://newsrs.localhost:18765'}
+    response = client.get('/auth/sessions', headers=headers)
+    assert response.headers['cache-control'] == 'no-store'
+    sessions = response.json()['sessions']
+    assert len(sessions) == 2 and sum(item['current'] for item in sessions) == 1
+    assert all(set(item) == {'id','current','age_seconds','idle_seconds'} for item in sessions)
+    assert first not in response.text and second not in response.text
+    own = next(item['id'] for item in sessions if item['current'])
+    other = next(item['id'] for item in sessions if not item['current'])
+    assert client.post('/auth/sessions/revoke', headers=headers, json={'id':own}).status_code == 409
+    assert client.post('/auth/sessions/revoke', headers={**headers, 'Origin':'https://evil.example'}, json={'id':other}).status_code == 403
+    assert client.post('/auth/sessions/revoke', headers=headers, json={'id':'x'}).status_code == 400
+    assert client.post('/auth/sessions/revoke', headers=headers, json={'id':other}).json() == {'revoked':True, 'recorded':True}
+    assert client.get('/auth/status', headers={'Cookie':f'{_COOKIE}={second}'}).status_code == 401
+    assert client.get('/auth/status', headers=headers).status_code == 200
+    assert client.post('/auth/sessions/revoke', headers=headers, json={'id':other}).status_code == 409
+    assert [item['current'] for item in client.get('/auth/sessions', headers=headers).json()['sessions']] == [True]
+    events = client.get('/api/v1/access-events', headers=headers).json()['events']
+    assert any(item['action'] == 'logout' and item['session_ref'] == other for item in events)
+
+
+def test_session_revocation_survives_audit_failure_and_unauthorized_is_denied(protected, monkeypatch):
+    client, control = protected
+    first, second = cookie(login(client)), cookie(login(client))
+    headers = {'Cookie':f'{_COOKIE}={first}', 'Origin':'http://newsrs.localhost:18765'}
+    sessions = client.get('/auth/sessions', headers=headers).json()['sessions']
+    other = next(item['id'] for item in sessions if not item['current'])
+    monkeypatch.setattr(control, 'record', lambda *_args: False)
+    result = client.post('/auth/sessions/revoke', headers=headers, json={'id':other})
+    assert result.status_code == 503 and result.json() == {'revoked':True, 'recorded':False}
+    assert client.get('/auth/sessions', headers={'Cookie':f'{_COOKIE}={second}'}).status_code == 401
+    assert client.post('/auth/sessions/revoke', headers={'Cookie':f'{_COOKIE}={second}', 'Origin':'http://newsrs.localhost:18765'}, json={'id':other}).status_code == 401
+
+
 def test_private_file_is_salted_and_never_overwrites(configured):
     raw = configured.read_bytes()
     assert PASSWORD.encode() not in raw

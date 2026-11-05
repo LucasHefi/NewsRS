@@ -66,6 +66,52 @@ function AccessHistory() {
       {cursor !== null && <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => void load(cursor)}>Načíst starší přístupy</button>}</div>}</section>
 }
 
+type ActiveSession = { id: string; current: boolean; age_seconds: number; idle_seconds: number }
+function SessionList() {
+  const [sessions, setSessions] = useState<ActiveSession[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const inFlight = useRef(false)
+  async function load() {
+    if (inFlight.current) return
+    inFlight.current = true; setBusy(true); setError(''); setNotice(''); setConfirm(null)
+    try {
+      const response = await apiRequest('/auth/sessions', { cache:'no-store', signal:AbortSignal.timeout(10000) })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('sessions' in value) || !Array.isArray(value.sessions) || value.sessions.length > 20 ||
+          !value.sessions.every((s: ActiveSession) => s && /^[a-f0-9]{32}$/.test(s.id) && typeof s.current === 'boolean' &&
+            Number.isSafeInteger(s.age_seconds) && s.age_seconds >= 0 && Number.isSafeInteger(s.idle_seconds) && s.idle_seconds >= 0) ||
+          value.sessions.filter((s: ActiveSession) => s.current).length !== 1) throw new Error('Seznam nelze ověřit.')
+      setSessions(value.sessions)
+    } catch { setSessions(null); setError('Aktivní přihlášení nelze načíst. Zkuste to znovu.') }
+    finally { inFlight.current = false; setBusy(false) }
+  }
+  async function revoke(id: string) {
+    if (inFlight.current || confirm !== id) return
+    inFlight.current = true; setBusy(true); setError(''); setNotice(''); setConfirm(null)
+    try {
+      const response = await fetch('/auth/sessions/revoke', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id}), signal:AbortSignal.timeout(10000)})
+      const result: unknown = await response.json()
+      if (!result || typeof result !== 'object' || !('revoked' in result) || result.revoked !== true ||
+          !('recorded' in result) || typeof result.recorded !== 'boolean') throw new Error('Unknown result')
+      setSessions(null)
+      if (response.ok && result.recorded) setNotice('Přihlášení bylo ukončeno. Seznam načtěte znovu.')
+      else if (response.status === 503 && !result.recorded) setError('Přihlášení bylo ukončeno, ale záznam se nepodařilo uložit. Načtěte seznam znovu.')
+      else throw new Error('Unknown result')
+    } catch { setSessions(null); setError('Ukončení nelze potvrdit. Před dalším pokusem načtěte seznam znovu.') }
+    finally { inFlight.current = false; setBusy(false) }
+  }
+  return <div><h3>Aktivní přihlášení</h3><p>Seznam platí pouze pro tuto běžící instanci. Označení relace neprokazuje osobu ani zařízení; časy jsou orientační. Již zahájené operace mohou doběhnout.</p>
+    <button type="button" disabled={busy} onClick={() => void load()}>Načíst aktivní přihlášení</button>
+    {error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {sessions && <ul>{sessions.map(session => <li key={session.id}>Relace {session.id.slice(0,12)} · {session.current ? 'toto přihlášení' : `přihlášeno přibližně ${Math.floor(session.age_seconds / 60)} min · nečinnost ${Math.floor(session.idle_seconds / 60)} min`}
+      {!session.current && (confirm === session.id ? <> <button type="button" disabled={busy} onClick={() => void revoke(session.id)}>Potvrdit ukončení relace {session.id.slice(0,12)}</button> <button type="button" disabled={busy} onClick={() => setConfirm(null)}>Zrušit</button></> : <> <button type="button" disabled={busy} onClick={() => setConfirm(session.id)}>Ukončit relaci {session.id.slice(0,12)}</button></>)}</li>)}</ul>}
+  </div>
+}
+
 function LocalSession() {
   const [enabled, setEnabled] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -101,7 +147,7 @@ function LocalSession() {
   }
   return enabled ? <section className="panel articles-panel"><div className="panel-heading"><h2>Přihlášení</h2></div>
     <p>Přístup k této instanci je chráněn heslem. Po odhlášení bude nutné přihlásit se znovu.</p>
-    {signedOut ? <p><a href="/auth/login">Přejít k přihlášení</a></p> : <><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>{' '}
+    {signedOut ? <p><a href="/auth/login">Přejít k přihlášení</a></p> : <><SessionList /><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>{' '}
       {confirmAll ? <><p>Ukončí se všechna současná přihlášení včetně tohoto. Heslo zůstane platné a lze se jím přihlásit znovu. Již spuštěné operace se mohou dokončit.</p><button type="button" disabled={busy} onClick={() => void logout(true)}>Potvrdit odhlášení všech</button>{' '}<button type="button" disabled={busy} onClick={() => setConfirmAll(false)}>Zrušit</button></> : <button type="button" disabled={busy} onClick={() => setConfirmAll(true)}>Odhlásit všechna přihlášení</button>}</>}
     {error && <p role="alert" className="error-message">{error}</p>}</section> : null
 }
