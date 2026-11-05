@@ -285,7 +285,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
     {available === false && <p role="status">Místní zvukový most zatím na tomto systému není dostupný. Průběžné přehrávání playlistu přes OBS se připravuje.</p>}
-    {windows && <p>Windows propojení s OBS je experimentální. Začátek přehrávání může být několik sekund tichý; před vysíláním ověřte zvuk v OBS.</p>}
+    {windows && <p>Windows propojení s OBS je experimentální. V některých testech byl záznam tichý i po spuštění přehrávání. Před vysíláním i během něj ověřujte zvuk v OBS.</p>}
     {available === null && <p role="status">Dostupnost místního zvukového mostu se nepodařilo ověřit.</p>}
     {live && <p>V průběžném toku se po změně pořadí další neodehrané skladby vybírají podle aktuálního playlistu. Po odpojení a opětovném připojení most zkusí přerušenou skladbu od začátku a pokračuje dosud neodehranými; po restartu mostu začíná od první. Kvůli vyrovnávací paměti nemusí navázání odpovídat poslednímu slyšenému zvuku; přehrávání jinými přehrávači se do postupu mostu nezapočítává. Odebrání právě zpracovávané skladby se projeví při další kontrole; zvuk načtený do OBS už nelze odvolat.</p>}
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>

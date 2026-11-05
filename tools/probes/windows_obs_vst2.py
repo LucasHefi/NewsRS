@@ -662,8 +662,35 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False,
             source_state = {'mute':call(sock, 'GetInputMute', {'inputName':source}),
                             'tracks':call(sock, 'GetInputAudioTracks', {'inputName':source}),
                             'media':call(sock, 'GetMediaInputStatus', {'inputName':source})}
+            direct = {'state':'not_checked'}
+            try:
+                call(sock, 'SetSceneItemEnabled', {'sceneName':scene, 'sceneItemId':created_input['sceneItemId'], 'sceneItemEnabled':False})
+                deadline = time.monotonic() + 12
+                while time.monotonic() < deadline:
+                    if client.get('/api/v1/obs/hls-bridge/live-status').json().get('phase') == 'idle': break
+                    time.sleep(.2)
+                other = http.client.HTTPConnection('127.0.0.1', value['port'], timeout=12)
+                try:
+                    other.request('GET', '/live/audio.ts')
+                    direct_response = other.getresponse()
+                    if direct_response.status != 200: raise RuntimeError('Direct listener rejected')
+                    direct_bytes = bytearray(); deadline = time.monotonic() + 8
+                    while time.monotonic() < deadline:
+                        block = direct_response.read1(16384)
+                        if not block: break
+                        direct_bytes.extend(block)
+                finally:
+                    other.close()
+                result = subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
+                    '-ac', '2', '-ar', '48000', '-f', 's16le', 'pipe:1'], input=direct_bytes,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False)
+                samples = tuple(struct.iter_unpack('<h', result.stdout)) if len(result.stdout) % 2 == 0 else ()
+                direct = {'state':'captured', 'decoded_bytes':len(result.stdout),
+                          'peak':max((abs(sample[0]) for sample in samples), default=0), 'encoder_exit':result.returncode}
+            except Exception as error:
+                direct = {'state':'failed', 'error_type':type(error).__name__}
             raise RuntimeError('OBS recording did not contain expected stereo audio: ' +
-                json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state}))
+                json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state, 'direct_after_obs':direct}))
         if not (test_skip or test_invalidation) and os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
             raise RuntimeError('OBS did not capture enough of the marked intro before the main tone: ' +
                                json.dumps({'intro_windows':intro_matching, 'main_windows':matching, 'bridge':bridge_status}))
