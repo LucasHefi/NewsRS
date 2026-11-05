@@ -1,0 +1,21 @@
+{
+  "run": "https://github.com/LucasHefi/NewsRS/actions/runs/41949478808",
+  "tested_commit": "a38d854",
+  "environment": "GitHub-hosted Windows Server 2025 x64",
+  "installed_internal_restore_used": true,
+  "fixture_archive_manually_built": true,
+  "synthetic_wav_and_png_restored_byte_identical": true,
+  "png_fixture_crc_checked_locally": true,
+  "queued_and_running_jobs_interrupted_in_restored_copy": true,
+  "original_job_statuses_preserved": true,
+  "original_audio_image_and_archive_bytes_preserved": true,
+  "existing_destination_audio_preserved": true,
+  "corrupt_database_archive_rejected": true,
+  "corrupt_audio_archive_rejected_without_destination": true,
+  "linux_related_tests_passed": 28,
+  "windows_public_backup_or_restore_enabled": false,
+  "windows_backup_creation_tested": false,
+  "windows_11_tested": false,
+  "audio_listening_tested": false,
+  "power_failure_tested": false
+}
