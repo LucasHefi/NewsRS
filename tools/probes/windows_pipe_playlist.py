@@ -30,6 +30,7 @@ import win32security
 from windows_named_pipe_identity import peer_pid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 from newsrs.pipe_framing import read_frame, write_frame
+from newsrs.windows_pipe_peer import require_pipe_peer
 
 LIMIT = 16384
 
@@ -194,8 +195,7 @@ def main():
             except pywintypes.error as exc:
                 if exc.winerror != 535:
                     raise
-            if peer_pid(pipe, 'GetNamedPipeClientProcessId') != process.pid:
-                raise RuntimeError('Unexpected client identity')
+            require_pipe_peer(int(pipe), int(process._handle), peer='client')
             win32file.WriteFile(pipe, b'R')
             for _ in range(8):
                 request = receive(pipe)

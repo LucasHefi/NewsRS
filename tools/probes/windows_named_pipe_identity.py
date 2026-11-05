@@ -2,6 +2,7 @@
 """Test Windows pipe peer PIDs on a disposable GitHub-hosted runner only."""
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import sysconfig
@@ -19,6 +20,8 @@ import win32con
 import win32file
 import win32pipe
 import win32security
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
+from newsrs.windows_pipe_peer import PipePeerError, require_pipe_peer
 
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 for function in ('GetNamedPipeServerProcessId', 'GetNamedPipeClientProcessId'):
@@ -85,6 +88,23 @@ def roundtrip(mode):
         actual_client = peer_pid(pipe, 'GetNamedPipeClientProcessId')
         expected_client = process.pid + (1 if mode == 'bad-client' else 0)
         accepted = actual_client == expected_client
+        if mode == 'valid':
+            require_pipe_peer(int(pipe), int(process._handle), peer='client')
+            try:
+                # The current process is not the client connected to this pipe.
+                require_pipe_peer(int(pipe), ctypes.c_void_p(-1).value, peer='client')
+            except PipePeerError:
+                pass
+            else:
+                raise RuntimeError('Incorrect process handle accepted')
+            exited = subprocess.Popen([sys._base_executable, '-I', '-c', 'pass'])
+            exited.wait(timeout=10)
+            try:
+                require_pipe_peer(int(pipe), int(exited._handle), peer='client')
+            except PipePeerError:
+                pass
+            else:
+                raise RuntimeError('Terminated process handle accepted')
         win32file.WriteFile(pipe, b'R')
         if mode == 'valid':
             if not accepted:
@@ -105,7 +125,8 @@ def roundtrip(mode):
             raise RuntimeError('Client did not reject wrong server')
         if mode != 'bad-server' and result != {'server_rejected': False, 'response': 'accepted' if accepted else 'rejected'}:
             raise RuntimeError('Unexpected child response')
-        return {'mode': mode, 'client_pid_matches': accepted, 'client': result}
+        return {'mode': mode, 'client_pid_matches': accepted, 'client': result,
+                'held_handle_checked': mode == 'valid'}
     finally:
         pipe.Close()
         if process is not None and process.poll() is None:
