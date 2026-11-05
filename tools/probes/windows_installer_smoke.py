@@ -94,9 +94,10 @@ check_database(target)
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
         backup_primitives = '''
 import hashlib, io, json, os, pathlib, sqlite3, subprocess, sys, zipfile
-installed, root = map(pathlib.Path, sys.argv[1:])
+installed, root, probes = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
-from newsrs.backup_bundle import BackupError, SCHEMA, _read_archive_file, _rename_noreplace, _require_space, _restore_backup_impl, _restore_input, restore_backup
+sys.path.insert(0, str(probes))
+from newsrs.backup_bundle import BackupError, SCHEMA, _db_info, _read_archive_file, _rename_noreplace, _require_space, _restore_backup_impl, _restore_input, restore_backup
 from newsrs.backup import backup_database
 from newsrs.windows_files import _current_user_sid, create_private_directory, hold_directory, hold_directory_tree
 root.mkdir()
@@ -236,37 +237,61 @@ with Session(engine) as session:
     session.add(Feed(title='Fiktivni zdroj pro obnovu', url='https://example.org/restore.xml', enabled=True))
     session.commit()
 engine.dispose()
+from synthetic_restore_fixture import populate
+fixture = populate(database.parent)
 snapshot = root/'snapshot.sqlite3'; backup_database(database, snapshot)
 db_data = snapshot.read_bytes()
+artifacts, visuals = _db_info(snapshot)
+if len(artifacts) != 1 or len(visuals) != 1: raise RuntimeError('Synthetic media fixture is incomplete')
 manifest = {'format': 'newsrs-backup-v1', 'schema': SCHEMA,
             'database': {'size': len(db_data), 'sha256': hashlib.sha256(db_data).hexdigest()},
-            'artifacts': [], 'visual_assets': []}
+            'artifacts': artifacts, 'visual_assets': visuals}
 valid_archive = root/'restore-fixture.zip'
 with zipfile.ZipFile(valid_archive, 'w', compression=zipfile.ZIP_STORED) as archive:
     archive.writestr('manifest.json', json.dumps(manifest).encode('utf-8'))
     archive.writestr('newsrs.sqlite3', db_data)
+    archive.writestr('music-artifacts/' + fixture['audio_id'] + '.wav', fixture['audio'])
+    archive.writestr('visual-assets/' + fixture['image_id'] + '.bin', fixture['image'])
+original_archive_digest = hashlib.sha256(valid_archive.read_bytes()).hexdigest()
 destination = root/'restored-test'
 try: restore_backup(valid_archive, destination)
 except BackupError: pass
 else: raise RuntimeError('Public Windows restore must remain disabled')
 if destination.exists(): raise RuntimeError('Disabled restore created a destination')
 result = _restore_backup_impl(valid_archive, destination)
-if result != {'artifacts': 0, 'visual_assets': 0, 'music_jobs_interrupted': 0, 'lyric_requests_interrupted': 0}:
+if result != {'artifacts': 1, 'visual_assets': 1, 'music_jobs_interrupted': 2, 'lyric_requests_interrupted': 0}:
     raise RuntimeError('Unexpected test restore result')
 with sqlite3.connect(destination/'newsrs.sqlite3') as db:
-    if db.execute('SELECT title FROM feeds').fetchall() != [('Fiktivni zdroj pro obnovu',)]:
+    if db.execute("SELECT count(*) FROM feeds WHERE title='Fiktivni zdroj pro obnovu'").fetchone()[0] != 1:
         raise RuntimeError('Restored database does not contain the test feed')
+    statuses = dict(db.execute('SELECT id,status FROM generation_jobs WHERE id IN (?,?)',
+                              (fixture['running_id'], fixture['queued_id'])).fetchall())
+    if set(statuses.values()) != {'interrupted'} or len(statuses) != 2:
+        raise RuntimeError('Unfinished test jobs were not interrupted')
+if (destination/'music-artifacts'/f"{fixture['audio_id']}.wav").read_bytes() != fixture['audio']:
+    raise RuntimeError('Restored audio differs')
+if (destination/'visual-assets'/f"{fixture['image_id']}.bin").read_bytes() != fixture['image']:
+    raise RuntimeError('Restored image differs')
 if not valid_archive.is_file() or not database.is_file(): raise RuntimeError('Restore removed its inputs')
+if hashlib.sha256(valid_archive.read_bytes()).hexdigest() != original_archive_digest:
+    raise RuntimeError('Restore modified the source archive')
+with sqlite3.connect(database) as db:
+    original_statuses = dict(db.execute('SELECT id,status FROM generation_jobs WHERE id IN (?,?)',
+                                       (fixture['running_id'], fixture['queued_id'])).fetchall())
+    if original_statuses != {fixture['running_id']: 'running', fixture['queued_id']: 'queued'}:
+        raise RuntimeError('Restore modified source job states')
 try: _restore_backup_impl(valid_archive, destination)
 except BackupError: pass
 else: raise RuntimeError('Restore accepted an existing destination')
 with sqlite3.connect(destination/'newsrs.sqlite3') as db:
-    if db.execute('SELECT count(*) FROM feeds').fetchone()[0] != 1:
+    if db.execute("SELECT count(*) FROM feeds WHERE title='Fiktivni zdroj pro obnovu'").fetchone()[0] != 1:
         raise RuntimeError('Restore modified an existing destination')
 bad_archive = root/'corrupt-fixture.zip'
 with zipfile.ZipFile(bad_archive, 'w', compression=zipfile.ZIP_STORED) as archive:
     archive.writestr('manifest.json', json.dumps(manifest).encode('utf-8'))
     archive.writestr('newsrs.sqlite3', bytes([db_data[0] ^ 1]) + db_data[1:])
+    archive.writestr('music-artifacts/' + fixture['audio_id'] + '.wav', fixture['audio'])
+    archive.writestr('visual-assets/' + fixture['image_id'] + '.bin', fixture['image'])
 bad_destination = root/'bad-restore'
 try: _restore_backup_impl(bad_archive, bad_destination)
 except BackupError: pass
@@ -315,10 +340,11 @@ if acl_check.returncode: raise RuntimeError('ACL inspection failed: ' + acl_chec
 print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_checked': directory_link_checked,
                   'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True,
                   'input_symlink_checked': input_symlink_checked, 'synthetic_full_restore': True,
-                  'corrupt_restore_rejected': True}))
+                  'corrupt_restore_rejected': True, 'restored_audio_and_image': True,
+                  'unfinished_jobs_interrupted_only_in_restore': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
-                        str(installed), str(root/'backup-primitives')], env=env,
+                        str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         if primitive_check.returncode:
             raise RuntimeError('Windows backup primitive check failed: ' + primitive_check.stderr.decode('utf-8', errors='replace'))
@@ -397,6 +423,8 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_archive_input_symlink_checked':primitive_result['input_symlink_checked'],
                 'windows_internal_synthetic_database_restore':primitive_result['synthetic_full_restore'],
                 'windows_internal_corrupt_restore_rejected':primitive_result['corrupt_restore_rejected'],
+                'windows_internal_restored_audio_and_image':primitive_result['restored_audio_and_image'],
+                'windows_internal_unfinished_jobs_interrupted_only_in_restore':primitive_result['unfinished_jobs_interrupted_only_in_restore'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
