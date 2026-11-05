@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "bundle_sha256": "39fba6487aee22a7e67fab3a3bda1c827ae115643413e0c8c3879d405482dbe0",
+  "deb_sha256": "b962e60f16cda45b39e2df5c3ea000696544a1f75b24923fd25edb2c10ad592d",
+  "flatpak_queued": true,
+  "host_worker_separate": true,
+  "companion_killed_during_engine": false,
+  "actual_watcher_killed_during_engine": true,
+  "owned_engine_exited": true,
+  "owned_worker_exited": true,
+  "vulkan_backend_observed": true,
+  "owned_gpu_memory_reported_mb_samples": [
+    2204,
+    3109
+  ],
+  "job_status_at_stop": "running",
+  "job_status_after_recovery": "interrupted",
+  "watcher_state_after_recovery": "offline",
+  "track_published": false,
+  "recovery_seconds_after_kill": 31.27,
+  "elapsed_seconds": 53.18,
+  "companion_stopped": true
+}

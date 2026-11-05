@@ -257,6 +257,28 @@ def engine_descendant(root_pid: int) -> int | None:
     return None
 
 
+def music_worker_ancestor(engine_pid: int, launcher_pid: int) -> tuple[int, int] | None:
+    """Find the owned daemon and its watcher between an engine and test launcher."""
+    current = engine_pid
+    worker = watcher = None
+    for _ in range(50):
+        try:
+            proc = Path('/proc') / str(current)
+            raw = (proc / 'stat').read_text()
+            parent = int(raw[raw.rfind(')') + 2:].split()[1])
+            args = (proc / 'cmdline').read_bytes().split(b'\0')
+            if b'newsrs.music_daemon' in args: worker = current
+            if b'newsrs.music_watch' in args: watcher = current
+            if parent == launcher_pid:
+                return (worker, watcher) if worker is not None and watcher is not None else None
+            if parent <= 1 or parent == current:
+                return None
+            current = parent
+        except (OSError, ValueError, IndexError):
+            return None
+    return None
+
+
 def checked_file(path: Path, digest: str) -> Path:
     path = path.resolve(strict=True)
     if not re.fullmatch('[a-f0-9]{64}', digest) or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
@@ -311,6 +333,8 @@ def main():
     parser.add_argument('--chromium', type=Path, help='Local Chromium executable for --verify-gpu-ui.')
     parser.add_argument('--kill-companion-during-generation', action='store_true',
                         help='Prove cleanup after killing only this probe’s own companion process.')
+    parser.add_argument('--kill-watcher-instead', action='store_true',
+                        help='Kill the owned watcher itself instead of its launcher during the crash test.')
     parser.add_argument('--retry-after-recovery', action='store_true',
                         help='After crash recovery, explicitly retry with the real local GPU.')
     parser.add_argument('--reject-source-during-generation', action='store_true',
@@ -328,6 +352,8 @@ def main():
         parser.error('Non-Q8 test requires --download-variant-to-test-data; it is not used for Q8.')
     if args.retry_after_recovery and not args.kill_companion_during_generation:
         parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
+    if args.kill_watcher_instead and (not args.kill_companion_during_generation or args.retry_after_recovery):
+        parser.error('Pád dohledu vyžaduje zkoušku pádu bez následného opakování.')
     if args.reject_source_during_generation and (args.kill_companion_during_generation or not args.long_run):
         parser.error('Změna zdroje vyžaduje --long-run a nelze ji spojit se zkouškou pádu.')
     if args.cancel_during_generation and (not args.long_run or args.kill_companion_during_generation or args.reject_source_during_generation):
@@ -567,26 +593,51 @@ esac
                         observed = json.loads(probe.stdout)
                         saw_working = observed['state'] == 'recent' and observed['phase'] == 'working'
                     if args.kill_companion_during_generation and saw_working:
+                        if args.measure_own_gpu_memory and (not observed_vulkan or not any(value > 0 for value in gpu_memory)):
+                            time.sleep(.1)
+                            continue
                         engine_pid = engine_descendant(watcher.pid)
                         if engine_pid is not None:
+                            worker_pair = music_worker_ancestor(engine_pid, watcher.pid)
+                            if worker_pair is None:
+                                continue
+                            worker_pid, real_watcher_pid = worker_pair
                             try:
                                 pidfd = os.pidfd_open(engine_pid)
                             except ProcessLookupError:
                                 continue
                             try:
+                                worker_pidfd = os.pidfd_open(worker_pid)
+                            except ProcessLookupError:
+                                os.close(pidfd)
+                                continue
+                            try:
                                 # Recheck ancestry after opening the stable handle;
                                 # a PID alone can be reused between observations.
-                                if engine_descendant(watcher.pid) != engine_pid:
+                                if engine_descendant(watcher.pid) != engine_pid or music_worker_ancestor(engine_pid, watcher.pid) != worker_pair:
                                     continue
                                 kill_time = time.monotonic()
-                                os.kill(watcher.pid, signal.SIGKILL)
+                                if args.kill_watcher_instead:
+                                    watcher_pidfd = os.pidfd_open(real_watcher_pid)
+                                    try:
+                                        if music_worker_ancestor(engine_pid, watcher.pid) != worker_pair:
+                                            continue
+                                        signal.pidfd_send_signal(watcher_pidfd, signal.SIGKILL)
+                                    finally:
+                                        os.close(watcher_pidfd)
+                                else:
+                                    os.kill(watcher.pid, signal.SIGKILL)
                                 watcher.wait(timeout=10)
                                 killed_companion = True
                                 if not select.select([pidfd], [], [], 30)[0]:
                                     signal.pidfd_send_signal(pidfd, signal.SIGTERM)
                                     raise RuntimeError('Engine se po pádu dohledu neukončil.')
+                                if not select.select([worker_pidfd], [], [], 10)[0]:
+                                    signal.pidfd_send_signal(worker_pidfd, signal.SIGTERM)
+                                    raise RuntimeError('Pracovní proces po pádu dohledu zůstal spuštěný.')
                             finally:
                                 os.close(pidfd)
+                                os.close(worker_pidfd)
                             break
                     if args.reject_source_during_generation and job['status'] == 'running' and saw_working and not source_rejected:
                         logs = list((test_data / 'music-staging').glob(f'{job_id}-*/worker.log'))
@@ -674,7 +725,7 @@ esac
                     raise RuntimeError('Pracovní proces překročil časový limit.')
                 if args.kill_companion_during_generation:
                     if not killed_companion:
-                        raise RuntimeError('Nepodařilo se zachytit spuštěný vlastní engine.')
+                        raise RuntimeError(f'Nepodařilo se zachytit vlastní engine: dohled={saw_working}, Vulkan={observed_vulkan}, vzorky_GPU={len(gpu_memory)}, poslední_stav={job["status"]}.')
                     recovery_stdout, recovery_stderr = recovery_client.communicate(timeout=90)
                     if recovery_client.returncode != 0:
                         raise RuntimeError('Obnova ve Flatpaku neproběhla: ' + recovery_stderr)
@@ -684,7 +735,10 @@ esac
                         raise RuntimeError('Obnova úlohy vrátila neočekávaný stav.')
                     summary = {'ok': True, 'bundle_sha256': args.bundle_sha256, 'deb_sha256': args.deb_sha256,
                                'flatpak_queued': True, 'host_worker_separate': True,
-                               'companion_killed_during_engine': True, 'owned_engine_exited': True,
+                               'companion_killed_during_engine': not args.kill_watcher_instead,
+                               'actual_watcher_killed_during_engine': args.kill_watcher_instead, 'owned_engine_exited': True,
+                               'owned_worker_exited': True, 'vulkan_backend_observed': observed_vulkan,
+                               'owned_gpu_memory_reported_mb_samples': gpu_memory,
                                'job_status_at_stop': job['status'],
                                'job_status_after_recovery': recovery['job_status'],
                                'watcher_state_after_recovery': recovery['watcher_state'],
@@ -874,7 +928,7 @@ esac
                 if after.get('devices') is not None or 'observed_at' in after:
                     raise RuntimeError('Flatpak po zastavení dohledu dál uvádí starý GPU údaj.')
                 summary['gpu_unavailable_after_watcher_stop'] = True
-            expected_exit = -signal.SIGKILL if args.kill_companion_during_generation and not args.retry_after_recovery else 0
+            expected_exit = (1 if args.kill_watcher_instead else -signal.SIGKILL) if args.kill_companion_during_generation and not args.retry_after_recovery else 0
             deadline = time.monotonic() + 15
             while observe(test_data)['state'] != 'offline' and time.monotonic() < deadline:
                 time.sleep(0.05)
