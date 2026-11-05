@@ -80,8 +80,16 @@ def main():
                 else: raise RuntimeError('Multi-link lock file was accepted')
             finally:
                 (data / 'extra-lock-link').unlink()
+            if manager._start_windows(str(ffmpeg)).get('status') != 'running':
+                raise RuntimeError('Supervisor did not start after lock-file check')
+            killed = manager._process
+            killed.kill(); killed.wait(timeout=10)
+            if second._start_windows(str(ffmpeg)).get('status') != 'running':
+                raise RuntimeError('Lock was not released after owner termination')
+            if second.stop() != {'status':'stopped', 'port':None}: raise RuntimeError('Restarted supervisor failed to stop')
             print(json.dumps({'supervisor_started':True, 'synthetic_audio_decoded':True, 'supervisor_stopped':True,
-                              'second_start_rejected':True, 'lock_released_after_stop':True, 'multi_link_rejected':True}), flush=True)
+                              'second_start_rejected':True, 'lock_released_after_stop':True,
+                              'multi_link_rejected':True, 'lock_released_after_crash':True}), flush=True)
         finally:
             if connection is not None: connection.close()
             manager.close()
