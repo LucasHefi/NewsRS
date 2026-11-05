@@ -36,3 +36,15 @@ add_library(newsrs_vst3_realtime_fixture SHARED
 target_include_directories(newsrs_vst3_realtime_fixture PRIVATE "${SDK}")
 target_compile_definitions(newsrs_vst3_realtime_fixture PRIVATE _CRT_SECURE_NO_WARNINGS NEWSRS_TEST_REALTIME_ONLY)
 target_link_libraries(newsrs_vst3_realtime_fixture PRIVATE ole32 uuid)
+
+foreach(fault IN ITEMS crash stall)
+  add_library(newsrs_vst3_${fault}_fixture SHARED
+    "${ROOT}/backend/tests/fixtures/vst3_delay_fixture.cpp" ${SDK_COMMON})
+  target_include_directories(newsrs_vst3_${fault}_fixture PRIVATE "${SDK}")
+  target_compile_definitions(newsrs_vst3_${fault}_fixture PRIVATE
+    _CRT_SECURE_NO_WARNINGS NEWSRS_TEST_REALTIME_ONLY NEWSRS_TEST_FAILURE_AFTER_BLOCKS=2)
+  if(fault STREQUAL "stall")
+    target_compile_definitions(newsrs_vst3_${fault}_fixture PRIVATE NEWSRS_TEST_STALL_PROCESS)
+  endif()
+  target_link_libraries(newsrs_vst3_${fault}_fixture PRIVATE ole32 uuid)
+endforeach()
