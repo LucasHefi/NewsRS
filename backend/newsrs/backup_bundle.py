@@ -826,7 +826,13 @@ def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | No
                         raise BackupError('Velikost vizuálního souboru v záloze nesouhlasí.')
                 _require_space(destination.parent, manifest['database']['size'] + sum(item['size'] for item in manifest['artifacts'] + manifest['visual_assets']))
                 with tempfile.TemporaryDirectory(prefix='.newsrs-restore-', dir=destination.parent) as temporary:
-                    payload = Path(temporary) / 'restored'; payload.mkdir(mode=0o700)
+                    payload = Path(temporary) / 'restored'
+                    if sys.platform == 'win32':
+                        from newsrs.windows_files import create_private_directory, hold_directory_tree
+                        with hold_directory_tree(destination.parent, Path(temporary)):
+                            create_private_directory(payload)
+                    else:
+                        payload.mkdir(mode=0o700)
                     database = payload / 'newsrs.sqlite3'
                     _read_archive_file(archive, 'newsrs.sqlite3', database, manifest['database']['size'], manifest['database']['sha256'], guard_root=destination.parent)
                     actual_artifacts, actual_visuals = _db_info(database, manifest['schema'])

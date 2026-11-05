@@ -11,6 +11,74 @@ from pathlib import Path
 import sys
 
 
+def _current_user_sid() -> str:
+    """Return the current Windows token user SID as a string."""
+    if sys.platform != 'win32':
+        raise OSError('Windows security primitive used on another platform')
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    advapi = ctypes.WinDLL('advapi32', use_last_error=True, winmode=0x00000800)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.LocalFree.restype = ctypes.c_void_p
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    token = wintypes.HANDLE()
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        length = wintypes.DWORD()
+        advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(length))
+        if not 0 < length.value <= 65536:
+            raise OSError('Cannot determine token user')
+        data = ctypes.create_string_buffer(length.value)
+        if not advapi.GetTokenInformation(token, 1, data, len(data), ctypes.byref(length)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        sid = ctypes.cast(data, ctypes.POINTER(ctypes.c_void_p))[0]
+        text = ctypes.c_void_p()
+        if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return ctypes.wstring_at(text)
+        finally:
+            kernel.LocalFree(text)
+    finally:
+        kernel.CloseHandle(token)
+
+
+def create_private_directory(path: Path) -> None:
+    """Create a new directory with a protected user-and-SYSTEM DACL.
+
+    The caller must hold and validate its parent; this does not establish the
+    security of higher ancestors or protect against privileged administrators.
+    """
+    if sys.platform != 'win32':
+        raise OSError('Windows security primitive used on another platform')
+    if not path.is_absolute():
+        raise OSError('An absolute destination is required')
+    sid = _current_user_sid()
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    advapi = ctypes.WinDLL('advapi32', use_last_error=True, winmode=0x00000800)
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.LocalFree.restype = ctypes.c_void_p
+    advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [('length', wintypes.DWORD), ('descriptor', ctypes.c_void_p), ('inherit', wintypes.BOOL)]
+    kernel.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(SecurityAttributes)]
+    kernel.CreateDirectoryW.restype = wintypes.BOOL
+    descriptor = ctypes.c_void_p()
+    sddl = f'O:{sid}D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)'
+    if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(descriptor), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+        if not kernel.CreateDirectoryW(str(path), ctypes.byref(attributes)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.LocalFree(descriptor)
+
+
 @contextmanager
 def hold_directory(path: Path):
     """Hold a non-reparse directory open without granting delete sharing.

@@ -97,7 +97,7 @@ import hashlib, io, json, os, pathlib, subprocess, sys, zipfile
 installed, root = map(pathlib.Path, sys.argv[1:])
 sys.path.insert(0, str(installed / 'app' / 'backend'))
 from newsrs.backup_bundle import BackupError, _read_archive_file, _rename_noreplace, _require_space
-from newsrs.windows_files import hold_directory, hold_directory_tree
+from newsrs.windows_files import _current_user_sid, create_private_directory, hold_directory, hold_directory_tree
 root.mkdir()
 _require_space(root, 0)
 try:
@@ -193,8 +193,42 @@ with zipfile.ZipFile(memory) as archive:
         except OSError: ancestor_link_checked = True
         else: raise RuntimeError('Reparse point inside guarded tree was accepted')
         if (outside/'leaf'/'unexpected').exists(): raise RuntimeError('Link target was modified')
+acl_parent = root/'acl-parent'; acl_parent.mkdir()
+subprocess.run(['icacls', str(acl_parent), '/grant', '*S-1-1-0:(OI)(CI)(RX)'],
+               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
+private = acl_parent/'private'
+with hold_directory(acl_parent): create_private_directory(private)
+child = private/'child'; child.mkdir()
+file = child/'item.txt'; file.write_text('private test data')
+try: create_private_directory(private)
+except OSError: pass
+else: raise RuntimeError('Existing private directory was accepted')
+if file.read_text() != 'private test data': raise RuntimeError('Existing private data changed')
+check_acl = r"""
+$ErrorActionPreference = 'Stop'
+$parent = Get-Acl -LiteralPath $env:NEWSRS_TEST_ACL_PARENT
+$everyone = 'S-1-1-0'
+if (-not @($parent.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $everyone }).Count) { throw 'Test parent did not grant Everyone access' }
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+foreach ($path in @($env:NEWSRS_TEST_ACL_PRIVATE, $env:NEWSRS_TEST_ACL_CHILD, $env:NEWSRS_TEST_ACL_FILE)) {
+  $acl = Get-Acl -LiteralPath $path
+  if ($path -eq $env:NEWSRS_TEST_ACL_PRIVATE -and -not $acl.AreAccessRulesProtected) { throw 'DACL was not protected' }
+  $owner = ([System.Security.Principal.NTAccount]::new($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  if ($path -eq $env:NEWSRS_TEST_ACL_PRIVATE -and $owner -ne $user) { throw 'Unexpected owner' }
+  $rules = @($acl.Access)
+  $sids = @($rules | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique)
+  if ($sids.Count -ne 2 -or $sids -notcontains $user -or $sids -notcontains 'S-1-5-18') { throw 'Unexpected ACL identities' }
+  if (@($rules | Where-Object { $_.AccessControlType -ne 'Allow' -or (($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::FullControl) -ne [System.Security.AccessControl.FileSystemRights]::FullControl) }).Count) { throw 'Unexpected ACL rights' }
+}
+"""
+acl_env = dict(os.environ, NEWSRS_TEST_ACL_PARENT=str(acl_parent), NEWSRS_TEST_ACL_PRIVATE=str(private),
+               NEWSRS_TEST_ACL_CHILD=str(child), NEWSRS_TEST_ACL_FILE=str(file))
+ps = pathlib.Path(os.environ['SystemRoot'])/'System32'/'WindowsPowerShell'/'v1.0'/'powershell.exe'
+acl_check = subprocess.run([str(ps), '-NoProfile', '-NonInteractive', '-Command', check_acl], env=acl_env,
+               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+if acl_check.returncode: raise RuntimeError('ACL inspection failed: ' + acl_check.stderr.decode(errors='replace'))
 print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_checked': directory_link_checked,
-                  'ancestor_link_checked': ancestor_link_checked}))
+                  'ancestor_link_checked': ancestor_link_checked, 'private_acl_checked': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives')], env=env,
@@ -270,6 +304,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_archive_guarded_tree_rename_blocked':True,
                 'windows_archive_guarded_tree_other_process_rename_blocked':True,
                 'windows_archive_guarded_ancestor_link_checked':primitive_result['ancestor_link_checked'],
+                'windows_private_directory_acl_checked':primitive_result['private_acl_checked'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
