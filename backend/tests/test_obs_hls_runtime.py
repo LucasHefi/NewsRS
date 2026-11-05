@@ -77,6 +77,37 @@ def test_failed_windows_process_can_be_cleaned_up_with_broken_stdin():
     HlsManager._stop_process(ExitedProcess())
 
 
+def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypatch, tmp_path):
+    import io
+    from types import SimpleNamespace
+    from newsrs import obs_hls_runtime
+    class Input(io.BytesIO):
+        def close(self):
+            self.final = self.getvalue()
+            super().close()
+    class Process:
+        def __init__(self):
+            self.stdin = Input()
+            self.stdout = io.BytesIO(b'{"status":"running","port":12345}\n')
+            self.alive = True
+        def poll(self): return None if self.alive else 0
+        def wait(self, timeout=None): self.alive = False; return 0
+        def kill(self): self.alive = False
+    process = Process()
+    calls = []
+    monkeypatch.setattr(obs_hls_runtime, 'sys', SimpleNamespace(platform='win32', _base_executable='python'))
+    monkeypatch.setattr(obs_hls_runtime, 'find_ffmpeg', lambda _: tmp_path / 'ffmpeg.exe')
+    monkeypatch.setattr(obs_hls_runtime, 'default_database_path', lambda: tmp_path / 'newsrs.sqlite3')
+    monkeypatch.setattr(obs_hls_runtime.subprocess, 'Popen', lambda *args, **kwargs: calls.append(kwargs) or process)
+    monkeypatch.setenv('NEWSRS_AGENT_AUDIO_TOKEN', 'must-not-be-inherited')
+    manager = HlsManager()
+    assert manager._start_windows(None) == {'status':'running', 'port':12345}
+    assert manager._start_windows(None) == {'status':'running', 'port':12345}
+    assert len(calls) == 1 and 'NEWSRS_AGENT_AUDIO_TOKEN' not in calls[0]['env']
+    assert manager.stop() == {'status':'stopped', 'port':None}
+    assert process.stdin.final == b'stop\n'
+
+
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
 def test_start_use_stop_and_validation(configured):
     client, encoder, _ = configured

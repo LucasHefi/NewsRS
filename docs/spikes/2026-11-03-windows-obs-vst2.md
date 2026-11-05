@@ -203,3 +203,9 @@ Test prokázal úklid konkrétního procesu mostu a kodéru při jedné situaci 
 Připravený samostatný `newsrs.windows_hls_supervisor` vytváří oddělená oprávnění a místní kanál, spouští přehrávač pod Job objektem a na požádání jej ukončuje. [Cílený běh 41999511932](https://github.com/LucasHefi/NewsRS/actions/runs/41999511932) na Windows Serveru ověřil jeho spuštění nad dočasnými soukromými daty, přenos a dekódování syntetického zvuku a řádné zastavení. Předchozí pokusy odhalily, že spouštěč virtuálního prostředí vytvořil mezilehlý proces a kontrola totožnosti připojení správně odmítla; finální verze proto spouští přímo ověřovaný interpret. Lokálně prošlo 16 souvisejících testů; ty samostatně nepokrývají všechny větve nového dohledu.
 
 Jde o dohled spouštěný z testu, který dosud není připojen k běžnému ovládání aplikace. Ještě je nutné ověřit časové limity a úklid při chybách, souběžné spouštění, cílový instalátor a návaznost na OBS. Windows 11 a skutečné vysílání nebyly ověřeny; Windows most zůstává vypnutý.
+
+### Správa procesu v aplikaci
+
+Správce mostu má připravené interní spuštění Windows dohledu s časovým limitem, ověřením FFmpegu a řádným zastavením; přístupové tokeny z prostředí nepředává. [Windows Server běh 42000364661](https://github.com/LucasHefi/NewsRS/actions/runs/42000364661) použil přímo tohoto správce, přenesl a dekódoval syntetický zvuk a most zastavil. Starší pokus odhalil chybějící předání umístění závislostí a chybu při uzavírání rozpojeného vstupu; obojí bylo opraveno. Lokálně prošlo 35 linuxových testů správy mostu (2 přeskočené) a samostatné testy Windows správy a chybného vstupu.
+
+Tato cesta zatím není vystavena přes běžné API ani rozhraní. Mezní časy a souběh více instancí, chování instalátoru, skutečné OBS, Windows 11 a veřejné vysílání vyžadují další ověření; Windows most zůstává uživatelsky nedostupný.
