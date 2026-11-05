@@ -35,6 +35,7 @@ from newsrs.windows_pipe_peer import require_pipe_peer
 from newsrs.windows_audio_pipe_client import AudioPipeClient
 from newsrs.windows_audio_pipe_wave import verified_wave
 from newsrs.windows_audio_pipe_server import WindowsAudioPipeServer
+from newsrs.windows_process_job import WindowsProcessJob
 from sandbox_playback_lease import PipePlaybackLease
 from sandbox_hls_bridge import HlsServer
 
@@ -65,6 +66,8 @@ def send(handle, value):
 
 
 def client():
+    if sys.stdin.buffer.readline(7) != b'start\n':
+        raise RuntimeError('Missing cooperative start signal')
     cfg = json.loads(sys.stdin.readline())
     pipe = win32file.CreateFile(cfg['name'], win32con.GENERIC_READ | win32con.GENERIC_WRITE,
                                 0, None, win32con.OPEN_EXISTING, 0, None)
@@ -191,6 +194,78 @@ def client():
             pipe.Close()
 
 
+def verify_supervised_bridge(app, audio, playlist, playback):
+    """Run the reusable bridge child in a Windows job with the real pipe."""
+    import queue
+    server = WindowsAudioPipeServer()
+    job = None
+    process = None
+    listener = None
+    connection = None
+    try:
+        job = WindowsProcessJob()
+        owner = win32api.OpenProcess(0x1000 | 0x100000, True, os.getpid())
+        try:
+            startup = subprocess.STARTUPINFO()
+            startup.lpAttributeList = {'handle_list': [int(owner)]}
+            bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
+                         "sys.path.insert(0,sys.argv.pop(1)); "
+                         "runpy.run_module('newsrs.windows_hls_bridge',run_name='__main__')")
+            child_env = {key:value for key, value in os.environ.items()
+                         if not key.startswith('NEWSRS_AGENT_') and key != 'NEWSRS_DATA_DIR'}
+            process = job.start_cooperative([sys._base_executable, '-I', '-c', bootstrap,
+                sysconfig.get_path('purelib'), str(Path(__file__).resolve().parents[2] / 'backend')],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env, close_fds=True, startupinfo=startup)
+            config = {'pipe':server.name, 'server_handle':int(owner), 'audio':audio, 'playlist':playlist,
+                      'playback':playback, 'ffmpeg':str(Path(os.environ['RUNNER_TEMP']) / 'newsrs-pipe-ffmpeg.exe')}
+            process.stdin.write(json.dumps(config).encode() + b'\n'); process.stdin.flush()
+        finally:
+            owner.Close()
+        server.connect(process._handle)
+        def serve():
+            try:
+                while True: server.respond(app, server.receive())
+            except (OSError, ValueError):
+                pass
+        listener = threading.Thread(target=serve, daemon=True)
+        listener.start()
+        ready = queue.Queue(maxsize=1)
+        threading.Thread(target=lambda: ready.put(process.stdout.readline(1025)), daemon=True).start()
+        result = json.loads(ready.get(timeout=15))
+        if result.get('status') != 'running' or type(result.get('port')) is not int:
+            raise RuntimeError('Supervised bridge did not start')
+        connection = http.client.HTTPConnection('127.0.0.1', result['port'], timeout=35)
+        connection.request('GET', '/live/audio.ts')
+        response = connection.getresponse()
+        if response.status != 200: raise RuntimeError('Supervised bridge did not stream')
+        data = bytearray(); deadline = time.monotonic() + 14
+        while time.monotonic() < deadline:
+            block = response.read1(16384)
+            if not block: raise RuntimeError('Supervised bridge ended early')
+            data.extend(block)
+        connection.close(); connection = None
+        ffmpeg = Path(config['ffmpeg'])
+        decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
+            '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'], input=data,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
+        if len(decoded) < 9 * 48000 * 4: raise RuntimeError('Supervised output was too short')
+        def strength(start, frequency):
+            samples = struct.unpack('<96000h', decoded[start * 48000 * 4:(start + 1) * 48000 * 4])
+            return math.hypot(*(sum(samples[index * 2] * fn(2 * math.pi * frequency * index / 48000)
+                                  for index in range(48000)) for fn in (math.cos, math.sin)))
+        if strength(2, 440) < 10 * strength(2, 880) or strength(8, 880) < 10 * strength(8, 440):
+            raise RuntimeError('Supervised output did not contain the two tracks in order')
+        process.stdin.write(b'stop\n'); process.stdin.flush()
+        if process.wait(timeout=20) != 0: raise RuntimeError('Supervised bridge failed to stop')
+        print(json.dumps({'cooperative_job_bridge_two_tracks':True}), flush=True)
+    finally:
+        if connection is not None: connection.close()
+        if job is not None: job.close()
+        if process is not None and process.poll() is None: process.wait(timeout=10)
+        server.close()
+        if listener is not None: listener.join(timeout=5)
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / 'backend'))
@@ -246,8 +321,10 @@ def main():
             entry2 = added.json()['entries'][1]['id']
         from newsrs.agent_audio_api import app
         server = WindowsAudioPipeServer()
+        job = None
         process = None
         try:
+            job = WindowsProcessJob()
             bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
                          "sys.argv[0]=sys.argv.pop(1); sys.path.insert(0,sys.argv.pop(1)); "
                          "runpy.run_path(sys.argv[0],run_name='__main__')")
@@ -257,16 +334,16 @@ def main():
             try:
                 startup = subprocess.STARTUPINFO()
                 startup.lpAttributeList = {'handle_list': [int(server_handle)]}
-                process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
+                process = job.start_cooperative([sys._base_executable, '-I', '-c', bootstrap,
                     sysconfig.get_path('purelib'), __file__, str(Path(__file__).resolve().parent), '--client'],
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=child_env,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env,
                     close_fds=True, startupinfo=startup)
                 inherited_server_handle = int(server_handle)
             finally:
                 server_handle.Close()
             process.stdin.write(json.dumps({'name': server.name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry, 'entry2': entry2,
                 'sha256': hashlib.sha256(fixture['audio']).hexdigest(), 'size': len(fixture['audio']),
-                'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}) + '\n')
+                'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}).encode('utf-8') + b'\n')
             process.stdin.close(); process.stdin = None
             server.connect(process._handle)
             win32file.WriteFile(server.pipe, b'R')
@@ -299,7 +376,7 @@ def main():
                 raise RuntimeError('Client disconnect was not detected')
             stdout, stderr = process.communicate(timeout=15)
             if process.returncode:
-                raise RuntimeError('Client failed: ' + stderr[-1000:])
+                raise RuntimeError('Client failed: ' + stderr[-1000:].decode('utf-8', 'replace'))
             responses = json.loads(stdout)
             statuses = [item['status'] for item in responses]
             if (statuses != [401, 403, 200, 403, 401, 403, 200, 206]
@@ -317,6 +394,8 @@ def main():
             server.close()
             if process is not None and process.poll() is None:
                 process.kill(); process.wait(timeout=10)
+            if job is not None: job.close()
+        verify_supervised_bridge(app, audio, playlist, playback)
 
 
 if __name__ == '__main__':
