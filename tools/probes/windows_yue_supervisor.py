@@ -1,0 +1,100 @@
+"""Exercise the internal Windows queue coordinator with a synthetic engine."""
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+
+
+def main():
+    if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 2):
+        raise SystemExit('Run only on a disposable GitHub-hosted Windows runner.')
+    runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    fixture_binary = Path(sys.argv[1]).resolve(strict=True)
+    if fixture_binary != runner / 'yue-fixture' / 'Release' / 'newsrs_yue_worker.exe':
+        raise SystemExit('Expected the freshly built synthetic fixture.')
+    from newsrs.db import create_sqlite_engine
+    from newsrs.job_queue import JobQueue, JobSpec
+    from newsrs.migrate import upgrade_database
+    from newsrs.windows_files import create_private_directory, hold_directory
+    from newsrs.windows_yue_inputs import ExpectedInput
+    from newsrs.windows_yue_supervisor import run_one
+    from synthetic_restore_fixture import populate
+    with tempfile.TemporaryDirectory(prefix='newsrs-windows-supervisor-', dir=runner) as temporary:
+        parent = Path(temporary); data = parent/'data'
+        with hold_directory(parent): create_private_directory(data)
+        os.environ['NEWSRS_DATA_DIR'] = str(data)
+        upgrade_database(data/'newsrs.sqlite3')
+        fixture = populate(data)
+        engine = create_sqlite_engine(data/'newsrs.sqlite3')
+        try:
+            queue = JobQueue(engine)
+            original = queue.get(fixture['queued_id'])
+            with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
+                token, = database.execute('SELECT lease_token FROM generation_jobs WHERE id=?', (fixture['running_id'],)).fetchone()
+            queue.cancel(fixture['running_id']); queue.acknowledge_cancel(fixture['running_id'], token)
+            queue.cancel(fixture['queued_id'])
+            model = parent/'model.gguf'; model.write_bytes(b'synthetic model')
+            vae = parent/'vae.gguf'; vae.write_bytes(b'synthetic vae')
+            def descriptor(path):
+                value = path.read_bytes()
+                return ExpectedInput(path, len(value), hashlib.sha256(value).hexdigest())
+            expected = {'engine':descriptor(fixture_binary), 'model':descriptor(model), 'vae':descriptor(vae)}
+            def enqueue(style):
+                spec = JobSpec(original.lyric_revision_id, 'yue2', 'model', 10, 42, style=style)
+                return queue.enqueue('windows-supervisor-'+style, spec)[0]
+            success = enqueue('fixture-success')
+            result = run_one(queue, expected, data, model='model', timeout_seconds=30)
+            if result.status != 'succeeded' or result.job_id != success.id or queue.get(success.id).status != 'succeeded':
+                raise RuntimeError('Synthetic job did not succeed')
+            from fastapi.testclient import TestClient
+            from newsrs.main import app
+            with TestClient(app) as client:
+                response = client.get(f'/api/v1/tracks/{success.id}/audio')
+                if response.status_code != 200 or response.content[:4] != b'RIFF':
+                    raise RuntimeError('Synthetic result is not available through the API')
+            for style, code in [('fixture-fail', 'worker_error'), ('fixture-invalid', 'invalid_output')]:
+                job = enqueue(style)
+                result = run_one(queue, expected, data, model='model', timeout_seconds=30)
+                state = queue.get(job.id)
+                if result.status != 'failed' or state.failure_code != code or (data/'music-artifacts'/f'{job.id}.wav').exists():
+                    raise RuntimeError('Synthetic failure was not handled: '+style)
+            hanging = enqueue('fixture-hang')
+            result_holder = []; errors = []
+            def worker():
+                try: result_holder.append(run_one(queue, expected, data, model='model', timeout_seconds=30))
+                except Exception as error: errors.append(type(error).__name__)
+            thread = threading.Thread(target=worker, daemon=True); thread.start()
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and thread.is_alive():
+                markers = list((data/'music-staging').glob(f'{hanging.id}-*/song.wav'))
+                try:
+                    if markers and markers[0].read_bytes() == b'running': break
+                except OSError: pass
+                time.sleep(.1)
+            else: raise RuntimeError('Synthetic hanging engine did not start')
+            queue.cancel(hanging.id)
+            thread.join(timeout=20)
+            if (thread.is_alive() or errors or len(result_holder) != 1 or result_holder[0].status != 'cancelled'
+                    or queue.get(hanging.id).status != 'cancelled'
+                    or (data/'music-artifacts'/f'{hanging.id}.wav').exists()):
+                raise RuntimeError('Cancellation did not stop and cancel the job')
+            timeout_job = enqueue('fixture-hang-timeout')
+            timeout = run_one(queue, expected, data, model='model', timeout_seconds=2)
+            if timeout.status != 'failed' or queue.get(timeout_job.id).failure_code != 'worker_error':
+                raise RuntimeError('Timeout did not fail the synthetic job')
+            print(json.dumps({'synthetic_queue_success':True, 'audio_available_via_api':True,
+                              'engine_failure_recorded':True, 'invalid_output_rejected':True,
+                              'running_job_cancelled':True, 'timeout_recorded':True,
+                              'staging_retained':True}), flush=True)
+        finally:
+            engine.dispose()
+
+
+if __name__ == '__main__': main()

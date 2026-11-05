@@ -17,6 +17,10 @@ class ProcessError(Exception):
     pass
 
 
+class ProcessExitUnconfirmed(ProcessError):
+    """The owned process tree could not be confirmed stopped."""
+
+
 _LAUNCHER = r'''
 import subprocess, sys
 if sys.stdin.buffer.readline(7) != b'start\n': raise SystemExit(2)
@@ -26,7 +30,7 @@ raise SystemExit(subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL,
 '''
 
 
-def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', timeout_seconds=600):
+def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', timeout_seconds=600, check=None):
     """Run one attempt in an existing empty private directory, retaining its files.
 
     The result is only the process exit code and timeout status. An exit code
@@ -34,7 +38,7 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
     """
     if sys.platform != 'win32':
         raise ProcessError('Windows proces je dostupný pouze ve Windows.')
-    if (not isinstance(request, YueRequest) or device not in ('CPU', 'Vulkan0', 'CUDA0')
+    if (not isinstance(request, YueRequest) or (check is not None and not callable(check)) or device not in ('CPU', 'Vulkan0', 'CUDA0')
             or type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 1800):
         raise ProcessError('Neplatné nastavení hudebního procesu.')
     work = Path(work)
@@ -52,6 +56,7 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
         if any(work.iterdir()):
             raise ProcessError('Pracovní složka není prázdná.')
         with verified_inputs(expected) as (paths, _descriptors):
+            if check is not None: check()
             payload = {'style':request.style, 'lyrics':request.lyrics, 'cot':'off',
                        'duration':request.duration_seconds, 'lm_seed':request.seed, 'seed':request.seed,
                        'steps':request.steps, 'output_format':'wav16'}
@@ -74,12 +79,23 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
                     child = job.start_cooperative([sys.executable, '-I', '-c', _LAUNCHER, *command],
                         cwd=str(work), env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                         close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
-                    try: exit_code = child.wait(timeout=timeout_seconds)
-                    except subprocess.TimeoutExpired:
-                        timed_out = True; exit_code = None
+                    import time
+                    deadline = time.monotonic() + timeout_seconds
+                    while True:
+                        if check is not None: check()
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            timed_out = True; exit_code = None; break
+                        try:
+                            exit_code = child.wait(timeout=min(.5, remaining)); break
+                        except subprocess.TimeoutExpired:
+                            pass
                 finally:
-                    job.close()
-                    if child is not None:
-                        if child.poll() is None: child.wait(timeout=10)
-                        if child.stdin is not None: child.stdin.close()
+                    try:
+                        job.close()
+                        if child is not None and child.poll() is None: child.wait(timeout=10)
+                    except (OSError, subprocess.SubprocessError):
+                        raise ProcessExitUnconfirmed('Ukončení hudebního procesu nelze potvrdit.') from None
+                    finally:
+                        if child is not None and child.stdin is not None: child.stdin.close()
             return {'exit_code':exit_code, 'timed_out':timed_out}
