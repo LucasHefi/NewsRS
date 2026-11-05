@@ -31,8 +31,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "$env:RUNNER_TEMP/yue-build" --config Release --target yue-synth --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S tools/probes/windows_yue_fixture -B "$env:RUNNER_TEMP/yue-fixture" -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/yue-fixture" --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check isolated executable startup and invalid request
         shell: pwsh
         run: |
-          py -3.14 tools/probes/windows_yue_startup.py "$env:RUNNER_TEMP/yue-build/Release/yue-synth.exe"
+          py -3.14 tools/probes/windows_yue_startup.py "$env:RUNNER_TEMP/yue-build/Release/yue-synth.exe" "$env:RUNNER_TEMP/yue-fixture/Release/newsrs_yue_hang.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

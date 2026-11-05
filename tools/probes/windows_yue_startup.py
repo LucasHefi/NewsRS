@@ -9,9 +9,13 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import ctypes
+from ctypes import wintypes
 
 
-def verify_input_handles(root, executable):
+def verify_input_handles(root, executable, fixture):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
     from newsrs.windows_yue_inputs import ExpectedInput, InputError, verified_inputs
     model = root / 'synthetic-model.gguf'; model.write_bytes(b'synthetic model, not weights')
@@ -76,22 +80,69 @@ def verify_input_handles(root, executable):
     request = json.loads((work/'request.json').read_text(encoding='utf-8'))
     if request['lyrics'] != 'Fiktivni sloka' or request['duration'] != 10:
         raise RuntimeError('Managed attempt request differs')
+    timeout_work = root / 'timeout-work'
+    with hold_directory(root):
+        create_private_directory(timeout_work)
+    fixture_expected = dict(expected, engine=descriptor(fixture))
+    outcome = []; errors = []
+    def timed_attempt():
+        try:
+            outcome.append(run_attempt(fixture_expected, YueRequest('Fiktivni sloka', '', 10), timeout_work,
+                                       device='CPU', timeout_seconds=10))
+        except Exception as error:
+            errors.append(type(error).__name__)
+    thread = threading.Thread(target=timed_attempt, daemon=True); thread.start()
+    kernel = ctypes.WinDLL('kernel32.dll', use_last_error=True, winmode=0x00000800)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]; kernel.CloseHandle.restype = wintypes.BOOL
+    handles = []
+    try:
+        marker = timeout_work / 'song.wav'
+        deadline = time.monotonic() + 8
+        pids = []
+        while time.monotonic() < deadline and thread.is_alive():
+            try:
+                pids = [int(value) for value in marker.read_text().split()]
+                if len(pids) == 2: break
+            except (OSError, ValueError): pass
+            time.sleep(.05)
+        if len(pids) != 2 or pids[0] == pids[1]: raise RuntimeError('Timed process tree did not start')
+        for pid in pids:
+            handle = kernel.OpenProcess(0x00100000, False, pid)
+            if not handle: raise RuntimeError('Could not observe owned test process')
+            handles.append(handle)
+            if kernel.WaitForSingleObject(handle, 0) != 258:
+                raise RuntimeError('Owned test process exited before timeout')
+        thread.join(timeout=20)
+        if thread.is_alive() or errors or outcome != [{'exit_code':None, 'timed_out':True}]:
+            raise RuntimeError('Timed attempt did not report timeout')
+        if any(kernel.WaitForSingleObject(handle, 10000) != 0 for handle in handles):
+            raise RuntimeError('Timed attempt left an owned process alive')
+    finally:
+        for handle in handles: kernel.CloseHandle(handle)
+        thread.join(timeout=20)
     print(json.dumps({'windows_inputs_verified':True, 'concurrent_write_and_rename_blocked':True, 'parent_rename_blocked':True,
                       'wrong_digest_rejected':True, 'hardlink_rejected':True, 'junction_rejected':True,
-                      'managed_engine_rejected_fake_weights':True}), flush=True)
+                      'managed_engine_rejected_fake_weights':True, 'timed_process_tree_stopped':True}), flush=True)
 
 
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
-            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 2):
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 3):
         raise SystemExit('Run only on a disposable GitHub-hosted Windows runner.')
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     executable = Path(sys.argv[1]).resolve(strict=True)
+    fixture = Path(sys.argv[2]).resolve(strict=True)
     if executable != runner / 'yue-build' / 'Release' / 'yue-synth.exe' or not executable.is_file():
         raise SystemExit('Expected the freshly built test executable.')
+    if fixture != runner / 'yue-fixture' / 'Release' / 'newsrs_yue_hang.exe' or not fixture.is_file():
+        raise SystemExit('Expected the freshly built test fixture.')
     with tempfile.TemporaryDirectory(prefix='newsrs-yue-probe-', dir=runner) as temporary:
         root = Path(temporary)
-        verify_input_handles(root, executable)
+        verify_input_handles(root, executable, fixture)
         usage = subprocess.run([str(executable)], cwd=root, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
         if usage.returncode != 1 or b'Usage:' not in usage.stderr or b'--model' not in usage.stderr:
