@@ -71,6 +71,7 @@ spec = importlib.util.spec_from_file_location('installed_launcher', root / 'laun
 launcher = importlib.util.module_from_spec(spec); spec.loader.exec_module(launcher)
 import newsrs.migrate
 from newsrs.local_ui_error import LocalUIError
+original_upgrade = newsrs.migrate.upgrade_database
 def fail(candidate):
     candidate.write_bytes(b'partial')
     raise RuntimeError('simulated first-start failure')
@@ -83,6 +84,10 @@ else:
     raise RuntimeError('Failure was not reported')
 if list(target.parent.iterdir()):
     raise RuntimeError('Failed first start left database files')
+newsrs.migrate.upgrade_database = original_upgrade
+launcher.initialize_database(target)
+from newsrs.local_ui import check_database
+check_database(target)
 '''
         subprocess.run([str(python), '-I', '-X', 'utf8', '-c', failure_check,
                         str(installed), str(failure_dir/'newsrs.sqlite3')],
@@ -136,6 +141,7 @@ if list(target.parent.iterdir()):
                 'graceful_ctrl_break_shutdown':True,
                 'schema_read_attempts_after_forced_stop':schema_read_attempts,
                 'failed_fresh_initialization_left_no_database':True,
+                'fresh_initialization_succeeded_on_retry':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

@@ -40,10 +40,14 @@ def test_failed_initialization_does_not_leave_database(tmp_path, monkeypatch):
     def fail(candidate):
         candidate.write_bytes(b'partial')
         raise RuntimeError('simulated migration failure')
-    monkeypatch.setattr(newsrs.migrate, 'upgrade_database', fail)
-    with pytest.raises(LocalUIError, match='nepodařilo připravit'):
-        windows_launcher().initialize_database(tmp_path / 'newsrs.sqlite3')
+    with monkeypatch.context() as patch:
+        patch.setattr(newsrs.migrate, 'upgrade_database', fail)
+        with pytest.raises(LocalUIError, match='nepodařilo připravit'):
+            windows_launcher().initialize_database(tmp_path / 'newsrs.sqlite3')
     assert not list(tmp_path.iterdir())
+    windows_launcher().initialize_database(tmp_path / 'newsrs.sqlite3')
+    from newsrs.local_ui import check_database
+    check_database(tmp_path / 'newsrs.sqlite3')
 
 
 def test_database_created_during_initialization_is_never_replaced(tmp_path, monkeypatch):
@@ -59,3 +63,19 @@ def test_database_created_during_initialization_is_never_replaced(tmp_path, monk
         launcher.initialize_database(target)
     assert target.read_bytes() == b'existing data'
     assert sorted(p.name for p in tmp_path.iterdir()) == ['newsrs.sqlite3']
+
+
+def test_new_restore_selection_prevents_database_publication(tmp_path, monkeypatch):
+    from newsrs.dataset_selection import MARKER
+    from newsrs.local_ui_error import LocalUIError
+    import newsrs.local_ui
+    original_check = newsrs.local_ui.check_database
+    def select_other_data(candidate):
+        original_check(candidate)
+        (tmp_path / MARKER).write_text('new selection')
+    monkeypatch.setattr(newsrs.local_ui, 'check_database', select_other_data)
+    with pytest.raises(LocalUIError, match='Výběr dat se mezitím změnil'):
+        windows_launcher().initialize_database(tmp_path / 'newsrs.sqlite3')
+    assert not (tmp_path / 'newsrs.sqlite3').exists()
+    assert (tmp_path / MARKER).read_text() == 'new selection'
+    assert not list(tmp_path.glob('.newsrs-init-*'))
