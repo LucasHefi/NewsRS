@@ -322,7 +322,9 @@ class HlsManager:
         if self._process is not None and self._process.poll() is not None:
             self._process.wait()
             if self._process.stdout: self._process.stdout.close()
-            if self._process.stdin: self._process.stdin.close()
+            if self._process.stdin:
+                try: self._process.stdin.close()
+                except OSError: pass
             self._process = None; self._port = None
             self._effect_config = None
             if self._control is not None:
@@ -427,6 +429,7 @@ class HlsManager:
                 root = default_database_path().parent.absolute()
                 env = {key: value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
                 env['NEWSRS_DATA_DIR'] = str(root)
+                env['NEWSRS_INTERNAL_PYTHON_SITE'] = sysconfig.get_path('purelib')
                 bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
                              "sys.path.insert(0,sys.argv.pop(1)); "
                              "sys.argv=['newsrs.windows_hls_supervisor','--ffmpeg',sys.argv.pop(1)]; "
@@ -537,7 +540,8 @@ class HlsManager:
         if process.stdout:
             process.stdout.close()
         if process.stdin and not process.stdin.closed:
-            process.stdin.close()
+            try: process.stdin.close()
+            except OSError: pass
 
     def stop(self):
         with self._lock:

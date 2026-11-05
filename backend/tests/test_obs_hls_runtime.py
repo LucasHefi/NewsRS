@@ -65,6 +65,18 @@ def test_capabilities_report_unsupported_system_without_starting_bridge(monkeypa
     assert client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients': True}).status_code == 409
 
 
+def test_failed_windows_process_can_be_cleaned_up_with_broken_stdin():
+    class BrokenInput:
+        closed = False
+        def close(self): raise OSError('broken pipe')
+    class ExitedProcess:
+        stdin = BrokenInput()
+        stdout = None
+        def poll(self): return 2
+        def wait(self, timeout): return 2
+    HlsManager._stop_process(ExitedProcess())
+
+
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
 def test_start_use_stop_and_validation(configured):
     client, encoder, _ = configured

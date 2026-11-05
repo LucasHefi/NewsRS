@@ -24,8 +24,11 @@ def run(ffmpeg):
 
     root = Path(os.environ['NEWSRS_DATA_DIR']).absolute()
     ffmpeg = Path(ffmpeg)
+    site_dir = Path(os.environ.get('NEWSRS_INTERNAL_PYTHON_SITE', sysconfig.get_path('purelib')))
     if not ffmpeg.is_absolute() or not ffmpeg.is_file() or not (root / 'newsrs.sqlite3').is_file():
         raise ValueError('Invalid local inputs')
+    if not site_dir.is_absolute() or not site_dir.is_dir():
+        raise ValueError('Invalid runtime dependencies')
     with hold_directory(root):
         require_private_directory_acl(root)
         for key in tuple(os.environ):
@@ -48,7 +51,7 @@ def run(ffmpeg):
                 env = {key:value for key, value in os.environ.items()
                        if not key.startswith('NEWSRS_AGENT_') and key != 'NEWSRS_DATA_DIR'}
                 child = job.start_cooperative([sys._base_executable, '-I', '-c', bootstrap,
-                    sysconfig.get_path('purelib'), str(Path(__file__).resolve().parents[1])], stdout=subprocess.PIPE,
+                    str(site_dir), str(Path(__file__).resolve().parents[1])], stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, env=env, close_fds=True, startupinfo=startup)
                 config = {'pipe':server.name, 'server_handle':int(owner), 'ffmpeg':str(ffmpeg), **tokens}
                 child.stdin.write(json.dumps(config, separators=(',', ':')).encode('utf-8') + b'\n')
