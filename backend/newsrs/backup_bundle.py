@@ -758,7 +758,8 @@ def _interrupt_restored_work(path: Path):
         db.execute('UPDATE feeds SET refresh_lease_token=NULL, refresh_lease_until=NULL WHERE refresh_lease_token IS NOT NULL OR refresh_lease_until IS NOT NULL')
         db.execute('DELETE FROM playlist_playback_lease')
         db.commit()
-    with path.open('rb') as file:
+    # Windows FlushFileBuffers requires a handle opened for writing.
+    with path.open('r+b' if sys.platform == 'win32' else 'rb') as file:
         os.fsync(file.fileno())
     return {'music_jobs_interrupted': len(jobs), 'lyric_requests_interrupted': lyric_requests}
 
