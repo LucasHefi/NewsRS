@@ -20,7 +20,9 @@ import struct
 import subprocess
 import sys
 import time
+from uuid import uuid4
 import wave
+import zlib
 
 from obs_websocket_probe import read_exact, receive, send
 
@@ -231,6 +233,56 @@ def browser_toggle_effect(root, sock, port, password):
         browser.close()
 
 
+def verify_visual_scene(sock, client, port, password, ffmpeg):
+    """Render one synthetic image in the disposable OBS, without output."""
+    def chunk(kind, data):
+        return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
+    width, height = 64, 36
+    rows = (b'\0' + bytes((240, 32, 32)) * width) * height
+    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', width, height, 8, 2, 0, 0, 0))
+           + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+    response = client.post('/api/v1/visual/assets', content=png,
+                           headers={'content-type': 'application/octet-stream', 'x-newsrs-title': 'Synthetic OBS image'})
+    response.raise_for_status(); asset_id = response.json()['id']
+    response = client.post('/api/v1/visual/scenes', json={'name': 'Synthetic OBS scene', 'items': [{'asset_id': asset_id}]})
+    response.raise_for_status(); scene_id = response.json()['id']
+    if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+        raise RuntimeError('OBS output active before visual test')
+    previous = call(sock, 'GetSceneList')['currentProgramSceneName']
+    response = client.post('/api/v1/obs/create-visual-scene', json={'port': port, 'password': password,
+        'visual_scene_id': scene_id, 'operation_id': str(uuid4()), 'page_port': 18765})
+    response.raise_for_status(); created = response.json()
+    if created.get('outcome') != 'created': raise RuntimeError('NewsRS could not create the OBS visual scene')
+    try:
+        call(sock, 'SetCurrentProgramScene', {'sceneName': created['scene_name']})
+        count = 0
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                shot = call(sock, 'GetSourceScreenshot', {'sourceName': created['input_name'], 'imageFormat': 'png',
+                                                           'imageWidth': width, 'imageHeight': height})
+            except ObsRequestError:
+                time.sleep(.5)
+                continue
+            encoded = shot['imageData'].partition(',')[2]
+            result = subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-i', 'pipe:0',
+                                     '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
+                                    input=base64.b64decode(encoded, validate=True), stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=10, check=True)
+            pixels = result.stdout
+            if len(pixels) != width * height * 3: raise RuntimeError('Unexpected visual screenshot size')
+            count = sum(1 for i in range(0, len(pixels), 3) if pixels[i] > 180 and pixels[i+1] < 80 and pixels[i+2] < 80)
+            if count > width * height * 9 // 10: break
+            time.sleep(.5)
+        if count <= width * height * 9 // 10: raise RuntimeError('OBS did not render the synthetic visual scene')
+    finally:
+        call(sock, 'SetCurrentProgramScene', {'sceneName': previous})
+        call(sock, 'RemoveScene', {'sceneName': created['scene_name']})
+    if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
+        raise RuntimeError('OBS output active after visual test')
+    return {'synthetic_red_pixels': count, 'total_pixels': width * height, 'stream_active': False, 'recording_active': False}
+
+
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
     source = 'NewsRS synthetic Windows tone'
     call(sock, 'SetSourceFilterEnabled', {'sourceName': source, 'filterName': 'NewsRS VST2', 'filterEnabled': False})
@@ -423,6 +475,7 @@ def main():
                 with installed_product(runner, root) as client:
                     audio = record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password)
                     browser_toggle_effect(root, sock, port, password)
+                    visual = verify_visual_scene(sock, client, port, password, ffmpeg)
                 call(sock, 'RemoveInput', {'inputName': 'NewsRS synthetic Windows tone'})
                 if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
                     raise RuntimeError('Unexpected active output after test')
@@ -431,7 +484,7 @@ def main():
                     'plugin_sha256': PLUGIN_SHA, 'filter_states': states, 'synthetic_media_playing': True,
                     'stream_active': False, 'recording_active': False, 'temporary_source_removed': True,
                     'installed_newsrs_http': True, 'browser_toggled_vst2': True, 'browser_password_cleared': True,
-                    'audio': audio}))
+                    'audio': audio, 'visual': visual}))
         except BaseException:
             log.flush()
             paths = sorted((config / 'logs').glob('*.txt')) if (config / 'logs').exists() else []
