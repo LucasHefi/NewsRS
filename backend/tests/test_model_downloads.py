@@ -100,6 +100,49 @@ def test_resume_after_transport_failure_rejects_bad_range_without_further_retry(
     assert (tmp_path/'model.gguf.part').read_bytes() == data[:4] and not (tmp_path/'model.gguf').exists()
 
 
+def test_real_local_http_disconnect_resumes_and_checks_file(tmp_path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import socket
+    from threading import Thread
+
+    data = bytes(range(256)) * 128
+    received = []
+    monkeypatch.setattr('newsrs.model_downloads.BUFFER', 1024)
+    class Server(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+        def log_message(self, *_args): pass
+        def do_GET(self):
+            request_range = self.headers.get('Range')
+            received.append(request_range)
+            if request_range is None:
+                self.send_response(200); self.send_header('Content-Length', str(len(data))); self.end_headers()
+                self.wfile.write(data[:4096]); self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_RDWR); self.connection.close()
+            else:
+                start = int(request_range.removeprefix('bytes=').removesuffix('-'))
+                self.send_response(206); self.send_header('Content-Length', str(len(data) - start))
+                self.send_header('Content-Range', f'bytes {start}-{len(data)-1}/{len(data)}'); self.end_headers()
+                self.wfile.write(data[start:]); self.wfile.flush()
+    class LocalTransport(httpx.BaseTransport):
+        def __init__(self, port): self.port = port; self.inner = httpx.HTTPTransport()
+        def handle_request(self, request):
+            assert request.url.host == 'huggingface.co'
+            target = request.url.copy_with(scheme='http', host='127.0.0.1', port=self.port)
+            return self.inner.handle_request(httpx.Request(request.method, target, headers=request.headers))
+        def close(self): self.inner.close()
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Server)
+    thread = Thread(target=server.serve_forever, daemon=True); thread.start()
+    progress = []
+    try:
+        with httpx.Client(transport=LocalTransport(server.server_port), timeout=5) as client:
+            download_one(client, tmp_path, item(data), Event(), lambda *args: progress.append(args))
+        assert received == [None, 'bytes=4096-']
+        assert ('model.gguf', 'retrying', 4096) in progress
+        assert (tmp_path/'model.gguf').read_bytes() == data and not (tmp_path/'model.gguf.part').exists()
+    finally:
+        server.shutdown(); server.server_close(); thread.join(timeout=5)
+
+
 def test_range_ignored_restarts_and_invalid_remote_never_publishes(tmp_path):
     data = b'good payload'
     spec = item(data)

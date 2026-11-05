@@ -72,6 +72,10 @@ async function main() {
     const estimated = (expectedRemaining / 1024 ** 3).toLocaleString('cs-CZ', { maximumFractionDigits:2 })
     await page.getByText(`Pro vybranou variantu zbývá přibližně ${estimated} GiB`, { exact:false }).waitFor()
     await page.getByText('Podle poslední kontroly nemusí být v cílovém úložišti dost místa', { exact:false }).waitFor()
+    fakeProgress = 'retrying'
+    await page.getByText('Spojení se přerušilo, zkouším navázat', { exact:false }).waitFor({ timeout:10000 })
+    assert.equal(await progress.count(), 0)
+    assert.equal(await page.getByRole('button', { name:'Zastavit přípravu' }).isEnabled(), true)
     fakeProgress = 'verifying'
     await progress.waitFor({ state:'hidden', timeout:10000 })
     await page.getByText('Ověřuji soubor', { exact:false }).waitFor()
