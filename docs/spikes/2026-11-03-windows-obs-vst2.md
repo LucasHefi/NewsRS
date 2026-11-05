@@ -1,5 +1,11 @@
 # Zkouška OBS a VST2 na Windows
 
+## 5. 11. 2026 — obrazová scéna z nainstalovaného NewsRS
+
+[Test 41958656267](https://github.com/LucasHefi/NewsRS/actions/runs/41958656267) na jednorázovém Windows Serveru 2025 nahrál syntetický červený PNG do nainstalovaného NewsRS, uložil návrh scény a přes místní API požádal aplikaci o vytvoření scény ve vlastním přenosném OBS 33.0.1. Po přepnutí na vytvořenou scénu zobrazoval obrazový zdroj OBS správnou barvu ve všech 2 304 bodech kontrolního snímku 64 × 36. Sonda obnovila předchozí scénu a testovací scénu odstranila; vysílání i záznam byly před obrazovým testem a po něm vypnuté. Ve stejném běhu prošel i dosavadní syntetický zvukový test VST2 a ovládání jeho filtru v prohlížeči.
+
+[Předchozí běh 41958311432](https://github.com/LucasHefi/NewsRS/actions/runs/41958311432) se k obrazové kontrole nedostal: vypršel limit při hledání ovládacího prvku VST2 v prohlížeči. Po změně pořadí a doplnění diagnostiky opakovaný běh prošel; příčina předchozí prodlevy není určena. Prošlo 42 cílených linuxových testů. Zkouška nepoužila Windows 11, uživatelův profil OBS, reálné vysílání, další obrazové formáty ani video a neověřovala dlouhodobý provoz nebo synchronizaci se zvukem. NEWSRS-024, 025, 029 a 039 zůstávají OPEN.
+
 ## 5. 11. 2026 — nainstalovaný prototyp a skutečné OBS
 
 [Běh 41940290259](https://github.com/LucasHefi/NewsRS/actions/runs/41940290259) na commitu `752528e` spojil dosud oddělené části: na jednorázovém Windows Serveru 2025 x64 sestavil a nainstaloval NewsRS, spustil jeho vlastní server a přes místní HTTP ovládal samostatné přenosné OBS 33.0.1 s novým testovacím profilem. Sonda před požadavky ověřila, že místní port patří jí spuštěnému procesu aplikace; OBS používalo zvláštní ověřený proces a náhodné testovací heslo.
