@@ -23,6 +23,20 @@ async function main() {
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor({timeout:12000})
   await panel.getByLabel('Zobrazit jen čekající úlohy').check()
   await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor()
+  const failQueue=route=>route.fulfill({status:503,json:{detail:'synthetic queue outage'}})
+  await page.route('**/api/v1/music/jobs?**',failQueue)
+  await panel.getByText('Frontu úloh se nepodařilo načíst.',{exact:false}).waitFor({timeout:15000})
+  assert.equal(await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).count(),0)
+  assert.equal(await panel.getByText('Na této stránce nejsou žádné úlohy.').count(),0)
+  await page.unroute('**/api/v1/music/jobs?**',failQueue)
+  await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor({timeout:15000})
+  const failRuntime=route=>route.fulfill({status:503,json:{detail:'synthetic runtime outage'}})
+  await page.route('**/api/v1/music/runtime',failRuntime)
+  await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({timeout:15000})
+  assert.equal(await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).isVisible(),true)
+  assert.equal(await panel.getByRole('button',{name:'Zrušit úlohu'}).isEnabled(),true)
+  await page.unroute('**/api/v1/music/runtime',failRuntime)
+  await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({state:'hidden',timeout:15000})
   await panel.getByRole('button',{name:'Zobrazit zadání úlohy'}).click()
   await panel.getByText('Text při zařazení:',{exact:false}).waitFor()
   const original=await (await page.request.get(config.url+`/api/v1/music/jobs/${config.job_id}/input`)).json()
@@ -51,7 +65,7 @@ async function main() {
    assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isDisabled(),true)
   }
   console.log(JSON.stringify({ok:true,packaged_flatpak_backend_and_ui:true,external_worker_mode:true,old_job_found_beyond_first_page:true,
-   filter_and_cancel:true,original_job_input_and_stale_warning:true,stale_state_dropped_and_recovered:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
+   filter_and_cancel:true,original_job_input_and_stale_warning:true,stale_state_dropped_and_recovered:true,queue_error_distinct_from_empty:true,queue_visible_during_runtime_failure:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
  } finally { await browser.close() }
 }
 main().catch(error=>{console.error(error);process.exitCode=1})
