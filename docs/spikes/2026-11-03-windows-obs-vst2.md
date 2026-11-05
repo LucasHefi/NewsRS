@@ -16,6 +16,14 @@ Spuštění průběžného zvukového mostu je nadále omezeno na Linux. Rozhran
 
 Nejde o zprovoznění celého mostu ani přehrávání více skladeb na Windows. Zbývá přenést a ověřit dohled a životní cyklus procesů, bezpečné propojení komponent, přístup k playlistu a samotný přenos do OBS. Windows 11 a skutečné vysílání nebyly testovány. NEWSRS-023, 024 a 039 zůstávají OPEN.
 
+### Přípravný Windows dohled nad procesy
+
+Přibyla pomocná komponenta pro vlastní Windows skupinu procesů s ukončením po uzavření posledního úchytu. Podřízený proces musí před přiřazením spolupracovat a čekat; komponenta sama neizoluje nedůvěryhodný kód. Význam této systémové volby popisuje [Microsoft](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects).
+
+[Test 41975567312](https://github.com/LucasHefi/NewsRS/actions/runs/41975567312) na jednorázovém Windows Serveru 2025 nejprve přiřadil čekající testovací proces, který po povolení spustil další proces. Po násilném ukončení vlastníka oba skončily; nezávislý kontrolní proces zůstal běžet. Ve stejném běhu prošlo sestavení a kontrola instalátoru. Prošlo také 16 cílených linuxových testů bezpečnostních a platformních pojistek.
+
+Jde o jednu syntetickou zkoušku, zatím bez připojení této komponenty k audio mostu, FFmpegu nebo OBS. Neprokazuje všechny okolnosti pádu, chování při omezeních jiného hostitelského prostředí ani Windows 11. Windows průběžný most zůstává nedostupný; NEWSRS-023, 024 a 039 jsou OPEN.
+
 ## 5. 11. 2026 — zvuk z playlistu NewsRS do OBS
 
 [Test 41961898036](https://github.com/LucasHefi/NewsRS/actions/runs/41961898036) na jednorázovém Windows Serveru 2025 připravil syntetický stereo WAV, schválil jej a přidal do playlistu nainstalovaného NewsRS. Sonda nastavila zdroj `ffmpeg_source` v samostatném přenosném OBS 33.0.1 na místní adresu audia konkrétní položky playlistu. V místním záznamu OBS délky 4,096 s našla očekávané frekvence 440 Hz vlevo a 660 Hz vpravo; měřené normalizované amplitudy byly přibližně 0,091 a 0,092. Stream byl před a po zkoušce vypnutý, záznam byl zastaven a testovací zdroj odebrán. Prošlo 12 souvisejících linuxových testů.
