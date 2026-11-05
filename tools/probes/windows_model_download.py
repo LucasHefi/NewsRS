@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from threading import Event
@@ -17,7 +18,7 @@ def main():
     from newsrs.model_catalog import ModelFile
     from newsrs.model_downloads import DownloadCancelled, DownloadError
     from newsrs.windows_files import create_private_directory, hold_directory
-    from newsrs.windows_model_download import download_one
+    from newsrs.windows_model_download import download_one, _prepare_files
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-model-', dir=runner) as temporary:
         parent = Path(temporary); target = parent/'models'
@@ -93,10 +94,35 @@ def main():
             expected_names = {item.name, cancelled.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
             if {path.name for path in target.iterdir()} != expected_names:
                 raise RuntimeError('Published model produced an unexpected filename')
+            coordinated = parent/'coordinated'
+            with hold_directory(parent): create_private_directory(coordinated)
+            first = ModelFile('first.gguf', len(content), item.sha256, 'test')
+            second = ModelFile('second.gguf', len(content), item.sha256, 'test')
+            checked = [False]
+            def check_competitor(_name, phase, count):
+                if checked[0] or phase != 'downloading': return
+                checked[0] = True
+                try: _prepare_files(client, coordinated, (second,), Event(), report)
+                except DownloadError as error:
+                    if 'jiné instanci' not in str(error): raise
+                else: raise RuntimeError('Concurrent preparation in the same process was accepted')
+                code = ("import sys\nfrom pathlib import Path\n"
+                        "from newsrs.windows_bridge_lock import hold_model_preparation_lock, ModelPreparationBusyError\n"
+                        "try:\n with hold_model_preparation_lock(Path(sys.argv[1])): pass\n"
+                        "except ModelPreparationBusyError: sys.exit(0)\n"
+                        "sys.exit(1)\n")
+                result = subprocess.run([sys.executable, '-c', code, str(coordinated)], timeout=30)
+                if result.returncode: raise RuntimeError('Another process acquired the preparation lock')
+            mode[0] = 'full'
+            _prepare_files(client, coordinated, (first, second), Event(), check_competitor)
+            if not checked[0] or any((coordinated / entry.name).read_bytes() != content for entry in (first, second)):
+                raise RuntimeError('Coordinated preparation failed')
+            _prepare_files(client, coordinated, (first, second), Event(), report)
         print(json.dumps({'short_download_retained':True, 'invalid_range_rejected':True,
                           'range_resume_verified':True, 'existing_file_preserved':True,
                           'cancellation_resumed':True, 'hardlinked_partial_rejected':True,
-                          'multiple_exact_names_verified':True}), flush=True)
+                          'multiple_exact_names_verified':True,
+                          'two_file_preparation_and_process_exclusion':True}), flush=True)
 
 
 if __name__ == '__main__': main()

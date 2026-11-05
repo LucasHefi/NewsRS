@@ -14,6 +14,10 @@ class MusicWorkerBusyError(OSError):
     pass
 
 
+class ModelPreparationBusyError(OSError):
+    pass
+
+
 @contextmanager
 def hold_bridge_lock(root: Path):
     """Hold an ordinary single-link file without sharing until exit.
@@ -30,6 +34,13 @@ def hold_music_worker_lock(root: Path):
     """Exclude a second cooperating music worker for this data directory."""
     with _hold_lock(root, '.music-worker.lock', MusicWorkerBusyError) as handle:
         yield handle
+
+
+@contextmanager
+def hold_model_preparation_lock(root: Path):
+    """Exclude cooperating model preparations for the same private directory."""
+    with _hold_lock(root, '.model-preparation.lock', ModelPreparationBusyError):
+        yield
 
 
 @contextmanager

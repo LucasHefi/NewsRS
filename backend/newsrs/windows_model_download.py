@@ -105,3 +105,34 @@ def download_one(client, directory: Path, item: ModelFile, cancel, report):
         code = getattr(error, 'winerror', None)
         detail = f' (Windows {code})' if type(code) is int and 0 <= code <= 65535 else ''
         raise DownloadError('Stahování nebo zápis selhaly' + detail + '; před opakováním zkontrolujte stav souborů.') from None
+
+
+def prepare_model(client, directory: Path, model_id: str, cancel, report):
+    """Prepare a pinned variant and its shared VAE under one process lock.
+
+    This remains an internal building block; callers must establish consent and
+    create the private directory before calling. Other operations need to take
+    the same lock before they can safely participate.
+    """
+    from newsrs.model_catalog import MODEL_IDS, files_for_model
+    if sys.platform != 'win32': raise DownloadError('Windows stahování není dostupné.')
+    if model_id not in MODEL_IDS: raise DownloadError('Neznámá varianta modelu.')
+    _prepare_files(client, directory, files_for_model(model_id), cancel, report)
+
+
+def _prepare_files(client, directory: Path, files, cancel, report):
+    from newsrs.windows_bridge_lock import hold_model_preparation_lock, ModelPreparationBusyError
+    from newsrs.windows_files import hold_directory_tree, require_private_directory_acl
+    directory = Path(directory)
+    if not directory.is_absolute() or '..' in directory.parts: raise DownloadError('Neplatná složka modelů.')
+    try:
+        with hold_directory_tree(Path(directory.anchor), directory):
+            require_private_directory_acl(directory)
+            with hold_model_preparation_lock(directory):
+                for item in files:
+                    if cancel.is_set(): raise DownloadCancelled()
+                    download_one(client, directory, item, cancel, report)
+    except ModelPreparationBusyError:
+        raise DownloadError('Příprava modelů již probíhá v jiné instanci aplikace.') from None
+    except OSError:
+        raise DownloadError('Úložiště modelů není bezpečně dostupné.') from None
