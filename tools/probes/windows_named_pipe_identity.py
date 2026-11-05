@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Test Windows pipe peer PIDs on a disposable GitHub-hosted runner only."""
+import json
+import os
+import subprocess
+import sys
+import uuid
+
+if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+        or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
+    raise SystemExit('Use only a disposable GitHub-hosted Windows runner.')
+
+import ctypes
+from ctypes import wintypes
+import pywintypes
+import win32api
+import win32con
+import win32file
+import win32pipe
+import win32security
+
+kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+for function in ('GetNamedPipeServerProcessId', 'GetNamedPipeClientProcessId'):
+    proc = getattr(kernel32, function)
+    proc.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG)]
+    proc.restype = wintypes.BOOL
+
+
+def peer_pid(handle, function):
+    result = wintypes.ULONG()
+    if not getattr(kernel32, function)(int(handle), ctypes.byref(result)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return result.value
+
+
+def client():
+    config = json.loads(sys.stdin.readline())
+    handle = win32file.CreateFile(config['name'], win32con.GENERIC_READ | win32con.GENERIC_WRITE,
+                                  0, None, win32con.OPEN_EXISTING, 0, None)
+    try:
+        _, ready = win32file.ReadFile(handle, 1)
+        if ready != b'R':
+            raise RuntimeError('Missing readiness signal')
+        actual = peer_pid(handle, 'GetNamedPipeServerProcessId')
+        if actual != config['server']:
+            print(json.dumps({'server_rejected': True, 'sent': False}), flush=True)
+            return
+        win32file.WriteFile(handle, b'probe')
+        _, response = win32file.ReadFile(handle, 32)
+        print(json.dumps({'server_rejected': False, 'response': response.decode()}), flush=True)
+    finally:
+        handle.Close()
+
+
+def roundtrip(mode):
+    name = r'\\.\pipe\newsrs-test-' + uuid.uuid4().hex
+    token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    try:
+        sid = win32security.ConvertSidToStringSid(win32security.GetTokenInformation(token, win32security.TokenUser)[0])
+    finally:
+        token.Close()
+    security = pywintypes.SECURITY_ATTRIBUTES()
+    security.SECURITY_DESCRIPTOR = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+        'D:P(A;;GA;;;' + sid + ')(A;;GA;;;SY)', win32security.SDDL_REVISION_1)
+    pipe = win32pipe.CreateNamedPipe(name, win32pipe.PIPE_ACCESS_DUPLEX | 0x00080000,  # FILE_FLAG_FIRST_PIPE_INSTANCE
+        win32pipe.PIPE_TYPE_BYTE | win32pipe.PIPE_READMODE_BYTE | win32pipe.PIPE_WAIT | 8,
+        1, 4096, 4096, 1000, security)  # 8 = PIPE_REJECT_REMOTE_CLIENTS
+    process = None
+    try:
+        process = subprocess.Popen([sys.executable, '-I', __file__, '--client'], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        config = {'name': name, 'server': os.getpid() + (1 if mode == 'bad-server' else 0)}
+        process.stdin.write(json.dumps(config) + '\n'); process.stdin.close(); process.stdin = None
+        try:
+            win32pipe.ConnectNamedPipe(pipe, None)
+        except pywintypes.error as exc:
+            if exc.winerror != 535:  # ERROR_PIPE_CONNECTED
+                raise
+        actual_client = peer_pid(pipe, 'GetNamedPipeClientProcessId')
+        expected_client = process.pid + (1 if mode == 'bad-client' else 0)
+        accepted = actual_client == expected_client
+        win32file.WriteFile(pipe, b'R')
+        if mode == 'valid':
+            if not accepted:
+                raise RuntimeError('Expected child was not identified')
+            _, data = win32file.ReadFile(pipe, 32)
+            if data != b'probe':
+                raise RuntimeError('Unexpected probe')
+            win32file.WriteFile(pipe, b'accepted')
+        elif mode == 'bad-client':
+            if accepted:
+                raise RuntimeError('Unexpected client accepted')
+            win32file.WriteFile(pipe, b'rejected')
+        output, errors = process.communicate(timeout=15)
+        if process.returncode:
+            raise RuntimeError('Child failed: ' + errors[-1000:])
+        result = json.loads(output)
+        if mode == 'bad-server' and result != {'server_rejected': True, 'sent': False}:
+            raise RuntimeError('Client did not reject wrong server')
+        if mode != 'bad-server' and result != {'server_rejected': False, 'response': 'accepted' if accepted else 'rejected'}:
+            raise RuntimeError('Unexpected child response')
+        return {'mode': mode, 'client_pid_matches': accepted, 'client': result}
+    finally:
+        pipe.Close()
+        if process is not None and process.poll() is None:
+            process.kill(); process.wait(timeout=10)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--client']:
+        client()
+    elif not sys.argv[1:]:
+        print(json.dumps({'results': [roundtrip(mode) for mode in ('valid', 'bad-server', 'bad-client')]}), flush=True)
+    else:
+        raise SystemExit('Unexpected argument')
