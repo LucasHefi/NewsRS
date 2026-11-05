@@ -228,6 +228,9 @@ def check_realtime_pcm(host: Path, plugin: Path, root: Path):
                for i in range(4800) for c in (0, 1)]
     pcm = struct.pack('<' + 'h'*len(samples), *samples)
     changed = False
+    # The browser scenario may intentionally retain a separate crash fixture.
+    # This operation must remove its own snapshots without deleting that one.
+    existing_snapshots = {path.name for path in data.glob('newsrs-vst3-snapshot-*')}
     start = time.monotonic()
     with stage_vst3(host, plugin) as staged:
         with Vst3LivePCM(staged['host'], staged['plugin'], CLASS_ID,
@@ -237,7 +240,7 @@ def check_realtime_pcm(host: Path, plugin: Path, root: Path):
                 if len(output) != len(pcm): raise RuntimeError('Realtime PCM length changed.')
                 changed |= output != pcm
             clipped, latency = effect.clipped_samples, effect.latency_frames
-    if not changed or any(data.glob('newsrs-vst3-snapshot-*')):
+    if not changed or {path.name for path in data.glob('newsrs-vst3-snapshot-*')} != existing_snapshots:
         raise RuntimeError('Realtime effect failed or left a snapshot.')
     return {'backend_from_bundle':True, 'portal_isolation_checked':True, 'chunks':10,
             'frames':48000, 'sample_rate':48000, 'audio_changed':changed,
