@@ -1,0 +1,85 @@
+"""Test internal Windows model downloads using only synthetic HTTP responses."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from threading import Event
+
+import httpx
+
+
+def main():
+    if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 1):
+        raise SystemExit('Run only on a disposable GitHub-hosted Windows runner.')
+    from newsrs.model_catalog import ModelFile
+    from newsrs.model_downloads import DownloadCancelled, DownloadError
+    from newsrs.windows_files import create_private_directory, hold_directory
+    from newsrs.windows_model_download import download_one
+    runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix='newsrs-windows-model-', dir=runner) as temporary:
+        parent = Path(temporary); target = parent/'models'
+        with hold_directory(parent): create_private_directory(target)
+        content = (b'NewsRS-synthetic-model-' * 100000) + b'end'
+        item = ModelFile('synthetic.gguf', len(content), hashlib.sha256(content).hexdigest(), 'test')
+        observed = []; mode = ['short']
+        def handler(request):
+            observed.append(request.headers.get('range'))
+            if mode[0] == 'short': return httpx.Response(200, content=content[:100000])
+            if mode[0] == 'invalid-range': return httpx.Response(206, headers={'Content-Range':'bytes 1-2/3'}, content=b'xx')
+            if mode[0] == 'resume':
+                start = int(request.headers['range'].removeprefix('bytes=').removesuffix('-'))
+                return httpx.Response(206, headers={'Content-Range':f'bytes {start}-{len(content)-1}/{len(content)}'}, content=content[start:])
+            return httpx.Response(200, content=content)
+        cancel = Event(); report = lambda *_: None
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            try: download_one(client, target, item, cancel, report)
+            except DownloadError: pass
+            else: raise RuntimeError('Short download unexpectedly succeeded')
+            partial = target/(item.name+'.part'); final = target/item.name
+            if partial.read_bytes() != content[:100000] or final.exists():
+                raise RuntimeError('Incomplete download was not retained')
+            mode[0] = 'invalid-range'
+            try: download_one(client, target, item, cancel, report)
+            except DownloadError: pass
+            else: raise RuntimeError('Invalid range was accepted')
+            if partial.read_bytes() != content[:100000]: raise RuntimeError('Invalid range changed partial')
+            mode[0] = 'resume'; download_one(client, target, item, cancel, report)
+            if final.read_bytes() != content or partial.exists() or observed[-1] != 'bytes=100000-':
+                raise RuntimeError('Resumed download differs')
+            before = len(observed); download_one(client, target, item, cancel, report)
+            if len(observed) != before: raise RuntimeError('Verified existing model was redownloaded')
+            wrong = ModelFile(item.name, item.size, '0'*64, 'test')
+            try: download_one(client, target, wrong, cancel, report)
+            except DownloadError: pass
+            else: raise RuntimeError('Wrong existing model digest was accepted')
+            if final.read_bytes() != content: raise RuntimeError('Existing model was changed')
+            cancelled = ModelFile('cancelled.gguf', len(content), item.sha256, 'test')
+            mode[0] = 'full'
+            def stop_after_first(_name, phase, count):
+                if phase == 'downloading' and count >= 1024*1024: cancel.set()
+            try: download_one(client, target, cancelled, cancel, stop_after_first)
+            except DownloadCancelled: pass
+            else: raise RuntimeError('Cancellation was not honored')
+            cancelled_part = target/(cancelled.name+'.part')
+            if not cancelled_part.is_file() or (target/cancelled.name).exists():
+                raise RuntimeError('Cancelled partial was not retained')
+            cancel.clear(); mode[0] = 'resume'
+            download_one(client, target, cancelled, cancel, report)
+            if (target/cancelled.name).read_bytes() != content:
+                raise RuntimeError('Cancelled download did not resume correctly')
+            linked = ModelFile('linked.gguf', len(content), item.sha256, 'test')
+            partial_link = target/(linked.name+'.part'); os.link(final, partial_link)
+            try:
+                try: download_one(client, target, linked, cancel, report)
+                except DownloadError: pass
+                else: raise RuntimeError('Hard-linked partial was accepted')
+            finally: partial_link.unlink()
+        print(json.dumps({'short_download_retained':True, 'invalid_range_rejected':True,
+                          'range_resume_verified':True, 'existing_file_preserved':True,
+                          'cancellation_resumed':True, 'hardlinked_partial_rejected':True}), flush=True)
+
+
+if __name__ == '__main__': main()
