@@ -124,8 +124,8 @@ def main():
                     with _inheritable_copy(owner_lock) as inherited:
                         startup = subprocess.STARTUPINFO()
                         startup.lpAttributeList = {'handle_list':[inherited]}
-                        launcher = subprocess.Popen([sys.executable, '-I', '-c', _LAUNCHER, str(inherited),
-                            sys.executable, '-I', '-c', child_code, str(marker)], stdin=subprocess.PIPE,
+                        launcher = subprocess.Popen([sys._base_executable, '-I', '-c', _LAUNCHER, str(inherited),
+                            sys._base_executable, '-I', '-c', child_code, str(marker)], stdin=subprocess.PIPE,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, startupinfo=startup)
                         launcher.stdin.write(b'start\n'); launcher.stdin.flush()
                     deadline = time.monotonic() + 15
