@@ -369,3 +369,12 @@ def test_windows_backup_list_reports_unavailable_without_creating_files(tmp_path
     assert error.value.status_code == 501
     assert error.value.detail['code'] == 'backups_unsupported'
     assert not list(tmp_path.iterdir())
+
+
+def test_backup_space_reserve_uses_available_space(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from newsrs import backup_bundle
+    monkeypatch.setattr(backup_bundle.shutil, 'disk_usage', lambda _path: SimpleNamespace(free=backup_bundle.DISK_RESERVE + 10))
+    backup_bundle._require_space(tmp_path, 10)
+    with pytest.raises(BackupError, match='dost místa'):
+        backup_bundle._require_space(tmp_path, 11)

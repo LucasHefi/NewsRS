@@ -92,6 +92,43 @@ check_database(target)
         subprocess.run([str(python), '-I', '-X', 'utf8', '-c', failure_check,
                         str(installed), str(failure_dir/'newsrs.sqlite3')],
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
+        backup_primitives = '''
+import pathlib, sys
+installed, root = map(pathlib.Path, sys.argv[1:])
+sys.path.insert(0, str(installed / 'app' / 'backend'))
+from newsrs.backup_bundle import BackupError, _rename_noreplace, _require_space
+root.mkdir()
+_require_space(root, 0)
+try:
+    _require_space(root, 2**63)
+except BackupError:
+    pass
+else:
+    raise RuntimeError('Impossible disk-space request was accepted')
+for kind in ('file', 'directory'):
+    source = root / ('source-' + kind); source.mkdir()
+    (source / 'source.txt').write_text('source')
+    target = root / ('target-' + kind)
+    if kind == 'file': target.write_text('original')
+    else:
+        target.mkdir(); (target / 'original.txt').write_text('original')
+    try:
+        _rename_noreplace(source, target)
+    except BackupError:
+        pass
+    else:
+        raise RuntimeError('An existing destination was replaced')
+    original = target if kind == 'file' else target / 'original.txt'
+    if original.read_text() != 'original' or (source / 'source.txt').read_text() != 'source':
+        raise RuntimeError('Collision changed existing files')
+source = root / 'source-new'; source.mkdir(); (source / 'item.txt').write_text('restored')
+target = root / 'obnovena data'; _rename_noreplace(source, target)
+if source.exists() or (target / 'item.txt').read_text() != 'restored':
+    raise RuntimeError('New destination was not published')
+'''
+        subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
+                        str(installed), str(root/'backup-primitives')], env=env,
+                       stdin=subprocess.DEVNULL, check=True, timeout=30)
         with closing(socket.socket()) as listener: listener.bind(('127.0.0.1', 18765))
         process = browser = None
         try:
@@ -152,6 +189,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'failed_fresh_initialization_left_no_database':True,
                 'fresh_initialization_succeeded_on_retry':True,
                 'windows_backup_limitation_shown_in_browser':True,
+                'windows_backup_space_and_no_overwrite_primitives':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

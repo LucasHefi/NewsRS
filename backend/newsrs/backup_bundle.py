@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import stat
 import sys
@@ -499,8 +500,7 @@ def _fsync_directory(path: Path):
 
 
 def _require_space(directory: Path, needed: int):
-    info = os.statvfs(directory)
-    if info.f_bavail * info.f_frsize < needed + DISK_RESERVE:
+    if shutil.disk_usage(directory).free < needed + DISK_RESERVE:
         raise BackupError('Pro bezpečné dokončení není v cílovém úložišti dost místa.')
 
 
@@ -751,8 +751,21 @@ def _interrupt_restored_work(path: Path):
 
 
 def _rename_noreplace(source: Path, destination: Path):
+    if sys.platform == 'win32':
+        # No REPLACE_EXISTING or COPY_ALLOWED: preserve an existing target and
+        # require a same-volume move. WRITE_THROUGH is not a guarantee against
+        # every crash or power failure.
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        rename = kernel.MoveFileExW
+        rename.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        rename.restype = ctypes.c_int
+        if not rename(str(source), str(destination), 0x8):
+            if ctypes.get_last_error() in (80, 183):
+                raise BackupError('Cílová složka již existuje; nebyla změněna.')
+            raise BackupError('Obnovenou složku nelze bezpečně zveřejnit.')
+        return
     if not sys.platform.startswith('linux'):
-        raise BackupError('Bezpečná obnova do nové složky je zatím podporována pouze na Linuxu.')
+        raise BackupError('Bezpečná obnova do nové složky není na tomto systému podporována.')
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         rename = libc.renameat2
