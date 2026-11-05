@@ -89,12 +89,32 @@ def verify(host, plugin, realtime_plugin):
     realtime_excessive = invoke(host, realtime_plugin, '--realtime=' + found['Synthetic excessive delay'])
     if (realtime_changing.returncode, realtime_excessive.returncode) != (23, 22):
         raise ValueError('Realtime latency safeguards did not reject')
+    # Each malformed stream is isolated to its own freshly started host. The
+    # protocol header may precede the failure, but no audio block may follow.
+    mode = '--realtime=' + found['Synthetic fixed delay']
+    malformed = [
+        ('missing_count', b'\x01\x00', 13),
+        ('oversized_block', struct.pack('<I', 513), 14),
+        ('incomplete_stereo_block', struct.pack('<I', 2) + struct.pack('<f', 0.25), 14),
+        ('nonfinite_left', struct.pack('<Iff', 1, float('nan'), 0.25), 15),
+        ('nonfinite_right', struct.pack('<Iff', 1, 0.25, float('inf')), 15),
+    ]
+    for name, invalid_payload, code in malformed:
+        response = invoke(host, realtime_plugin, mode, invalid_payload)
+        if (response.returncode != code or len(response.stdout) != 12
+                or response.stdout[:8] != b'NRSV3\x04\x00\x00'):
+            raise ValueError('Malformed realtime input was not safely rejected: ' + name)
+    after_invalid = invoke(host, realtime_plugin, mode, payload)
+    if after_invalid.returncode or after_invalid.stdout != realtime.stdout:
+        raise ValueError('Fresh host did not recover after invalid input')
     print(json.dumps({'ok': True, 'platform': sys.platform, 'fixture_classes': len(found),
                       'frames': 1536, 'channels': 2, 'latency_samples': 513,
                       'exact_delayed_output': True, 'invalid_class_rejected': True,
                       'changed_latency_rejected': True, 'excessive_latency_rejected': True,
                       'realtime_mode_verified': True, 'realtime_offline_rejected': True,
-                      'realtime_changed_latency_rejected': True, 'realtime_excessive_latency_rejected': True}))
+                      'realtime_changed_latency_rejected': True, 'realtime_excessive_latency_rejected': True,
+                      'malformed_realtime_input_rejected': len(malformed),
+                      'no_audio_output_for_bad_input': True, 'fresh_host_after_failure_matches': True}))
 
 
 def main():
