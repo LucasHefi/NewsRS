@@ -336,8 +336,42 @@ with Session(engine) as session:
     record = session.get(VisualAsset, imported['id'])
     if not record or record.sha256 != hashlib.sha256(fixture['image']).hexdigest():
         raise RuntimeError('Imported visual database record is missing')
-    session.delete(record); session.commit()
-imported_path.unlink(); engine.dispose()
+from fastapi.testclient import TestClient
+from newsrs.main import app
+from newsrs.visual_media import _delete_windows_asset_for_internal_test
+with TestClient(app) as client:
+    response = client.post('/api/v1/visual/scenes', json={'name': 'Synthetic scene', 'items': [{'asset_id': imported['id']}]})
+    response.raise_for_status(); scene_id = response.json()['id']
+with Session(engine) as session:
+    try: _delete_windows_asset_for_internal_test(imported['id'], session)
+    except HTTPException as error:
+        if error.status_code != 409: raise
+    else: raise RuntimeError('Scene-referenced asset was removed')
+if not imported_path.is_file(): raise RuntimeError('Referenced media disappeared')
+with sqlite3.connect(database) as db:
+    db.execute('PRAGMA foreign_keys=ON')
+    db.execute('DELETE FROM visual_scene_items WHERE scene_id=?', (scene_id,))
+    db.execute('DELETE FROM visual_scene_revisions WHERE scene_id=?', (scene_id,))
+    db.execute('DELETE FROM visual_scenes WHERE id=?', (scene_id,))
+    db.commit()
+link = imported_path.with_name('delete-test-link.bin'); os.link(imported_path, link)
+try:
+    with Session(engine) as session:
+        try: _delete_windows_asset_for_internal_test(imported['id'], session)
+        except HTTPException as error:
+            if error.status_code != 409: raise
+        else: raise RuntimeError('Hard-linked asset was removed')
+finally: link.unlink()
+with Session(engine) as session:
+    if not session.get(VisualAsset, imported['id']): raise RuntimeError('Unsafe deletion removed record')
+with Session(engine) as session:
+    result = _delete_windows_asset_for_internal_test(imported['id'], session)
+    if result != {'id': imported['id'], 'file_removed': True, 'directory_synced': True}:
+        raise RuntimeError('Unexpected visual deletion result')
+if imported_path.exists(): raise RuntimeError('Deleted visual file remains')
+with Session(engine) as session:
+    if session.get(VisualAsset, imported['id']): raise RuntimeError('Deleted visual record remains')
+engine.dispose()
 valid_archive = root/'restore-fixture.zip'
 try: create_backup(database.parent, valid_archive)
 except BackupError: pass
@@ -495,7 +529,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'synthetic_backup_created': True, 'invalid_source_media_rejected': True,
                   'internal_visual_read_verified': True, 'internal_visual_import_verified': True,
                   'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True,
-                  'visual_private_acl_enforced': True}))
+                  'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -595,6 +629,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_visual_cancel_verified':primitive_result['internal_visual_cancel_verified'],
                 'windows_private_acl_validator_verified':primitive_result['private_acl_validator_verified'],
                 'windows_visual_private_acl_enforced':primitive_result['visual_private_acl_enforced'],
+                'windows_internal_visual_delete_verified':primitive_result['internal_visual_delete_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

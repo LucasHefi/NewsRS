@@ -274,7 +274,7 @@ def create_new_regular_file(path: Path) -> int:
     return fd
 
 
-def open_existing_regular_file(path: Path) -> int:
+def open_existing_regular_file(path: Path, *, for_delete: bool = False) -> int:
     """Open one ordinary single-link disk file, denying concurrent writes/deletes.
 
     Callers must separately secure the containing directory and its ancestors.
@@ -301,7 +301,7 @@ def open_existing_regular_file(path: Path) -> int:
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
     # GENERIC_READ, share only reads, OPEN_EXISTING, OPEN_REPARSE_POINT.
-    handle = kernel.CreateFileW(str(path), 0x80000000, 0x1, None, 3, 0x00200000, None)
+    handle = kernel.CreateFileW(str(path), 0x80000000 | (0x00010000 if for_delete else 0), 0x1, None, 3, 0x00200000, None)
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
@@ -315,3 +315,16 @@ def open_existing_regular_file(path: Path) -> int:
         kernel.CloseHandle(handle)
         raise
     return fd
+
+
+def delete_open_file_on_close(fd: int) -> None:
+    """Mark the already-verified, delete-capable Windows handle for deletion."""
+    if sys.platform != 'win32':
+        raise OSError('Windows file primitive used on another platform')
+    import msvcrt
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True, winmode=0x00000800)
+    kernel.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.SetFileInformationByHandle.restype = wintypes.BOOL
+    delete = wintypes.BOOL(True)
+    if not kernel.SetFileInformationByHandle(msvcrt.get_osfhandle(fd), 4, ctypes.byref(delete), ctypes.sizeof(delete)):
+        raise ctypes.WinError(ctypes.get_last_error())

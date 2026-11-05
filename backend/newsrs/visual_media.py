@@ -255,6 +255,47 @@ def delete_asset(asset_id: str, session: Session = Depends(session_for_request))
         os.close(directory_fd)
 
 
+def _delete_windows_asset_for_internal_test(asset_id: str, session: Session):
+    """Delete a Windows asset by verified handle in an isolated test root.
+
+    Ancestors and changes to directory ACLs are not yet secured; public use is
+    disabled until the complete Windows media workflow is ready.
+    """
+    if sys.platform != 'win32': raise OSError('Windows asset deletion is unavailable')
+    if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
+    from newsrs.windows_files import (delete_open_file_on_close, flush_directory,
+        hold_directory_tree, open_existing_regular_file, require_private_directory_acl)
+    root = default_database_path().parent.absolute()
+    folder = root / 'visual-assets'
+    with hold_directory_tree(root, folder):
+        require_private_directory_acl(folder)
+        session.execute(text('BEGIN IMMEDIATE'))
+        if session.execute(text('SELECT 1 FROM visual_assets WHERE id=:id'), {'id': asset_id}).first() is None:
+            raise HTTPException(404, 'Soubor nebyl nalezen.')
+        used = session.execute(text('''SELECT 1 FROM visual_scene_items WHERE asset_id=:id
+            UNION ALL SELECT 1 FROM visual_scene_overlays WHERE asset_id=:id LIMIT 1'''), {'id': asset_id}).first()
+        if used:
+            raise HTTPException(409, 'Médium je použito v uložené scéně nebo její historii a nelze je odstranit.')
+        try:
+            fd = open_existing_regular_file(folder / (asset_id + '.bin'), for_delete=True)
+        except OSError:
+            raise HTTPException(409, 'Soubor nelze bezpečně odstranit; záznam zůstal zachován.') from None
+        try:
+            session.execute(text('DELETE FROM visual_assets WHERE id=:id'), {'id': asset_id})
+            session.commit()
+            try:
+                delete_open_file_on_close(fd)
+            except OSError:
+                return {'file_removed': False, 'directory_synced': False, 'id': asset_id}
+        finally:
+            os.close(fd)
+        try:
+            flush_directory(folder)
+        except OSError:
+            return {'file_removed': True, 'directory_synced': False, 'id': asset_id}
+        return {'file_removed': True, 'directory_synced': True, 'id': asset_id}
+
+
 @router.post('/assets', status_code=201)
 async def import_asset(request: Request, session: Session = Depends(session_for_request)):
     title = _title(request)
