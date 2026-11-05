@@ -6,6 +6,7 @@ type SourceId = 'local_studio' | 'managed'
 type ModelId = 'yue2-3b-q8_0' | 'yue2-3b-q5_k_m' | 'yue2-3b-q6_k'
 type ModelFile = { name: string; variant: string; sha256: string; present: boolean; size_bytes: number | null; partial_bytes: number | null; expected_size_bytes: number; integrity: 'not_checked' }
 type Source = { id: SourceId; detected: boolean; files: ModelFile[] }
+type AceStatus = { detected: boolean; license_acknowledged: boolean; external_verifier_required: boolean; generation_available: boolean }
 type Catalog = { repository: string; publisher: string; revision: string; model_url: string; upstream_url: string; license_id: string; license_url: string; engine_url: string; engine_revision: string; managed_engine_state: 'absent' | 'present' | 'unsafe' | 'unsupported'; license_acknowledged: boolean; selected_source: SourceId; preference_revision: number; disk_free_bytes: number | null; disk_reserve_bytes: number; sources: Source[]; variants: { model: ModelId; variant: string; name: string; expected_size_bytes: number; sha256: string; sources: ({ id: SourceId; detected: boolean; removal_identity: string | null } & Omit<ModelFile, 'name' | 'variant' | 'sha256'>)[] }[]; alternatives: { name: string; variant: string; size_bytes: number; available: boolean }[]; download: { state: string; file: string | null; bytes: number; error: string | null; running: boolean; external: boolean; operation: 'download' | 'import' | null; model: ModelId | null } }
 const sourceLabels: Record<SourceId, string> = { local_studio: 'Local Recording Studio', managed: 'Úložiště NewsRS' }
 function bytes(size: number | null) { return size === null ? 'není známo' : `${(size / 1024 ** 3).toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} GiB` }
@@ -35,7 +36,7 @@ function remainingBytes(files: ModelFile[]): number | null {
   return Number.isSafeInteger(total) ? total : null
 }
 
-export function ModelsPanel() {
+export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [model, setModel] = useState<ModelId>('yue2-3b-q8_0')
   const [loading, setLoading] = useState(true)
@@ -47,6 +48,9 @@ export function ModelsPanel() {
   const [loadError, setLoadError] = useState('')
   const [pollError, setPollError] = useState(false)
   const [notice, setNotice] = useState('')
+  const [ace, setAce] = useState<AceStatus | null>(null)
+  const [aceError, setAceError] = useState(false)
+  const [aceRefresh, setAceRefresh] = useState(0)
   const sequence = useRef(0)
   const inFlight = useRef(false)
   const load = useCallback(async (signal?: AbortSignal, quiet = false) => {
@@ -68,6 +72,26 @@ export function ModelsPanel() {
     finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
   }, [])
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); const timer = window.setInterval(() => void load(controller.signal, true), 2500); return () => { controller.abort(); window.clearInterval(timer) } }, [load])
+  useEffect(() => {
+    const controller = new AbortController()
+    setAce(null); setAceError(false)
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+    void (async () => {
+      try {
+        const response = await apiRequest('/api/v1/music/runtime', { cache:'no-store', signal })
+        const data: unknown = await response.json()
+        if (!data || typeof data !== 'object' || !('generation_available' in data) || typeof data.generation_available !== 'boolean' ||
+            !('acestep' in data) || !data.acestep || typeof data.acestep !== 'object' ||
+            !('detected' in data.acestep) || typeof data.acestep.detected !== 'boolean' ||
+            !('license_acknowledged' in data.acestep) || typeof data.acestep.license_acknowledged !== 'boolean' ||
+            !('external_verifier_required' in data.acestep) || typeof data.acestep.external_verifier_required !== 'boolean') throw new Error('invalid runtime')
+        signal.throwIfAborted()
+        setAce({ detected:data.acestep.detected, license_acknowledged:data.acestep.license_acknowledged,
+          external_verifier_required:data.acestep.external_verifier_required, generation_available:data.generation_available })
+      } catch { if (!controller.signal.aborted) setAceError(true) }
+    })()
+    return () => controller.abort()
+  }, [aceRefresh])
   async function action(path: string, payload: object | null, message: string) {
     if (inFlight.current) return
     inFlight.current = true; setBusy(true); setError(''); setNotice('')
@@ -88,7 +112,7 @@ export function ModelsPanel() {
     typeof activeFileSize === 'number' && Number.isSafeInteger(activeFileSize) && activeFileSize > 0 && download.bytes <= activeFileSize
     ? { value: download.bytes, max: activeFileSize } : null
   return <>
-    <div className="page-heading"><p className="eyebrow">HUDEBNÍ ENGINE</p><h1>Modely</h1><p>Ověřte místní YuE2 nebo připravte jeho soubory v úložišti NewsRS.</p></div>
+    <div className="page-heading"><p className="eyebrow">HUDEBNÍ ENGINE</p><h1>Modely</h1><p>Ověřte dostupnost hudebních modelů a připravte soubory pro generování.</p></div>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>YuE2 3B</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div><div className="article-content">
       {loading && !catalog && <p role="status">Načítání modelu…</p>}{busy && <p role="status">Probíhá kontrola nebo ukládání…</p>}{pollError && <p role="alert" className="error-message">Stav se nyní nedaří aktualizovat; zobrazené údaje mohou být zastaralé.</p>}{loadError && <p role="alert" className="error-message">{loadError}</p>}{error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
       {catalog && <>
@@ -117,6 +141,14 @@ export function ModelsPanel() {
           <label><input type="checkbox" checked={removeIdentity === variant.sources[1].removal_identity} disabled={busy} onChange={event => setRemoveIdentity(event.target.checked ? variant.sources[1].removal_identity : null)} /> Chci odstranit uvedenou variantu.</label>{removeIdentity && removeIdentity !== variant.sources[1].removal_identity && <p role="alert">Soubor se změnil; zkontrolujte jej a potvrďte znovu.</p>}
           <button type="button" className="subtle-button enabled-button" disabled={busy || !removeIdentity || removeIdentity !== variant.sources[1].removal_identity} onClick={() => { const identity = removeIdentity; setRemoveIdentity(null); void action('/api/v1/models/managed/remove', { confirm: true, model, expected_identity: identity }, 'Varianta byla odstraněna z úložiště NewsRS.') }}>Odstranit variantu</button></details>}
       </>}
+    </div></section>
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>ACE-Step 1.5 Turbo · experimentální</h2></div></div><div className="article-content">
+      <p>Prostředí ACE-Step se zatím připravuje samostatně; NewsRS je automaticky nestahuje ani neinstaluje. Připojení a potvrzení podmínek nastavíte v Generování.</p>
+      {aceError ? <p role="alert" className="error-message">Stav ACE-Step se nepodařilo načíst.</p> : !ace ? <p role="status">Ověřuji dostupnost ACE-Step…</p> : <>
+        <p>{!ace.generation_available ? 'Generování hudby není v tomto systému zatím dostupné.' : ace.detected ? 'Prostředí prošlo základní kontrolou dostupnosti. Přesné soubory a jejich integrita se ověřují před použitím.' : ace.external_verifier_required ? 'Prostředí se nepodařilo potvrdit; může chybět cesta nebo běžící externí hudební dohled.' : 'Připravené prostředí nebylo nalezeno.'}</p>
+        <p>{ace.license_acknowledged ? 'Seznámení s podmínkami této revize modelu je zaznamenáno.' : 'Seznámení s podmínkami této revize modelu zatím není zaznamenáno.'}</p>
+      </>}
+      <div className="feed-actions"><button type="button" className="subtle-button enabled-button" onClick={() => setAceRefresh(value => value + 1)}>Znovu ověřit ACE-Step</button><button type="button" className="primary-button" onClick={onOpenAce}>Nastavit ACE-Step v Generování</button></div>
     </div></section>
   </>
 }

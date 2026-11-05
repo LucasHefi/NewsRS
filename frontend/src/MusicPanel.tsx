@@ -67,13 +67,13 @@ function workerStatus(status: WorkerStatus | null | undefined): string {
   return 'Stav externího dohledu se nepodařilo zjistit.'
 }
 
-export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }) {
+export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { handoff?: MusicHandoff | null; initialModel?: string }) {
   const [lyrics, setLyrics] = useState<Lyric[]>([])
   const [runtime, setRuntime] = useState<Runtime | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [tracks, setTracks] = useState<Track[]>([])
   const [selected, setSelected] = useState('')
-  const [model, setModel] = useState('yue2-3b-q8_0')
+  const [model, setModel] = useState(initialModel)
   const isAce = model === 'acestep-v15-turbo'
   const [aceSettings, setAceSettings] = useState<AceSettings | null>(null)
   const [aceSettingsVersion, setAceSettingsVersion] = useState(0)
@@ -83,7 +83,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   const [duration, setDuration] = useState('45')
   const [preventEarlyEnd, setPreventEarlyEnd] = useState(false)
   const [aceConfirmed, setAceConfirmed] = useState(false)
-  const [steps, setSteps] = useState('32')
+  const [steps, setSteps] = useState(initialModel === 'acestep-v15-turbo' ? '8' : '32')
   const [seed, setSeed] = useState('42')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)

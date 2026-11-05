@@ -396,6 +396,7 @@ function App() {
   const [streamDirty, setStreamDirty] = useState(false)
   const [articleHandoff, setArticleHandoff] = useState<ArticleHandoff | null>(null)
   const [musicHandoff, setMusicHandoff] = useState<MusicHandoff | null>(null)
+  const [musicModel, setMusicModel] = useState<string | undefined>()
   const mainRef = useRef<HTMLElement>(null)
   const initialPage = useRef(true)
   const obs = useObsMonitor()
@@ -404,7 +405,7 @@ function App() {
   function navigate(next: typeof page) {
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return
     if (next !== 'prompts') setArticleHandoff(null)
-    if (next !== 'music') setMusicHandoff(null)
+    if (next !== 'music') { setMusicHandoff(null); setMusicModel(undefined) }
     setPage(next)
   }
   function openText(article: Article, focusLyrics = false) {
@@ -497,7 +498,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : <SettingsPanel />}
     </main>
   </div>
 }

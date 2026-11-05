@@ -79,6 +79,33 @@ async function main() {
     fakeProgress = 'verifying'
     await progress.waitFor({ state:'hidden', timeout:10000 })
     await page.getByText('Ověřuji soubor', { exact:false }).waitFor()
+    const acePanel = page.locator('section').filter({ has:page.getByRole('heading', { name:'ACE-Step 1.5 Turbo · experimentální' }) })
+    await acePanel.getByText('Připravené prostředí nebylo nalezeno.').waitFor()
+    await acePanel.getByText('Seznámení s podmínkami této revize modelu zatím není zaznamenáno.').waitFor()
+    let aceMode = 'failure'
+    const aceRoute = async route => {
+      if (aceMode === 'failure') return route.fulfill({ status:503, json:{ detail:'synthetic outage' } })
+      const response = await route.fetch(), data = await response.json()
+      data.generation_available = aceMode !== 'unsupported'
+      data.acestep.detected = aceMode === 'detected'
+      data.acestep.external_verifier_required = aceMode === 'external'
+      return route.fulfill({ response, json:data })
+    }
+    await page.route('**/api/v1/music/runtime', aceRoute)
+    await acePanel.getByRole('button', { name:'Znovu ověřit ACE-Step' }).click()
+    await acePanel.getByText('Stav ACE-Step se nepodařilo načíst.').waitFor()
+    aceMode = 'external'; await acePanel.getByRole('button', { name:'Znovu ověřit ACE-Step' }).click()
+    await acePanel.getByText('Prostředí se nepodařilo potvrdit;', { exact:false }).waitFor()
+    aceMode = 'detected'; await acePanel.getByRole('button', { name:'Znovu ověřit ACE-Step' }).click()
+    await acePanel.getByText('Prostředí prošlo základní kontrolou dostupnosti.', { exact:false }).waitFor()
+    aceMode = 'unsupported'; await acePanel.getByRole('button', { name:'Znovu ověřit ACE-Step' }).click()
+    await acePanel.getByText('Generování hudby není v tomto systému zatím dostupné.').waitFor()
+    await page.unroute('**/api/v1/music/runtime', aceRoute)
+    await acePanel.getByRole('button', { name:'Nastavit ACE-Step v Generování' }).click()
+    await page.getByRole('heading', { name:'Nová hudební úloha' }).waitFor()
+    await page.getByLabel('Varianta modelu').locator('option[value="acestep-v15-turbo"]').waitFor({ state:'attached' })
+    assert.equal(await page.getByLabel('Varianta modelu').inputValue(), 'acestep-v15-turbo')
+    assert.equal(await page.getByLabel('Počet kroků').inputValue(), '8')
     console.log(JSON.stringify({ ok: true, synthetic_files: true, real_backend: true, confirmation_required: true,
       changed_file_requires_reconfirmation: true, selected_variant_removed: true, other_variant_and_vae_preserved: true, slow_initial_catalog_recovers: true,
       active_variant_file_progress: true, resume_estimate: true, insufficient_space_warning: true, verification_not_misreported_as_progress: true,
