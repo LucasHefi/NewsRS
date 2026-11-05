@@ -30,10 +30,20 @@ def test_live_effect_interface_restarts_after_confirmed_end():
 
 def test_failure_discards_block_and_refuses_restart():
     live = WindowsLiveEffect('host', 'plugin', 'class', _pcm_factory=FakePCM)
-    live.begin(); live._effect.fail = True
+    live.begin(); failed = live._effect; failed.fail = True
     with pytest.raises(LiveEffectError): live.process(bytes(8))
-    assert not live.active
+    assert not live.active and live._effect is None
+    assert failed.effect.termination_confirmed is True
     live.end()
+    with pytest.raises(LiveEffectError): live.begin()
+
+
+def test_processing_failure_with_unconfirmed_termination_is_terminal():
+    live = WindowsLiveEffect('host', 'plugin', 'class', _pcm_factory=FakePCM)
+    live.begin(); failed = live._effect; failed.fail = True; failed.confirm = False
+    with pytest.raises(LiveEffectError): live.process(bytes(8))
+    assert not live.active and live._effect is None
+    assert failed.effect.termination_confirmed is False
     with pytest.raises(LiveEffectError): live.begin()
 
 

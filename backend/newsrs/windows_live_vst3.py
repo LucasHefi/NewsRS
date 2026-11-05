@@ -49,6 +49,14 @@ class WindowsLiveEffect:
                 return result
             except Exception:
                 self._failed = True; self.active = False
+                # Even validation or adapter errors that occur before the PCM
+                # layer aborts its child must release the effect session. The
+                # process wrapper retains verified inputs if termination cannot
+                # be confirmed; never turn this failure into a reusable session.
+                try:
+                    self.end()
+                except LiveEffectError:
+                    pass
                 raise LiveEffectError('Efekt nedokončil zvukový blok.') from None
 
     def end(self):
