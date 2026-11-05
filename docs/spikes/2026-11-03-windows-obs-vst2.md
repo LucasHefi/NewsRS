@@ -191,3 +191,9 @@ Volající musí dále sám bezpečně vytvořit a držet proces, zajistit dostu
 Nový spolupracující proces `newsrs.windows_hls_bridge` čeká na přiřazení do Windows Job objektu, načítá omezenou konfiguraci ze standardního vstupu, ověřuje úchyt serverového procesu a obsluhuje místní průběžný přehrávač. [Windows Server běh 41996885521](https://github.com/LucasHefi/NewsRS/actions/runs/41996885521) jej spustil testovacím dohledem v Job objektu, předal mu oprávnění přes vstup, navázal skutečný pojmenovaný kanál, přehrál dvě syntetické položky a běžně jej zastavil. Z dekódovaného výstupu byly ověřeny tóny ve správném pořadí; místně prošlo 16 souvisejících testů.
 
 Test nevyvolal pád vlastníka během aktivního zvuku ani neověřil úplný automatický životní cyklus v aplikaci. Volající musí stále zajistit bezpečné předání úchytů, ukončení blokujících operací a přístup k místnímu výstupu. Windows most není zapnutý; OBS, Windows 11, skutečné skladby a veřejný stream nebyly tímto během ověřeny.
+
+### Ukončení vlastníka při běžícím zvuku
+
+[Windows Server běh 41997407753](https://github.com/LucasHefi/NewsRS/actions/runs/41997407753) samostatně spustil testovacího vlastníka, který přiřadil proces mostu do Job objektu a začal přijímat průběžný výstup se syntetickým audiem. Test si ověřil, že proces mostu a jeho jediný proces kodéru skutečně běží jako potomci vlastníka, otevřel jejich procesní úchyty a následně vlastníka násilně ukončil. Oba držené úchyty potvrdily ukončení procesů, zatímco samostatný nesouvisející proces zůstal běžet. Prošlo také sedm místních souvisejících testů.
+
+Test prokázal úklid konkrétního procesu mostu a kodéru při jedné situaci na jednorázovém Windows Serveru. Neprokazuje obnovení přehrávání, uvolnění databázového oprávnění před jeho expirací, všechny varianty pádu, běžný dohled aplikace, OBS, Windows 11 ani veřejné vysílání. Produkční Windows most zůstává vypnutý.
