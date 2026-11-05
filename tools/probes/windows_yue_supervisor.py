@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
@@ -16,9 +17,30 @@ import time
 
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
-            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 2):
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
         raise SystemExit('Run only on a disposable GitHub-hosted Windows runner.')
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    if len(sys.argv) == 6 and sys.argv[1] == '--owner':
+        data, binary, model, vae = (Path(value).resolve(strict=True) for value in sys.argv[2:])
+        if (not data.is_relative_to(runner) or not data.parent.name.startswith('newsrs-windows-supervisor-')
+                or binary != runner/'yue-fixture'/'Release'/'newsrs_yue_worker.exe'
+                or model != data.parent/'model.gguf' or vae != data.parent/'vae.gguf'):
+            raise SystemExit('Unexpected disposable inputs.')
+        os.environ['NEWSRS_DATA_DIR'] = str(data)
+        from newsrs.db import create_sqlite_engine
+        from newsrs.job_queue import JobQueue
+        from newsrs.windows_yue_inputs import ExpectedInput
+        from newsrs.windows_yue_supervisor import run_one
+        def expected(path):
+            value = path.read_bytes()
+            return ExpectedInput(path, len(value), hashlib.sha256(value).hexdigest())
+        engine = create_sqlite_engine(data/'newsrs.sqlite3')
+        try:
+            run_one(JobQueue(engine), {'engine':expected(binary), 'model':expected(model), 'vae':expected(vae)},
+                    data, model='model', timeout_seconds=120)
+        finally: engine.dispose()
+        return
+    if len(sys.argv) != 2: raise SystemExit('Expected the synthetic fixture.')
     fixture_binary = Path(sys.argv[1]).resolve(strict=True)
     if fixture_binary != runner / 'yue-fixture' / 'Release' / 'newsrs_yue_worker.exe':
         raise SystemExit('Expected the freshly built synthetic fixture.')
@@ -80,7 +102,7 @@ def main():
             while time.monotonic() < deadline and thread.is_alive():
                 markers = list((data/'music-staging').glob(f'{hanging.id}-*/song.wav'))
                 try:
-                    if markers and markers[0].read_bytes() == b'running': break
+                    if markers and markers[0].read_bytes().startswith(b'running '): break
                 except OSError: pass
                 time.sleep(.1)
             else: raise RuntimeError('Synthetic hanging engine did not start')
@@ -156,12 +178,63 @@ def main():
                     if kernel.WaitForSingleObject(engine_handle, 0) == 258:
                         kernel.TerminateProcess(engine_handle, 1); kernel.WaitForSingleObject(engine_handle, 10000)
                     kernel.CloseHandle(engine_handle)
+            crashed = enqueue('fixture-hang-crash')
+            bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); "
+                         "sys.path.insert(0,sys.argv.pop(1)); path=sys.argv.pop(1); "
+                         "sys.argv[0]=path; runpy.run_path(path,run_name='__main__')")
+            backend = Path(__file__).resolve().parents[2]/'backend'
+            owner = None; crashed_engine = None
+            try:
+                with TestClient(app) as client:
+                    if client.get('/api/v1/health').status_code != 200:
+                        raise RuntimeError('Application health unavailable before worker crash')
+                    owner = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap,
+                        sysconfig.get_path('purelib'), str(backend), str(Path(__file__).resolve()),
+                        '--owner', str(data), str(fixture_binary), str(model), str(vae)],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                    deadline = time.monotonic() + 20; crash_pid = None
+                    while time.monotonic() < deadline and owner.poll() is None:
+                        markers = list((data/'music-staging').glob(f'{crashed.id}-*/song.wav'))
+                        try:
+                            parts = markers[0].read_text().split() if markers else []
+                            if len(parts) == 2 and parts[0] == 'running': crash_pid = int(parts[1]); break
+                        except (OSError, ValueError): pass
+                        time.sleep(.1)
+                    if crash_pid is None: raise RuntimeError('Crash-test engine did not start')
+                    crashed_engine = kernel.OpenProcess(0x00100001, False, crash_pid)
+                    if not crashed_engine or kernel.WaitForSingleObject(crashed_engine, 0) != 258:
+                        raise RuntimeError('Crash-test engine was not running')
+                    owner.terminate(); owner.wait(timeout=10)
+                    if kernel.WaitForSingleObject(crashed_engine, 10000) != 0:
+                        raise RuntimeError('Crash-test engine survived its worker')
+                    if client.get('/api/v1/health').status_code != 200:
+                        raise RuntimeError('Application health failed after worker crash')
+                    deadline = time.monotonic() + 40
+                    while time.monotonic() < deadline:
+                        queue.recover_expired()
+                        if queue.get(crashed.id).status == 'interrupted': break
+                        time.sleep(.5)
+                    else: raise RuntimeError('Crashed job was not recovered after lease expiry')
+                    if (data/'music-artifacts'/f'{crashed.id}.wav').exists():
+                        raise RuntimeError('Crashed worker published an artifact')
+                    if client.get(f'/api/v1/tracks/{success.id}/audio').status_code != 200:
+                        raise RuntimeError('Existing audio unavailable after worker crash')
+                with hold_music_worker_lock(data): pass
+            finally:
+                if owner is not None and owner.poll() is None: owner.terminate(); owner.wait(timeout=10)
+                if crashed_engine:
+                    if kernel.WaitForSingleObject(crashed_engine, 0) == 258:
+                        kernel.TerminateProcess(crashed_engine, 1); kernel.WaitForSingleObject(crashed_engine, 10000)
+                    kernel.CloseHandle(crashed_engine)
             print(json.dumps({'synthetic_queue_success':True, 'audio_available_via_api':True,
                               'engine_failure_recorded':True, 'invalid_output_rejected':True,
                               'running_job_cancelled':True, 'timeout_recorded':True,
                               'other_worker_rejected':True, 'other_process_rejected':True,
                               'lock_released_after_cancel':True, 'engine_retains_lock_after_owner_and_launcher_exit':True,
-                              'lock_released_after_engine_exit':True, 'staging_retained':True}), flush=True)
+                              'lock_released_after_engine_exit':True, 'worker_crash_engine_stopped':True,
+                              'worker_crash_job_interrupted_after_expiry':True, 'app_api_survived_worker_crash':True,
+                              'staging_retained':True}), flush=True)
         finally:
             engine.dispose()
 

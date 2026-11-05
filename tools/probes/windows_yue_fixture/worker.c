@@ -18,7 +18,7 @@ int main(int argc, char **argv) {
     if (strstr(content, "fixture-hang")) {
         FILE *marker = fopen(output, "wb");
         if (!marker) return 6;
-        fwrite("running", 1, 7, marker); fclose(marker);
+        fprintf(marker, "running %lu", (unsigned long)GetCurrentProcessId()); fclose(marker);
         Sleep(120000); return 0;
     }
     if (strstr(content, "fixture-fail")) return 7;
