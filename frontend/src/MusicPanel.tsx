@@ -92,6 +92,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
   const [monitorError, setMonitorError] = useState('')
   const [queueNotice, setQueueNotice] = useState('')
   const [queueError, setQueueError] = useState('')
+  const [jobsLoadError, setJobsLoadError] = useState('')
   const [retryNotice, setRetryNotice] = useState('')
   const [retryError, setRetryError] = useState('')
   const [playlistNotice, setPlaylistNotice] = useState('')
@@ -156,14 +157,14 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       if (trackQuery) libraryParams.set('q', trackQuery)
       if (trackStatus) libraryParams.set('status', trackStatus)
       if (onlyHandoff && handoff) libraryParams.set('lyric_document_id', handoff.documentId)
-      const [core, library] = await Promise.allSettled([
+      const [core, library, queue] = await Promise.allSettled([
         Promise.all([
           apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal: requestSignal }).then(response => response.json() as Promise<Lyric[]>),
           apiRequest('/api/v1/music/runtime', { signal: requestSignal }).then(response => response.json() as Promise<Runtime>),
-          apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal: requestSignal }).then(response => response.json() as Promise<Job[]>),
           handoffRequest, nextRequest,
         ]),
         apiRequest('/api/v1/tracks?' + libraryParams, { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
+        apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
       ])
       if (signal?.aborted || sequence !== loadSequence.current) return
       if (library.status === 'fulfilled' && Array.isArray(library.value)) {
@@ -171,9 +172,14 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       } else {
         setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.')
       }
+      if (queue.status === 'fulfilled' && Array.isArray(queue.value)) {
+        setJobs(queue.value as Job[]); setJobsLoadError('')
+      } else {
+        setJobs([]); setJobsLoadError('Frontu úloh se nepodařilo načíst. Zkuste ji obnovit.')
+      }
       if (core.status === 'rejected') throw core.reason
-      const [texts, engine, pending, preferred, next] = core.value
-      if (!Array.isArray(texts) || !Array.isArray(pending) || !engine || typeof engine !== 'object') throw new Error('Odpověď serveru není platná.')
+      const [texts, engine, preferred, next] = core.value
+      if (!Array.isArray(texts) || !engine || typeof engine !== 'object') throw new Error('Odpověď serveru není platná.')
       if (engine.worker_mode === 'external' && performance.now() - requestedAt > 15000) engine.external_worker = { state: 'unknown', phase: null, age_seconds: null }
       const checked = requestedHandoff && !handoffDismissed.current && preferred
         && preferred.id === requestedHandoff.documentId && preferred.current?.id === requestedHandoff.revisionId
@@ -193,7 +199,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       const page = texts.slice(0, 100)
       const visible = checked && pinnedLyric.current ? [checked, ...page.filter(item => item.id !== checked.id)] : page
       setNextJob(next.ok && performance.now() - requestedAt <= 15000 ? next.job : null); setNextUnknown(!next.ok || performance.now() - requestedAt > 15000)
-      setLyrics(visible); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setJobs(pending); setMonitorError('')
+      setLyrics(visible); setHasMoreLyrics(texts.length > 100); setRuntime(engine); setMonitorError('')
       setSelected(value => preselect && requestedHandoff ? requestedHandoff.documentId
         : invalidated && value === requestedHandoff?.documentId ? ''
         : visible.some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
@@ -431,7 +437,7 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       {retryNotice && <p role="status" className="article-content">{retryNotice}</p>}{retryError && <p role="alert" className="article-content error-message">{retryError}</p>}
       <div className="article-content">{nextUnknown ? <p role="status">Nejbližší čekající hudební úlohu nelze ověřit.</p> : nextJob && <p>Další podporovaná čekající úloha při poslední kontrole: {nextJob.title} · {nextJob.model}. Pořadí se může změnit.</p>}
       <label><input type="checkbox" checked={onlyWaiting} disabled={busy} onChange={event => { setJobsPage(0); setOnlyWaiting(event.target.checked) }} /> Zobrazit jen čekající úlohy</label></div>
-      <div className="article-content">{loading ? <p role="status">Načítání…</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map(job => <li key={job.id}><div className="feed-row-title"><strong>{job.title}</strong><span className="tag">{jobLabels[job.status]}{job.queue_origin === 'agent' && ' · agentní API'}</span></div><p>{job.engine === 'vst3' ? <>Předem upravená kopie VST3{typeof job.actual_duration_seconds === 'number' && ` · ${durationLabel(job.actual_duration_seconds)} s`}</> : <>Požadováno {job.duration_seconds} s{typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && ` · Výsledná délka ${durationLabel(job.actual_duration_seconds)} s`} · {job.steps} kroků · {job.model}{job.prevent_early_end && ' · potlačení předčasného ukončení'}{(job.status === 'running' || job.status === 'cancel_requested') && ` · ${musicProgressLabel(job.progress_stage, job.progress, job.steps)}`}</>}</p>{job.engine !== 'vst3' && <JobInput job={job} />}{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.retry_of_job_id || job.retry_job_id) && <details><summary>Vazba mezi úlohami</summary><p>Tato úloha: {job.id}</p>{job.retry_of_job_id && <p>Opakuje úlohu: {job.retry_of_job_id}</p>}{job.retry_job_id && <p>Její opakování: {job.retry_job_id}</p>}</details>}{(job.status === 'interrupted' || job.status === 'failed') && !job.retry_job_id && <button type="button" className="subtle-button enabled-button" disabled={busy || runtime?.generation_available === false} aria-label={'Opakovat úlohu '+job.title} onClick={() => void retry(job)}>Opakovat úlohu</button>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action(`/api/v1/music/jobs/${encodeURIComponent(job.id)}/cancel`)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
+      <div className="article-content">{loading ? <p role="status">Načítání…</p> : jobsLoadError ? <p role="alert" className="error-message">{jobsLoadError}</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map(job => <li key={job.id}><div className="feed-row-title"><strong>{job.title}</strong><span className="tag">{jobLabels[job.status]}{job.queue_origin === 'agent' && ' · agentní API'}</span></div><p>{job.engine === 'vst3' ? <>Předem upravená kopie VST3{typeof job.actual_duration_seconds === 'number' && ` · ${durationLabel(job.actual_duration_seconds)} s`}</> : <>Požadováno {job.duration_seconds} s{typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && ` · Výsledná délka ${durationLabel(job.actual_duration_seconds)} s`} · {job.steps} kroků · {job.model}{job.prevent_early_end && ' · potlačení předčasného ukončení'}{(job.status === 'running' || job.status === 'cancel_requested') && ` · ${musicProgressLabel(job.progress_stage, job.progress, job.steps)}`}</>}</p>{job.engine !== 'vst3' && <JobInput job={job} />}{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.retry_of_job_id || job.retry_job_id) && <details><summary>Vazba mezi úlohami</summary><p>Tato úloha: {job.id}</p>{job.retry_of_job_id && <p>Opakuje úlohu: {job.retry_of_job_id}</p>}{job.retry_job_id && <p>Její opakování: {job.retry_job_id}</p>}</details>}{(job.status === 'interrupted' || job.status === 'failed') && !job.retry_job_id && <button type="button" className="subtle-button enabled-button" disabled={busy || !runtime || runtime.generation_available === false} aria-label={'Opakovat úlohu '+job.title} onClick={() => void retry(job)}>Opakovat úlohu</button>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action(`/api/v1/music/jobs/${encodeURIComponent(job.id)}/cancel`)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
     </section>
     <OrphanResults />
     <Vst3Recovery onChanged={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
