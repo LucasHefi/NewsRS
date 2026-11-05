@@ -218,10 +218,13 @@ def _view_asset(row):
 
 @contextmanager
 def _windows_media_directory(root, *, create=False):
-    """Hold a root and its private media directory for an internal operation."""
-    from newsrs.windows_files import create_private_directory, hold_directory, require_private_directory_acl
+    """Hold the full path and private media directory for an internal operation."""
+    from newsrs.windows_files import create_private_directory, hold_directory, hold_directory_tree, require_private_directory_acl
+    if not root.is_absolute() or not root.anchor:
+        raise OSError('An absolute media data path is required')
+    anchor = type(root)(root.anchor)
     folder = root / 'visual-assets'
-    with hold_directory(root):
+    with hold_directory_tree(anchor, root):
         if create:
             try: create_private_directory(folder)
             except FileExistsError: pass
@@ -282,8 +285,8 @@ def delete_asset(asset_id: str, session: Session = Depends(session_for_request),
 def _delete_windows_asset_for_internal_test(asset_id: str, session: Session):
     """Delete a Windows asset by verified handle in an isolated test root.
 
-    Ancestors and changes to directory ACLs are not yet secured; public use is
-    disabled until the complete Windows media workflow is ready.
+    Changes to directory ACLs are not yet secured; public use is disabled
+    until the complete Windows media workflow is ready.
     """
     if sys.platform != 'win32': raise OSError('Windows asset deletion is unavailable')
     if not _canonical(asset_id): raise HTTPException(404, 'Soubor nebyl nalezen.')
@@ -398,8 +401,8 @@ async def import_asset(request: Request, session: Session = Depends(session_for_
 async def _import_windows_asset_for_internal_test(request: Request, session: Session):
     """Prepare a Windows import, only for isolated tests with a secured root.
 
-    The caller must secure the existing directory's ancestors and prevent ACL
-    changes. Public Windows imports remain disabled until that is enforced.
+    The caller must prevent ACL changes. Public Windows imports remain disabled
+    until that and other integration checks are complete.
     """
     if sys.platform != 'win32':
         raise OSError('Windows asset import is unavailable')
@@ -506,7 +509,7 @@ def _open_asset(row) -> int:
 def _open_windows_asset_for_internal_test(row) -> int:
     """Open and verify one asset for Windows integration work, not public use.
 
-    The caller must secure the data root's ancestors and prevent ACL changes.
+    The caller must prevent ACL changes during the operation.
     The public route remains disabled until those checks and the write path are complete.
     """
     if sys.platform != 'win32' or not _canonical(row['id']):

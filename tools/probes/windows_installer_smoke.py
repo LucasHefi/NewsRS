@@ -277,7 +277,8 @@ def upload_request(payload):
         return {'type': 'http.request', 'body': payload, 'more_body': False}
     return Request({'type': 'http', 'method': 'POST', 'path': '/internal',
         'headers': [(b'content-length', str(len(payload)).encode()), (b'x-newsrs-title', b'Synthetic')]}, receive)
-fresh_root = root/'fresh-media-data'; fresh_root.mkdir()
+fresh_parent = root/'fresh-parent'; fresh_parent.mkdir()
+fresh_root = fresh_parent/'fresh-media-data'; fresh_root.mkdir()
 from newsrs.migrate import upgrade_database
 upgrade_database(fresh_root/'newsrs.sqlite3')
 original_data_dir = os.environ['NEWSRS_DATA_DIR']; os.environ['NEWSRS_DATA_DIR'] = str(fresh_root)
@@ -291,6 +292,26 @@ try:
     with Session(fresh_engine) as session:
         second = asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
     if first['id'] == second['id']: raise RuntimeError('Repeated import reused its identifier')
+    from newsrs.visual_media import _windows_media_directory
+    moved_parent = root/'fresh-parent-moved'
+    with _windows_media_directory(fresh_root):
+        attempt = subprocess.run([sys.executable, '-I', '-c',
+            "import pathlib,sys; pathlib.Path(sys.argv[1]).rename(sys.argv[2])", str(fresh_parent), str(moved_parent)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        if attempt.returncode == 0: raise RuntimeError('Guarded media ancestor was renamed')
+    fresh_parent.rename(moved_parent); moved_parent.rename(fresh_parent)
+    junction = root/'redirected-data'
+    subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'mklink', '/J', str(junction), str(fresh_root)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=10)
+    os.environ['NEWSRS_DATA_DIR'] = str(junction)
+    try:
+        with Session(fresh_engine) as session:
+            try: asyncio.run(_import_windows_asset_for_internal_test(upload_request(fixture['image']), session))
+            except OSError: pass
+            else: raise RuntimeError('Redirected media ancestor was accepted')
+    finally:
+        os.environ['NEWSRS_DATA_DIR'] = str(fresh_root)
+        junction.rmdir()
     from fastapi.testclient import TestClient
     from newsrs.main import app
     import newsrs.visual_media as visual_module
@@ -564,7 +585,8 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'internal_visual_read_verified': True, 'internal_visual_import_verified': True,
                   'internal_visual_cancel_verified': True, 'private_acl_validator_verified': True,
                   'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True,
-                  'fresh_private_visual_import_verified': True, 'visual_http_roundtrip_verified': True}))
+                  'fresh_private_visual_import_verified': True, 'visual_http_roundtrip_verified': True,
+                  'visual_ancestor_guard_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -667,6 +689,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_visual_delete_verified':primitive_result['internal_visual_delete_verified'],
                 'windows_fresh_private_visual_import_verified':primitive_result['fresh_private_visual_import_verified'],
                 'windows_visual_http_roundtrip_verified':primitive_result['visual_http_roundtrip_verified'],
+                'windows_visual_ancestor_guard_verified':primitive_result['visual_ancestor_guard_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'
