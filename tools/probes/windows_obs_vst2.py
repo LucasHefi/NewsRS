@@ -451,9 +451,32 @@ def prepare_newsrs_playlist(client, root):
     response.raise_for_status()
     response = client.post('/api/v1/playlist/entries', json={'artifact_id': track_id, 'expected_revision': 0})
     response.raise_for_status()
+    first_entry = response.json()['entries'][0]['id']
+    if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
+        from newsrs.db import create_sqlite_engine
+        from newsrs.job_queue import JobQueue
+        engine = create_sqlite_engine(data / 'newsrs.sqlite3')
+        try:
+            jobs = JobQueue(engine)
+            lease = jobs.claim()
+            if lease is None or lease.job.id != fixture['queued_id']:
+                raise RuntimeError('Second synthetic track job unavailable')
+            path = data / 'music-artifacts' / f'{lease.job.id}.wav'
+            frames = 12 * 48000
+            with wave.open(str(path), 'wb') as output:
+                output.setparams((2, 2, 48000, 0, 'NONE', 'not compressed'))
+                output.writeframes(b''.join(struct.pack('<hh', *(int(6000 * math.sin(2 * math.pi * frequency * i / 48000))
+                    for frequency in (1200, 1320))) for i in range(frames)))
+            audio = path.read_bytes()
+            jobs.finish_artifact(lease.job.id, lease.token, hashlib.sha256(audio).hexdigest(),
+                {'bytes':len(audio), 'frames':frames, 'sample_rate':48000, 'channels':2, 'sample_width':2})
+        finally:
+            engine.dispose()
+        client.post(f"/api/v1/tracks/{fixture['queued_id']}/decisions", json={'decision':'approved', 'expected_sequence':0}).raise_for_status()
+        client.post('/api/v1/playlist/entries', json={'artifact_id':fixture['queued_id'], 'expected_revision':1}).raise_for_status()
     repeat = client.put('/api/v1/playlist/rules', json={'repeat':True, 'skip_invalid':False, 'expected_revision':0})
     repeat.raise_for_status()
-    return response.json()['entries'][0]['id']
+    return first_entry
 
 
 def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password):
@@ -525,7 +548,7 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, pas
             'stream_active': False, 'recording_active': False}
 
 
-def verify_installed_live_bridge(sock, client, root, ffmpeg):
+def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False):
     """Record installed bridge output in the disposable OBS instance."""
     source = 'NewsRS synthetic live bridge'
     existing = 'NewsRS synthetic Windows tone'
@@ -565,7 +588,20 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg):
         playlist_check = client.get('/api/v1/obs/hls-bridge/check-playlist')
         if playlist_check.status_code != 200 or playlist_check.json().get('state') != 'ready':
             raise RuntimeError('Playlist check failed during live playback')
-        time.sleep(20)
+        if test_skip:
+            time.sleep(3)
+            rows = client.get('/api/v1/playlist').json()['entries']
+            playback = client.get('/api/v1/obs/hls-bridge/live-control').json()
+            if len(rows) != 2 or playback.get('state') != 'playing' or playback.get('entry_id') != rows[0]['id']:
+                raise RuntimeError('First track was not active before skip')
+            payload = {'playback_id':playback['playback_id']}
+            if client.post('/api/v1/obs/hls-bridge/live-skip', json=payload).json() != {'state':'accepted'}:
+                raise RuntimeError('Skip was not accepted')
+            if client.post('/api/v1/obs/hls-bridge/live-skip', json=payload).json() != {'state':'changed'}:
+                raise RuntimeError('Stale skip was not rejected')
+            time.sleep(17)
+        else:
+            time.sleep(20)
         status_connection = http.client.HTTPConnection('127.0.0.1', value['port'], timeout=4)
         try:
             status_connection.request('GET', '/live/status')
@@ -591,6 +627,7 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg):
                                     for index, value in enumerate(samples)) for fn in (math.cos, math.sin))) / len(samples)
         matching = []
         intro_matching = []
+        second_matching = []
         all_measurements = []
         for start in range(2, 20):
             measurements = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (440, 660)]
@@ -602,20 +639,27 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg):
                 intro = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (880, 990)]
                 if intro[0] >= 200 and intro[0] >= 3 * intro[1] and intro[3] >= 200 and intro[3] >= 3 * intro[2]:
                     intro_matching.append(start)
-        if len(matching) < 3:
+                second = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (1200, 1320)]
+                if second[0] >= 200 and second[0] >= 3 * second[1] and second[3] >= 200 and second[3] >= 3 * second[2]:
+                    second_matching.append(start)
+        if not test_skip and len(matching) < 3:
             source_state = {'mute':call(sock, 'GetInputMute', {'inputName':source}),
                             'tracks':call(sock, 'GetInputAudioTracks', {'inputName':source}),
                             'media':call(sock, 'GetMediaInputStatus', {'inputName':source})}
             raise RuntimeError('OBS recording did not contain expected stereo audio: ' +
                 json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state}))
-        if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
+        if not test_skip and os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
             raise RuntimeError('OBS did not capture enough of the marked intro before the main tone: ' +
                                json.dumps({'intro_windows':intro_matching, 'main_windows':matching, 'bridge':bridge_status}))
+        if test_skip and (len(intro_matching) < 2 or len(second_matching) < 3 or min(intro_matching) >= min(second_matching)):
+            raise RuntimeError('OBS did not record the expected transition after skip: ' +
+                               json.dumps({'intro_windows':intro_matching, 'second_windows':second_matching, 'bridge':bridge_status}))
         stopped_bridge = client.post('/api/v1/obs/hls-bridge/stop')
         if stopped_bridge.status_code != 200 or stopped_bridge.json().get('status') != 'stopped':
             raise RuntimeError('Installed bridge did not stop')
         return {'installed_bridge':True, 'started_via_api':True, 'obs_recorded_stereo':True,
-                'matching_one_second_windows':matching, 'intro_windows':intro_matching, 'stream_active':False}
+                'matching_one_second_windows':matching, 'intro_windows':intro_matching,
+                'skip_second_windows':second_matching if test_skip else None, 'stream_active':False}
     finally:
         if recording and call(sock, 'GetRecordStatus')['outputActive']: call(sock, 'StopRecord')
         if created: call(sock, 'RemoveInput', {'inputName':source})
@@ -832,6 +876,9 @@ def main():
                         print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
                     live_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg)
                     print('Installed live bridge in OBS: ' + json.dumps(live_bridge), flush=True)
+                    if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
+                        skip_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg, test_skip=True)
+                        print('Installed bridge skip in OBS: ' + json.dumps(skip_bridge), flush=True)
                     bridge_ui = browser_windows_bridge(root, ffmpeg, client)
                     print('Installed Windows bridge UI: ' + json.dumps(bridge_ui), flush=True)
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') != 'true':
