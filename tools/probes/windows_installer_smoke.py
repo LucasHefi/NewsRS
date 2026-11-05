@@ -640,6 +640,14 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                 browser.click('form.feed-form button[type="submit"]')
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
+                browser.click('aside nav li:nth-child(4) button')
+                def unavailable_generation():
+                    return browser.run('POST', '/execute/sync', {'script': '''
+const message = 'Generování hudby zatím není na tomto systému dostupné.';
+const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Zařadit generování');
+return document.body.textContent.includes(message) && !!button && button.disabled;
+''', 'args': []})
+                wait_for(unavailable_generation)
                 browser.click('aside nav li:nth-child(6) button')
                 visual_data = root/'backup-primitives'/'fresh-parent'/'fresh-media-data'
                 image_path = next((visual_data/'visual-assets').glob('*.bin'))
@@ -731,6 +739,7 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
                 'failed_fresh_initialization_left_no_database':True,
                 'fresh_initialization_succeeded_on_retry':True,
                 'windows_backup_limitation_shown_in_browser':True,
+                'windows_generation_limitation_shown_in_browser':True,
                 'windows_visual_browser_preview_verified':True,
                 'windows_backup_space_and_no_overwrite_primitives':True,
                 'windows_archive_file_extraction_and_collision_checked':True,

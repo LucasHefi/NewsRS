@@ -197,6 +197,7 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
     engine_state, _ = managed_engine_state()
     location = ("newsrs" if engine_state == "present" else "local_studio") if runtime is not None else None
     return {"detected": runtime is not None, "engine_location": location,
+            "generation_available": sys.platform.startswith('linux'),
             "model": "yue2-3b-q8_0", "engine": "yue2",
             "variants": [{"model": model_id, "variant": model.variant,
                           "detected": (runtime is not None if model_id == 'yue2-3b-q8_0' else
@@ -335,6 +336,8 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
         if existing.request_hash != spec.fingerprint() or (agent and not _agent_queued(session, existing.id)):
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
         return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False, "worker_mode": mode}
+    if not sys.platform.startswith('linux'):
+        raise HTTPException(501, 'Generování hudby zatím není na tomto systému dostupné.')
     if not license_for_model(session, data.model):
         raise HTTPException(status_code=409, detail="Před generováním potvrďte seznámení s podmínkami modelu v části Modely.")
     if (lyric.status != "approved" or _current(session, document.id).id != lyric.id
@@ -409,6 +412,8 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
 
 @router.post("/worker/start")
 def start_worker(session: Session = Depends(session_for_request)):
+    if not sys.platform.startswith('linux'):
+        raise HTTPException(501, 'Generování hudby zatím není na tomto systému dostupné.')
     if worker_mode() == 'external':
         raise HTTPException(409, 'Je nastaven externí pracovní proces. Spusťte jeho službu na hostiteli.')
     next_model = session.scalar(select(GenerationJob.model).where(GenerationJob.status == 'queued',

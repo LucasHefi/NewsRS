@@ -15,6 +15,24 @@ from newsrs.job_queue import JobSpec
 from test_job_queue import fixture_queue
 
 
+def test_unsupported_system_reports_unavailable_and_does_not_queue(tmp_path, monkeypatch):
+    from newsrs import music_api
+    from sqlalchemy import text
+    _, engine, _, spec, client, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setattr(music_api, 'sys', SimpleNamespace(platform='win32'))
+    try:
+        assert client.get('/api/v1/music/runtime').json()['generation_available'] is False
+        payload = {'request_key': str(uuid4()), 'lyric_document_id': lyric['id'],
+                   'lyric_revision_id': spec.lyric_revision_id, 'duration_seconds': 10,
+                   'steps': 8, 'seed': 42, 'style': 'test'}
+        assert client.post('/api/v1/music/jobs', json=payload).status_code == 501
+        assert client.post('/api/v1/music/worker/start').status_code == 501
+        with engine.connect() as connection:
+            assert connection.execute(text('SELECT count(*) FROM generation_jobs')).scalar_one() == 0
+    finally:
+        engine.dispose()
+
+
 def test_external_mode_enqueues_without_spawning_and_rejects_invalid_mode(tmp_path, monkeypatch):
     _, engine, queue, spec, client, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
     try:
