@@ -1,13 +1,14 @@
 """Populate only a disposable test database with one track and one image."""
-import base64
 from datetime import datetime, timezone
 import hashlib
 import os
 from pathlib import Path
 import sys
+import struct
 import tempfile
 from uuid import uuid4
 import wave
+import zlib
 
 
 def populate(root: Path) -> dict:
@@ -64,7 +65,10 @@ def populate(root: Path) -> dict:
         if not active or active.job.id != running.id: raise RuntimeError('Could not claim synthetic running job')
         queued, _ = queue.enqueue('restore-media-queued', spec)
         image_id = str(uuid4())
-        image_bytes = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aKsAAAAASUVORK5CYII=')
+        def png_chunk(kind, data):
+            return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
+        image_bytes = (b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', struct.pack('!IIBBBBB', 1, 1, 8, 6, 0, 0, 0))
+                       + png_chunk(b'IDAT', zlib.compress(b'\x00\xe0\x20\x20\xff')) + png_chunk(b'IEND', b''))
         visuals = root/'visual-assets'; visuals.mkdir(mode=0o700, exist_ok=True)
         (visuals/f'{image_id}.bin').write_bytes(image_bytes)
         with Session(engine) as session:
