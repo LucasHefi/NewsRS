@@ -24,6 +24,8 @@ def test_builder_and_launcher_refuse_other_platforms_without_creating_stage(tmp_
     assert built.returncode!=0 and not stage.exists()
     launched=subprocess.run([sys.executable,str(root/'packaging/windows/launch.py')],capture_output=True,text=True,timeout=10)
     assert launched.returncode!=0 and not list(tmp_path.iterdir())
+    probe=subprocess.run([sys.executable,str(root/'tools/probes/windows_directory_flush.py')],capture_output=True,text=True,timeout=10)
+    assert probe.returncode!=0 and not list(tmp_path.iterdir())
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Exercises the non-Windows guard')
