@@ -521,9 +521,10 @@ def _write_assets(output, source: Path, directory: str, extension: str, items: l
             if digest != item['sha256'] or _signature(before) != _signature(os.fstat(src.fileno())):
                 raise BackupError('Soubor se změnil nebo neprošel kontrolou.')
     if sys.platform == 'win32':
-        from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
+        from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
         folder = source / directory
         with hold_directory_tree(source, folder):
+            require_private_directory_acl(folder)
             for item in items:
                 filename = item['id'] + extension
                 write_file(open_existing_regular_file(folder / filename), item, filename)
@@ -552,10 +553,11 @@ def _create_backup_impl(data_dir: Path, destination: Path, *, source_schema: str
     if sys.platform == 'win32':
         from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
         source = data_dir.expanduser().absolute()
-        if not source.anchor:
+        output_directory = destination.expanduser().absolute().parent
+        if not source.anchor or not output_directory.anchor:
             raise BackupError('Datovou složku nelze bezpečně otevřít.')
         try:
-            with hold_directory_tree(Path(source.anchor), source):
+            with hold_directory_tree(Path(source.anchor), source), hold_directory_tree(Path(output_directory.anchor), output_directory):
                 fd = open_existing_regular_file(source / 'newsrs.sqlite3', allow_writers=True)
                 try:
                     return _create_backup_from_verified_source(source, destination, source_schema=source_schema)
