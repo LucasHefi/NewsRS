@@ -321,7 +321,11 @@ def browser_windows_bridge(root, ffmpeg, client):
         connection = http.client.HTTPConnection('127.0.0.1', port, timeout=12)
         connection.request('GET', '/live/audio.ts')
         stream = connection.getresponse()
-        if stream.status != 200: raise RuntimeError('Browser test listener did not connect')
+        if stream.status != 200:
+            state = client.get('/api/v1/obs/hls-bridge/live-status')
+            raise RuntimeError('Browser test listener did not connect: ' + json.dumps({
+                'http_status':stream.status, 'live_status_code':state.status_code,
+                'live_status':state.json() if state.status_code == 200 else None}))
         def drain():
             try:
                 while stream.read1(16384): pass
