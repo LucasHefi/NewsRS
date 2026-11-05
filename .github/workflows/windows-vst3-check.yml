@@ -108,3 +108,9 @@ jobs:
         run: |
           & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_vst3/check_real.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/3BandEQ.vst3"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check third-party VST3 in the live Windows bridge
+        if: ${{ inputs.real_plugin && inputs.live_bridge }}
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_pipe_playlist.py --real-vst-test "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/3BandEQ.vst3"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

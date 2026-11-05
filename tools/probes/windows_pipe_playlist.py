@@ -155,6 +155,7 @@ def client():
                                                                 (8, 880, 440, 0), (8, 990, 660, 1)))
         if not stereo_tracks_present():
             raise RuntimeError('Two synthetic tracks did not reach the encoder in order')
+        reference_levels = [strength(2, 440, 0), strength(2, 660, 1)]
         results[0]['two_verified_tracks_encoded_in_order'] = True
         lease.close()
         live = HlsServer(0, None, cfg['audio'], cfg['playlist'], ffmpeg, playback_token=cfg['playback'])
@@ -165,7 +166,8 @@ def client():
             info = cfg['vst']
             host = ExpectedInput(Path(info['host']), info['host_size'], info['host_sha256'])
             plugin = ExpectedInput(Path(info['plugin']), info['plugin_size'], info['plugin_sha256'])
-            live.effect_client = WindowsLiveEffect(host, plugin, info['class_id'])
+            live.effect_client = WindowsLiveEffect(host, plugin, info['class_id'],
+                parameters=info.get('parameters'), plugin_bundle=Path(info['bundle']) if info.get('bundle') else None)
             live.live_effect_status = {'state':'ready', 'latency_frames':None, 'clipped_samples':0}
         live_thread = threading.Thread(target=live.serve_forever, daemon=True)
         live_thread.start()
@@ -182,7 +184,7 @@ def client():
                 if not block: raise RuntimeError('Live player ended early')
                 live_data.extend(block)
                 state = live.effect_snapshot()
-                if cfg.get('vst') is not None and state.get('state') == 'active' and state.get('latency_frames') == 513:
+                if cfg.get('vst') is not None and state.get('state') == 'active' and state.get('latency_frames') == cfg['vst']['latency']:
                     effect_active = True
         finally:
             connection.close()
@@ -200,6 +202,12 @@ def client():
             if not effect_active or live.effect_client.active or live.effect_snapshot().get('state') == 'failed':
                 raise RuntimeError('Live VST3 effect was not active or did not stop cleanly')
             results[0]['live_player_vst3_active'] = True
+            if cfg['vst'].get('bundle'):
+                ratios = [strength(2, frequency, channel) / reference_levels[channel]
+                          for channel, frequency in enumerate((440, 660))]
+                if not all(0.05 < value < 4 and abs(value - 1) > .03 for value in ratios):
+                    raise RuntimeError('Real effect did not measurably change both channels')
+                results[0]['real_vst_level_ratios'] = ratios
         results[0]['live_player_two_tracks'] = True
         send(pipe, {'probe': 'live_done'})
         # Disconnect during a subsequent full response. The server must stop
@@ -373,15 +381,23 @@ def main(crash_marker=None, vst_paths=None):
                 server_handle.Close()
             vst = None
             if vst_paths is not None:
-                host, plugin = vst_paths
+                host, plugin, bundle = vst_paths
                 sys.path.insert(0, str(root / 'tools/probes/windows_vst3'))
                 from check import classes, invoke
-                listing = invoke(host, plugin, '--list')
+                listing = invoke(host, bundle or plugin, '--list')
                 if listing.returncode: raise RuntimeError('Cannot inspect synthetic VST fixture')
+                if bundle:
+                    if (listing.stdout[:12] != b'NRSV3L\x01\x00\x01\x00\x00\x00'
+                            or listing.stdout[12:44] != b'445046206173636C5145334400000000'):
+                        raise RuntimeError('Unexpected pinned effect class')
+                    class_id = listing.stdout[12:44].decode('ascii')
+                else:
+                    class_id = classes(listing.stdout)['Synthetic fixed delay']
                 vst = {'host':str(host), 'plugin':str(plugin), 'host_size':host.stat().st_size,
                        'plugin_size':plugin.stat().st_size, 'host_sha256':hashlib.sha256(host.read_bytes()).hexdigest(),
                        'plugin_sha256':hashlib.sha256(plugin.read_bytes()).hexdigest(),
-                       'class_id':classes(listing.stdout)['Synthetic fixed delay']}
+                       'class_id':class_id, 'bundle':str(bundle) if bundle else None,
+                       'parameters':[{'id':3,'value':0.0}] if bundle else None, 'latency':0 if bundle else 513}
             process.stdin.write(json.dumps({'name': server.name, 'server_handle': inherited_server_handle, 'playlist': playlist, 'audio': audio, 'playback': playback, 'entry': entry, 'entry2': entry2, 'vst':vst,
                 'sha256': hashlib.sha256(fixture['audio']).hexdigest(), 'size': len(fixture['audio']),
                 'range_sha256': hashlib.sha256(fixture['audio'][:32]).hexdigest()}).encode('utf-8') + b'\n')
@@ -424,7 +440,8 @@ def main(crash_marker=None, vst_paths=None):
                     or len(responses[2]['body']['entries']) != 2 or responses[6]['chunks'] < 2
                     or responses[0].get('two_verified_tracks_encoded_in_order') is not True
                     or responses[0].get('live_player_two_tracks') is not True
-                    or (vst is not None and responses[0].get('live_player_vst3_active') is not True)):
+                    or (vst is not None and responses[0].get('live_player_vst3_active') is not True)
+                    or (vst is not None and vst['bundle'] and not responses[0].get('real_vst_level_ratios'))):
                 raise RuntimeError('Unexpected scoped results: ' + json.dumps(statuses))
             print(json.dumps({'separate_client': True, 'asgi_in_server': True,
                               'statuses': statuses, 'playlist_entries': 2, 'two_verified_tracks_encoded_in_order': True, 'live_player_two_tracks': True,
@@ -432,7 +449,8 @@ def main(crash_marker=None, vst_paths=None):
                               'audio_chunks': responses[6]['chunks'],
                               'client_disconnect_detected': True, 'playlist_rules_and_playback_lease': True,
                               'range_bytes': responses[7]['size'], 'range_sha256_matches': True,
-                              'live_player_vst3_active':vst is not None}), flush=True)
+                              'live_player_vst3_active':vst is not None,
+                              'real_vst_level_ratios':responses[0].get('real_vst_level_ratios')}), flush=True)
         finally:
             server.close()
             if process is not None and process.poll() is None:
@@ -456,7 +474,16 @@ if __name__ == '__main__':
         if (not host.is_relative_to(runner) or not plugin.is_relative_to(runner)
                 or host.name != 'newsrs_vst3_host.exe' or plugin.name != 'newsrs_vst3_realtime_fixture.dll'):
             raise SystemExit('Only freshly built synthetic VST3 files are allowed')
-        main(vst_paths=(host, plugin))
+        main(vst_paths=(host, plugin, None))
+    elif len(sys.argv) == 4 and sys.argv[1] == '--real-vst-test':
+        runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+        host, bundle = (Path(value).resolve(strict=True) for value in sys.argv[2:])
+        plugin = bundle / 'Contents' / 'x86_64-win' / '3BandEQ.vst3'
+        if (not host.is_relative_to(runner) or not bundle.is_relative_to(runner) or host.name != 'newsrs_vst3_host.exe'
+                or bundle.name != '3BandEQ.vst3' or not plugin.is_file()
+                or hashlib.sha256(plugin.read_bytes()).hexdigest() != '6ee75ed5a854d4e939c3ca1abfcf15ae58889a1682cc1620851ea7c4754f7bbf'):
+            raise SystemExit('Only freshly built host and pinned test VST3 are allowed')
+        main(vst_paths=(host, plugin, bundle))
     elif not sys.argv[1:]:
         main()
     else:
