@@ -9,7 +9,7 @@ import tempfile
 
 def initialize_database(path: Path) -> None:
     """Install only a completed fresh database; never replace existing data."""
-    from newsrs.dataset_selection import MARKER
+    from newsrs.dataset_selection import marker_path
     from newsrs.local_ui import check_database
     from newsrs.local_ui_error import LocalUIError
     from newsrs.migrate import upgrade_database
@@ -23,7 +23,7 @@ def initialize_database(path: Path) -> None:
                 if busy:
                     raise LocalUIError('Novou databázi nelze bezpečně dokončit.')
             check_database(candidate)
-            if os.path.lexists(path.parent / MARKER):
+            if os.path.lexists(marker_path(path.parent)):
                 raise LocalUIError('Výběr dat se mezitím změnil. Spusťte NewsRS znovu.')
             # Hard-link creation is exclusive: unlike replacement it cannot
             # overwrite a file created since the initial check.
@@ -49,14 +49,14 @@ def main():
             return 2
         os.environ['NEWSRS_DATA_DIR'] = str(Path(local_app_data) / 'NewsRS-prototype')
     from newsrs.app_lock import desktop_lock
-    from newsrs.dataset_selection import MARKER
+    from newsrs.dataset_selection import marker_path
     from newsrs.db import default_database_path
     from newsrs.local_ui_error import LocalUIError
     database = default_database_path()
     try:
         database.parent.mkdir(parents=True, exist_ok=True)
         with desktop_lock(database):
-            if not os.path.lexists(database) and not os.path.lexists(database.parent / MARKER):
+            if not os.path.lexists(database) and not os.path.lexists(marker_path(database.parent)):
                 initialize_database(database)
     except (LocalUIError, OSError) as error:
         print(f'Data nelze připravit: {error}', file=sys.stderr)

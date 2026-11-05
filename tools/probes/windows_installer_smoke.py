@@ -733,7 +733,7 @@ return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeigh
                 def backup_controls():
                     return browser.run('POST', '/execute/sync', {'script': '''
 const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Záloha a obnova');
-if (!panel || !panel.textContent.includes('Přepnutí aplikace na obnovená data zatím není dostupné.')) return false;
+if (!panel || !panel.textContent.includes('Automatická kontrola záloh zatím není dostupná.')) return false;
 return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 'Vytvořit zálohu' && !x.disabled) &&
        ![...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 'Zkontrolovat zálohu') &&
        !!panel.querySelector('#restore-file');
@@ -745,7 +745,7 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                     if state['status']['state'] == 'failed': raise RuntimeError('Backup failed: '+str(state['status']['error']))
                     return state if state['status']['state'] == 'complete' and state['backups'] else None
                 backup = wait_for(completed_backup, timeout=60)
-                if not backup['restore_available'] or backup['selection_available'] or backup['verification_available']:
+                if not backup['restore_available'] or not backup['selection_available'] or backup['verification_available']:
                     raise RuntimeError('Windows backup capabilities are incorrect')
                 archive_bytes = request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download')[1]
                 with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
@@ -798,6 +798,18 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=15)
                 if len(json.loads(request(BASE+'/api/v1/backups')[1])['backups']) != 1:
                     raise RuntimeError('Backup did not reappear after security checks')
+                browser.click('aside nav li:nth-child(2) button')
+                browser.fill('#feed-title', 'Zdroj po záloze')
+                browser.fill('#feed-url', 'https://example.org/after-backup.xml')
+                browser.click('form.feed-form button[type="submit"]')
+                wait_for(lambda: len(json.loads(request(BASE+'/api/v1/feeds')[1])) == 2)
+                browser.click('aside nav li:nth-child(9) button')
+                browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
+                wait_for(lambda: click_text('Použít při dalším spuštění'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return document.body.textContent.includes('Výběr je připraven pro další spuštění.')", 'args': []}))
+                if len(json.loads(request(BASE+'/api/v1/feeds')[1])) != 2:
+                    raise RuntimeError('Dataset changed before restart')
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
@@ -806,8 +818,22 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
                 wait_for(lambda: app_ready(process),timeout=60)
-                if json.loads(request(BASE+'/api/v1/feeds')[1])[0]['id']!=feeds[0]['id']:
-                    raise RuntimeError('Feed did not survive restart.')
+                after_restart = json.loads(request(BASE+'/api/v1/feeds')[1])
+                if len(after_restart) != 1 or after_restart[0]['id'] != feeds[0]['id']:
+                    raise RuntimeError('Restored dataset was not selected on restart')
+                browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
+                browser.click('aside nav li:nth-child(9) button')
+                browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
+                wait_for(lambda: click_text('Při dalším spuštění použít původní data'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return document.body.textContent.includes('Výběr je připraven pro další spuštění.')", 'args': []}))
+                browser.close();browser=None
+                stop(process,tree=True);process=None;wait_listener_closed()
+                process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                wait_for(lambda: app_ready(process),timeout=60)
+                if len(json.loads(request(BASE+'/api/v1/feeds')[1])) != 2:
+                    raise RuntimeError('Original dataset was not selected on restart')
                 stop(process,tree=True);process=None;wait_listener_closed()
                 playback_env = dict(env, NEWSRS_DATA_DIR=str(failure_dir))
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=playback_env,

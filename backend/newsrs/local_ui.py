@@ -50,8 +50,8 @@ def main() -> int:
     args = parser.parse_args()
     base_database = default_database_path()
     try:
-        from newsrs.dataset_selection import MARKER
-        if not base_database.parent.is_dir() or (not base_database.is_file() and not os.path.lexists(base_database.parent / MARKER)):
+        from newsrs.dataset_selection import marker_path
+        if not base_database.parent.is_dir() or (not base_database.is_file() and not os.path.lexists(marker_path(base_database.parent))):
             check_database(base_database)
         if sys.platform.startswith('linux') or sys.platform == 'win32':
             from newsrs.app_lock import desktop_lock

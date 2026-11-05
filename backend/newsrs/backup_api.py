@@ -288,7 +288,7 @@ def list_backups():
             restored.sort(key=lambda item: (-item['modified'], item['id']))
             return {'backups': files[:200], 'restores': restored[:200], 'status': manager.status(),
                     'verification': verification.status(), 'restore_available': True,
-                    'verification_available': False, 'selection_available': False}
+                    'verification_available': False, 'selection_available': True}
         for path in directory.iterdir():
             if path.suffix != '.zip' or not _id(path.stem):
                 continue
