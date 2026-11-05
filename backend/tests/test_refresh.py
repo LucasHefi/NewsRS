@@ -5,8 +5,41 @@ from sqlalchemy.orm import Session
 from newsrs.db import create_sqlite_engine
 from newsrs.main import app
 from newsrs.migrate import upgrade_database
-from newsrs.models import Article, Feed
+from newsrs.models import Article, ArticleRevision, Feed
 from newsrs.rss_fetch import FeedResponse
+import pytest
+
+
+@pytest.mark.parametrize('replacement', [b'', b'<link href="javascript:alert(1)"/>',
+                                          b'<link xml:base="file:///tmp/" href="item"/>'])
+def test_removed_or_invalid_atom_link_does_not_keep_old_provenance(tmp_path, monkeypatch, replacement):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Atom', 'url': 'https://example.org/feed'}).json()
+    def xml(link):
+        return (b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:example:1</id>'
+                b'<title>Zprava</title>' + link + b'</entry></feed>')
+    state = {'body': xml(b'<link href="https://example.org/old"/>')}
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, state['body'], None, None, url))
+    path = f"/api/v1/feeds/{feed['id']}/refresh"
+    assert client.post(path).json()['added'] == 1
+    original = client.get('/api/v1/articles').json()[0]
+    assert client.post(f"/api/v1/articles/{original['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    state['body'] = xml(replacement)
+    result = client.post(path).json()
+    assert (result['added'], result['updated'], result['changed'], result['selections_stale']) == (0, 1, 1, 1)
+    articles = client.get('/api/v1/articles').json()
+    assert len(articles) == 1 and articles[0]['id'] == original['id']
+    assert articles[0]['url'] is None and articles[0]['decision_stale']
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            versions = list(session.scalars(select(ArticleRevision).where(ArticleRevision.article_id == original['id'])
+                                            .order_by(ArticleRevision.sequence)))
+            assert [version.url for version in versions] == ['https://example.org/old', None]
+    finally:
+        engine.dispose()
 
 
 def test_atom_base_correction_updates_existing_article_and_stales_selection(tmp_path, monkeypatch):

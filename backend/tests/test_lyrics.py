@@ -8,6 +8,38 @@ from newsrs.migrate import upgrade_database
 from newsrs.rss_fetch import FeedResponse
 
 
+def test_removed_source_link_invalidates_dependent_text_and_playlist(tmp_path, monkeypatch):
+    from newsrs.job_queue import JobQueue, JobSpec
+    from newsrs.db import create_sqlite_engine
+    from test_playlist import make_track
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Zdroj', 'url': 'https://example.org/feed'}).json()
+    body = {'value': b'<rss><channel><item><guid>1</guid><title>Zprava</title><link>https://example.org/news</link></item></channel></rss>'}
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, body['value'], None, None, url))
+    path = f"/api/v1/feeds/{feed['id']}/refresh"
+    assert client.post(path).status_code == 200
+    article = client.get('/api/v1/articles').json()[0]
+    assert client.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    doc = client.post('/api/v1/lyrics', json={'article_id': article['id'], 'article_revision_id': article['current_revision_id'], 'title': 'Text', 'body': 'Sloka'}).json()
+    lyric = client.post(f"/api/v1/lyrics/{doc['id']}/approval", json={'expected_revision_id': doc['current']['id']}).json()
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        track = make_track(tmp_path, JobQueue(engine), JobSpec(lyric['current']['id'], 'yue2', 'model', 10, 42), 'removed-source-url')
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        playlist = client.post('/api/v1/playlist/entries', json={'artifact_id': track, 'expected_revision': 0}).json()
+        audio = f"/api/v1/playlist/entries/{playlist['entries'][0]['id']}/audio"
+        assert client.get(audio).status_code == 200
+        body['value'] = b'<rss><channel><item><guid>1</guid><title>Zprava</title></item></channel></rss>'
+        assert client.post(path).json()['selections_stale'] == 1
+        assert not client.get('/api/v1/lyrics').json()[0]['sources_current']
+        assert not client.get('/api/v1/playlist').json()['entries'][0]['source_current']
+        assert client.get(audio).status_code == 409
+    finally:
+        engine.dispose()
+
+
 def _manual_multi_fixture(tmp_path, monkeypatch):
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
     upgrade_database(tmp_path / 'newsrs.sqlite3')

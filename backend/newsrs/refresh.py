@@ -136,7 +136,10 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             article = matches[0]
             previous = ensure_current_revision(session, article)
             article.external_id = entry.external_id or article.external_id
-            article.url = entry.url or article.url
+            # The observation is authoritative even when its link is absent
+            # or rejected. Retaining an older URL would make stale source
+            # provenance appear current and leave a prior selection valid.
+            article.url = entry.url
             article.title = entry.title
             article.summary = entry.summary
             article.published_at = entry.published_at
