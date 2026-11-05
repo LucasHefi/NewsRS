@@ -274,7 +274,7 @@ def create_new_regular_file(path: Path) -> int:
     return fd
 
 
-def open_existing_regular_file(path: Path, *, for_delete: bool = False) -> int:
+def open_existing_regular_file(path: Path, *, for_delete: bool = False, allow_writers: bool = False) -> int:
     """Open one ordinary single-link disk file, denying concurrent writes/deletes.
 
     Callers must separately secure the containing directory and its ancestors.
@@ -300,8 +300,12 @@ def open_existing_regular_file(path: Path, *, for_delete: bool = False) -> int:
     kernel.GetFileInformationByHandle.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
-    # GENERIC_READ, share only reads, OPEN_EXISTING, OPEN_REPARSE_POINT.
-    handle = kernel.CreateFileW(str(path), 0x80000000 | (0x00010000 if for_delete else 0), 0x1, None, 3, 0x00200000, None)
+    if for_delete and allow_writers:
+        raise ValueError('Delete and writer sharing cannot be combined')
+    # Allowing writers is reserved for a live SQLite snapshot. The handle
+    # still denies delete sharing so the validated file cannot be replaced.
+    sharing = 0x1 | (0x2 if allow_writers else 0)
+    handle = kernel.CreateFileW(str(path), 0x80000000 | (0x00010000 if for_delete else 0), sharing, None, 3, 0x00200000, None)
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:

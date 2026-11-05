@@ -462,6 +462,28 @@ try: create_backup(database.parent, valid_archive)
 except BackupError: pass
 else: raise RuntimeError('Public Windows backup must remain disabled')
 if valid_archive.exists(): raise RuntimeError('Disabled backup created an archive')
+live_archive = root/'live-snapshot.zip'
+with sqlite3.connect(database, timeout=5) as writer:
+    writer.execute('BEGIN IMMEDIATE')
+    writer.execute("UPDATE feeds SET title='Uncommitted synthetic change' WHERE title='Fiktivni zdroj pro obnovu'")
+    _create_backup_impl(database.parent, live_archive)
+    writer.rollback()
+with zipfile.ZipFile(live_archive) as zipped:
+    snapshot = root/'live-snapshot.sqlite3'
+    snapshot.write_bytes(zipped.read('newsrs.sqlite3'))
+with sqlite3.connect(snapshot) as db:
+    if db.execute("SELECT count(*) FROM feeds WHERE title='Fiktivni zdroj pro obnovu'").fetchone()[0] != 1:
+        raise RuntimeError('Uncommitted database change leaked into backup')
+    if db.execute("SELECT count(*) FROM feeds WHERE title='Uncommitted synthetic change'").fetchone()[0]:
+        raise RuntimeError('Backup included uncommitted database change')
+snapshot.unlink()
+database_link = database.parent/'extra-test-database-link.sqlite3'; os.link(database, database_link)
+try:
+    try: _create_backup_impl(database.parent, root/'hardlinked-database.zip')
+    except BackupError: pass
+    else: raise RuntimeError('Backup accepted a hard-linked database')
+finally: database_link.unlink()
+if (root/'hardlinked-database.zip').exists(): raise RuntimeError('Hard-linked database was published')
 summary = _create_backup_impl(database.parent, valid_archive)
 if summary['artifacts'] != 1 or summary['visual_assets'] != 1:
     raise RuntimeError('Test backup did not include both media files')
@@ -630,7 +652,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'visual_private_acl_enforced': True, 'internal_visual_delete_verified': True,
                   'fresh_private_visual_import_verified': True, 'visual_http_roundtrip_verified': True,
                   'visual_ancestor_guard_verified': True, 'windows_track_playlist_verified': True,
-                  'restored_media_usable_by_app': True}))
+                  'restored_media_usable_by_app': True, 'live_database_snapshot_verified': True}))
 '''
         primitive_script = root/'backup-primitives-test.py'
         primitive_script.write_text(backup_primitives, encoding='utf-8')
@@ -787,6 +809,7 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
                 'windows_visual_ancestor_guard_verified':primitive_result['visual_ancestor_guard_verified'],
                 'windows_track_playlist_verified':primitive_result['windows_track_playlist_verified'],
                 'windows_restored_media_usable_by_app':primitive_result['restored_media_usable_by_app'],
+                'windows_live_database_snapshot_verified':primitive_result['live_database_snapshot_verified'],
                 'windows_synthetic_browser_playback_advanced':True,
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:

@@ -549,6 +549,24 @@ def create_backup(data_dir: Path, destination: Path, *, source_schema: str | Non
 
 def _create_backup_impl(data_dir: Path, destination: Path, *, source_schema: str | None = None):
     """Create an archive; Windows invocation is limited to isolated probes."""
+    if sys.platform == 'win32':
+        from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
+        source = data_dir.expanduser().absolute()
+        if not source.anchor:
+            raise BackupError('Datovou složku nelze bezpečně otevřít.')
+        try:
+            with hold_directory_tree(Path(source.anchor), source):
+                fd = open_existing_regular_file(source / 'newsrs.sqlite3', allow_writers=True)
+                try:
+                    return _create_backup_from_verified_source(source, destination, source_schema=source_schema)
+                finally:
+                    os.close(fd)
+        except OSError as error:
+            raise BackupError('Databázi nelze bezpečně otevřít pro zálohování.') from error
+    return _create_backup_from_verified_source(data_dir, destination, source_schema=source_schema)
+
+
+def _create_backup_from_verified_source(data_dir: Path, destination: Path, *, source_schema: str | None = None):
     source = data_dir.expanduser().resolve(strict=True)
     database = source / 'newsrs.sqlite3'
     schema = SCHEMA if source_schema is None else source_schema
