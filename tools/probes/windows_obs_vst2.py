@@ -548,12 +548,17 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, pas
             'stream_active': False, 'recording_active': False}
 
 
-def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False):
+def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False, test_invalidation=False):
     """Record installed bridge output in the disposable OBS instance."""
     source = 'NewsRS synthetic live bridge'
     existing = 'NewsRS synthetic Windows tone'
-    recording = created = False
+    recording = created = rejected = rules_changed = False
+    rejected_track = None
     try:
+        if test_skip and test_invalidation: raise ValueError('Choose one transition')
+        if test_invalidation:
+            changed = client.put('/api/v1/playlist/rules', json={'repeat':True, 'skip_invalid':True, 'expected_revision':1})
+            changed.raise_for_status(); rules_changed = True
         response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_path':str(ffmpeg)})
         response.raise_for_status()
         value = response.json()
@@ -588,17 +593,28 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False)
         playlist_check = client.get('/api/v1/obs/hls-bridge/check-playlist')
         if playlist_check.status_code != 200 or playlist_check.json().get('state') != 'ready':
             raise RuntimeError('Playlist check failed during live playback')
-        if test_skip:
+        if test_skip or test_invalidation:
             time.sleep(3)
             rows = client.get('/api/v1/playlist').json()['entries']
             playback = client.get('/api/v1/obs/hls-bridge/live-control').json()
             if len(rows) != 2 or playback.get('state') != 'playing' or playback.get('entry_id') != rows[0]['id']:
-                raise RuntimeError('First track was not active before skip')
-            payload = {'playback_id':playback['playback_id']}
-            if client.post('/api/v1/obs/hls-bridge/live-skip', json=payload).json() != {'state':'accepted'}:
-                raise RuntimeError('Skip was not accepted')
-            if client.post('/api/v1/obs/hls-bridge/live-skip', json=payload).json() != {'state':'changed'}:
-                raise RuntimeError('Stale skip was not rejected')
+                raise RuntimeError('First track was not active before transition')
+            if test_skip:
+                payload = {'playback_id':playback['playback_id']}
+                if client.post('/api/v1/obs/hls-bridge/live-skip', json=payload).json() != {'state':'accepted'}:
+                    raise RuntimeError('Skip was not accepted')
+                if client.post('/api/v1/obs/hls-bridge/live-skip', json=payload).json() != {'state':'changed'}:
+                    raise RuntimeError('Stale skip was not rejected')
+            else:
+                rejected_track = rows[0]['artifact_id']
+                decision = client.post(f'/api/v1/tracks/{rejected_track}/decisions', json={'decision':'rejected', 'expected_sequence':1})
+                decision.raise_for_status(); rejected = True
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    state = client.get('/api/v1/obs/hls-bridge/live-status').json()
+                    if state.get('entry_id') == rows[1]['id'] and state.get('last_skipped_entry_id') == rows[0]['id']: break
+                    time.sleep(.25)
+                else: raise RuntimeError('Invalidated track did not transition to the next entry')
             time.sleep(17)
         else:
             time.sleep(20)
@@ -642,29 +658,33 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg, *, test_skip=False)
                 second = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (1200, 1320)]
                 if second[0] >= 200 and second[0] >= 3 * second[1] and second[3] >= 200 and second[3] >= 3 * second[2]:
                     second_matching.append(start)
-        if not test_skip and len(matching) < 3:
+        if not (test_skip or test_invalidation) and len(matching) < 3:
             source_state = {'mute':call(sock, 'GetInputMute', {'inputName':source}),
                             'tracks':call(sock, 'GetInputAudioTracks', {'inputName':source}),
                             'media':call(sock, 'GetMediaInputStatus', {'inputName':source})}
             raise RuntimeError('OBS recording did not contain expected stereo audio: ' +
                 json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state}))
-        if not test_skip and os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
+        if not (test_skip or test_invalidation) and os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true' and (len(intro_matching) < 2 or min(intro_matching) >= min(matching)):
             raise RuntimeError('OBS did not capture enough of the marked intro before the main tone: ' +
                                json.dumps({'intro_windows':intro_matching, 'main_windows':matching, 'bridge':bridge_status}))
-        if test_skip and (len(intro_matching) < 2 or len(second_matching) < 3 or min(intro_matching) >= min(second_matching)):
-            raise RuntimeError('OBS did not record the expected transition after skip: ' +
+        if (test_skip or test_invalidation) and (len(intro_matching) < 2 or len(second_matching) < 3 or min(intro_matching) >= min(second_matching)):
+            raise RuntimeError('OBS did not record the expected transition: ' +
                                json.dumps({'intro_windows':intro_matching, 'second_windows':second_matching, 'bridge':bridge_status}))
         stopped_bridge = client.post('/api/v1/obs/hls-bridge/stop')
         if stopped_bridge.status_code != 200 or stopped_bridge.json().get('status') != 'stopped':
             raise RuntimeError('Installed bridge did not stop')
         return {'installed_bridge':True, 'started_via_api':True, 'obs_recorded_stereo':True,
                 'matching_one_second_windows':matching, 'intro_windows':intro_matching,
-                'skip_second_windows':second_matching if test_skip else None, 'stream_active':False}
+                'transition_second_windows':second_matching if test_skip or test_invalidation else None, 'stream_active':False}
     finally:
         if recording and call(sock, 'GetRecordStatus')['outputActive']: call(sock, 'StopRecord')
         if created: call(sock, 'RemoveInput', {'inputName':source})
         call(sock, 'SetInputMute', {'inputName':existing, 'inputMuted':False})
         client.post('/api/v1/obs/hls-bridge/stop')
+        if rejected:
+            client.post(f'/api/v1/tracks/{rejected_track}/decisions', json={'decision':'approved', 'expected_sequence':2}).raise_for_status()
+        if rules_changed:
+            client.put('/api/v1/playlist/rules', json={'repeat':True, 'skip_invalid':False, 'expected_revision':2}).raise_for_status()
 
 
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
@@ -879,6 +899,8 @@ def main():
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
                         skip_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg, test_skip=True)
                         print('Installed bridge skip in OBS: ' + json.dumps(skip_bridge), flush=True)
+                        invalidated = verify_installed_live_bridge(sock, client, root, ffmpeg, test_invalidation=True)
+                        print('Installed bridge invalidation in OBS: ' + json.dumps(invalidated), flush=True)
                     bridge_ui = browser_windows_bridge(root, ffmpeg, client)
                     print('Installed Windows bridge UI: ' + json.dumps(bridge_ui), flush=True)
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') != 'true':
