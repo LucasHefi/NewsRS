@@ -11,6 +11,7 @@ import queue
 import secrets
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 
@@ -42,13 +43,13 @@ def run(ffmpeg):
             try:
                 startup = subprocess.STARTUPINFO()
                 startup.lpAttributeList = {'handle_list': [int(owner)]}
-                bootstrap = ("import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
+                bootstrap = ("import runpy,site,sys; site.addsitedir(sys.argv.pop(1)); sys.path.insert(0,sys.argv.pop(1)); "
                              "runpy.run_module('newsrs.windows_hls_bridge',run_name='__main__')")
                 env = {key:value for key, value in os.environ.items()
                        if not key.startswith('NEWSRS_AGENT_') and key != 'NEWSRS_DATA_DIR'}
                 diagnostic = os.environ.get('NEWSRS_TEST_DIAGNOSTICS') == '1' and os.environ.get('GITHUB_ACTIONS') == 'true'
-                child = job.start_cooperative([sys.executable, '-I', '-c', bootstrap,
-                    str(Path(__file__).resolve().parents[1])], stdout=subprocess.PIPE,
+                child = job.start_cooperative([sys._base_executable, '-I', '-c', bootstrap,
+                    sysconfig.get_path('purelib'), str(Path(__file__).resolve().parents[1])], stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE if diagnostic else subprocess.DEVNULL, env=env, close_fds=True, startupinfo=startup)
                 config = {'pipe':server.name, 'server_handle':int(owner), 'ffmpeg':str(ffmpeg), **tokens}
                 child.stdin.write(json.dumps(config, separators=(',', ':')).encode('utf-8') + b'\n')
