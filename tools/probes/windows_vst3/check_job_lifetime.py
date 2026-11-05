@@ -50,12 +50,9 @@ def owner(host, plugin, root, identifier):
     child = None
     with WindowsProcessJob() as job:
         try:
-            child = subprocess.Popen([sys.executable, '-I', '-u', '-c', WRAPPER,
-                                      str(host), str(plugin), identifier, str(root / 'ready.json')],
-                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            # The cooperative wrapper has not started the plugin yet.
-            job.assign(child)
-            child.stdin.write(b'start\n'); child.stdin.flush()
+            child = job.start_cooperative([sys.executable, '-I', '-u', '-c', WRAPPER,
+                                           str(host), str(plugin), identifier, str(root / 'ready.json')],
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             (root / 'wrapper.pid').write_text(str(child.pid), encoding='ascii')
             while child.poll() is None:
                 time.sleep(.1)

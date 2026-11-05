@@ -120,3 +120,46 @@ def test_new_restore_selection_prevents_database_publication(tmp_path, monkeypat
     assert not (tmp_path / 'newsrs.sqlite3').exists()
     assert (tmp_path / MARKER).read_text() == 'new selection'
     assert not list(tmp_path.glob('.newsrs-init-*'))
+
+
+def test_cooperative_job_releases_only_after_assignment_and_cleans_up(monkeypatch):
+    from newsrs import windows_process_job
+    from io import BytesIO
+
+    events = []
+
+    class Input(BytesIO):
+        def write(self, data):
+            events.append(('release', data))
+            return super().write(data)
+
+    class Child:
+        def __init__(self):
+            self.stdin = Input(); self.stdout = None; self.stderr = None; self.dead = False
+        def poll(self): return 0 if self.dead else None
+        def kill(self): events.append(('kill',)); self.dead = True
+        def wait(self, timeout): events.append(('wait', timeout)); return 0
+
+    job = windows_process_job.WindowsProcessJob.__new__(windows_process_job.WindowsProcessJob)
+    job._handle = object()
+    children = []
+    def spawn(*_args, **options):
+        assert options['stdin'] == subprocess.PIPE
+        child = Child(); children.append(child); events.append(('spawn',)); return child
+    monkeypatch.setattr(windows_process_job.subprocess, 'Popen', spawn)
+    def assigned(_child): events.append(('assign',))
+    job.assign = assigned
+    assert job.start_cooperative(['cooperative']) is children[0]
+    assert events == [('spawn',), ('assign',), ('release', b'start\n')]
+    events.clear()
+    def refused(_child): events.append(('assign',)); raise OSError('assignment refused')
+    job.assign = refused
+    with pytest.raises(OSError, match='assignment refused'):
+        job.start_cooperative(['cooperative'])
+    assert events == [('spawn',), ('assign',), ('kill',), ('wait', 5)]
+    assert children[-1].stdin.closed
+    with pytest.raises(ValueError):
+        job.start_cooperative(['cooperative'], text=True)
+    job._handle = None
+    with pytest.raises(OSError):
+        job.start_cooperative(['cooperative'])

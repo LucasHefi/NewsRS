@@ -6,6 +6,7 @@ not a sandbox for untrusted native code.
 """
 import ctypes
 from ctypes import wintypes
+import subprocess
 import sys
 
 
@@ -56,6 +57,35 @@ class WindowsProcessJob:
             raise OSError('Process job or child is no longer active')
         if not self._kernel.AssignProcessToJobObject(self._handle, int(process._handle)):
             raise ctypes.WinError(ctypes.get_last_error())
+
+    def start_cooperative(self, args, **options):
+        """Assign a child before telling its cooperative launcher to start work.
+
+        The launched program must wait for the exact binary line ``start\n``
+        before starting any descendants. This is lifecycle coordination, not a
+        restriction on a malicious or incorrectly written child.
+        """
+        if self._handle is None:
+            raise OSError('Process job is no longer active')
+        if any(name in options for name in ('stdin', 'text', 'encoding', 'errors', 'universal_newlines')):
+            raise ValueError('The cooperative launcher requires a binary stdin pipe')
+        child = subprocess.Popen(args, stdin=subprocess.PIPE, **options)
+        try:
+            self.assign(child)
+            if child.stdin.write(b'start\n') != 6:
+                raise OSError('Failed to release cooperative launcher')
+            child.stdin.flush()
+            return child
+        except BaseException:
+            try:
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=5)
+            finally:
+                for stream in (child.stdin, child.stdout, child.stderr):
+                    if stream is not None:
+                        stream.close()
+            raise
 
     def close(self):
         if self._handle is not None:
