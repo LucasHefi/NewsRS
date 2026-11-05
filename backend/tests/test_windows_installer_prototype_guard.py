@@ -37,6 +37,16 @@ def test_windows_file_primitive_refuses_other_platforms(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_windows_directory_chain_rejects_escape_before_opening(tmp_path, monkeypatch):
+    from newsrs import windows_files
+    monkeypatch.setattr(windows_files, 'hold_directory', lambda _path: pytest.fail('No directory should be opened'))
+    root = tmp_path / 'root'
+    for target in (tmp_path / 'outside', root / '..' / 'outside'):
+        with pytest.raises(OSError):
+            with windows_files.hold_directory_tree(root, target):
+                pytest.fail('Outside directory should not be held')
+
+
 def test_first_database_is_complete_before_publication(tmp_path):
     from newsrs.local_ui import check_database
     target = tmp_path / 'newsrs.sqlite3'

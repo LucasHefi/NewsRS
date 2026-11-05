@@ -632,10 +632,10 @@ def _validate_manifest(raw: bytes):
         raise BackupError('Soupis zálohy je neplatný nebo nepodporovaný.') from None
 
 
-def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, expected_size: int, expected_hash: str):
+def _read_archive_file(archive: zipfile.ZipFile, name: str, destination: Path, expected_size: int, expected_hash: str, *, guard_root: Path | None = None):
     if sys.platform == 'win32':
-        from newsrs.windows_files import create_new_regular_file, hold_directory
-        guard = hold_directory(destination.parent)
+        from newsrs.windows_files import create_new_regular_file, hold_directory_tree
+        guard = hold_directory_tree(guard_root or destination.parent, destination.parent)
     else:
         guard = nullcontext()
     with guard:
@@ -828,7 +828,7 @@ def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | No
                 with tempfile.TemporaryDirectory(prefix='.newsrs-restore-', dir=destination.parent) as temporary:
                     payload = Path(temporary) / 'restored'; payload.mkdir(mode=0o700)
                     database = payload / 'newsrs.sqlite3'
-                    _read_archive_file(archive, 'newsrs.sqlite3', database, manifest['database']['size'], manifest['database']['sha256'])
+                    _read_archive_file(archive, 'newsrs.sqlite3', database, manifest['database']['size'], manifest['database']['sha256'], guard_root=Path(temporary))
                     actual_artifacts, actual_visuals = _db_info(database, manifest['schema'])
                     if (actual_artifacts != sorted(manifest['artifacts'], key=lambda item: item['id']) or
                         actual_visuals != sorted(manifest['visual_assets'], key=lambda item: item['id'])):
@@ -836,11 +836,11 @@ def restore_backup(archive_path: Path, destination: Path, *, source_fd: int | No
                     assets = payload / 'music-artifacts'; assets.mkdir(mode=0o700)
                     for item in manifest['artifacts']:
                         name = item['id'] + '.wav'
-                        _read_archive_file(archive, 'music-artifacts/' + name, assets / name, item['size'], item['sha256'])
+                        _read_archive_file(archive, 'music-artifacts/' + name, assets / name, item['size'], item['sha256'], guard_root=Path(temporary))
                     visuals = payload / 'visual-assets'; visuals.mkdir(mode=0o700)
                     for item in manifest['visual_assets']:
                         name = item['id'] + '.bin'
-                        _read_archive_file(archive, 'visual-assets/' + name, visuals / name, item['size'], item['sha256'])
+                        _read_archive_file(archive, 'visual-assets/' + name, visuals / name, item['size'], item['sha256'], guard_root=Path(temporary))
                     if _signature(before) != _signature(os.fstat(input_file.fileno())):
                         raise BackupError('Soubor zálohy se během obnovy změnil.')
                     _upgrade_restored_database(database, manifest['schema'])

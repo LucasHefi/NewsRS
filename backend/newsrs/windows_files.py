@@ -3,7 +3,7 @@
 The caller must establish that ancestor directories are safe. These helpers do
 not establish ACL privacy or protect against replacement of an ancestor path.
 """
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes
 from ctypes import wintypes
 import os
@@ -45,6 +45,25 @@ def hold_directory(path: Path):
         yield
     finally:
         kernel.CloseHandle(handle)
+
+
+@contextmanager
+def hold_directory_tree(root: Path, target: Path):
+    """Hold root and every directory to target; callers must secure root's parent."""
+    root, target = Path(root).absolute(), Path(target).absolute()
+    if '..' in root.parts or '..' in target.parts:
+        raise OSError('Directory traversal is not permitted')
+    try:
+        relative = target.relative_to(root)
+    except ValueError:
+        raise OSError('Destination is outside the guarded directory') from None
+    with ExitStack() as stack:
+        current = root
+        stack.enter_context(hold_directory(current))
+        for component in relative.parts:
+            current = current / component
+            stack.enter_context(hold_directory(current))
+        yield
 
 
 def create_new_regular_file(path: Path) -> int:
