@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Run the Windows supervisor only with disposable synthetic data."""
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+        or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
+    raise SystemExit('Use only a disposable GitHub-hosted Windows runner.')
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
+from newsrs.windows_files import create_private_directory, hold_directory
+from newsrs.migrate import upgrade_database
+from synthetic_restore_fixture import populate
+
+
+def main():
+    from fastapi.testclient import TestClient
+    from newsrs.main import app
+    runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    ffmpeg = runner / 'newsrs-pipe-ffmpeg.exe'
+    if hashlib.sha256(ffmpeg.read_bytes()).hexdigest() != '2ce797a0f88d7f067180338fb227f7b1928ea727bd9a4d7a1d022f7c52af71a3':
+        raise RuntimeError('Unexpected test encoder')
+    with tempfile.TemporaryDirectory(prefix='newsrs-supervisor-', dir=runner) as directory:
+        parent = Path(directory)
+        data = parent / 'data'
+        with hold_directory(parent): create_private_directory(data)
+        os.environ['NEWSRS_DATA_DIR'] = str(data)
+        upgrade_database(data / 'newsrs.sqlite3')
+        fixture = populate(data)
+        with TestClient(app) as client:
+            if client.post(f"/api/v1/tracks/{fixture['audio_id']}/decisions",
+                           json={'decision':'approved', 'expected_sequence':0}).status_code != 201:
+                raise RuntimeError('Approval failed')
+            if client.post('/api/v1/playlist/entries', json={'artifact_id':fixture['audio_id'], 'expected_revision':0}).status_code != 201:
+                raise RuntimeError('Playlist failed')
+        bootstrap = ("import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
+                     "sys.argv=['newsrs.windows_hls_supervisor','--ffmpeg',sys.argv.pop(1)]; "
+                     "runpy.run_module('newsrs.windows_hls_supervisor',run_name='__main__')")
+        env = {key:value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
+        child = subprocess.Popen([sys.executable, '-I', '-c', bootstrap,
+            str(Path(__file__).resolve().parents[2] / 'backend'), str(ffmpeg)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        connection = None
+        try:
+            lines = queue.Queue(maxsize=1)
+            threading.Thread(target=lambda: lines.put(child.stdout.readline(1025)), daemon=True).start()
+            response = json.loads(lines.get(timeout=25))
+            if response.get('status') != 'running' or type(response.get('port')) is not int:
+                raise RuntimeError('Supervisor was not ready')
+            connection = http.client.HTTPConnection('127.0.0.1', response['port'], timeout=20)
+            connection.request('GET', '/live/audio.ts')
+            stream = connection.getresponse()
+            if stream.status != 200: raise RuntimeError('Live stream was not available')
+            chunks = bytearray(); deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                block = stream.read1(16384)
+                if not block: raise RuntimeError('Live stream stopped early')
+                chunks.extend(block)
+            connection.close(); connection = None
+            decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
+                '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'], input=chunks,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=True).stdout
+            if len(decoded) < 48000 * 4 or not any(decoded): raise RuntimeError('No decoded audio')
+            child.stdin.write(b'stop\n'); child.stdin.flush()
+            if child.wait(timeout=20) != 0: raise RuntimeError('Supervisor failed to stop')
+            print(json.dumps({'supervisor_started':True, 'synthetic_audio_decoded':True, 'supervisor_stopped':True}), flush=True)
+        finally:
+            if connection is not None: connection.close()
+            if child.poll() is None: child.kill(); child.wait(timeout=10)
+            for stream in (child.stdin, child.stdout, child.stderr):
+                if stream is not None: stream.close()
+
+
+if __name__ == '__main__': main()

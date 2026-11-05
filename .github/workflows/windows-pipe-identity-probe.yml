@@ -35,3 +35,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/newsrs-pipe-python/Scripts/python.exe" tools/probes/windows_pipe_owner_crash.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/newsrs-pipe-python/Scripts/python.exe" tools/probes/windows_hls_supervisor_check.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
