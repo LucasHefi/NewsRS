@@ -77,3 +77,9 @@ Centrum upozornění označí výsledek starší než 90 sekund nebo výrazně v
 Časový skok a uspání byly simulovány v testech, nikoli skutečným uspáním počítače. Prohlížeč se syntetickou zastaralou odpovědí ověřil neznámý stav a obnovení po návratu okna ve zdrojové aplikaci, rozbaleném DEB a dočasném Flatpaku `.95`. V testech prošlo 45 backendových kontrol metrik, upozornění a historie, testy upozornění OBS, sledování OBS a prohlížečových oznámení i sestavení rozhraní. Není tím ověřeno skutečné systémové uspání, fyzické čidlo ani doručení oznámení operačním systémem, dlouhodobý provoz, běžná instalace nebo Windows. [Evidence](evidence/2026-11-04-alert-freshness.json); NEWSRS-031 a 033 zůstávají otevřené.
 
 Úplná backendová regrese po úpravě prošla: 1 290 úspěšných a 22 přeskočených testů.
+
+### 5. 11. 2026 — kontrola úložiště a historie na Windows
+
+[Běh 42017108268](https://github.com/LucasHefi/NewsRS/actions/runs/42017108268) na jednorázovém Windows Serveru 2025 spustil zdrojovou aplikaci a sestavené rozhraní s novou dočasnou databází. Volné místo na jejím úložišti ověřil samostatným voláním Windows `GetDiskFreeSpaceExW`; údaj upozornění se shodoval v toleranci 128 MiB pro průběžné změny. Zkušební práh nastavený vysoko pouze v dočasné databázi vyvolal kritické upozornění, které se zobrazilo v prohlížeči a zaznamenalo do historie. Disk se nezaplňoval. Na serveru nebyla zjištěna NVIDIA GPU a upozornění její teplotu označilo jako neznámou. V tomtéž běhu prošlo i načtení veřejného RSS a výběr zprávy. Lokálně prošlo 16 souvisejících kontrol.
+
+Zkouška neověřuje skutečně plný disk, fyzické doručení systémového oznámení, GPU s dostupnou teplotou, instalátor ani Windows 11. NEWSRS-033 zůstává otevřený.
