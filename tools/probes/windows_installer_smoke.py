@@ -238,6 +238,32 @@ with Session(engine) as session:
 engine.dispose()
 from synthetic_restore_fixture import populate
 fixture = populate(database.parent)
+from newsrs.visual_media import _open_windows_asset_for_internal_test
+visual = database.parent/'visual-assets'/f"{fixture['image_id']}.bin"
+visual_row = {'id': fixture['image_id'], 'size_bytes': len(fixture['image']),
+              'sha256': hashlib.sha256(fixture['image']).hexdigest()}
+visual_fd = _open_windows_asset_for_internal_test(visual_row)
+try:
+    if os.read(visual_fd, len(fixture['image']) + 1) != fixture['image']:
+        raise RuntimeError('Internal Windows visual read differs')
+    attempt = subprocess.run([sys.executable, '-I', '-c',
+        "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(b'changed')", str(visual)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+    if attempt.returncode == 0: raise RuntimeError('An open visual file was modified')
+finally:
+    os.close(visual_fd)
+visual_link = visual.with_name('extra-test-link.bin'); os.link(visual, visual_link)
+try:
+    try: _open_windows_asset_for_internal_test(visual_row)
+    except OSError: pass
+    else: raise RuntimeError('Hard-linked visual file was accepted')
+finally: visual_link.unlink()
+visual.write_bytes(fixture['image'][:-1] + bytes([fixture['image'][-1] ^ 1]))
+try:
+    try: _open_windows_asset_for_internal_test(visual_row)
+    except OSError: pass
+    else: raise RuntimeError('Modified visual file was accepted')
+finally: visual.write_bytes(fixture['image'])
 valid_archive = root/'restore-fixture.zip'
 try: create_backup(database.parent, valid_archive)
 except BackupError: pass
@@ -383,7 +409,8 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                   'input_symlink_checked': input_symlink_checked, 'synthetic_full_restore': True,
                   'corrupt_restore_rejected': True, 'restored_audio_and_image': True,
                   'unfinished_jobs_interrupted_only_in_restore': True, 'corrupt_audio_rejected': True,
-                  'synthetic_backup_created': True, 'invalid_source_media_rejected': True}))
+                  'synthetic_backup_created': True, 'invalid_source_media_rejected': True,
+                  'internal_visual_read_verified': True}))
 '''
         primitive_check = subprocess.run([str(python), '-I', '-X', 'utf8', '-c', backup_primitives,
                         str(installed), str(root/'backup-primitives'), str(Path(__file__).resolve().parent)], env=env,
@@ -478,6 +505,7 @@ return !panel.textContent.includes('Zatím nejsou žádné zálohy.') &&
                 'windows_internal_corrupt_audio_restore_rejected':primitive_result['corrupt_audio_rejected'],
                 'windows_internal_synthetic_backup_created':primitive_result['synthetic_backup_created'],
                 'windows_internal_invalid_source_media_rejected':primitive_result['invalid_source_media_rejected'],
+                'windows_internal_visual_read_verified':primitive_result['internal_visual_read_verified'],
                 'network_rss_used':False,'windows_11_tested':False}),flush=True)
         except BaseException:
             log_path=root/'application.log'

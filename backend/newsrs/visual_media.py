@@ -338,6 +338,38 @@ def _open_asset(row) -> int:
         os.close(fd); raise
 
 
+def _open_windows_asset_for_internal_test(row) -> int:
+    """Open and verify one asset for Windows integration work, not public use.
+
+    The caller must secure the data root's ancestors and its ACL. The public
+    route remains disabled until those checks and the write path are complete.
+    """
+    if sys.platform != 'win32' or not _canonical(row['id']):
+        raise OSError('Windows asset read is unavailable')
+    from newsrs.windows_files import hold_directory_tree, open_existing_regular_file
+    root = default_database_path().parent.absolute()
+    folder = root / 'visual-assets'
+    with hold_directory_tree(root, folder):
+        fd = open_existing_regular_file(folder / (row['id'] + '.bin'))
+        try:
+            before = os.fstat(fd)
+            if not stat.S_ISREG(before.st_mode) or before.st_size != row['size_bytes']:
+                raise OSError('Visual asset does not match its record')
+            digest = sha256()
+            while block := os.read(fd, 1024 * 1024):
+                digest.update(block)
+            after = os.fstat(fd)
+            if (digest.hexdigest() != row['sha256'] or
+                    (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
+                    (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+                raise OSError('Visual asset changed or is corrupt')
+            os.lseek(fd, 0, os.SEEK_SET)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+
 class AssetResponse(StreamingResponse):
     def __init__(self, fd: int, start: int, length: int, status_code: int, headers: dict, media_type: str):
         self.fd = fd
