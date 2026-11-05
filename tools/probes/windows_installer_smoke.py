@@ -767,6 +767,14 @@ return [...panel.querySelectorAll('button')].some(x => x.textContent.trim() === 
                     if db.execute('SELECT count(*) FROM feeds').fetchone()[0] != 1:
                         raise RuntimeError('Restored database did not contain the saved feed')
                 if list((data/'backup-incoming').iterdir()): raise RuntimeError('Uploaded archive was not cleaned up')
+                damaged = root/'damaged-backup.zip'; damaged.write_bytes(b'not a zip')
+                browser.fill('#restore-file', str(damaged))
+                wait_for(lambda: click_text('Obnovit do nové složky'))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
+                    "return !![...document.querySelectorAll('[role=alert]')].find(x => x.textContent.includes('Zálohu nelze bezpečně obnovit.'))", 'args': []}), timeout=30)
+                if list((data/'backup-incoming').iterdir()): raise RuntimeError('Invalid uploaded archive was not cleaned up')
+                if len(json.loads(request(BASE+'/api/v1/backups')[1])['restores']) != 1:
+                    raise RuntimeError('Invalid archive changed the restored datasets')
                 backup_file = data/'backups'/(backup['backups'][0]['id']+'.zip')
                 linked_backup = backup_file.with_suffix('.link'); os.link(backup_file, linked_backup)
                 try:
