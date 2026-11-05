@@ -45,3 +45,9 @@ Prošlo 22 testů přihlášení a pět testů historie přístupů, sestavení 
 Lokálně sestavený DEB `data/build/newsrs-prototype_20261105.2_amd64.deb` (SHA-256 `79314e81da8d8da68886553538fdcda93cf565b6d8a99c79da87fd0be652a0aa`) se rozbalil do dočasné složky. Jeho vlastní spouštěč nastavil syntetické heslo bez jeho zobrazení a prohlížeč ověřil dvě relace, potvrzené odhlášení druhé, zachování vlastní a událost v historii. Nešlo o systémovou instalaci.
 
 U DEB a Flatpaku `data/build/newsrs-prototype_20261105.2_x86_64.flatpak` (SHA-256 `33afb15d4a90a134b43d67099060e1c62a1d39edc7dd68d7126a0433aa1c1851`) prošel převod oddělené syntetické databáze `0047 → 0048`: odmítnutí zachovalo staré schéma, potvrzení zachovalo fiktivní zdroj a zpřístupnilo zálohu. Dialogy byly simulované. Dočasně instalovaný Flatpak prošel také základním spuštěním a uchováním dat mezi spuštěními; přihlášení a správu relací v něm tento test neověřoval. [Evidence](evidence/2026-11-05-session-management-packages.json). Vzdálené zařízení, skutečný SSH tunel, Windows a nezávislý bezpečnostní audit zůstávají otevřené.
+
+### Oprava souběžné kontroly času relací
+
+Čas pro vytvoření, obnovení, výpis a pročištění relací se nově měří až po získání společného zámku. Předtím mohla čekající operace použít starší čas a mylně vyhodnotit relaci vzniklou mezitím jako neplatnou; podobně se pod zámkem nyní měří i čas omezení přihlašovacích pokusů. Pravidla vypršení se nemění.
+
+Deterministické testy pozdržely jednotlivé operace před získáním zámku, mezitím vytvořily jinou relaci a ověřily, že obě zůstanou platné. Celá související sada měla 30 úspěšných testů; po opravě znovu prošel prohlížečový scénář dvou relací na dočasné databázi. Zkoušky neprokazují všechny souběhy, nezávislý bezpečnostní audit ani vzdálený přístup. Výše uvedené balíky `20261105.2` byly sestaveny před touto opravou a neobsahují ji. NEWSRS-038 zůstává OPEN.

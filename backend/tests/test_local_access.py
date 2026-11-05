@@ -89,6 +89,42 @@ def test_session_revocation_survives_audit_failure_and_unauthorized_is_denied(pr
     assert client.post('/auth/sessions/revoke', headers={'Cookie':f'{_COOKIE}={second}', 'Origin':'http://newsrs.localhost:18765'}, json={'id':other}).status_code == 401
 
 
+@pytest.mark.parametrize('operation', ['authorized', 'sessions', 'issue'])
+def test_waiting_session_operations_do_not_expire_newer_sessions(tmp_path, monkeypatch, operation):
+    from threading import Event, Lock, Thread, current_thread
+    import newsrs.local_access as access
+
+    ready, resume = Event(), Event()
+    class ControlledLock:
+        def __init__(self): self.lock = Lock()
+        def __enter__(self):
+            if current_thread().name == 'waiting-request':
+                ready.set()
+                if not resume.wait(5): raise RuntimeError('Test synchronization timed out')
+            self.lock.acquire()
+        def __exit__(self, *_args): self.lock.release()
+
+    clock = [10.0]
+    monkeypatch.setattr(access.time, 'monotonic', lambda: clock[0])
+    control = AccessControl(b'salt', b'verifier', database=tmp_path/'unused.sqlite3')
+    control._lock = ControlledLock()
+    first, _ = control.issue(0)
+    clock[0] = 20.0
+    results = []
+    def request():
+        results.append(control.issue(0) if operation == 'issue' else getattr(control, operation)(first))
+    worker = Thread(target=request, name='waiting-request')
+    worker.start()
+    try:
+        assert ready.wait(5)
+        clock[0] = 30.0
+        second, _ = control.issue(0)
+    finally:
+        resume.set(); worker.join(timeout=5)
+    assert not worker.is_alive() and results and results[0]
+    assert control.authorized(first) and control.authorized(second)
+
+
 def test_private_file_is_salted_and_never_overwrites(configured):
     raw = configured.read_bytes()
     assert PASSWORD.encode() not in raw

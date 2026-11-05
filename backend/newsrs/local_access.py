@@ -130,8 +130,8 @@ class AccessControl:
         return record_access_event(self.database, action, session_ref)
 
     def report_limited(self) -> bool:
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
             if self._last_limited_report is not None and now - self._last_limited_report < 60:
                 return False
             self._last_limited_report = now
@@ -142,8 +142,8 @@ class AccessControl:
             raw = _password_bytes(password)
         except (ValueError, UnicodeError):
             raw = b''
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
             while self._attempts and now - self._attempts[0] >= 60:
                 self._attempts.popleft()
             if len(self._attempts) >= _attempts:
@@ -169,8 +169,8 @@ class AccessControl:
     def issue(self, expected_generation: int) -> tuple[str, str] | None:
         token = secrets.token_urlsafe(32)
         session_ref = secrets.token_hex(16)  # Audit correlation only, never an authentication credential.
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
             self._purge(now)
             if expected_generation != self._generation or len(self._sessions) >= 20:
                 return None
@@ -186,8 +186,8 @@ class AccessControl:
         if not isinstance(token, str) or not _TOKEN.fullmatch(token):
             return False
         digest = hashlib.sha256(token.encode('ascii')).digest()
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
             self._purge(now)
             current = self._sessions.get(digest)
             if current is None:
@@ -218,8 +218,8 @@ class AccessControl:
     def sessions(self, token: str | None) -> list[dict] | None:
         if not isinstance(token, str) or not _TOKEN.fullmatch(token): return None
         digest = hashlib.sha256(token.encode('ascii')).digest()
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
             self._purge(now)
             if digest not in self._sessions: return None
             return [{'id': ref, 'current': key == digest, 'age_seconds': int(now - created),
