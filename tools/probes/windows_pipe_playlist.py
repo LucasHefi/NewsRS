@@ -141,14 +141,19 @@ def client():
                                   '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'],
                                  input=encoded, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
         if len(decoded) < 11 * 48000 * 4: raise RuntimeError('Encoded audio is unexpectedly short')
-        def strength(start_seconds, frequency):
+        def strength(start_seconds, frequency, channel):
             samples = struct.unpack('<96000h', decoded[start_seconds * 48000 * 4:(start_seconds + 1) * 48000 * 4])
             real = imag = 0.0
             for index in range(48000):
                 angle = 2 * math.pi * frequency * index / 48000
-                real += samples[index * 2] * math.cos(angle); imag += samples[index * 2] * math.sin(angle)
+                real += samples[index * 2 + channel] * math.cos(angle); imag += samples[index * 2 + channel] * math.sin(angle)
             return math.hypot(real, imag)
-        if strength(2, 440) < 10 * strength(2, 880) or strength(8, 880) < 10 * strength(8, 440):
+        def stereo_tracks_present():
+            return all(strength(start, expected, channel) > 100000 and
+                       strength(start, expected, channel) > 10 * strength(start, other, channel)
+                       for start, expected, other, channel in ((2, 440, 880, 0), (2, 660, 990, 1),
+                                                                (8, 880, 440, 0), (8, 990, 660, 1)))
+        if not stereo_tracks_present():
             raise RuntimeError('Two synthetic tracks did not reach the encoder in order')
         results[0]['two_verified_tracks_encoded_in_order'] = True
         lease.close()
@@ -189,8 +194,7 @@ def client():
         decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
                                   '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'],
                                  input=live_data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
-        if (len(decoded) < 9 * 48000 * 4 or strength(2, 440) < 10 * strength(2, 880)
-                or strength(8, 880) < 10 * strength(8, 440)):
+        if len(decoded) < 9 * 48000 * 4 or not stereo_tracks_present():
             raise RuntimeError('Live player did not encode both tracks in order')
         if cfg.get('vst') is not None:
             if not effect_active or live.effect_client.active or live.effect_snapshot().get('state') == 'failed':
