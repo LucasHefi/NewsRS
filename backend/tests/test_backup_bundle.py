@@ -371,6 +371,16 @@ def test_unsupported_system_backup_list_reports_unavailable_without_creating_fil
     assert not list(tmp_path.iterdir())
 
 
+def test_windows_verification_cleanup_reports_unavailable(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException, Response
+    from newsrs import backup_api
+    monkeypatch.setattr(backup_api, 'sys', SimpleNamespace(platform='win32'))
+    with pytest.raises(HTTPException) as error:
+        backup_api.verification_leftovers(Response(), 0)
+    assert error.value.status_code == 501
+
+
 def test_backup_space_reserve_uses_available_space(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from newsrs import backup_bundle

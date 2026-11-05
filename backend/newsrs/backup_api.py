@@ -230,6 +230,8 @@ class VerificationCleanupInput(BaseModel):
 @router.get('/verification/leftovers')
 def verification_leftovers(response: Response,offset: int=Query(default=0,ge=0,le=100000)):
     response.headers['Cache-Control']='private, no-store'
+    if sys.platform == 'win32':
+        raise HTTPException(501, 'Automatický úklid dočasných kopií není na Windows zatím dostupný.')
     try:return cleanup.list_candidates(_directory('backups'),offset)
     except cleanup.Busy:raise HTTPException(409,'Kontrola zálohy nebo úklid právě probíhá.') from None
     except (OSError,BackupError,cleanup.Unsafe):raise HTTPException(409,'Dočasné složky nelze bezpečně zkontrolovat.') from None
@@ -238,6 +240,8 @@ def verification_leftovers(response: Response,offset: int=Query(default=0,ge=0,l
 @router.post('/verification/leftovers/remove')
 def remove_verification_leftover(data: VerificationCleanupInput,response: Response):
     response.headers['Cache-Control']='private, no-store'
+    if sys.platform == 'win32':
+        raise HTTPException(501, 'Automatický úklid dočasných kopií není na Windows zatím dostupný.')
     if not data.confirmed:raise HTTPException(422,'Potvrďte odstranění dočasné složky.')
     try:cleanup.remove_candidate(_directory('backups'),data.name,data.token,data.revision)
     except cleanup.Busy:raise HTTPException(409,'Kontrola zálohy nebo úklid právě probíhá.') from None
