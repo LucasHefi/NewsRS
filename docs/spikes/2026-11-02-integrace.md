@@ -684,3 +684,9 @@ První kombinovaný pokus skončil před prohlížečem: kontrola dočasných so
 Pokud náhled vrátí nenulový počet omezených vzorků, rozhraní upozorní na možné zkreslení a doporučí upravit nastavení a poslechnout nový náhled. Stejné upozornění je i u stavu průběžného efektu; vysvětluje, že počet platí od poslední přípravy efektu a může zahrnovat i dobu bez jeho účinku. Nejde o měření hlasitosti ani záruku, že zvuk bez hlášených omezení neobsahuje jiné zkreslení.
 
 Prohlížečový test průběžného efektu použil simulovaný stav. Pro náhled se sestavil místní Flatpak `.2`, spustil skutečný LSP efekt nad syntetickou skladbou a test uměle nastavil počet oříznutých vzorků v odpovědi na 12; oba testy ověřily zobrazení upozornění. Sestavení rozhraní prošlo. [Evidence](evidence/2026-11-06-vst3-clipping-warning.json). Nebyl testován poslech, OBS, Windows 11 ani systémová instalace. NEWSRS-006 a 030 zůstávají otevřené.
+
+### 6. 11. 2026 — čtení stavu efektu v dohledovaném Windows mostu
+
+Soukromý řídicí kanál Windows mostu nyní podporuje čtení stavu efektu a stavu jeho ovládání. Při běžném spuštění bez efektu vrací stav `disabled` a neaktivní ovládání; rozhraní tak může zobrazit vypnutý efekt místo neznámého stavu. Příkaz k přepnutí účinku zůstává nepodporovaný a Windows most stále odmítá nastavení VST3.
+
+[Běh 42132848815](https://github.com/LucasHefi/NewsRS/actions/runs/42132848815) na dočasném Windows Serveru 2025 ověřil oba nové čtecí stavy při skutečně běžícím mostu se syntetickým audiem i odmítnutí nepodporovaného přepnutí. Zkouška rovněž dekódovala syntetický zvuk a ověřila ukončení a zámek dohledu. Po aktualizaci očekávání v místní sadě prošlo 47 testů a 16 bylo přeskočeno. Nejde o zapojení efektu do běžného Windows mostu, zkoušku OBS, Windows 11 ani bezpečnostní izolaci pluginu. NEWSRS-006, 024 a 030 zůstávají otevřené.
