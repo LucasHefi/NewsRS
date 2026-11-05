@@ -1,0 +1,35 @@
+{
+  "source_commit": "e514ce7",
+  "date": "2026-11-05",
+  "deb_sha256": "79314e81da8d8da68886553538fdcda93cf565b6d8a99c79da87fd0be652a0aa",
+  "flatpak_sha256": "33afb15d4a90a134b43d67099060e1c62a1d39edc7dd68d7126a0433aa1c1851",
+  "deb_extracted_browser": {
+    "synthetic_access_setup": true,
+    "two_sessions_listed": true,
+    "confirmation_required": true,
+    "other_revoked": true,
+    "current_retained": true,
+    "history_recorded": true
+  },
+  "upgrade_both_packages": {
+    "old_deb_sha256": "ff3d209dba414e10096e980d309097704e48aebffa9fe2a3cf43bf4e1c127f00",
+    "old_schema": "0047_agent_track_decisions",
+    "new_schema": "0048_obs_alert_history",
+    "decline_preserved_old_version": true,
+    "confirmed_upgrade": true,
+    "old_backup_listed_and_downloaded": true,
+    "synthetic_feed_preserved": true,
+    "obs_alert_schema_checked": true,
+    "dialogs_simulated": true
+  },
+  "flatpak_disposable_smoke": {
+    "local_ui_and_api": true,
+    "default_data_persists_between_runs": true,
+    "foreign_origin_refused": true,
+    "port_closed_on_exit": true,
+    "session_management_not_tested": true
+  },
+  "system_installation": false,
+  "actual_remote_device_or_ssh": false,
+  "independent_security_audit": false
+}
