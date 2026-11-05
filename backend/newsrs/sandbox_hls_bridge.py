@@ -35,7 +35,7 @@ from parent_death import stop_when_parent_exits
 from ffmpeg_audio import hls_encode_command
 from sandbox_live_audio import stream_live
 from sandbox_live_vst3 import LiveEffectClient
-from sandbox_playback_lease import LeaseProblem, PlaybackLease
+from sandbox_playback_lease import LeaseProblem, PlaybackLease, PipePlaybackLease
 
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_OUTPUT_BYTES = 32 * 1024 * 1024
@@ -58,6 +58,9 @@ def canonical(value):
 
 
 def request_agent(server, path, token, method='GET', limit=MAX_PLAYLIST_BYTES):
+    pipe_client = getattr(server, 'pipe_client', None)
+    if pipe_client is not None:
+        return request_pipe_agent(pipe_client, path, token, method, limit)
     connection = UnixConnection(server.socket_path)
     try:
         connection.request(method, path, headers={'Authorization': 'Bearer ' + token,
@@ -82,6 +85,40 @@ def request_agent(server, path, token, method='GET', limit=MAX_PLAYLIST_BYTES):
         raise BridgeError() from None
     finally:
         connection.close()
+
+
+def request_pipe_agent(client, path, token, method='GET', limit=MAX_PLAYLIST_BYTES):
+    """Adapt a previously authenticated pipe to the live player's read API."""
+    if method == 'GET' and path == '/api/v1/playlist':
+        message = {'operation': 'playlist'}
+    elif method == 'GET' and path == '/api/v1/playlist/rules':
+        message = {'operation': 'rules'}
+    elif method in ('GET', 'HEAD'):
+        match = re.fullmatch(r'/api/v1/playlist/entries/([0-9a-f-]{36})/audio', path, re.ASCII)
+        if match is None or not canonical(match.group(1)):
+            raise BridgeError()
+        message = {'operation': 'audio_head' if method == 'HEAD' else 'audio', 'entry_id': match.group(1)}
+    else:
+        raise BridgeError()
+    message['headers'] = {'authorization': 'Bearer ' + token}
+    body = bytearray()
+    def consume(chunk):
+        if method == 'HEAD' or len(body) + len(chunk) > limit:
+            raise ValueError('Invalid pipe response size')
+        body.extend(chunk)
+    try:
+        response = client.request(message, consume)
+        if response.status in (404, 409):
+            raise BridgeError(response.status)
+        headers = response.headers
+        length = headers.get('content-length', '')
+        if (response.status != 200 or not isinstance(length, str)
+                or not re.fullmatch(r'\d{1,9}', length) or not 0 < int(length) <= limit
+                or (method != 'HEAD' and len(body) != int(length))):
+            raise BridgeError()
+        return bytes(body), headers, int(length)
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise BridgeError() from None
 
 
 def snapshot(server, *, allow_empty=False, allow_invalid=False):
@@ -467,7 +504,9 @@ class HlsHandler(Handler):
                         raise BridgeError(409)
                     checkpoint = self.server.resume_live(token, initial)
                     if self.server.playback_token is not None:
-                        lease = PlaybackLease(self.server.socket_path, self.server.playback_token)
+                        pipe_client = getattr(self.server, 'pipe_client', None)
+                        lease = (PipePlaybackLease(pipe_client, self.server.playback_token) if pipe_client is not None
+                                 else PlaybackLease(self.server.socket_path, self.server.playback_token))
                         lease.acquire()
                     if self.server.stopping.is_set():
                         return self.error_response(503)

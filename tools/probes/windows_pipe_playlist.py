@@ -7,6 +7,7 @@ This is not a production pipe server or a replacement for its security design.
 import asyncio
 import base64
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -17,6 +18,8 @@ import sys
 import sysconfig
 import tempfile
 import struct
+import threading
+import time
 import uuid
 import wave
 
@@ -38,6 +41,7 @@ from newsrs.windows_audio_pipe_api import relay
 from newsrs.windows_audio_pipe_client import AudioPipeClient
 from newsrs.windows_audio_pipe_wave import verified_wave
 from sandbox_playback_lease import PipePlaybackLease
+from sandbox_hls_bridge import HlsServer
 
 LIMIT = 16384
 
@@ -150,6 +154,36 @@ def client():
             raise RuntimeError('Two synthetic tracks did not reach the encoder in order')
         results[0]['two_verified_tracks_encoded_in_order'] = True
         lease.close()
+        live = HlsServer(0, None, cfg['audio'], cfg['playlist'], ffmpeg, playback_token=cfg['playback'])
+        live.pipe_client = api
+        live_thread = threading.Thread(target=live.serve_forever, daemon=True)
+        live_thread.start()
+        connection = http.client.HTTPConnection('127.0.0.1', live.server_port, timeout=35)
+        try:
+            connection.request('GET', '/live/audio.ts')
+            response = connection.getresponse()
+            if response.status != 200: raise RuntimeError('Live player did not start')
+            live_data = bytearray()
+            deadline = time.monotonic() + 14
+            while time.monotonic() < deadline:
+                block = response.read1(16384)
+                if not block: raise RuntimeError('Live player ended early')
+                live_data.extend(block)
+        finally:
+            connection.close()
+            live.stopping.set()
+            live.shutdown()
+            if not live.live_done.wait(15): raise RuntimeError('Live player did not stop')
+            live.server_close()
+            live_thread.join(timeout=5)
+        decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
+                                  '-f', 's16le', '-ac', '2', '-ar', '48000', 'pipe:1'],
+                                 input=live_data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
+        if (len(decoded) < 9 * 48000 * 4 or strength(2, 440) < 10 * strength(2, 880)
+                or strength(8, 880) < 10 * strength(8, 440)):
+            raise RuntimeError('Live player did not encode both tracks in order')
+        results[0]['live_player_two_tracks'] = True
+        send(pipe, {'probe': 'live_done'})
         # Disconnect during a subsequent full response. The server must stop
         # writing and release the test session rather than hang.
         send(pipe, {'headers': {'authorization': 'Bearer ' + cfg['audio']}, 'operation': 'audio', 'entry_id': cfg['entry']})
@@ -257,8 +291,10 @@ def main():
                     raise
             require_pipe_peer(int(pipe), int(process._handle), peer='client')
             win32file.WriteFile(pipe, b'R')
-            for _ in range(14):
+            while True:
                 request = receive(pipe)
+                if request == {'probe': 'live_done'}:
+                    break
                 asyncio.run(relay(app, request, lambda frame: send(pipe, frame)))
             request = receive(pipe)
             try:
@@ -289,10 +325,11 @@ def main():
             statuses = [item['status'] for item in responses]
             if (statuses != [401, 403, 200, 403, 401, 403, 200, 206]
                     or len(responses[2]['body']['entries']) != 2 or responses[6]['chunks'] < 2
-                    or responses[0].get('two_verified_tracks_encoded_in_order') is not True):
+                    or responses[0].get('two_verified_tracks_encoded_in_order') is not True
+                    or responses[0].get('live_player_two_tracks') is not True):
                 raise RuntimeError('Unexpected scoped results: ' + json.dumps(statuses))
             print(json.dumps({'separate_client': True, 'asgi_in_server': True,
-                              'statuses': statuses, 'playlist_entries': 2, 'two_verified_tracks_encoded_in_order': True,
+                              'statuses': statuses, 'playlist_entries': 2, 'two_verified_tracks_encoded_in_order': True, 'live_player_two_tracks': True,
                               'audio_bytes': responses[6]['size'], 'audio_sha256_matches': True,
                               'audio_chunks': responses[6]['chunks'],
                               'client_disconnect_detected': True, 'playlist_rules_and_playback_lease': True,
