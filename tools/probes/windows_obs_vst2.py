@@ -10,6 +10,7 @@ from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -492,7 +493,8 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
         call(sock, 'SetInputMute', {'inputName': existing, 'inputMuted': True})
         call(sock, 'CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'ffmpeg_source',
              'inputSettings': {'is_local_file':False, 'input':f"http://127.0.0.1:{value['port']}/live/audio.ts",
-                               'input_format':'mpegts', 'restart_on_activate':True}, 'sceneItemEnabled':True})
+                               'input_format':'mpegts', 'ffmpeg_options':'probesize=32768 analyzeduration=0',
+                               'restart_on_activate':True}, 'sceneItemEnabled':True})
         created = True
         call(sock, 'SetInputAudioMonitorType', {'inputName':source, 'monitorType':'OBS_MONITORING_TYPE_NONE'})
         for _ in range(100):
@@ -505,6 +507,13 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
             time.sleep(.2)
         else: raise RuntimeError('OBS recording did not start')
         time.sleep(8)
+        status_connection = http.client.HTTPConnection('127.0.0.1', value['port'], timeout=4)
+        try:
+            status_connection.request('GET', '/live/status')
+            status_response = status_connection.getresponse()
+            bridge_status = json.loads(status_response.read(8192))
+        finally:
+            status_connection.close()
         stopped = call(sock, 'StopRecord'); recording = False
         for _ in range(60):
             if not call(sock, 'GetRecordStatus')['outputActive']: break
@@ -525,7 +534,7 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
             measurements = [strength(start, channel, frequency) for channel in (0, 1) for frequency in (440, 660)]
             if (measurements[0] < 200 or measurements[0] < 3 * measurements[1]
                     or measurements[3] < 200 or measurements[3] < 3 * measurements[2]):
-                raise RuntimeError('OBS recording did not contain expected stereo audio: ' + json.dumps(measurements))
+                raise RuntimeError('OBS recording did not contain expected stereo audio: ' + json.dumps({'measurements':measurements, 'bridge':bridge_status}))
         bridge.stdin.write(b'stop\n'); bridge.stdin.flush()
         if bridge.wait(timeout=25) != 0: raise RuntimeError('Installed bridge did not stop')
         return {'installed_bridge':True, 'obs_recorded_stereo':True, 'stream_active':False}
