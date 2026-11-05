@@ -95,6 +95,16 @@ async function main() {
     assert.equal(await target.getByRole('button', { name: 'Přidat skladbu ' + title + ' do playlistu' }).isEnabled(), true)
     await page.unroute('**/api/v1/music/runtime', runtimeFailure)
     await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({ state:'hidden' })
+    const slowRuntime = async route => {
+      await new Promise(resolve => setTimeout(resolve, 11000))
+      await route.abort().catch(() => {})
+    }
+    await page.route('**/api/v1/music/runtime', slowRuntime)
+    await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({ timeout: 20000 })
+    await target.waitFor()
+    assert.equal(await target.getByRole('button', { name: 'Přidat skladbu ' + title + ' do playlistu' }).isEnabled(), true)
+    await page.unroute('**/api/v1/music/runtime', slowRuntime)
+    await page.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({ state:'hidden', timeout:20000 })
     if (process.env.NEWSRS_TEST_SCREENSHOT) {
       if (!/^\/tmp\/newsrs-track-search-[a-z0-9-]+\.png$/.test(process.env.NEWSRS_TEST_SCREENSHOT)) throw Error('Invalid synthetic screenshot path')
       await library.screenshot({ path: process.env.NEWSRS_TEST_SCREENSHOT })
@@ -126,7 +136,7 @@ async function main() {
     assert.equal(await page.getByText('Text nebo jeho zdroj se změnil či není schválený.', { exact: false }).count(), 0)
     assert.equal(await page.locator('#track-library').getByRole('button', { name: 'Přidat skladbu ' + title + ' do playlistu' }).isDisabled(), true)
     console.log(JSON.stringify({ ok:true, real_api:true, synthetic_data:true, old_track_found:true, literal_unicode_search:true,
-      related_tracks_handoff_and_stale_history:true, related_failure_recovery:true, state_change_refiltered:true, narrow_search_controls_fit:true, failure_clears_previous_results:true, library_available_during_runtime_outage:true, library_failure_does_not_hide_runtime:true, physical_audio_used:false, packaged_flatpak:external }))
+      related_tracks_handoff_and_stale_history:true, related_failure_recovery:true, state_change_refiltered:true, narrow_search_controls_fit:true, failure_clears_previous_results:true, library_available_during_runtime_outage:true, slow_runtime_times_out_and_recovers:true, library_failure_does_not_hide_runtime:true, physical_audio_used:false, packaged_flatpak:external }))
   } finally {
     if (browser) await browser.close()
     if (server) {

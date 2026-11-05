@@ -135,15 +135,16 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
     const requestedAt = performance.now()
     if (!quiet) setLoading(true)
     try {
+      const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000)
       const requestedHandoff = handoff && handoff.intent !== 'browse' && !handoffDismissed.current ? handoff : null
       const handoffRequest: Promise<Lyric | null> = requestedHandoff
-        ? fetch('/api/v1/lyrics/' + encodeURIComponent(requestedHandoff.documentId), { signal, cache: 'no-store' }).then(async response => {
+        ? fetch('/api/v1/lyrics/' + encodeURIComponent(requestedHandoff.documentId), { signal: requestSignal, cache: 'no-store' }).then(async response => {
           if (response.status === 404) return null
           if (!response.ok) throw new Error('Vybraný text nelze ověřit.')
           return await response.json() as Lyric
         })
         : Promise.resolve(null)
-      const nextSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(4000)]) : AbortSignal.timeout(4000)
+      const nextSignal = AbortSignal.any([requestSignal, AbortSignal.timeout(4000)])
       const nextRequest = apiRequest('/api/v1/music/jobs/next', { signal: nextSignal, cache: 'no-store' })
         .then(response => response.json()).then((value: unknown) => {
           if (!value || typeof value !== 'object' || !('job' in value)) throw new Error('Neplatná odpověď.')
@@ -157,12 +158,12 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
       if (onlyHandoff && handoff) libraryParams.set('lyric_document_id', handoff.documentId)
       const [core, library] = await Promise.allSettled([
         Promise.all([
-          apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal }).then(response => response.json() as Promise<Lyric[]>),
-          apiRequest('/api/v1/music/runtime', { signal }).then(response => response.json() as Promise<Runtime>),
-          apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal }).then(response => response.json() as Promise<Job[]>),
+          apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal: requestSignal }).then(response => response.json() as Promise<Lyric[]>),
+          apiRequest('/api/v1/music/runtime', { signal: requestSignal }).then(response => response.json() as Promise<Runtime>),
+          apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal: requestSignal }).then(response => response.json() as Promise<Job[]>),
           handoffRequest, nextRequest,
         ]),
-        apiRequest('/api/v1/tracks?' + libraryParams, { signal, cache: 'no-store' }).then(response => response.json()),
+        apiRequest('/api/v1/tracks?' + libraryParams, { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
       ])
       if (signal?.aborted || sequence !== loadSequence.current) return
       if (library.status === 'fulfilled' && Array.isArray(library.value)) {
@@ -207,13 +208,17 @@ export function MusicPanel({ handoff = null }: { handoff?: MusicHandoff | null }
 
   useEffect(() => {
     const controller = new AbortController()
-    void load(controller.signal)
-    const timer = window.setInterval(() => void load(controller.signal, true), 5000)
+    let timer: number | undefined
+    const poll = async (quiet = false) => {
+      await load(controller.signal, quiet)
+      if (!controller.signal.aborted) timer = window.setTimeout(() => void poll(true), 5000)
+    }
+    void poll()
     const visible = () => {
       if (document.visibilityState === 'visible') { setRuntime(null); void load(controller.signal, true) }
     }
     document.addEventListener('visibilitychange', visible)
-    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', visible) }
+    return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible) }
   }, [load])
 
   function chooseLyric(value: string) {
