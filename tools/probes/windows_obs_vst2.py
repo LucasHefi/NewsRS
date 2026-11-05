@@ -501,7 +501,11 @@ def verify_installed_live_bridge(sock, client, root, ffmpeg):
             if call(sock, 'GetRecordStatus')['outputActive']: break
             time.sleep(.2)
         else: raise RuntimeError('OBS recording did not start')
-        time.sleep(25)
+        time.sleep(5)
+        playlist_check = client.get('/api/v1/obs/hls-bridge/check-playlist')
+        if playlist_check.status_code != 200 or playlist_check.json().get('state') != 'ready':
+            raise RuntimeError('Playlist check failed during live playback')
+        time.sleep(20)
         status_connection = http.client.HTTPConnection('127.0.0.1', value['port'], timeout=4)
         try:
             status_connection.request('GET', '/live/status')
