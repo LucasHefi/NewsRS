@@ -16,6 +16,7 @@ type EffectControl = { state: 'active'; session_id: string; bypassed: boolean; p
 export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number | null) => void; live?: boolean }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [available, setAvailable] = useState<boolean | null>(null)
+  const [windows, setWindows] = useState(false)
   const [ffmpeg, setFfmpeg] = useState('')
   const [ffmpegSource, setFfmpegSource] = useState<'system' | 'flatpak_runtime'>('system')
   const [busy, setBusy] = useState(false)
@@ -48,6 +49,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
         signal.throwIfAborted()
         if (!value || typeof value !== 'object' || !('available' in value) || typeof value.available !== 'boolean') throw new Error('invalid capability')
         setAvailable(value.available)
+        setWindows('platform' in value && value.platform === 'windows')
       } catch { if (!lifecycle.signal.aborted) setAvailable(null) }
       finally { pending = false }
     }
@@ -283,6 +285,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   return <div>
     <p>Místní most zpřístupní schválené skladby procesům na tomto počítači. Po zavření backendu se ukončí. Jeho síťový prostor musí být dostupný z OBS.</p>
     {available === false && <p role="status">Místní zvukový most zatím na tomto systému není dostupný. Průběžné přehrávání playlistu přes OBS se připravuje.</p>}
+    {windows && <p>Windows propojení s OBS je experimentální. Začátek přehrávání může být několik sekund tichý; před vysíláním ověřte zvuk v OBS.</p>}
     {available === null && <p role="status">Dostupnost místního zvukového mostu se nepodařilo ověřit.</p>}
     {live && <p>V průběžném toku se po změně pořadí další neodehrané skladby vybírají podle aktuálního playlistu. Po odpojení a opětovném připojení most zkusí přerušenou skladbu od začátku a pokračuje dosud neodehranými; po restartu mostu začíná od první. Kvůli vyrovnávací paměti nemusí navázání odpovídat poslednímu slyšenému zvuku; přehrávání jinými přehrávači se do postupu mostu nezapočítává. Odebrání právě zpracovávané skladby se projeví při další kontrole; zvuk načtený do OBS už nelze odvolat.</p>}
     <p role="status">{status?.status === 'running' ? `Most běží na portu ${status.port}.` : status?.status === 'stopped' ? 'Most není spuštěný.' : 'Stav mostu není známý.'}</p>
@@ -306,14 +309,14 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
         <p>Efekt zůstává spuštěný i při poslechu bez jeho účinku; při chybě se použije zvolený postup. Přechod se krátce prolíná a přímý zvuk se zpožďuje podle údaje efektu. Po ručním přeskočení nebo při pokračování po odebrání či zneplatnění již zpracované skladby se efekt i přímá větev znovu připraví a most zatím posílá ticho. Do kontroly a ze zásobníků kodéru či OBS může již připravený zvuk ještě doznít. Úrovně se mohou lišit; přepnutí zkontrolujte poslechem.</p></div>}
       {effectNotice && <p role="status">{effectNotice}</p>}
       {liveCheck?.state === 'ready' && liveCheck.skipped > 0 && <p role="status">Automaticky přeskočené nedostupné skladby v tomto připojení: {liveCheck.skipped >= 1000 ? 'alespoň ' : ''}{liveCheck.skipped}.{liveCheck.lastSkippedTitle && ` Naposledy přeskočena: „${liveCheck.lastSkippedTitle}“. `} Zkontrolujte je v playlistu.</p>}
-      <button type="button" className="subtle-button enabled-button" disabled={busy || !liveControl || liveControl.skip_pending} onClick={() => void skipCurrent()}>Přeskočit aktuální skladbu v průběžném toku</button>
+      {windows ? <p>Přeskočení skladby a živé VST3 efekty v tomto mostu zatím nejsou na Windows dostupné.</p> : <button type="button" className="subtle-button enabled-button" disabled={busy || !liveControl || liveControl.skip_pending} onClick={() => void skipCurrent()}>Přeskočit aktuální skladbu v průběžném toku</button>}
       {skipNotice && <p role="status">{skipNotice}</p>}
       <p>Přeskočení skladbu neodebere z playlistu. Při opakování playlistu se může přehrát znovu. Kvůli zásobě zvuku v mostu a OBS se změna může projevit se zpožděním.</p>
       <p>Stav pochází z mostu a může mít zpoždění. Nepotvrzuje, že posluchačem je OBS ani že je zvuk slyšet nebo vysílán.</p></div>}
-    {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">FFmpeg dostupný aplikaci</option><option value="flatpak_runtime">Flatpak runtime 26.08 (Linux x86_64)</option></select>
+    {status?.status !== 'running' && <><label htmlFor="hls-ffmpeg-source">Zdroj FFmpegu</label><select id="hls-ffmpeg-source" value={ffmpegSource} disabled={busy} onChange={event => setFfmpegSource(event.target.value as 'system' | 'flatpak_runtime')}><option value="system">FFmpeg dostupný aplikaci</option>{!windows && <option value="flatpak_runtime">Flatpak runtime 26.08 (Linux x86_64)</option>}</select>
       {ffmpegSource === 'system' ? <><label htmlFor="hls-ffmpeg-path">Úplná cesta k FFmpegu (volitelná)</label><input id="hls-ffmpeg-path" value={ffmpeg} maxLength={4096} disabled={busy} onChange={event => setFfmpeg(event.target.value)} /><p>Pole ponechte prázdné, pokud je FFmpeg dostupný aplikaci. Ve Flatpaku se hledá uvnitř jeho prostředí.</p></> : <p>Na hostiteli použije nainstalovaný freedesktop runtime 26.08. V NewsRS Flatpaku použije FFmpeg z jeho ověřeného runtime 26.08. Tento způsob je experimentální.</p>}
       <p>Před spuštěním se ověří převod krátkého umělého stereo zvuku.</p></>}
-    {live && status?.status !== 'running' && <LiveVst3Choice disabled={busy} onChange={setEffectChoice} onBusyChange={setEffectBusy} />}
+    {live && status?.status !== 'running' && (windows ? <p>Živé VST3 efekty v tomto mostu zatím nejsou na Windows dostupné.</p> : <LiveVst3Choice disabled={busy} onChange={setEffectChoice} onBusyChange={setEffectBusy} />)}
     <button type="button" className="subtle-button enabled-button" disabled={busy || !status || (status.status !== 'running' && (available !== true || live && (effectBusy || effectChoice.enabled && !effectChoice.config)))} onClick={() => void change(status?.status === 'running' ? 'stop' : 'start')}>{status?.status === 'running' ? 'Ukončit místní most' : 'Spustit místní most'}</button>
     {status?.status === 'running' && <div><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkPlaylist()}>Zkontrolovat playlist v mostu</button>
       {playlistCheck && <p role="status">{playlistCheck.state === 'ready'

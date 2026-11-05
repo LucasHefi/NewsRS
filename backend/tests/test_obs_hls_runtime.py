@@ -57,7 +57,7 @@ def port_closed(port, timeout=8):
 def test_capabilities_report_unsupported_system_without_starting_bridge(monkeypatch):
     from types import SimpleNamespace
     from newsrs import obs_hls_runtime
-    monkeypatch.setattr(obs_hls_runtime, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(obs_hls_runtime, 'sys', SimpleNamespace(platform='darwin'))
     client = TestClient(app, client=('127.0.0.1', 12345))
     result = client.get('/api/v1/obs/hls-bridge/capabilities')
     assert result.status_code == 200 and result.json() == {'available': False}
@@ -77,10 +77,26 @@ def test_failed_windows_process_can_be_cleaned_up_with_broken_stdin():
     HlsManager._stop_process(ExitedProcess())
 
 
-def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypatch, tmp_path):
-    import io
+def test_windows_capability_and_start_dispatch(monkeypatch):
     from types import SimpleNamespace
     from newsrs import obs_hls_runtime
+    monkeypatch.setattr(obs_hls_runtime, 'sys', SimpleNamespace(platform='win32'))
+    calls = []
+    monkeypatch.setattr(obs_hls_runtime.manager, '_start_windows',
+                        lambda *args: calls.append(args) or {'status':'running', 'port':12345})
+    client = TestClient(app, client=('127.0.0.1', 12345))
+    assert client.get('/api/v1/obs/hls-bridge/capabilities').json() == {'available':True, 'platform':'windows'}
+    response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True})
+    assert response.status_code == 200 and response.json() == {'status':'running', 'port':12345}
+    assert calls == [(None, 'system', None)]
+
+
+def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypatch, tmp_path):
+    import io
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from newsrs import obs_hls_runtime
+    from newsrs import windows_files
     class Input(io.BytesIO):
         def close(self):
             self.final = self.getvalue()
@@ -98,6 +114,8 @@ def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypat
     monkeypatch.setattr(obs_hls_runtime, 'sys', SimpleNamespace(platform='win32', _base_executable='python'))
     monkeypatch.setattr(obs_hls_runtime, 'find_ffmpeg', lambda _: tmp_path / 'ffmpeg.exe')
     monkeypatch.setattr(obs_hls_runtime, 'default_database_path', lambda: tmp_path / 'newsrs.sqlite3')
+    monkeypatch.setattr(windows_files, 'hold_directory', lambda _: nullcontext())
+    monkeypatch.setattr(windows_files, 'require_private_directory_acl', lambda _: None)
     monkeypatch.setattr(obs_hls_runtime.subprocess, 'Popen', lambda *args, **kwargs: calls.append(kwargs) or process)
     monkeypatch.setenv('NEWSRS_AGENT_AUDIO_TOKEN', 'must-not-be-inherited')
     manager = HlsManager()

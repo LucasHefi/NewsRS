@@ -415,7 +415,7 @@ class HlsManager:
                 return {'state': 'unavailable'}
 
     def _start_windows(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system', live_vst3=None):
-        """Start the Windows supervisor; the public API remains disabled pending validation."""
+        """Start the scoped local supervisor on Windows."""
         if sys.platform != 'win32':
             raise HTTPException(409, 'Tento způsob spuštění je určený pro Windows.')
         if ffmpeg_source != 'system' or live_vst3 is not None:
@@ -427,6 +427,11 @@ class HlsManager:
             try:
                 executable = find_ffmpeg(ffmpeg_path)
                 root = default_database_path().parent.absolute()
+                from newsrs.windows_files import hold_directory, require_private_directory_acl
+                try:
+                    with hold_directory(root): require_private_directory_acl(root)
+                except OSError:
+                    raise HTTPException(409, 'Datová složka nemá požadované soukromé zabezpečení. Most nelze spustit; oprávnění aplikace sama nemění.') from None
                 env = {key: value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
                 env['NEWSRS_DATA_DIR'] = str(root)
                 env['NEWSRS_INTERNAL_PYTHON_SITE'] = sysconfig.get_path('purelib')
@@ -459,6 +464,8 @@ class HlsManager:
                 raise HTTPException(503, 'Zvukový most se nepodařilo spustit. Ověřte databázi a FFmpeg.') from None
 
     def start(self, ffmpeg_path: str | None, ffmpeg_source: str = 'system', live_vst3=None):
+        if sys.platform == 'win32':
+            return self._start_windows(ffmpeg_path, ffmpeg_source, live_vst3)
         if not sys.platform.startswith('linux'):
             raise HTTPException(409, 'Automatické spuštění mostu je zatím dostupné pouze na Linuxu.')
         with self._lock:
@@ -574,6 +581,8 @@ manager = HlsManager()
 def bridge_capabilities(request: Request, response: Response):
     local_only(request)
     response.headers['Cache-Control'] = 'private, no-store'
+    if sys.platform == 'win32':
+        return {'available': True, 'platform': 'windows'}
     return {'available': sys.platform.startswith('linux')}
 
 

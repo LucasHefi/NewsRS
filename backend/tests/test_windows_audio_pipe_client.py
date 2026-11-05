@@ -1,5 +1,6 @@
 import base64
 import io
+import threading
 from uuid import uuid4
 
 import pytest
@@ -63,3 +64,26 @@ def test_head_allows_declared_body_length_but_no_body():
     client, _ = client_with(encode({'status':200, 'headers':{'content-length':'1234'}}, {'data':'', 'end':True}))
     response = client.request({'operation':'audio_head', 'entry_id':str(uuid4())}, lambda _: pytest.fail('HEAD cannot have body'))
     assert response.body_bytes == 0 and response.headers['content-length'] == '1234'
+
+
+def test_concurrent_requests_wait_until_current_response_is_consumed():
+    reply = [{'status':200, 'headers':{'content-length':'1'}},
+             {'data':'YQ==', 'end':False}, {'data':'', 'end':True}]
+    client, _ = client_with(encode(*(reply + reply)))
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    results = []
+    def consume(data):
+        entered.set()
+        assert release.wait(3)
+        results.append(data)
+    first = threading.Thread(target=lambda: client.request(request(), consume))
+    second = threading.Thread(target=lambda: (client.request(request(), results.append), finished.set()))
+    first.start()
+    assert entered.wait(3)
+    second.start()
+    assert not finished.wait(.1)
+    release.set()
+    first.join(3); second.join(3)
+    assert finished.is_set() and results == [b'a', b'a']

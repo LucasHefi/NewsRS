@@ -466,24 +466,15 @@ def verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, pas
             'stream_active': False, 'recording_active': False}
 
 
-def verify_installed_live_bridge(sock, runner, root, ffmpeg):
+def verify_installed_live_bridge(sock, client, root, ffmpeg):
     """Record installed bridge output in the disposable OBS instance."""
-    import queue
-    installed_python = runner / 'newsrs-installed/runtime/python.exe'
-    helper = Path(__file__).with_name('windows_installed_hls_runner.py')
-    bridge = subprocess.Popen([str(installed_python), '-I', '-u', str(helper), str(ffmpeg)],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     source = 'NewsRS synthetic live bridge'
     existing = 'NewsRS synthetic Windows tone'
     recording = created = False
     try:
-        lines = queue.Queue(maxsize=1)
-        threading.Thread(target=lambda: lines.put(bridge.stdout.readline(1025)), daemon=True).start()
-        raw = lines.get(timeout=35)
-        if not raw:
-            bridge.wait(timeout=5)
-            raise RuntimeError('Installed bridge did not start: ' + bridge.stderr.read(4096).decode('utf-8', 'replace'))
-        value = json.loads(raw)
+        response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_path':str(ffmpeg)})
+        response.raise_for_status()
+        value = response.json()
         if value.get('status') != 'running' or type(value.get('port')) is not int:
             raise RuntimeError('Invalid installed bridge readiness')
         if call(sock, 'GetStreamStatus')['outputActive'] or call(sock, 'GetRecordStatus')['outputActive']:
@@ -548,16 +539,15 @@ def verify_installed_live_bridge(sock, runner, root, ffmpeg):
                             'media':call(sock, 'GetMediaInputStatus', {'inputName':source})}
             raise RuntimeError('OBS recording did not contain expected stereo audio: ' +
                 json.dumps({'measurements':all_measurements, 'bridge':bridge_status, 'source':source_state}))
-        bridge.stdin.write(b'stop\n'); bridge.stdin.flush()
-        if bridge.wait(timeout=25) != 0: raise RuntimeError('Installed bridge did not stop')
-        return {'installed_bridge':True, 'obs_recorded_stereo':True, 'matching_one_second_windows':matching, 'stream_active':False}
+        stopped_bridge = client.post('/api/v1/obs/hls-bridge/stop')
+        if stopped_bridge.status_code != 200 or stopped_bridge.json().get('status') != 'stopped':
+            raise RuntimeError('Installed bridge did not stop')
+        return {'installed_bridge':True, 'started_via_api':True, 'obs_recorded_stereo':True, 'matching_one_second_windows':matching, 'stream_active':False}
     finally:
         if recording and call(sock, 'GetRecordStatus')['outputActive']: call(sock, 'StopRecord')
         if created: call(sock, 'RemoveInput', {'inputName':source})
         call(sock, 'SetInputMute', {'inputName':existing, 'inputMuted':False})
-        if bridge.poll() is None: bridge.kill(); bridge.wait(timeout=10)
-        for stream in (bridge.stdin, bridge.stdout, bridge.stderr):
-            if stream is not None: stream.close()
+        client.post('/api/v1/obs/hls-bridge/stop')
 
 
 def record_audio(sock, root, process, bitcrush, ffmpeg, client, port, password):
@@ -754,7 +744,7 @@ def main():
                     raise RuntimeError('Synthetic media source did not play')
                 with installed_product(runner, root) as client:
                     capabilities = client.get('/api/v1/obs/hls-bridge/capabilities')
-                    if capabilities.status_code != 200 or capabilities.json() != {'available': False}:
+                    if capabilities.status_code != 200 or capabilities.json() != {'available': True, 'platform':'windows'}:
                         raise RuntimeError('Windows bridge availability was not reported correctly')
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') == 'true':
                         prepare_newsrs_playlist(client, root)
@@ -767,7 +757,7 @@ def main():
                         print('Video scene verified: ' + json.dumps(video), flush=True)
                         playlist_audio = verify_newsrs_playlist_audio(sock, client, root, ffmpeg, bitcrush, port, password)
                         print('Playlist VST2 audio verified: ' + json.dumps(playlist_audio), flush=True)
-                    live_bridge = verify_installed_live_bridge(sock, runner, root, ffmpeg)
+                    live_bridge = verify_installed_live_bridge(sock, client, root, ffmpeg)
                     print('Installed live bridge in OBS: ' + json.dumps(live_bridge), flush=True)
                     if os.environ.get('NEWSRS_OBS_BRIDGE_ONLY') != 'true':
                         browser_toggle_effect(root, sock, port, password)

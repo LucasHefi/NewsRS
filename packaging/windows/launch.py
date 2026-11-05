@@ -54,7 +54,12 @@ def main():
     from newsrs.local_ui_error import LocalUIError
     database = default_database_path()
     try:
-        database.parent.mkdir(parents=True, exist_ok=True)
+        if not database.parent.exists():
+            from newsrs.windows_files import create_private_directory, hold_directory
+            database.parent.parent.mkdir(parents=True, exist_ok=True)
+            with hold_directory(database.parent.parent):
+                try: create_private_directory(database.parent)
+                except FileExistsError: pass
         with desktop_lock(database):
             if not os.path.lexists(database) and not os.path.lexists(marker_path(database.parent)):
                 initialize_database(database)

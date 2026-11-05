@@ -2,7 +2,8 @@
 
 This class does not create a pipe or authenticate either process. A caller must
 verify the peer and retain the process handle for the whole session. Operations
-are serial; a failed or abandoned response invalidates the session.
+are serial; concurrent callers wait briefly for the current response. A failed
+or abandoned response invalidates the session.
 """
 import base64
 import binascii
@@ -33,8 +34,8 @@ class AudioPipeClient:
 
     def request(self, message: dict, consume: Callable[[bytes], None]) -> PipeResponse:
         """Stream a response; the consumer must discard partial data on failure."""
-        if not self._lock.acquire(blocking=False):
-            raise PipeRequestError('Concurrent pipe requests are not supported')
+        if not self._lock.acquire(timeout=8):
+            raise PipeRequestError('Another pipe request did not finish in time')
         started = False
         try:
             if not self._usable:
