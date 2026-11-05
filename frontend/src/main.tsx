@@ -25,6 +25,19 @@ type BackendState = 'loading' | 'connected' | 'unavailable'
 type Feed = { id: string; title: string; url: string; enabled: boolean; last_fetched_at: string | null; refresh_interval_minutes: number | null; next_refresh_at: string | null; last_refresh_error: string | null; last_refresh_conflicts: number | null }
 type Decision = 'selected' | 'rejected' | 'deferred'
 type Article = { id: string; feed_title: string; title: string; url: string | null; summary: string | null; published_at: string | null; decision: Decision | null; decision_origin: 'manual' | 'automatic' | 'agent' | null; decision_stale: boolean; current_revision_id: string | null }
+class UnknownDecisionOutcome extends Error {}
+async function submitDecision(path: string, payload: object): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) })
+  } catch { throw new UnknownDecisionOutcome() }
+  if (response.status >= 500) throw new UnknownDecisionOutcome()
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null)
+    throw new Error(typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string' ? body.detail : 'Rozhodnutí se nepodařilo uložit.')
+  }
+  try { return await response.json() } catch { throw new UnknownDecisionOutcome() }
+}
 type ArticleHistoryData = { revisions: { id: string; sequence: number; title: string; summary: string | null; url: string | null; captured_at: string; inferred: boolean }[]; decisions: { sequence: number; revision_id: string | null; decision: Decision; created_at: string; origin: 'manual' | 'automatic' | 'agent'; rule_revision: number | null; terms: string[] | null; matched_term: string | null; max_age_hours: number | null }[] }
 
 const navigation: { label: string; icon: Icon }[] = [
@@ -96,6 +109,10 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
   const [articles, setArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
+  const decisionInFlight = useRef(false)
+  const readEpoch = useRef(0)
+  const reloadAfterDecision = useRef(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState('')
@@ -115,6 +132,8 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
 
   useEffect(() => {
     const controller = new AbortController()
+    const epoch = ++readEpoch.current
+    if (decisionInFlight.current) reloadAfterDecision.current = true
     const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(selectedOnly ? 4000 : 10000)])
     setLoading(true)
     if (!selectedOnly) { setArticles([]); setChecked([]) }
@@ -126,36 +145,47 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
       .then(response => response.json())
       .then((result: unknown) => {
         requestSignal.throwIfAborted()
+        if (epoch !== readEpoch.current || decisionInFlight.current) return
         if (!Array.isArray(result)) throw new Error('Odpověď serveru není platná.')
-        setArticles(result as Article[]); setError('')
+        setArticles(result as Article[]); setError(''); setUncertain(false)
       })
-      .catch(err => { if (!controller.signal.aborted) { setArticles([]); setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání zpráv trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') } })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+      .catch(err => { if (!controller.signal.aborted && epoch === readEpoch.current && !decisionInFlight.current) { setArticles([]); setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání zpráv trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') } })
+      .finally(() => { if (!controller.signal.aborted && epoch === readEpoch.current) setLoading(false) })
     return () => controller.abort()
   }, [version, selectedOnly, query, filter, feedId, page, revision])
 
   async function decide(article: Article, decision: Decision) {
+    if (decisionInFlight.current || uncertain) return
+    if (!article.current_revision_id) { setError('Znění zprávy nelze ověřit. Obnovte zprávy.'); return }
+    decisionInFlight.current = true
+    ++readEpoch.current
+    let unknown = false
     setBusy(true); setError('')
     try {
-      const response = await feedRequest(`/api/v1/articles/${encodeURIComponent(article.id)}/decision`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }),
-      })
-      const changed: Article = await response.json()
+      const changed = await submitDecision(`/api/v1/articles/${encodeURIComponent(article.id)}/decision`, { decision, expected_revision_id: article.current_revision_id }) as Article
+      if (!changed || changed.id !== article.id || changed.decision !== decision || changed.current_revision_id !== article.current_revision_id) throw new UnknownDecisionOutcome()
       setArticles(current => current.map(item => item.id === changed.id ? changed : item))
       if (filter) setRevision(current => current + 1)
-    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Výběr se nepodařilo uložit.') }
-    finally { setBusy(false) }
+    } catch (err) { if (err instanceof UnknownDecisionOutcome) { unknown = true; setUncertain(true); setArticles([]); setChecked([]); setError('Výsledek rozhodnutí není známý. Obnovte zprávy a ověřte jejich stav před dalším rozhodováním.') } else setError(err instanceof Error ? err.message : 'Výběr se nepodařilo uložit.') }
+    finally { decisionInFlight.current = false; ++readEpoch.current; if (reloadAfterDecision.current && !unknown) setRevision(current => current + 1); reloadAfterDecision.current = false; setLoading(false); setBusy(false) }
   }
 
   async function decideMany(decision: Decision) {
+    if (decisionInFlight.current || uncertain) return
+    const selected = checked.map(id => articles.find(article => article.id === id))
+    if (selected.some(article => !article?.current_revision_id)) { setError('Znění některé označené zprávy nelze ověřit. Obnovte zprávy.'); return }
+    const expectedRevisions = Object.fromEntries(selected.map(article => [article!.id, article!.current_revision_id!]))
+    decisionInFlight.current = true
+    ++readEpoch.current
+    let unknown = false
     setBusy(true); setError(''); setNotice('')
     try {
-      const response = await feedRequest('/api/v1/articles/decisions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ article_ids: checked, decision }) })
-      const result: { changed: number } = await response.json()
+      const result = await submitDecision('/api/v1/articles/decisions', { article_ids: checked, expected_revisions: expectedRevisions, decision }) as { changed: number }
+      if (!result || !Number.isInteger(result.changed) || result.changed < 0 || result.changed > checked.length) throw new UnknownDecisionOutcome()
       setNotice(`Uloženo rozhodnutí u ${result.changed} ${result.changed === 1 ? 'zprávy' : 'zpráv'}.`)
       setRevision(current => current + 1)
-    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Hromadné rozhodnutí se nepodařilo uložit.') }
-    finally { setBusy(false) }
+    } catch (err) { if (err instanceof UnknownDecisionOutcome) { unknown = true; setUncertain(true); setArticles([]); setChecked([]); setError('Výsledek rozhodnutí není známý. Obnovte zprávy a ověřte jejich stav před dalším rozhodováním.') } else setError(err instanceof Error ? err.message : 'Hromadné rozhodnutí se nepodařilo uložit.') }
+    finally { decisionInFlight.current = false; ++readEpoch.current; if (reloadAfterDecision.current && !unknown) setRevision(current => current + 1); reloadAfterDecision.current = false; setLoading(false); setBusy(false) }
   }
 
   const visible = selectedOnly ? articles.slice(0, 5) : articles.slice(0, pageSize)
@@ -170,7 +200,7 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
     <div className="bulk-actions"><label><input type="checkbox" checked={allChecked} disabled={loading || busy || visible.length === 0} onChange={event => setChecked(event.target.checked ? visible.map(article => article.id) : [])} /> Označit vše na stránce</label><span>Označeno: {checked.length}</span>
       {([['selected', 'Vybrat označené'], ['deferred', 'Odložit označené'], ['rejected', 'Zamítnout označené']] as [Decision, string][]).map(([value, label]) => <button key={value} type="button" className="subtle-button enabled-button" disabled={busy || checked.length === 0} onClick={() => void decideMany(value)}>{label}</button>)}
     </div></>}
-    {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}
+    {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}{uncertain && <button type="button" className="subtle-button enabled-button" disabled={loading || busy} onClick={() => setRevision(current => current + 1)}>Obnovit stav zpráv</button>}
     {loading && (!selectedOnly || !visible.length) ? <p role="status">Načítání zpráv…</p> : visible.length === 0 ? !error && <p>{selectedOnly ? 'Žádná vybraná zpráva nemá potvrzené aktuální znění.' : 'Žádné zprávy neodpovídají výběru.'}</p> : <ul className="article-list">{visible.map(article => <li key={article.id}>
     {!selectedOnly && <label className="article-check"><input type="checkbox" checked={checked.includes(article.id)} disabled={busy} onChange={event => setChecked(current => event.target.checked ? [...current, article.id] : current.filter(id => id !== article.id))} /> <span>Označit pro hromadnou akci<span className="sr-only">: {article.title}</span></span></label>}
     <div className="article-meta"><span>{article.feed_title}</span>{article.published_at && <time dateTime={article.published_at}>{new Date(article.published_at).toLocaleString('cs-CZ')}</time>}</div>

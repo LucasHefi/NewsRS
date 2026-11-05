@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
@@ -34,10 +34,22 @@ class ArticleView(BaseModel):
 class DecisionInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: Decision
+    expected_revision_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
-class BulkDecisionInput(DecisionInput):
+class BulkDecisionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Decision
     article_ids: list[str] = Field(min_length=1, max_length=100)
+    expected_revisions: dict[str, str] | None = Field(default=None, max_length=100)
+
+    @model_validator(mode='after')
+    def check_expected_revisions(self):
+        if self.expected_revisions is not None and (set(self.expected_revisions) != set(self.article_ids)
+                or any(not key or len(key) > 36 or not value or len(value) > 36
+                       for key, value in self.expected_revisions.items())):
+            raise ValueError('Ověřte verze všech označených zpráv.')
+        return self
 
 
 class BulkDecisionResult(BaseModel):
@@ -153,6 +165,8 @@ def decide(article_id: str, data: DecisionInput, session: Session = Depends(sess
     if article is None:
         raise HTTPException(status_code=404, detail="Zpráva nebyla nalezena.")
     revision = ensure_current_revision(session, article)
+    if data.expected_revision_id is not None and revision.id != data.expected_revision_id:
+        raise HTTPException(409, 'Znění zprávy se změnilo. Obnovte zprávy a rozhodněte znovu.')
     latest = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article_id)
                             .order_by(ArticleDecision.sequence.desc()).limit(1))
     if latest is None or latest.decision != data.decision or latest.revision_id != revision.id or session.get(ArticleAutoSelection, latest.id) is not None or session.get(ArticleAgentDecision, latest.id) is not None:
@@ -180,6 +194,8 @@ def decide_many(data: BulkDecisionInput, session: Session = Depends(session_for_
     changed = 0
     for article_id in ids:
         revision = ensure_current_revision(session, found[article_id])
+        if data.expected_revisions is not None and revision.id != data.expected_revisions[article_id]:
+            raise HTTPException(409, 'Některá zpráva se změnila. Žádné rozhodnutí se neuložilo; obnovte zprávy.')
         latest = session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article_id)
                                 .order_by(ArticleDecision.sequence.desc()).limit(1))
         if latest is None or latest.decision != data.decision or latest.revision_id != revision.id or session.get(ArticleAutoSelection, latest.id) is not None or session.get(ArticleAgentDecision, latest.id) is not None:
