@@ -127,11 +127,20 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
 
   useEffect(() => {
     if (!selectedOnly) return
-    const timer = window.setInterval(() => setRevision(value => value + 1), 5000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(() => { if (!document.hidden) setRevision(value => value + 1) }, 5000)
+    const onVisibility = () => {
+      // Do not offer a previously selected article as current when returning
+      // from a background tab before the new server response arrives.
+      ++readEpoch.current
+      setArticles([]); setLoading(true); setError('')
+      setRevision(value => value + 1)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility) }
   }, [selectedOnly])
 
   useEffect(() => {
+    if (selectedOnly && document.hidden) return
     const controller = new AbortController()
     const epoch = ++readEpoch.current
     if (decisionInFlight.current) reloadAfterDecision.current = true
@@ -142,7 +151,7 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
     if (!selectedOnly && filter) params.set('decision', filter)
     if (!selectedOnly && feedId) params.set('feed_id', feedId)
     if (!selectedOnly && query) params.set('q', query)
-    feedRequest(`/api/v1/articles?${params}`, { signal: requestSignal })
+    feedRequest(`/api/v1/articles?${params}`, { signal: requestSignal, cache: 'no-store' })
       .then(response => response.json())
       .then((result: unknown) => {
         requestSignal.throwIfAborted()

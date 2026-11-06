@@ -99,6 +99,25 @@ async function main() {
     await workflow.getByText('Máte vybrané zprávy a zatím žádné uložené texty.',{exact:false}).waitFor({timeout:12000})
     assert.equal(await workflow.locator('.stage-first button').innerText(),'Spravovat texty')
     await page.getByText('K této zprávě zatím není uložený text.').waitFor()
+    const news = page.locator('section.news-panel')
+    await news.getByRole('button',{name:'Vytvořit text ke zprávě Fiktivni zprava'}).waitFor()
+    let releaseArticles, sawArticles
+    const articlesHeld = new Promise(done => { releaseArticles = done }), articleRequested = new Promise(done => { sawArticles = done })
+    const delayedArticles = async route => { sawArticles(); await articlesHeld; await route.continue().catch(()=>{}) }
+    await page.route('**/api/v1/articles?decision=selected**', delayedArticles)
+    await page.evaluate(() => { Object.defineProperty(document,'hidden',{configurable:true,value:true}); document.dispatchEvent(new Event('visibilitychange')) })
+    await news.getByRole('button',{name:'Vytvořit text ke zprávě Fiktivni zprava'}).waitFor({state:'hidden'})
+    const article = (await (await page.request.get(url+'/api/v1/articles')).json())[0]
+    assert.equal((await page.request.post(url+`/api/v1/articles/${article.id}/decision`,{data:{decision:'rejected'}})).status(), 200)
+    await page.evaluate(() => { Object.defineProperty(document,'hidden',{configurable:true,value:false}); document.dispatchEvent(new Event('visibilitychange')) })
+    await articleRequested
+    assert.equal(await news.getByRole('button',{name:'Vytvořit text ke zprávě Fiktivni zprava'}).count(), 0)
+    await news.getByText('Načítání zpráv…').waitFor()
+    releaseArticles()
+    await news.getByText('Žádná vybraná zpráva nemá potvrzené aktuální znění.').waitFor()
+    await page.unroute('**/api/v1/articles?decision=selected**', delayedArticles)
+    assert.equal((await page.request.post(url+`/api/v1/articles/${article.id}/decision`,{data:{decision:'selected'}})).status(), 200)
+    await news.getByRole('button',{name:'Vytvořit text ke zprávě Fiktivni zprava'}).waitFor({timeout:12000})
     await page.evaluate(async () => {
       const articles=await (await fetch('/api/v1/articles')).json(), article=articles[0]
       const result=await fetch('/api/v1/lyrics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({article_id:article.id,article_revision_id:article.current_revision_id,title:'Fiktivní text',body:'Fiktivní sloka'})})
@@ -148,7 +167,7 @@ async function main() {
     assert.equal(await page.title(), 'Zprávy — NewsRS')
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'feed-title')
-    console.log(JSON.stringify({ ok: true, actual_empty_database: true, visibility_refresh_hides_old_workflow: true, visibility_refresh_generation_playlist: true, late_response_cannot_replace_new_status: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
+    console.log(JSON.stringify({ ok: true, actual_empty_database: true, visibility_refresh_hides_old_workflow: true, visibility_refresh_generation_playlist: true, visibility_refresh_hides_old_selected_news:true, late_response_cannot_replace_new_status: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
       no_horizontal_overflow_390: true, page_navigation_focus_and_title:true, related_tracks_focused:true, simulated_workflow_scenarios: scenarios.length, no_recommendation_on_error:true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
