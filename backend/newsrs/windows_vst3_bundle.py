@@ -1,0 +1,93 @@
+"""Bounded, read-only inventory of an explicitly selected Windows VST3 bundle.
+
+This does not isolate code or prevent creation of additional directory entries.
+Callers must recheck the inventory and must not treat it as trusted provenance.
+"""
+from contextlib import ExitStack, contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+from newsrs.vst3_process import Vst3Error
+from newsrs.windows_yue_inputs import ExpectedInput
+
+MAX_ENTRIES = 4096
+MAX_BYTES = 512 * 1024 * 1024
+MAX_DEPTH = 32
+
+
+def _signature(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
+            info.st_ctime_ns, info.st_nlink)
+
+
+@contextmanager
+def inventory_bundle(host, bundle):
+    """Hold verified files and directories while a bounded inventory is in use."""
+    if sys.platform != 'win32': raise Vst3Error('Kontrola balíku vyžaduje Windows.')
+    from newsrs.windows_files import hold_directory, hold_directory_tree, open_existing_regular_file
+    host, bundle = Path(host), Path(bundle)
+    if (not host.is_absolute() or not bundle.is_absolute() or '..' in host.parts or '..' in bundle.parts
+            or bundle.suffix.lower() != '.vst3'):
+        raise Vst3Error('Neplatná cesta k hostiteli nebo balíku.')
+    with ExitStack() as stack:
+        try:
+            for parent in sorted({host.parent, bundle.parent}, key=str):
+                stack.enter_context(hold_directory_tree(Path(parent.anchor), parent))
+            file_records = []; directory_records = []; descriptors = []; total = [0]
+            def file(path, relative):
+                fd = open_existing_regular_file(path); stack.callback(os.close, fd)
+                before = os.fstat(fd); total[0] += before.st_size
+                if len(file_records)+len(directory_records) >= MAX_ENTRIES or total[0] > MAX_BYTES:
+                    raise Vst3Error('Balík efektu překračuje povolenou velikost.')
+                digest = hashlib.sha256()
+                while block := os.read(fd, 1024*1024): digest.update(block)
+                if _signature(os.fstat(fd)) != _signature(before): raise Vst3Error('Soubor efektu se změnil.')
+                descriptors.append((fd, _signature(before)))
+                record = {'path':relative, 'size':before.st_size, 'sha256':digest.hexdigest()}
+                file_records.append(record)
+                return record
+            host_record = file(host, '@host')
+            def directory(path, relative, depth):
+                if depth > MAX_DEPTH or len(file_records)+len(directory_records) >= MAX_ENTRIES:
+                    raise Vst3Error('Balík efektu překračuje povolený rozsah.')
+                stack.enter_context(hold_directory(path))
+                before = _signature(path.stat())
+                entries = sorted(path.iterdir(), key=lambda item: item.name.casefold())
+                names = [item.name for item in entries]
+                if len({name.casefold() for name in names}) != len(names): raise Vst3Error('Nejednoznačné názvy v balíku.')
+                directory_records.append((path, before, tuple(names)))
+                for item in entries:
+                    info = item.lstat()
+                    if getattr(info, 'st_file_attributes', 0) & 0x400:
+                        raise Vst3Error('Balík obsahuje nepodporovaný odkaz.')
+                    name = f'{relative}/{item.name}' if relative else item.name
+                    if stat.S_ISDIR(info.st_mode): directory(item, name, depth+1)
+                    elif stat.S_ISREG(info.st_mode): file(item, name)
+                    else: raise Vst3Error('Balík obsahuje nepodporovaný soubor.')
+            directory(bundle, '', 0)
+            binary_name = f'Contents/x86_64-win/{bundle.stem}.vst3'
+            binary = next((item for item in file_records if item['path'].casefold() == binary_name.casefold()), None)
+            if not binary or not binary['size'] or not host_record['size']:
+                raise Vst3Error('Chybí spustitelný hostitel nebo binární soubor efektu.')
+            manifest = {'version':1, 'bundle':bundle.name, 'directories':[str(p.relative_to(bundle)).replace('\\','/')
+                        for p, _, _ in directory_records], 'files':file_records}
+            signature = hashlib.sha256(json.dumps(manifest, sort_keys=True, ensure_ascii=False,
+                                       separators=(',', ':')).encode('utf-8')).hexdigest()
+            def verify_unchanged():
+                for fd, expected in descriptors:
+                    if _signature(os.fstat(fd)) != expected: raise Vst3Error('Soubor efektu se změnil.')
+                for path, before, names in directory_records:
+                    current = tuple(item.name for item in sorted(path.iterdir(), key=lambda item: item.name.casefold()))
+                    if _signature(path.stat()) != before or current != names:
+                        raise Vst3Error('Obsah balíku efektu se změnil.')
+            verify_unchanged()
+            yield {'signature':signature, 'manifest':manifest,
+                   'host':ExpectedInput(host, host_record['size'], host_record['sha256']),
+                   'plugin':ExpectedInput(bundle/Path(binary['path']), binary['size'], binary['sha256']),
+                   'bundle':bundle, 'verify_unchanged':verify_unchanged}
+        except (OSError, ValueError, TypeError, UnicodeError):
+            raise Vst3Error('Balík efektu nelze bezpečně zkontrolovat.') from None

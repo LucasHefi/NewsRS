@@ -82,6 +82,7 @@ def main():
     host, plugin = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'backend'))
     from newsrs.windows_vst3_scan import scan_classes, scan_parameters
+    from newsrs.windows_vst3_bundle import inventory_bundle
     from newsrs.windows_yue_inputs import ExpectedInput
     binary = plugin/'Contents'/'x86_64-win'/(plugin.stem+'.vst3')
     def expected(path):
@@ -90,6 +91,24 @@ def main():
     scanned = scan_classes(expected(host), expected(binary), plugin_bundle=plugin)
     if not any(item['name'] == '3 Band EQ' and item['vendor'] == 'DISTRHO' for item in scanned):
         raise RuntimeError('Bounded Windows class scan missed DISTRHO EQ')
+    with inventory_bundle(host, plugin) as inventory:
+        if scan_classes(inventory['host'], inventory['plugin'], plugin_bundle=inventory['bundle']) != scanned:
+            raise RuntimeError('Guarded bundle scan differs')
+        inventory['verify_unchanged']()
+        try:
+            with binary.open('ab') as stream: stream.write(b'changed')
+        except OSError: pass
+        else: raise RuntimeError('Guarded plugin binary accepted concurrent write')
+        extra = plugin/'synthetic-added-resource.txt'
+        extra.write_text('synthetic', encoding='utf-8')
+        try:
+            from newsrs.vst3_process import Vst3Error
+            try: inventory['verify_unchanged']()
+            except Vst3Error: pass
+            else: raise RuntimeError('Added bundle resource was not detected')
+        finally:
+            extra.unlink()
+    print(json.dumps({'windows_guarded_bundle_inventory':True, 'added_resource_detected':True}), flush=True)
     print(json.dumps({'windows_bounded_real_class_scan':True}), flush=True)
     listing = invoke(host, plugin, '--list')
     if listing.returncode:
