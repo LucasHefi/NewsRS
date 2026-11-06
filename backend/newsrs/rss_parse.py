@@ -132,11 +132,18 @@ def _date(value: str) -> datetime | None:
         return None
 
 
-def _article_url(node, base_url: str, atom: bool, root=None, *, xml_base=True) -> str | None:
+def _article_url(node, base_url: str, atom: bool, root=None, *, xml_base=True, prefer_html=True) -> str | None:
     value = ""
     if atom:
-        for child in node:
-            if _local_name(child.tag) == "link" and child.get("rel", "alternate") == "alternate":
+        links = [child for child in node if _local_name(child.tag) == 'link'
+                 and child.get('rel', 'alternate') == 'alternate']
+        if prefer_html:
+            # Atom may offer multiple representations of the same entry.
+            # Prefer a page, or an unspecified type, over feeds, PDF or audio.
+            links.sort(key=lambda child: child.get('type', '').split(';', 1)[0].strip().lower()
+                       not in ('', 'text/html', 'application/xhtml+xml'))
+        for child in links:
+            if child.get('href') or not prefer_html:
                 value = child.get("href", "")
                 if xml_base:
                     try:
@@ -201,7 +208,7 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         url = _article_url(node, base_url, atom, root)
         # Preserve the historical key of malformed Atom entries without an
         # id. Correcting a displayed URL must not create duplicate articles.
-        legacy_url = _article_url(node, base_url, atom, root, xml_base=False) if atom and not external_id else url
+        legacy_url = _article_url(node, base_url, atom, root, xml_base=False, prefer_html=False) if atom and not external_id else url
         summary = _summary(node, atom)
         # Preserve the pre-normalization identity for items with neither ID
         # nor URL, so upgrading the parser does not manufacture a new item.

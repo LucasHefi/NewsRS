@@ -64,6 +64,42 @@ def test_atom_base_correction_updates_existing_article_and_stales_selection(tmp_
     assert articles[0]['url'] == 'https://news.example/item' and articles[0]['decision_stale']
 
 
+def test_atom_preferred_html_updates_existing_article_and_stales_selection(tmp_path, monkeypatch):
+    from newsrs.article_revisions import ensure_current_revision
+    from newsrs.models import ArticleDecision
+    from newsrs.refresh import refresh_feed
+    from newsrs.rss_parse import parse_feed
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    body = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Zprava</title>
+      <link type="application/pdf" href="paper.pdf"/><link type="text/html" href="story"/>
+    </entry></feed>'''
+    parsed, = parse_feed(body, 'https://example.org/feed')
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            feed = Feed(title='Atom', url='https://example.org/feed'); session.add(feed); session.flush()
+            article = Article(feed_id=feed.id, identity_key=parsed.identity_key, title=parsed.title,
+                              url='https://example.org/paper.pdf')
+            session.add(article); session.flush()
+            revision = ensure_current_revision(session, article)
+            session.add(ArticleDecision(article_id=article.id, sequence=1, revision_id=revision.id, decision='selected'))
+            article_id, feed_id, old_revision = article.id, feed.id, revision.id
+            session.commit()
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, body, None, None, url))
+        with Session(engine) as session:
+            result = refresh_feed(feed_id, session)
+            assert (result.added, result.updated, result.changed, result.selections_stale) == (0, 1, 1, 1)
+            articles = list(session.scalars(select(Article)))
+            assert len(articles) == 1 and articles[0].id == article_id
+            assert articles[0].url == 'https://example.org/story'
+            revisions = list(session.scalars(select(ArticleRevision).where(ArticleRevision.article_id == article_id)
+                                             .order_by(ArticleRevision.sequence)))
+            assert [revision.url for revision in revisions] == ['https://example.org/paper.pdf', 'https://example.org/story']
+            assert session.scalar(select(ArticleDecision).where(ArticleDecision.article_id == article_id)).revision_id == old_revision
+    finally:
+        engine.dispose()
+
+
 def test_atom_publication_date_correction_updates_existing_idless_article(tmp_path, monkeypatch):
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
     upgrade_database(tmp_path / 'newsrs.sqlite3')

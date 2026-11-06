@@ -94,6 +94,19 @@ def test_atom_base_correction_preserves_legacy_identity_without_id():
     assert article.identity_key == hashlib.sha256(b'url:https://example.org/item').hexdigest()
 
 
+def test_atom_prefers_html_alternate_without_changing_legacy_identity():
+    import hashlib
+    xml = b'''<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://news.example/">
+      <entry><title>Article</title><link type="application/pdf" href="paper.pdf"/>
+        <link type="text/html; charset=utf-8" xml:base="articles/" href="item"/></entry>
+      <entry><id>other</id><title>Other</title><link type="application/pdf" href="only.pdf"/></entry>
+    </feed>'''
+    first, second = parse_feed(xml, 'https://example.org/feed')
+    assert first.url == 'https://news.example/articles/item'
+    assert first.identity_key == hashlib.sha256(b'url:https://example.org/paper.pdf').hexdigest()
+    assert second.url == 'https://news.example/only.pdf'
+
+
 @pytest.mark.parametrize("xml", [
     b'<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&xxe;</title></item></channel></rss>',
     b'<!DOCTYPE rss><rss><channel/></rss>',
