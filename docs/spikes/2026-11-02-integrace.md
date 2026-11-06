@@ -698,3 +698,11 @@ Experimentální podřízený proces Windows průběžného mostu nyní umí z v
 [Běh 42140538985](https://github.com/LucasHefi/NewsRS/actions/runs/42140538985) na Windows Serveru 2025 spustil podřízený proces mostu ve Windows Job objektu s interní konfigurací a zvlášť ověřil syntetický efekt i skutečný DISTRHO 3 Band EQ. V obou případech hlásil aktivní efekt a dekódovaný zvuk obsahoval dvě syntetické skladby ve správném pořadí; tato část kontrolovala pořadí v levém kanálu, nikoli samotnou změnu signálu efektu. Samostatná dřívější část téhož běhu pro skutečný ekvalizér naměřila změnu obou kanálů vůči referenci (poměry přibližně 0,900 a 0,943); reference používala jiný datový tok. Devět místních souvisejících testů prošlo.
 
 Nešlo o zapnutí z běžného supervisoru či uživatelského rozhraní, OBS, poslech, Windows 11, živé vysílání ani ověření spolehlivého dlouhodobého provozu. NEWSRS-006 a 030 zůstávají otevřené.
+
+### 6. 11. 2026 — interní Windows dohled s VST3
+
+Windows dohled průběžného zvukového mostu nyní umí pro důvěryhodného interního volajícího předat podřízenému procesu explicitní popis VST3 hostitele a efektu. Běžné aplikační spuštění jej zatím nepředává a uživatelské zapnutí zůstává nedostupné. Souborové kontroly nenahrazují izolaci nativního kódu ani úplné ověření všech součástí pluginu.
+
+[Běh 42141148486](https://github.com/LucasHefi/NewsRS/actions/runs/42141148486) na dočasném Windows Serveru 2025 spustil skutečný supervisor s výslovnou interní konfigurací zvlášť pro syntetický efekt a DISTRHO 3 Band EQ. V obou případech vrátil aktivní stav efektu a dekódované AAC obsahovalo dva syntetické stereo signály ve správném pořadí v obou kanálech; dohled se ukončil. Samostatná část téhož běhu ověřila změnu obou kanálů ekvalizérem oproti referenci s jiným datovým tokem (poměry 0,900 a 0,943). Devět souvisejících místních testů prošlo.
+
+Test nepoužil uživatelské ovládání, OBS, skutečnou hudbu, poslech, Windows 11 nebo veřejné vysílání; pád efektu v této konkrétní dohledované cestě a dlouhodobý provoz zůstávají neověřené. NEWSRS-006 a 030 OPEN.
