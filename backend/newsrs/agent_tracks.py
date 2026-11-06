@@ -1,14 +1,12 @@
 """Scoped track review, bound to a particular artifact and decision version."""
-import stat
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from newsrs.db import default_database_path
 from newsrs.playlist import _valid_source
-from newsrs.tracks import DecisionInput, _decide_track, _latest_decision, _track
+from newsrs.tracks import DecisionInput, _artifact_present, _decide_track, _latest_decision, _track
 
 Decision = Literal['approved', 'rejected', 'draft']
 
@@ -67,11 +65,7 @@ def context(artifact_id: str, session: Session) -> TrackContext:
     from newsrs.vst3_chain import trace
     chain = trace(session, job)
     clipped_samples = None if chain is None else [step.clipped_samples for step in chain]
-    try:
-        info = (default_database_path().parent / 'music-artifacts' / f'{artifact.id}.wav').lstat()
-        present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
-    except OSError:
-        present = False
+    present = _artifact_present(artifact)
     return TrackContext(artifact_id=artifact.id, sha256=artifact.sha256, size_bytes=artifact.size_bytes,
         status=last.decision if last else 'draft', sequence=last.sequence if last else 0,
         source_current=source_current, lyric_current=lyric_current, file_present=present,

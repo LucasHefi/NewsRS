@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib
+import sys
 import sqlite3
 
 from fastapi.testclient import TestClient
@@ -87,6 +88,34 @@ def test_track_agent_scope_audio_review_and_approval(tmp_path, monkeypatch):
     monkeypatch.setenv('NEWSRS_DATA_DIR',str(restored))
     assert [x['origin'] for x in ordinary.get(url+'/decisions').json()]==['unknown','agent']
     engine.dispose()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX permissions and symlinks')
+def test_agent_context_and_list_agree_on_unsafe_and_missing_audio(tmp_path, monkeypatch):
+    _, engine, _, ordinary, api, track, _, _ = setup(tmp_path, monkeypatch)
+    folder = tmp_path / 'music-artifacts'; file = folder / f'{track}.wav'
+    url = f'/api/v1/tracks/{track}/decision-context'
+    def check(expected):
+        assert api.get(url, headers=auth(READ)).json()['file_present'] is expected
+        assert api.get('/api/v1/tracks', headers=auth(READ)).json()[0]['file_present'] is expected
+        assert ordinary.get('/api/v1/tracks').json()[0]['file_present'] is expected
+    try:
+        check(True)
+        folder.chmod(0o755)
+        check(False)
+        folder.chmod(0o700)
+        relocated = tmp_path / 'relocated'; folder.rename(relocated); folder.symlink_to(relocated, target_is_directory=True)
+        check(False)
+        folder.unlink(); relocated.rename(folder)
+        data = file.read_bytes(); file.write_bytes(data[:-1])
+        check(False)
+        file.write_bytes(data)
+        check(True)
+        file.unlink(); check(False)
+    finally:
+        if folder.is_symlink(): folder.unlink(); (tmp_path / 'relocated').rename(folder)
+        folder.chmod(0o700)
+        engine.dispose()
 
 
 def test_agent_approval_uses_rules_and_rolls_back_atomically(tmp_path, monkeypatch):
