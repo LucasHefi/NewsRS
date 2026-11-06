@@ -46,6 +46,45 @@ async function main() {
     releaseStatus()
     await workflow.getByText('Začněte výběrem zprávy.',{exact:false}).waitFor()
     await page.unroute('**/api/v1/workflow/status',delayedStatus)
+    let holdSummaries=false, releaseSummaries, summaryRequests=0
+    const summariesHeld=new Promise(done=>{releaseSummaries=done})
+    const musicSummary=async route=>{if(holdSummaries){summaryRequests++;await summariesHeld};await route.fulfill({json:{active:[],waiting:holdSummaries?2:7}}).catch(()=>{})}
+    const playlistSummary=async route=>{if(holdSummaries){summaryRequests++;await summariesHeld};await route.fulfill({json:holdSummaries?{total:0,current_found:true,entries:[]}:{total:1,current_found:true,entries:[{id:'synthetic-entry',title:'Starý testovací název',duration_seconds:10,approved:true,file_present:true,source_current:true,lyric_current:true}]}}).catch(()=>{})}
+    await page.route('**/api/v1/music/jobs/active',musicSummary)
+    await page.route('**/api/v1/playlist/preview?**',playlistSummary)
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+    await page.getByText('Čekající úlohy: 7',{exact:true}).waitFor()
+    await page.getByText('Starý testovací název · 10 s',{exact:true}).waitFor()
+    holdSummaries=true
+    await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))})
+    await page.getByText('Starý testovací název · 10 s',{exact:true}).waitFor({state:'hidden'})
+    await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'))})
+    await page.waitForFunction(()=>document.querySelector('.queue-empty')?.textContent?.includes('Načítání playlistu'))
+    assert.equal(await page.getByText('Čekající úlohy: 7',{exact:true}).count(),0)
+    assert.equal(await page.getByText('Starý testovací název · 10 s',{exact:true}).count(),0)
+    assert.equal(summaryRequests,2)
+    releaseSummaries()
+    await page.getByText('Čekající úlohy: 2',{exact:true}).waitFor()
+    await page.locator('.queue-empty').getByText('Playlist je prázdný.').waitFor()
+    await page.unroute('**/api/v1/music/jobs/active',musicSummary)
+    await page.unroute('**/api/v1/playlist/preview?**',playlistSummary)
+    let raceCalls=0, releaseOld, sawOld
+    const oldHeld=new Promise(done=>{releaseOld=done}), oldRequested=new Promise(done=>{sawOld=done})
+    const outOfOrder=async route=>{
+      raceCalls++
+      if(raceCalls===1){sawOld();await oldHeld;return route.fulfill({json:{selected_articles:99,approved_lyrics:0,lyric_documents:0,track_records:0,playlist_entries:0}}).catch(()=>{})}
+      return route.fulfill({json:{selected_articles:1,approved_lyrics:0,lyric_documents:0,track_records:0,playlist_entries:0}}).catch(()=>{})
+    }
+    await page.route('**/api/v1/workflow/status',outOfOrder)
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+    await oldRequested
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+    await workflow.getByText('Vybraných zpráv: 1',{exact:true}).waitFor()
+    releaseOld()
+    await page.waitForTimeout(500)
+    assert.equal(await workflow.getByText('Vybraných zpráv: 99',{exact:true}).count(),0)
+    assert.equal(await workflow.getByText('Vybraných zpráv: 1',{exact:true}).count(),1)
+    await page.unroute('**/api/v1/workflow/status',outOfOrder)
     await page.evaluate(async () => {
       async function request(path, method='GET', body) {
         const result=await fetch(path,{method,headers:body ? {'Content-Type':'application/json'} : {},body:body ? JSON.stringify(body) : undefined})
@@ -109,7 +148,7 @@ async function main() {
     assert.equal(await page.title(), 'Zprávy — NewsRS')
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'feed-title')
-    console.log(JSON.stringify({ ok: true, actual_empty_database: true, visibility_refresh_hides_old_workflow: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
+    console.log(JSON.stringify({ ok: true, actual_empty_database: true, visibility_refresh_hides_old_workflow: true, visibility_refresh_generation_playlist: true, late_response_cannot_replace_new_status: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
       no_horizontal_overflow_390: true, page_navigation_focus_and_title:true, related_tracks_focused:true, simulated_workflow_scenarios: scenarios.length, no_recommendation_on_error:true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
