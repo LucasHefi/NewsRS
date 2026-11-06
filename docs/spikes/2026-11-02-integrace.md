@@ -712,3 +712,11 @@ Test nepoužil uživatelské ovládání, OBS, skutečnou hudbu, poslech, Window
 [Běh 42141828021](https://github.com/LucasHefi/NewsRS/actions/runs/42141828021) na dočasném Windows Serveru 2025 použil celý interní Windows supervisor a syntetické VST3 efekty, které se při zpracování úmyslně ukončily nebo zasekly. Při nastavení `stop` v obou případech přenos skončil a stav efektu byl `failed`. Při samostatně nastaveném `dry` přešel stav na `fallback` a ve vybraných jednosekundových částech dekódovaného zvuku byly přítomny oba syntetické stereo signály ve správném pořadí. Každý scénář používal nově spuštěný dohled a dočasná data.
 
 Zkouška neprokazuje bezvýpadkový nebo přesně časovaný přechod ani samostatné potvrzení ukončení nativního hostitele v této konkrétní cestě. Nepoužila skutečný vadný plugin, uživatelské ovládání, OBS, fyzický zvuk, poslech, Windows 11 ani živé vysílání. Interní spuštění nadále není připojené k běžnému Windows rozhraní; NEWSRS-006 a 030 OPEN.
+
+### 6. 11. 2026 — přepnutí průběžného Windows VST3
+
+Soukromé řízení Windows mostu přijímá také požadavek na přímou větev a návrat účinku s očekávaným identifikátorem aktuální relace. Neaktivní či zastaralou relaci most odmítá; potvrzení přijetí je oddělené od následného dokončení přechodu. Běžná aplikace zatím neumí efekt na Windows zapnout, a proto je nová cesta použitelná jen s interně připravenou konfigurací.
+
+[Běh 42142563988](https://github.com/LucasHefi/NewsRS/actions/runs/42142563988) na Windows Serveru 2025 v celém interním dohledu zvlášť se syntetickým efektem a DISTRHO 3 Band EQ ověřil odmítnutí zastaralé relace, přijetí přepnutí na přímou větev a zpět i následně hlášené dokončení obou přechodů. Dekódovaný přenos obsahoval očekávané syntetické stereo skladby. Samostatný [běh 42142567098](https://github.com/LucasHefi/NewsRS/actions/runs/42142567098) ověřil běžný most bez efektu a odmítnutí neexistující relace. Místně prošlo 41 testů, dva byly přeskočeny.
+
+Zkouška nesrovnávala úseky zvuku před přepnutím, během něho a po něm, neměřila latenci ani neprokazuje bezvýpadkovost. OBS, uživatelské spuštění efektu, poslech, Windows 11 a živé vysílání zůstávají neověřené; NEWSRS-006 a 030 OPEN.
