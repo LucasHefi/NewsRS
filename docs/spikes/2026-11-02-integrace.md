@@ -795,4 +795,10 @@ Jde o krátké offline zpracování jednoho syntetického efektu, nikoli ověře
 
 Vstup byl celý připraven předem, nikoli dodáván průběžně; test neměřil časování, latenci ani výpadky. Neověřil skutečný plugin třetí strany, Windows 11, OBS, kompletní bezpečnostní izolaci nebo zapojení do běžné aplikace. NEWSRS-006 a 030 zůstávají otevřené.
 
+### 6. 11. 2026 — DISTRHO VST3 v AppContaineru
+
+[Běh 42150951597](https://github.com/LucasHefi/NewsRS/actions/runs/42150951597) na dočasném Windows Serveru 2025 použil kontrolním součtem ověřený DISTRHO 3 Band EQ 1.7. Omezený hostitel načetl jeho třídu a v režimu VST3 pro reálný čas zpracoval 4 096 předem připravených stereofonních snímků. Výpis a celý binární zvukový výstup se shodovaly s neomezeným během; kontrolní signál obsahoval konečné hodnoty a nenulovou energii v obou kanálech. Vstup i výstup hostiteli výslovně zpřístupnily rodičem předané otevřené handly; dočasné profily se odstranily a prošly dílčí negativní kontroly přístupů. Před doplněním kontroly nenulového signálu prošel také [běh 42150697191](https://github.com/LucasHefi/NewsRS/actions/runs/42150697191).
+
+Jde o jeden známý plugin a krátký předem připravený signál. Časování průběžného přenosu, výpadky, jiné pluginy a jejich závislosti, Windows 11, OBS, úplná bezpečnostní izolace a běžná aplikace zůstávají neověřené. NEWSRS-006 a 030 zůstávají otevřené.
+
 Skutečný plný disk, kvóty, změna místa po kontrole ani výpadek při zápisu se netestovaly. Při pozdější chybě stále může zůstat neúplná složka a obecný bezpečný úklid není hotov. Nejde o uživatelsky dostupnou funkci; NEWSRS-006 a 030 OPEN.
