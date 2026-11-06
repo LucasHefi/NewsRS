@@ -31,7 +31,69 @@ class ThreadedUnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamSer
     daemon_threads = True
 
 
-def run_obs(port, segment, artifact):
+def local_stream_experiment(experiment):
+    """Record the same test input at a receiver confined to OBS's private network."""
+    allow = "'SetRecordDirectory','GetRecordDirectory','StartRecord','StopRecord'"
+    setup_anchor = "  source=await call('CreateInput',{'sceneName':scene,'inputName':'Synthetic HLS'"
+    start_anchor = "   await call('StartRecord');await asyncio.sleep(1)"
+    stop_anchor = "  if not recorded or (await call('GetStreamStatus'))['outputActive']:raise RuntimeError('unexpected recording or stream state')"
+    path_anchor = "  if path.parent!=output.resolve() or not path.is_file() or path.stat().st_size>100*1024*1024:raise RuntimeError('unsafe recording')"
+    result_anchor = "'recording_stopped':True,"
+    for anchor in (allow, setup_anchor, start_anchor, stop_anchor, path_anchor, result_anchor):
+        if anchor not in experiment: raise RuntimeError('OBS stream fixture changed')
+    setup = '''  import socket, atexit
+  with socket.socket() as reservation:
+   reservation.bind(('127.0.0.1',0));receiver_port=reservation.getsockname()[1]
+  capture=output/'synthetic-stream.mkv'
+  receiver=subprocess.Popen(['/usr/bin/ffmpeg','-nostdin','-v','error','-listen','1','-i',f'rtmp://127.0.0.1:{receiver_port}/live/newsrs-test',
+   '-map','0:v:0','-map','0:a:0','-c','copy','-f','matroska',str(capture)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,close_fds=True)
+  def cleanup_receiver():
+   if receiver.poll() is None:
+    receiver.terminate()
+    try:receiver.wait(timeout=5)
+    except subprocess.TimeoutExpired:receiver.kill();receiver.wait(timeout=5)
+  atexit.register(cleanup_receiver)
+  for _ in range(100):
+   if receiver.poll() is not None:raise RuntimeError('Local receiver exited')
+   if any(line.split()[1].endswith(':'+format(receiver_port,'04X')) and line.split()[3]=='0A' for line in Path('/proc/net/tcp').read_text().splitlines()[1:]):break
+   await asyncio.sleep(.05)
+  else:raise RuntimeError('Local receiver unavailable')
+  await call('SetProfileParameter',{'parameterCategory':'SimpleOutput','parameterName':'StreamEncoder','parameterValue':'x264'})
+  await call('SetProfileParameter',{'parameterCategory':'SimpleOutput','parameterName':'VBitrate','parameterValue':'400'})
+  endpoint=f'rtmp://127.0.0.1:{receiver_port}/live'
+  await call('SetStreamServiceSettings',{'streamServiceType':'rtmp_custom','streamServiceSettings':{'server':endpoint,'key':'newsrs-test'}})
+  service=await call('GetStreamServiceSettings');settings=_dictionary(service.get('streamServiceSettings'))
+  if service.get('streamServiceType')!='rtmp_custom' or settings.get('server')!=endpoint or settings.get('key')!='newsrs-test':raise RuntimeError('Invalid local destination')
+  await call('CreateInput',{'sceneName':scene,'inputName':'Synthetic background','inputKind':'color_source_v3',
+   'inputSettings':{'width':640,'height':360,'color':0xff2020f0},'sceneItemEnabled':True})
+'''
+    stop = '''  if (await call('GetStreamStatus'))['outputActive']:
+   await call('StopStream')
+  for _ in range(100):
+   if not (await call('GetStreamStatus'))['outputActive']:break
+   await asyncio.sleep(.1)
+  else:raise RuntimeError('Local stream did not stop')
+  try:_,receiver_errors=receiver.communicate(timeout=15)
+  except subprocess.TimeoutExpired:raise RuntimeError('Local receiver did not finish')
+  if receiver.returncode!=0:raise RuntimeError('Local receiver failed: '+receiver_errors.decode(errors='replace')[-300:])
+'''
+    video = '''  path=capture.resolve(strict=True)
+  if path.parent!=output.resolve() or not path.is_file() or path.stat().st_size>100*1024*1024:raise RuntimeError('Invalid local stream capture')
+  frame=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-ss','2','-i',str(path),'-map','0:v:0','-frames:v','1',
+   '-vf','scale=64:36','-f','rawvideo','-pix_fmt','rgba','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
+  if len(frame)!=64*36*4:raise RuntimeError('Local stream image missing')
+  red=sum(1 for i in range(0,len(frame),4) if frame[i]>180 and frame[i+1]<90 and frame[i+2]<90 and frame[i+3]>200)
+  if red<1900:raise RuntimeError('Local stream image did not match')
+'''
+    experiment = experiment.replace(allow, allow + ",'SetStreamServiceSettings','GetStreamServiceSettings','StartStream','StopStream'", 1)
+    experiment = experiment.replace(setup_anchor, setup + setup_anchor, 1)
+    experiment = experiment.replace(start_anchor, "   await call('StartStream');await call('StartRecord');await asyncio.sleep(1)\n   if not (await call('GetStreamStatus'))['outputActive']:raise RuntimeError('Local stream did not start')", 1)
+    experiment = experiment.replace(stop_anchor, stop + stop_anchor, 1)
+    experiment = experiment.replace(path_anchor, path_anchor + '\n' + video, 1)
+    return experiment.replace(result_anchor, "'local_rtmp_received':True,'received_red_pixels':red,'receiver_exit':receiver.returncode," + result_anchor, 1)
+
+
+def run_obs(port, segment, artifact, *, local_stream=False):
     """Expose only a manifest and its one segment to a disposable OBS process."""
     if type(port) is not int or not 1 <= port <= 65535 or not valid_segment(segment):
         raise ValueError('Invalid bridge address or segment')
@@ -55,6 +117,7 @@ def run_obs(port, segment, artifact):
     # boundary samples without modifying the original audio or its digest.
     reference += b'\0' * max(0, 160000 - len(reference))
     experiment = generated_audio_experiment(OBS_EXPERIMENT, reference)
+    if local_stream: experiment = local_stream_experiment(experiment)
     counts = {'manifest': 0, 'segment': 0}
     with tempfile.TemporaryDirectory(prefix='newsrs-obs-relay-') as temp:
         root = Path(temp); root.chmod(0o700)
@@ -102,6 +165,7 @@ def run_obs(port, segment, artifact):
                     or not obs.get('host_test_listener_reachable') or not trial.get('audio_test_ok')
                     or not trial.get('recording_inactive_confirmed') or not trial.get('stream_inactive')
                     or not trial.get('generated_audio_similarity', {}).get('matched')
+                    or (local_stream and (trial.get('local_rtmp_received') is not True or trial.get('received_red_pixels', 0) < 1900 or trial.get('receiver_exit') != 0))
                     or not counts['manifest'] or not counts['segment']):
                 raise RuntimeError('Isolated OBS evidence incomplete')
             return {'private_network': True, 'narrow_unix_relay': True, 'manifest_requests': counts['manifest'],

@@ -23,7 +23,7 @@ def arguments(path):
             '--ollama-install', str(path), '--ollama-models', str(path), '--text-model', 'test']
 
 
-@pytest.mark.parametrize('extra', [[], ['--test-running-flatpak-hls'], ['--test-direct-isolated-obs']])
+@pytest.mark.parametrize('extra', [[], ['--test-running-flatpak-hls'], ['--test-direct-isolated-obs'], ['--test-local-rtmp']])
 def test_explicit_opt_in_precedes_file_or_process_access(probe, monkeypatch, tmp_path, extra):
     monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing') + extra)
     monkeypatch.setattr(probe, 'checked', lambda *_: pytest.fail('Unexpected package access'))
@@ -34,6 +34,13 @@ def test_explicit_opt_in_precedes_file_or_process_access(probe, monkeypatch, tmp
 
 def test_direct_obs_requires_running_bridge_before_file_access(probe, monkeypatch, tmp_path):
     monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing') + ['--run-public-rss-gpu', '--test-direct-isolated-obs'])
+    monkeypatch.setattr(probe, 'checked', lambda *_: pytest.fail('Unexpected package access'))
+    with pytest.raises(SystemExit) as error: probe.main()
+    assert error.value.code == 2 and list(tmp_path.iterdir()) == []
+
+
+def test_local_rtmp_requires_direct_isolated_obs_before_file_access(probe, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing') + ['--run-public-rss-gpu', '--test-local-rtmp'])
     monkeypatch.setattr(probe, 'checked', lambda *_: pytest.fail('Unexpected package access'))
     with pytest.raises(SystemExit) as error: probe.main()
     assert error.value.code == 2 and list(tmp_path.iterdir()) == []

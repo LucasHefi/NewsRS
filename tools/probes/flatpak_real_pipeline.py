@@ -79,6 +79,7 @@ def main():
     parser.add_argument('--test-isolated-obs',action='store_true',help='Use a copied test playlist in isolated OBS with a local-only receiver.')
     parser.add_argument('--test-running-flatpak-hls',action='store_true',help='Test the running disposable Flatpak audio bridge and revoke only its test article.')
     parser.add_argument('--test-direct-isolated-obs',action='store_true',help='Record the running disposable Flatpak bridge in isolated OBS.')
+    parser.add_argument('--test-local-rtmp',action='store_true',help='Send a test-only stream to a private local receiver inside isolated OBS.')
     parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--chromium',type=Path,required=True)
@@ -88,6 +89,8 @@ def main():
     if not args.run_public_rss_gpu:parser.error('Explicit --run-public-rss-gpu is required.')
     if args.test_direct_isolated_obs and not args.test_running_flatpak_hls:
         parser.error('Direct OBS requires --test-running-flatpak-hls.')
+    if args.test_local_rtmp and not args.test_direct_isolated_obs:
+        parser.error('Local RTMP requires --test-direct-isolated-obs.')
     bundle=checked(args.bundle,args.bundle_sha256);deb=checked(args.deb,args.deb_sha256)
     chromium=args.chromium.resolve(strict=True);install=args.ollama_install.resolve(strict=True);models=args.ollama_models.resolve(strict=True)
     if not chromium.is_file() or not (install/'bin/ollama').is_file() or not models.is_dir():
@@ -218,7 +221,7 @@ esac
                     callback = None
                     if args.test_direct_isolated_obs:
                         from isolated_obs_hls_relay import run_obs
-                        callback = run_obs
+                        callback = lambda port, segment, artifact: run_obs(port, segment, artifact, local_stream=args.test_local_rtmp)
                     with httpx.Client(base_url=origin,headers={'Origin':origin},timeout=60,trust_env=False) as client:
                         hls_result=test_generated_audio_in_flatpak_hls(data,client,result,origin,article_id,base,env,callback)
                     if hls_result['source_audio_sha256'] != digest:
