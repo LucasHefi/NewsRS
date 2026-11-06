@@ -783,4 +783,10 @@ Jde pouze o syntetický program a jednotlivé kontrolované přístupy. Nebyl sp
 
 Neověřovalo se zpracování zvuku v omezeném procesu, skutečný plugin třetí strany, úplnost izolace ani Windows 11 a OBS. Předané handly jsou součástí návrhu oprávnění a nejsou zde bezpečnostně auditované. Test není zapojen do běžné aplikace; NEWSRS-006 a 030 zůstávají otevřené.
 
+### 6. 11. 2026 — syntetické VST3 audio v AppContaineru
+
+[Běh 42149882659](https://github.com/LucasHefi/NewsRS/actions/runs/42149882659) na dočasném Windows Serveru 2025 zopakoval výčet tříd a v dalším omezeném procesu zpracoval syntetickým VST3 efektem tři bloky po 512 stereofonních snímcích. Úplný binární výstup odpovídal nezávisle sestavenému očekávanému signálu se zpožděním 513 snímků; stejnou kontrolou prošel neomezený hostitel. Vstupní a výstupní soubor byly hostiteli výslovně předány otevřenými handly, testovací profily byly odstraněny a prošly i předchozí dílčí negativní kontroly přístupů.
+
+Jde o krátké offline zpracování jednoho syntetického efektu, nikoli ověření průběžného přenosu v reálném čase, zvukového zařízení, pluginu třetí strany, úplné bezpečnostní izolace, Windows 11, OBS ani běžného rozhraní aplikace. NEWSRS-006 a 030 zůstávají otevřené.
+
 Skutečný plný disk, kvóty, změna místa po kontrole ani výpadek při zápisu se netestovaly. Při pozdější chybě stále může zůstat neúplná složka a obecný bezpečný úklid není hotov. Nejde o uživatelsky dostupnou funkci; NEWSRS-006 a 030 OPEN.
