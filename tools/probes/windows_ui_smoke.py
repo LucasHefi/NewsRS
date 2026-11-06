@@ -278,6 +278,32 @@ class Browser:
             stop(self.process)
 
 
+def verify_feed_pagination(browser):
+    # The server and all 55 added sources live only in the disposable runner.
+    for index in range(55):
+        status, _ = request(BASE + '/api/v1/feeds', 'POST', {
+            'title': f'Zkušební zdroj {index:03}', 'url': f'https://example.org/windows-rss/{index}'})
+        if status != 201: raise RuntimeError('Could not create synthetic source')
+    browser.run('POST', '/url', {'url': BASE + '/'})
+    browser.click('aside nav li:nth-child(2) button')
+    def execute(script): return browser.run('POST', '/execute/sync', {'script': script, 'args': []})
+    wait_for(lambda: execute("return [...document.querySelectorAll('.feed-list > ul > li')].filter(e=>!e.hidden).length===25"))
+    browser.click('.feed-list > ul > li:first-child .selection-rule summary')
+    browser.fill('.feed-list > ul > li:first-child .selection-rule textarea', 'rozepsaný návrh')
+    execute("[...document.querySelectorAll('.feed-list button')].find(e=>e.textContent==='Další zdroje').click()")
+    wait_for(lambda: execute("return document.querySelector('.feed-list > ul > li:first-child').hidden && document.querySelector('.feed-list').textContent.includes('Strana 2 z 3')"))
+    execute("[...document.querySelectorAll('.feed-list button')].find(e=>e.textContent==='Předchozí zdroje').click()")
+    wait_for(lambda: execute("return !document.querySelector('.feed-list > ul > li:first-child').hidden"))
+    if execute("return document.querySelector('.feed-list > ul > li:first-child .selection-rule textarea').value") != 'rozepsaný návrh':
+        raise RuntimeError('Feed rule draft did not survive pagination')
+    browser.fill('#feed-search', 'Zkušební zdroj 054')
+    wait_for(lambda: execute("return document.querySelector('.feed-list').textContent.includes('Filtru odpovídá 1 z 56 zdrojů.')"))
+    if execute("return [...document.querySelectorAll('.feed-list > ul > li')].filter(e=>!e.hidden).length") != 1:
+        raise RuntimeError('Feed search showed an unexpected number of rows')
+    print(json.dumps({'windows_feed_pagination': True, 'filter_searches_all_sources': True,
+                      'draft_survives_page_change': True, 'synthetic_sources': 55}), flush=True)
+
+
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
             or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
@@ -385,6 +411,10 @@ def main():
                 persisted_selected = json.loads(request(BASE + '/api/v1/articles?decision=selected')[1])
                 if len(persisted_feeds) != 1 or len(persisted_selected) != 1 or persisted_selected[0]['id'] != selected_id:
                     raise RuntimeError('Source or decision did not persist across restart')
+                browser = Browser(root)
+                browser.run('POST', '/url', {'url': BASE + '/'})
+                verify_feed_pagination(browser)
+                browser.close(); browser = None
                 print(json.dumps({'ok': True, 'database_preflight_read_only': True,
                     'explicit_migration': True, 'browser_source_created': True, 'public_rss_loaded': True,
                     'article_count': len(articles), 'browser_article_selected': True,
