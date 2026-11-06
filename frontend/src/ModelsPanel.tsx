@@ -17,7 +17,7 @@ function isCatalog(data: unknown): data is Catalog {
     value.sources[0]?.id === 'local_studio' && value.sources[1]?.id === 'managed' &&
     value.sources.every(source => Array.isArray(source.files) && source.files.length === 2 && source.files.every(file => typeof file.expected_size_bytes === 'number')) &&
     Array.isArray(value.alternatives) && Array.isArray(value.variants) && value.variants.length === 3 && value.variants.every(v => typeof v.model === 'string' && typeof v.name === 'string' && typeof v.variant === 'string' && typeof v.sha256 === 'string' && typeof v.expected_size_bytes === 'number' && Array.isArray(v.sources) && v.sources.length === 2 && v.sources.every((s, i) => s.id === value.sources[i].id && typeof s.detected === 'boolean' && (s.removal_identity === null || (typeof s.removal_identity === 'string' && /^[a-f0-9]{64}$/.test(s.removal_identity))))) && typeof value.download === 'object' && value.download !== null &&
-    ['absent', 'present', 'unsafe', 'unsupported'].includes(value.managed_engine_state) && typeof value.license_acknowledged === 'boolean' && typeof value.preference_revision === 'number' &&
+    ['absent', 'present', 'unsafe', 'unsupported'].includes(value.managed_engine_state) && (value.download_supported === undefined || typeof value.download_supported === 'boolean') && typeof value.license_acknowledged === 'boolean' && typeof value.preference_revision === 'number' &&
     Number.isSafeInteger(value.disk_reserve_bytes) && value.disk_reserve_bytes >= 0
 }
 

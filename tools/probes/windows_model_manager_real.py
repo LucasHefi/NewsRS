@@ -33,12 +33,16 @@ def main():
                     raise RuntimeError('Synthetic acknowledgment failed')
                 if client.post('/api/v1/models/download', json={'model':'yue2-3b-q8_0'}).status_code != 202:
                     raise RuntimeError('Model preparation did not start')
-                deadline = time.monotonic() + 420
+                deadline = time.monotonic() + 900
+                last_report = 0.0
                 while time.monotonic() < deadline:
                     status = manager.status()
                     if not status['running']: break
+                    if time.monotonic() - last_report >= 15:
+                        print(json.dumps({'phase':status['state'], 'file':status['file'], 'bytes':status['bytes']}), flush=True)
+                        last_report = time.monotonic()
                     time.sleep(1)
-                else: raise RuntimeError('Model preparation timed out')
+                else: raise RuntimeError('Model preparation timed out: ' + json.dumps(manager.status()))
                 if status['state'] != 'complete':
                     raise RuntimeError('Model preparation failed: ' + str(status.get('error')))
                 directory = data/'models'/'yue2-gguf'/REVISION
