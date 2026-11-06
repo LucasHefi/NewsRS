@@ -17,8 +17,6 @@ import threading
 import time
 import wave
 
-import httpx
-
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
             or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
@@ -31,9 +29,9 @@ def main():
     from newsrs.db import create_sqlite_engine
     from newsrs.job_queue import JobQueue, JobSpec
     from newsrs.migrate import upgrade_database
-    from newsrs.model_catalog import FILES
+    from newsrs.model_catalog import FILES, REVISION
     from newsrs.windows_files import create_private_directory, hold_directory
-    from newsrs.windows_model_download import prepare_model
+    from newsrs.model_downloads import manager
     from newsrs.windows_yue_inputs import ExpectedInput
     from newsrs.windows_yue_supervisor import run_one
     from synthetic_restore_fixture import populate
@@ -43,18 +41,28 @@ def main():
         root = Path(temporary); data = root/'data'
         with hold_directory(root): create_private_directory(data)
         os.environ['NEWSRS_DATA_DIR'] = str(data)
-        model_dir = root/'models'
-        with hold_directory(root): create_private_directory(model_dir)
-        started = time.monotonic()
-        with httpx.Client(timeout=httpx.Timeout(60, connect=20), trust_env=True) as client:
-            seen = set()
-            def report(name, phase, _amount):
-                if (name, phase) not in seen:
-                    seen.add((name, phase))
-                    print(json.dumps({'phase':phase, 'file':name}), flush=True)
-            prepare_model(client, model_dir, 'yue2-3b-q8_0', threading.Event(), report)
-        download_seconds = round(time.monotonic() - started, 2)
+        model_dir = data/'models'/'yue2-gguf'/REVISION
         upgrade_database(data/'newsrs.sqlite3')
+        from fastapi.testclient import TestClient
+        from newsrs.main import app
+        started = time.monotonic()
+        with TestClient(app, client=('127.0.0.1', 1234)) as client:
+            if client.post('/api/v1/models/download').status_code != 409:
+                raise RuntimeError('Model preparation did not require test acknowledgment')
+            if client.post('/api/v1/models/acknowledgment', json={'acknowledge':True}).status_code != 200:
+                raise RuntimeError('Synthetic acknowledgment failed')
+            if client.post('/api/v1/models/download').status_code != 202:
+                raise RuntimeError('Application model preparation did not start')
+            deadline = time.monotonic() + 900; seen = set()
+            while manager._thread.is_alive() and time.monotonic() < deadline:
+                status = manager.status(); key = (status['state'], status['file'])
+                if key not in seen:
+                    seen.add(key); print(json.dumps({'phase':'manager_'+status['state'], 'file':status['file']}), flush=True)
+                manager._thread.join(timeout=1)
+            if manager._thread.is_alive() or manager.status()['state'] != 'complete':
+                manager.cancel(); manager._thread.join(timeout=45)
+                raise RuntimeError('Application model preparation failed or timed out')
+        download_seconds = round(time.monotonic() - started, 2)
         fixture = populate(data)
         database_engine = create_sqlite_engine(data/'newsrs.sqlite3')
         try:
@@ -80,8 +88,18 @@ def main():
                 try: outcomes.append(run_one(queue, expected, data, model='yue2-3b-q8_0', device='CPU', timeout_seconds=1800))
                 except Exception as error: errors.append(type(error).__name__)
             worker = threading.Thread(target=generate, name='real-yue-test', daemon=True); worker.start()
+            removal_blocked = False
             while worker.is_alive():
                 state = queue.get(job.id)
+                if state.status == 'running' and not removal_blocked:
+                    with TestClient(app, client=('127.0.0.1', 1234)) as client:
+                        catalog = client.get('/api/v1/models').json()
+                        variant = next(item for item in catalog['variants'] if item['model'] == 'yue2-3b-q8_0')
+                        identity = variant['sources'][1]['removal_identity']
+                        if not identity or client.post('/api/v1/models/managed/remove', json={
+                                'model':'yue2-3b-q8_0', 'expected_identity':identity, 'confirm':True}).status_code != 409:
+                            raise RuntimeError('Running worker did not exclude model removal')
+                    removal_blocked = True
                 if state.status == 'running' and state.progress is not None and (not progress or state.progress != progress[-1]):
                     progress.append(state.progress)
                     print(json.dumps({'phase':'nar_progress', 'step':round(state.progress * 4), 'steps':4}), flush=True)
@@ -107,13 +125,14 @@ def main():
                     frames, rate = audio.getnframes(), audio.getframerate()
             print(json.dumps({'phase':'generation_complete', 'running_progress':progress,
                               'actual_seconds':round(frames / rate, 3)}), flush=True)
-            if not progress or any(current < previous for previous, current in zip(progress, progress[1:])):
+            if not removal_blocked or not progress or any(current < previous for previous, current in zip(progress, progress[1:])):
                 raise RuntimeError('Live NAR progress was not observed or regressed')
             print(json.dumps({'ok':True, 'engine':'yue2.cpp', 'model':'yue2-3b-q8_0', 'device':'CPU',
                               'requested_seconds':10, 'actual_seconds':round(frames / rate, 3), 'steps':4,
                               'running_progress':progress, 'audio_bytes':length,
                               'elapsed_seconds':elapsed, 'download_seconds':download_seconds,
-                              'synthetic_lyric':True, 'audio_available_via_api':True}), flush=True)
+                              'synthetic_lyric':True, 'audio_available_via_api':True,
+                              'application_download':True, 'running_worker_excluded_removal':True}), flush=True)
         finally:
             database_engine.dispose()
 
