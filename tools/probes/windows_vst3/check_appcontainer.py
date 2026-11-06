@@ -13,15 +13,16 @@ import tempfile
 
 def main():
     if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
-            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 4):
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or len(sys.argv) != 5):
         raise SystemExit('Requires a disposable hosted Windows runner.')
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     built = Path(sys.argv[1]).resolve(strict=True)
     if not built.is_relative_to(runner) or built.name != 'newsrs_vst3_appcontainer_probe.exe':
         raise SystemExit('Expected only the freshly built probe.')
-    host, plugin = (Path(value).resolve(strict=True) for value in sys.argv[2:])
-    if (not host.is_relative_to(runner) or not plugin.is_relative_to(runner)
-            or host.name != 'newsrs_vst3_host.exe' or plugin.name != 'newsrs_vst3_fixture.dll'):
+    host, plugin, realtime_plugin = (Path(value).resolve(strict=True) for value in sys.argv[2:])
+    if (not all(path.is_relative_to(runner) for path in (host, plugin, realtime_plugin))
+            or host.name != 'newsrs_vst3_host.exe' or plugin.name != 'newsrs_vst3_fixture.dll'
+            or realtime_plugin.name != 'newsrs_vst3_realtime_fixture.dll'):
         raise SystemExit('Expected only the freshly built host and synthetic effect.')
     from check import classes, invoke
     control = invoke(host, plugin, '--list')
@@ -41,6 +42,12 @@ def main():
                                for i in range(0, len(delayed), 1024))
     if rendered.stdout != expected_audio:
         raise RuntimeError('Unrestricted host produced unexpected audio')
+    realtime_mode = '--realtime=' + identifier
+    expected_realtime = b'NRSV3\x04\x00\x00' + expected_audio[8:]
+    offline_refused = invoke(host, realtime_plugin, identifier, payload)
+    realtime_control = invoke(host, realtime_plugin, realtime_mode, payload)
+    if offline_refused.returncode != 10 or offline_refused.stdout or realtime_control.returncode or realtime_control.stdout != expected_realtime:
+        raise RuntimeError('Unrestricted realtime-only fixture control failed')
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'backend'))
     from newsrs.windows_files import create_private_directory, hold_directory
     with tempfile.TemporaryDirectory(prefix='newsrs-appcontainer-', dir=runner) as temporary:
@@ -50,14 +57,17 @@ def main():
         executable = app/'probe.exe'; shutil.copyfile(built, executable)
         host_copy = app/'host.exe'; plugin_copy = app/'fixture.dll'
         shutil.copyfile(host, host_copy); shutil.copyfile(plugin, plugin_copy)
+        realtime_copy = app/'realtime-fixture.dll'; shutil.copyfile(realtime_plugin, realtime_copy)
         secret = private/'synthetic-secret'; secret.write_bytes(b'synthetic-only')
         audio_input = private/'audio-input'; audio_input.write_bytes(payload)
         with closing(socket.socket()) as listener:
             listener.bind(('127.0.0.1', 0)); listener.listen(4)
-            for mode, input_path, output in [('--list', 'NUL', private/'host-output'),
-                                              (identifier, str(audio_input), private/'audio-output')]:
+            for selected_plugin, mode, input_path, output in [
+                    (plugin_copy, '--list', 'NUL', private/'host-output'),
+                    (plugin_copy, identifier, str(audio_input), private/'audio-output'),
+                    (realtime_copy, realtime_mode, str(audio_input), private/'realtime-output')]:
                 result = subprocess.run([str(executable), str(executable), str(app), str(secret), str(listener.getsockname()[1]),
-                                         str(host_copy), str(plugin_copy), str(output), mode, input_path],
+                                         str(host_copy), str(selected_plugin), str(output), mode, input_path],
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
                 if result.returncode:
                     raise RuntimeError(f'AppContainer probe failed ({result.returncode}): ' + result.stderr.decode(errors='replace')[-500:])
@@ -69,8 +79,11 @@ def main():
             raise RuntimeError('Restricted host class listing differs from control')
         if (private/'audio-output').read_bytes() != expected_audio:
             raise RuntimeError('Restricted host audio differs from expected delayed stereo output')
+        if (private/'realtime-output').read_bytes() != expected_realtime:
+            raise RuntimeError('Restricted realtime-mode output differs from expected delayed stereo output')
     print(json.dumps({'appcontainer_disposable_isolation_probe':True, 'parent_controls_passed':True,
-                      'synthetic_vst3_classes_match':True, 'synthetic_delayed_stereo_matches':True}), flush=True)
+                      'synthetic_vst3_classes_match':True, 'synthetic_delayed_stereo_matches':True,
+                      'realtime_mode_fixture_matches':True}), flush=True)
 
 
 if __name__ == '__main__': main()
