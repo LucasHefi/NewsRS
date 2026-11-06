@@ -7,6 +7,7 @@ import { Vst3Recovery } from './Vst3Recovery'
 import { Vst3Snapshots } from './Vst3Snapshots'
 import type { MusicHandoff } from './musicHandoff'
 import { musicProgressLabel, type MusicProgressStage } from './musicProgress'
+import { musicSubmissionUncertain, submitMusicJob } from './musicJobSubmission'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
 type WorkerStatus = { state: 'recent' | 'stale' | 'offline' | 'unknown'; phase: 'waiting' | 'working' | 'error' | null; age_seconds: number | null }
@@ -261,15 +262,14 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
     try { sessionStorage.setItem(keyName, key) } catch { /* Identifikátor zůstává v tomto okně. */ }
     inFlight.current = true; setBusy(true); setError(''); setNotice('')
     try {
-      const response = await apiRequest('/api/v1/music/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      const data = await submitMusicJob('/api/v1/music/jobs', {
         request_key: key, lyric_document_id: lyric.id, lyric_revision_id: lyric.current.id, style,
         duration_seconds: Number(duration), steps: Number(steps), seed: Number(seed), model, prevent_early_end: preventEarlyEnd,
-      }) })
-      const data: { created: boolean; status: Job['status']; worker_started: boolean; worker_mode: 'local' | 'external' } = await response.json()
+      })
       setNotice(!data.created ? `Požadavek už existuje: ${jobLabels[data.status]}.` : data.worker_started ? 'Úloha je ve frontě. Pracovní proces se spouští.' : data.worker_mode === 'external' ? 'Úloha je ve frontě; ověřte, že externí pracovní proces na hostiteli běží.' : 'Úloha je ve frontě; pracovní proces lze spustit níže.')
       setJobsPage(0); setTracksPage(0)
       await load(undefined, true)
-    } catch (err) { setError(err instanceof TypeError ? 'Spojení selhalo. Stav pokusu lze ověřit níže; automaticky se neposílá znovu.' : err instanceof Error ? err.message : 'Úlohu nelze zařadit.') }
+    } catch (err) { setError(musicSubmissionUncertain(err) ? 'Výsledek zařazení není známý. Stav posledního pokusu lze ověřit níže; požadavek se automaticky neposílá znovu.' : err instanceof Error ? err.message : 'Úlohu nelze zařadit.') }
     finally { inFlight.current = false; setBusy(false) }
   }
 
@@ -335,15 +335,12 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
     try { sessionStorage.setItem(keyName, key) } catch { /* Identifikátor zůstává v tomto okně. */ }
     inFlight.current = true; setBusy(true); setRetryError(''); setRetryNotice('')
     try {
-      const response = await apiRequest('/api/v1/music/jobs/' + encodeURIComponent(job.id) + '/retry', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_key: key }),
-      })
-      const result: { created: boolean; worker_started: boolean; worker_mode: 'local' | 'external' } = await response.json()
+      const result = await submitMusicJob('/api/v1/music/jobs/' + encodeURIComponent(job.id) + '/retry', { request_key: key })
       setRetryNotice(!result.created ? 'Opakování už je ve frontě.' : result.worker_started ? 'Opakování je ve frontě a pracovní proces se spouští.' : result.worker_mode === 'external' ? 'Opakování je ve frontě; ověřte, že externí hudební proces běží.' : 'Opakování je ve frontě; pracovní proces lze spustit.')
       setJobsPage(0)
       await load(undefined, true)
     } catch (err) {
-      setRetryError(err instanceof TypeError ? 'Spojení selhalo; opakování mohlo být zařazeno. Obnovte seznam nebo ověřte stav posledního pokusu.' : err instanceof Error ? err.message : 'Opakování nelze zařadit.')
+      setRetryError(musicSubmissionUncertain(err) ? 'Výsledek opakování není známý; úloha mohla být zařazena. Obnovte seznam nebo ověřte stav posledního pokusu.' : err instanceof Error ? err.message : 'Opakování nelze zařadit.')
       await load(undefined, true)
     } finally { inFlight.current = false; setBusy(false) }
   }
