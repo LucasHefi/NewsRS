@@ -73,6 +73,28 @@ def test_prompt_metadata_rejects_concurrent_stale_changes(tmp_path, monkeypatch)
     assert client.patch(path, json={'name': 'Obnovený', 'expected_name': current['name']}).status_code == 200
 
 
+def test_prompt_history_pages_newest_first_without_breaking_existing_clients(tmp_path, monkeypatch):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.models import PromptRevision, PromptTemplate
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    path = tmp_path / 'newsrs.sqlite3'; upgrade_database(path)
+    engine = create_sqlite_engine(path)
+    with Session(engine) as session:
+        template = PromptTemplate(name='Historie', enabled=True)
+        session.add(template); session.flush(); prompt_id = template.id
+        session.add_all([PromptRevision(template_id=prompt_id, sequence=i, instruction=f'Verze {i}') for i in range(1, 26)])
+        session.commit()
+    client = TestClient(app); url = f'/api/v1/prompts/{prompt_id}/revisions'
+    first = client.get(url, params={'limit': 20})
+    assert first.headers['cache-control'] == 'private, no-store'
+    assert [row['sequence'] for row in first.json()] == list(range(25, 5, -1))
+    assert [row['sequence'] for row in client.get(url, params={'limit':20, 'offset':20}).json()] == [5,4,3,2,1]
+    assert len(client.get(url).json()) == 25
+    assert client.get(url, params={'limit':202}).status_code == 422
+    engine.dispose()
+
+
 def test_prompt_search_and_pagination_include_beyond_default_limit(tmp_path, monkeypatch):
     from sqlalchemy.orm import Session
     from newsrs.db import create_sqlite_engine

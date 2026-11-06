@@ -27,17 +27,24 @@ function TemplateHistory({ template }: { template: Template }) {
   const [open, setOpen] = useState(false)
   const [versions, setVersions] = useState<Revision[] | null>(null)
   const [error, setError] = useState('')
+  const [page, setPage] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  useEffect(() => { setPage(0) }, [template.id, template.current.id])
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
     setVersions(null); setError('')
-    apiRequest(`/api/v1/prompts/${encodeURIComponent(template.id)}/revisions`, { signal: controller.signal })
-      .then(response => response.json()).then((data: Revision[]) => setVersions(data))
+    apiRequest(`/api/v1/prompts/${encodeURIComponent(template.id)}/revisions?limit=21&offset=${page * 20}`, { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.json()).then((data: Revision[]) => {
+        if (controller.signal.aborted) return
+        if (!Array.isArray(data) || data.length > 21 || data.some(item => !item || typeof item.id !== 'string' || !Number.isSafeInteger(item.sequence) || item.sequence < 1 || typeof item.instruction !== 'string' || !['local', 'imported'].includes(item.origin) || typeof item.created_at !== 'string' || !Number.isFinite(Date.parse(item.created_at)))) throw new Error('Odpověď historie není platná.')
+        setVersions(data.slice(0, 20)); setHasMore(data.length > 20)
+      })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Historii nelze načíst.') })
     return () => controller.abort()
-  }, [open, template.id, template.current.id])
+  }, [open, template.id, template.current.id, page])
   return <div className="article-history"><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{open ? 'Skrýt historii' : 'Historie verzí'}</button>
-    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(version => <li key={version.id}><strong>Verze {version.sequence}</strong> · {version.origin === 'imported' ? 'Importováno' : 'Uloženo'} <time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString('cs-CZ')}</time><p>{version.instruction}</p></li>)}</ol>)}
+    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <><ol className="prompt-history">{versions.map(version => <li key={version.id}><strong>Verze {version.sequence}</strong> · {version.origin === 'imported' ? 'Importováno' : 'Uloženo'} <time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString('cs-CZ')}</time><p>{version.instruction}</p></li>)}</ol><div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Novější verze</button><span>Strana {page + 1}</span><button type="button" className="subtle-button enabled-button" disabled={!hasMore || page >= 50000} onClick={() => setPage(value => value + 1)}>Starší verze</button></div><p>Nové verze mohou při souběžné úpravě změnit pořadí stránek.</p></>)}
   </div>
 }
 

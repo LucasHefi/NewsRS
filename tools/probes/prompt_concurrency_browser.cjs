@@ -131,6 +131,23 @@ async function main() {
     assert.equal(await selector.inputValue(), '')
     await page.getByRole('button', { name: 'Další prompty' }).click()
     await page.locator('.article-list > li').getByText('A 54', { exact: true }).waitFor()
+    const historicalResponse = await fetch(origin+'/api/v1/prompts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Test dlouhé historie',instruction:'Pokyn 1'})})
+    let historical = await historicalResponse.json(); assert.equal(historicalResponse.status,201)
+    for(let sequence=2;sequence<=25;sequence++){
+      const response=await fetch(origin+'/api/v1/prompts/'+historical.id+'/revisions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision_id:historical.current.id,instruction:'Pokyn '+sequence})})
+      assert.equal(response.status,200);historical=await response.json()
+    }
+    await searchPanel.getByLabel('Hledat podle názvu').fill('Test dlouhé historie')
+    await searchPanel.getByRole('button',{name:'Hledat',exact:true}).click()
+    const historyRow=page.locator('.article-list > li').filter({hasText:'Test dlouhé historie'})
+    await historyRow.getByRole('button',{name:'Historie verzí'}).click()
+    await historyRow.locator('.prompt-history').getByText('Verze 25',{exact:true}).waitFor()
+    assert.equal(await historyRow.locator('.prompt-history li').count(),20)
+    await historyRow.getByRole('button',{name:'Starší verze'}).click()
+    await historyRow.locator('.prompt-history').getByText('Verze 1',{exact:true}).waitFor()
+    assert.equal(await historyRow.locator('.prompt-history li').count(),5)
+    await historyRow.getByRole('button',{name:'Novější verze'}).click()
+    await historyRow.locator('.prompt-history').getByText('Verze 25',{exact:true}).waitFor()
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Stáhnout prompty po částech (ZIP)' }).click(),
@@ -143,7 +160,7 @@ async function main() {
     await page.getByRole('heading', { name: 'Kontrola před importem' }).waitFor()
     await page.getByRole('button', { name: 'Importovat zkontrolované prompty' }).click()
     await page.getByText('Importováno:', { exact: false }).waitFor()
-    console.log(JSON.stringify({ ok: true, stale_edit_rejected: true, draft_preserved_after_refresh: true, explicit_rebase_saved: true, filtered_missing_edit_preserved_and_saved:true, filtered_missing_rename_preserved_and_conflict_rejected:true, filtered_missing_revision_conflict_preserved:true, stale_snapshot_not_offered_as_current:true, search_and_paging: true, enabled_filter_and_empty_state:true, selection_cleared: true, split_download_and_import: true, data: 'synthetic' }))
+    console.log(JSON.stringify({ ok: true, stale_edit_rejected: true, draft_preserved_after_refresh: true, explicit_rebase_saved: true, filtered_missing_edit_preserved_and_saved:true, filtered_missing_rename_preserved_and_conflict_rejected:true, filtered_missing_revision_conflict_preserved:true, stale_snapshot_not_offered_as_current:true, search_and_paging: true, enabled_filter_and_empty_state:true, version_history_pagination:true, selection_cleared: true, split_download_and_import: true, data: 'synthetic' }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

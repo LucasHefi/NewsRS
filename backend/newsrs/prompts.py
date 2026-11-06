@@ -146,10 +146,14 @@ def update_prompt(template_id: str, data: PromptUpdate, session: Session = Depen
 
 
 @router.get("/{template_id}/revisions", response_model=list[RevisionView])
-def prompt_history(template_id: str, session: Session = Depends(session_for_request)):
+def prompt_history(template_id: str, response: Response,
+                   limit: int | None = Query(default=None, ge=1, le=201),
+                   offset: int = Query(default=0, ge=0, le=1000000),
+                   session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
     get_template(session, template_id)
     return list(session.scalars(select(PromptRevision).where(PromptRevision.template_id == template_id)
-                                .order_by(PromptRevision.sequence.desc())))
+                                .order_by(PromptRevision.sequence.desc()).offset(offset).limit(limit)))
 
 
 @router.post("/{template_id}/revisions", response_model=PromptView)
