@@ -1,5 +1,7 @@
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +25,7 @@ def test_prompt_preview_keeps_untrusted_news_out_of_system_instruction(tmp_path,
     template = client.post("/api/v1/prompts", json={"name": "Píseň", "instruction": "Napiš český text písně."}).json()
     path = f"/api/v1/prompts/{template['id']}"
     assert client.post(f"{path}/preview", json={"article_id": article_id}).status_code == 409
+
     assert client.post(f"/api/v1/articles/{article_id}/decision", json={"decision": "selected"}).status_code == 200
     preview = client.post(f"{path}/preview", json={"article_id": article_id, "style": "klidný pop"})
     assert preview.status_code == 200
@@ -45,6 +48,29 @@ def test_prompt_preview_keeps_untrusted_news_out_of_system_instruction(tmp_path,
     assert [item["sequence"] for item in history] == [2, 1]
     assert client.patch(path, json={"enabled": False}).status_code == 200
     assert client.post(f"{path}/preview", json={"article_id": article_id}).status_code == 409
+
+
+def test_prompt_metadata_rejects_concurrent_stale_changes(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    created = client.post('/api/v1/prompts', json={'name': 'Původní', 'instruction': 'Pokyny'}).json()
+    path = f"/api/v1/prompts/{created['id']}"
+    gate = Barrier(2)
+    def change(name):
+        other = TestClient(app)
+        gate.wait(timeout=5)
+        return other.patch(path, json={'name': name, 'expected_name': 'Původní'}).status_code
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        outcomes = list(workers.map(change, ('První', 'Druhý')))
+    assert sorted(outcomes) == [200, 409]
+    current = client.get('/api/v1/prompts').json()[0]
+    assert current['name'] in ('První', 'Druhý') and current['current']['id'] == created['current']['id']
+    assert client.patch(path, json={'name': 'Zastaralý', 'expected_name': 'Původní', 'enabled': False}).status_code == 409
+    assert client.get('/api/v1/prompts').json()[0]['enabled'] is True
+    assert client.patch(path, json={'enabled': False, 'expected_enabled': True}).status_code == 200
+    assert client.patch(path, json={'enabled': False, 'expected_enabled': True}).status_code == 409
+    assert client.patch(path, json={'name': 'Obnovený', 'expected_name': current['name']}).status_code == 200
 
 
 def test_provider_contract_validates_limits_without_exposing_input_in_repr():

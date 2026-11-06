@@ -33,8 +33,10 @@ class PromptUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=160)
     enabled: bool | None = None
+    expected_name: str | None = Field(default=None, min_length=1, max_length=160)
+    expected_enabled: bool | None = None
 
-    @field_validator("name")
+    @field_validator("name", "expected_name")
     @classmethod
     def clean_name(cls, value):
         return clean_text(value) if value is not None else None
@@ -121,7 +123,11 @@ def create_prompt(data: PromptCreate, session: Session = Depends(session_for_req
 
 @router.patch("/{template_id}", response_model=PromptView)
 def update_prompt(template_id: str, data: PromptUpdate, session: Session = Depends(session_for_request)):
+    session.execute(text("BEGIN IMMEDIATE"))
     template = get_template(session, template_id)
+    if ((data.expected_name is not None and template.name != data.expected_name)
+            or (data.expected_enabled is not None and template.enabled != data.expected_enabled)):
+        raise HTTPException(status_code=409, detail="Prompt se mezitím změnil. Obnovte seznam a změnu zkontrolujte.")
     if data.name is not None:
         template.name = data.name
     if data.enabled is not None:

@@ -56,7 +56,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
   const [editInstruction, setEditInstruction] = useState('')
   const [expectedRevision, setExpectedRevision] = useState('')
   const editBaseline = useRef('')
-  const renameBaseline = useRef('')
+  const [renameBaseline, setRenameBaseline] = useState('')
   const [articleId, setArticleId] = useState('')
   const [articleRevision, setArticleRevision] = useState('')
   const [generationSelection, setGenerationSelection] = useState<Pick<SelectedArticle, 'id' | 'current_revision_id'>[]>([])
@@ -70,7 +70,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
   const [fileKey, setFileKey] = useState(0)
   const [lyricsVersion, setLyricsVersion] = useState(0)
   const [handoffState, setHandoffState] = useState<'loading' | 'ready' | 'changed' | 'unavailable' | 'none'>(handoff ? 'loading' : 'none')
-  const promptDirty = !!name || !!instruction || (editing !== null && editInstruction !== editBaseline.current) || (renaming !== null && editName !== renameBaseline.current)
+  const promptDirty = !!name || !!instruction || (editing !== null && editInstruction !== editBaseline.current) || (renaming !== null && editName !== renameBaseline)
 
   useEffect(() => { onPromptDirtyChange(promptDirty) }, [promptDirty, onPromptDirtyChange])
   useEffect(() => () => onPromptDirtyChange(false), [onPromptDirtyChange])
@@ -132,7 +132,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
 
   async function rename(event: FormEvent<HTMLFormElement>, template: Template) {
     event.preventDefault()
-    if (await mutate(`/api/v1/prompts/${encodeURIComponent(template.id)}`, 'PATCH', { name: editName })) setRenaming(null)
+    if (await mutate(`/api/v1/prompts/${encodeURIComponent(template.id)}`, 'PATCH', { name: editName, expected_name: renameBaseline })) setRenaming(null)
   }
 
   async function makePreview(template: Template) {
@@ -217,11 +217,11 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     </div>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Uložené prompty</h2></div></div>
       <div className="article-content">{error && <p role="alert" className="error-message">{error}</p>}{loading ? <p role="status">Načítání promptů…</p> : templates.length === 0 ? <p>Zatím nemáte uložený žádný prompt.</p> : <ul className="article-list">{templates.map(template => <li key={template.id}>
-        {renaming === template.id ? <form className="edit-feed" onSubmit={event => void rename(event, template)}><label htmlFor={`prompt-name-${template.id}`}>Název promptu</label><input id={`prompt-name-${template.id}`} value={editName} maxLength={160} required onChange={event => setEditName(event.target.value)} /><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit název</button><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => setRenaming(null)}>Zrušit</button></div></form> : <div className="feed-row-title"><strong>{template.name}</strong><span className="tag">{template.enabled ? 'Zapnutý' : 'Pozastavený'} · verze {template.current.sequence}</span></div>}
+        {renaming === template.id ? <form className="edit-feed" onSubmit={event => void rename(event, template)}><label htmlFor={`prompt-name-${template.id}`}>Název promptu</label><input id={`prompt-name-${template.id}`} value={editName} maxLength={160} required onChange={event => setEditName(event.target.value)} />{template.name !== renameBaseline && <p role="status">Aktuálně uložený název je „{template.name}“. <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => { setRenameBaseline(template.name); setError('') }}>Použít aktuální název jako základ změny</button></p>}<div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit název</button><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => setRenaming(null)}>Zrušit</button></div></form> : <div className="feed-row-title"><strong>{template.name}</strong><span className="tag">{template.enabled ? 'Zapnutý' : 'Pozastavený'} · verze {template.current.sequence}</span></div>}
         {editing === template.id ? <form className="edit-feed prompt-edit" onSubmit={event => void saveRevision(event, template)}><label htmlFor={`prompt-edit-${template.id}`}>Pokyny</label><textarea id={`prompt-edit-${template.id}`} rows={7} maxLength={12000} required value={editInstruction} onChange={event => setEditInstruction(event.target.value)} /><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit novou verzi</button><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => setEditing(null)}>Zrušit</button></div></form> : <><p className="prompt-instruction">{template.current.instruction}</p><div className="feed-actions">
           <button type="button" className="subtle-button enabled-button" disabled={busy || editing !== null} onClick={() => { editBaseline.current = template.current.instruction; setEditing(template.id); setEditInstruction(template.current.instruction); setExpectedRevision(template.current.id) }}>Upravit pokyny</button>
-          <button type="button" className="subtle-button enabled-button" disabled={busy || renaming !== null} onClick={() => { renameBaseline.current = template.name; setRenaming(template.id); setEditName(template.name) }}>Přejmenovat</button>
-          <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void mutate(`/api/v1/prompts/${encodeURIComponent(template.id)}`, 'PATCH', { enabled: !template.enabled })}>{template.enabled ? 'Pozastavit' : 'Zapnout'}</button>
+          <button type="button" className="subtle-button enabled-button" disabled={busy || renaming !== null} onClick={() => { setRenameBaseline(template.name); setRenaming(template.id); setEditName(template.name) }}>Přejmenovat</button>
+          <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void mutate(`/api/v1/prompts/${encodeURIComponent(template.id)}`, 'PATCH', { enabled: !template.enabled, expected_enabled: template.enabled })}>{template.enabled ? 'Pozastavit' : 'Zapnout'}</button>
           <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void mutate('/api/v1/prompts', 'POST', { name: `${template.name.slice(0, 150)} – kopie`, instruction: template.current.instruction })}>Duplikovat</button>
           <button type="button" className="subtle-button enabled-button" disabled={busy || !template.enabled || !articleId} onClick={() => void makePreview(template)}>Náhled</button>
         </div></>}

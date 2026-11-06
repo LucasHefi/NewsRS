@@ -71,3 +71,11 @@ Prohlížeč na dočasné databázi vyhledal český název velkými písmeny; b
 ### 6. 11. 2026 — odvolání zdroje během tvorby návrhu
 
 V prohlížeči nad zdrojovou verzí a dočasnými daty se pozdržela odpověď simulovaného poskytovatele. Během čekání test odvolal hlavní zdrojovou zprávu a poté poskytovatele uvolnil. Rozhraní oznámilo změnu zdroje a návrh se neuložil. Navazující scénář ověřil také předchozí práci s více zdroji a zachování rozepsaného textu. První běh skončil před novým scénářem na nepotvrzeném opuštění rozepsaného testovacího textu; po doplnění výslovného potvrzení prošel. Nevolala se skutečná AI služba a test nepokrývá instalátor, Windows ani kvalitu textu. NEWSRS-017 zůstává OPEN.
+
+### Souběžná změna názvu a stavu promptu (6. 11. 2026)
+
+Formulář při přejmenování předává původní název a při zapnutí či pozastavení původní stav. Server porovnává dodanou hodnotu v zápisové transakci; při nesouladu odpoví 409 a žádnou část změny neuloží. Rozepsaný název zůstává ve formuláři. Po obnovení seznamu lze vidět aktuální uložený název a výslovně jej přijmout jako základ dalšího pokusu bez ztráty rozepsané hodnoty. Znění promptu již dříve používalo kontrolu verze.
+
+Dva souběžní testovací klienti se stejnou původní hodnotou vytvořili jednu úspěšnou změnu a jeden konflikt; test zahrnul i stav, atomické odmítnutí kombinované změny a navazující uložení. Prohlížeč se skutečným lokálním backendem a fiktivním promptem ověřil konflikt, zachování rozpracovaného názvu, obnovení a výslovné převzetí nového základu a uložení. Dva předchozí běhy sondy se zastavily na chybném názvu navigace a nejednoznačném výběru tlačítka, po opravě prošla. Prošlo 12 souvisejících backendových testů a sestavení rozhraní.
+
+Kontrola očekávaných hodnot je pro starší API klienty nepovinná; klient bez ní může změnu stále přepsat. Porovnání hodnot také nezachytí změnu a návrat k původní hodnotě mezi kontrolami. Balíky, Windows a reálné souběžné uživatele jsme neověřovali. NEWSRS-016 a 017 zůstávají OPEN.
