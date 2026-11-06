@@ -1,0 +1,104 @@
+{
+  "source_commit": "ce94846",
+  "probe": "tools/probes/flatpak_obs_hls_smoke.py",
+  "bundle": "data/build/newsrs-prototype_20261106.9_x86_64.flatpak",
+  "bundle_sha256": "58adc786af6e42f6823c16c7dd4a1b04a4dec0ea934098bb17fbba03811ab53a",
+  "result": {
+    "ok": true,
+    "private_loopback_only": true,
+    "obs_separate_sandbox": true,
+    "obs_version": "33.0.1",
+    "websocket_version": "5.7.6",
+    "synthetic_data": true,
+    "audio_mode": "live",
+    "vst2_product_test": true,
+    "toggles": [
+      false,
+      true,
+      false
+    ],
+    "mapped": [
+      "compressor-stereo.so",
+      "liblsp-plugins-vst2.so"
+    ],
+    "stereo_matching_windows": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "median_magnitudes": [
+      [
+        12283.39,
+        0.39,
+        0.43,
+        12286.29
+      ],
+      [
+        8780.38,
+        1.42,
+        1.79,
+        8780.86
+      ],
+      [
+        12281.59,
+        0.12,
+        0.07,
+        12287.07
+      ]
+    ],
+    "vst_effect_matched": true,
+    "low_level_windows": [
+      [
+        7
+      ],
+      [],
+      []
+    ],
+    "stable_without_effect": false,
+    "source_revocation_refused": true,
+    "stream_inactive": true,
+    "obs_exited_cleanly": true
+  },
+  "limits": [
+    "One test using a synthetic signal and a single LSP VST2 effect",
+    "First two half-second measurement windows contained silence; first disabled phase contained one low-level window",
+    "No listening, audio hardware, GPU, Windows 11, ordinary user profile, system installation or public stream",
+    "No multi-hour reliability or latency measurement"
+  ]
+}

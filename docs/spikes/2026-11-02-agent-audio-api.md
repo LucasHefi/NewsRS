@@ -250,3 +250,7 @@ Doplnění 2026-11-04: obě dřívější ukázky prošly průběžným mostem t
 ## 2026-11-04 — delší opakování průběžného zvuku v místním OBS
 
 Opakovaný syntetický stereo tón z dočasného Flatpaku `.77` prošel dvou- a tříminutovým lokálním záznamem v přísně izolovaném OBS. Všechna sledovaná půlsekundová okna od 6. do 120., respektive 180. sekundy obsahovala očekávané frekvence obou kanálů. Po úpravě časových limitů prošel minutový běh i samostatný test přepínání VST3. Podmínky, průzkumné verze sondy a přesné výsledky jsou v [evidenci](evidence/2026-11-04-obs-repeat-soak.json) a [popisu integrací](2026-11-02-integrace.md). Nejde o ověření poslechem, několikahodinového provozu, veřejného vysílání či Windows.
+
+### 6. 11. 2026 — aktuální Flatpak `.9`, OBS a VST2
+
+V dočasné instalaci Flatpaku `.9` a odděleném OBS 33.0.1 prošel lokální záznam opakovaného syntetického stereo signálu s VST2 LSP Compressor Stereo. Aplikace přes OBS filtr postupně vypnula, zapnula a vypnula; mediány měřených složek v obou kanálech se mezi třemi fázemi změnily zhruba 12 283 → 8 780 → 12 282. Očekávané stereo bylo nalezeno v půlsekundových oknech 2–40; první dvě okna byla tichá a ve výchozí fázi bylo jedno okno se sníženou úrovní (`stable_without_effect: false`). Stream byl vypnutý a OBS bylo oddělené od uživatelského profilu a zařízení. Jde o jednu krátkou technickou zkoušku, nikoli důkaz spolehlivého nebo bezvýpadkového provozu, poslechové kvality, GPU, Windows 11 či veřejného vysílání. [Evidence](evidence/2026-11-06-flatpak-9-obs-vst2.json); NEWSRS-005 a 006 zůstávají OPEN.
