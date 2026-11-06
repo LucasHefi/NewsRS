@@ -399,7 +399,7 @@ def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None, 
         if listener is not None: listener.join(timeout=5)
 
 
-def verify_full_supervisor(data_dir, vst, *, failure_policy=None):
+def verify_full_supervisor(data_dir, vst, *, failure_policy=None, verify_gain=False):
     """Exercise the real Windows supervisor with an explicitly trusted fixture."""
     import queue
     effect = {key:value for key, value in vst.items() if key not in ('latency', 'kind')}
@@ -483,6 +483,13 @@ def verify_full_supervisor(data_dir, vst, *, failure_policy=None):
         for start, expected, other, channel in ((2,440,880,0),(2,660,990,1),(8,880,440,0),(8,990,660,1)):
             if strength(start,expected,channel) < 10*strength(start,other,channel):
                 raise RuntimeError('Full supervisor stereo did not contain both tracks in order')
+        if verify_gain:
+            levels = [[strength(start, frequency, channel) for start, frequency in ((1, first), (4, first), (9, second))]
+                      for channel, first, second in ((0,440,880), (1,660,990))]
+            ratios = [[round(wet1/dry, 3), round(wet2/dry, 3)] for wet1, dry, wet2 in levels]
+            print(json.dumps({'gain_probe_wet_dry_wet_ratios':ratios}), flush=True)
+            if not all(.12 < first < .5 and .12 < second < .5 for first, second in ratios):
+                raise RuntimeError('Audio did not show the expected wet-dry-wet gain changes')
         process.stdin.write(b'stop\n'); process.stdin.flush()
         if process.wait(timeout=20) != 0: raise RuntimeError('Full supervisor did not stop cleanly')
         if failure_policy == 'dry':
@@ -497,7 +504,7 @@ def verify_full_supervisor(data_dir, vst, *, failure_policy=None):
             process.kill(); process.wait(timeout=15)
 
 
-def main(crash_marker=None, vst_paths=None, fault_paths=None):
+def main(crash_marker=None, vst_paths=None, fault_paths=None, verify_gain=False):
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / 'backend'))
     from newsrs.migrate import upgrade_database
@@ -661,7 +668,7 @@ def main(crash_marker=None, vst_paths=None, fault_paths=None):
             if job is not None: job.close()
         verify_supervised_bridge(app, audio, playlist, playback, crash_marker, vst)
         if vst is not None and crash_marker is None:
-            verify_full_supervisor(data, vst)
+            verify_full_supervisor(data, vst, verify_gain=verify_gain)
             for fault in faults:
                 for policy in ('stop', 'dry'):
                     verify_full_supervisor(data, fault, failure_policy=policy)
@@ -685,6 +692,13 @@ if __name__ == '__main__':
                 or crash.name != 'newsrs_vst3_crash_fixture.dll' or stall.name != 'newsrs_vst3_stall_fixture.dll'):
             raise SystemExit('Only freshly built synthetic VST3 files are allowed')
         main(vst_paths=(host, plugin, None), fault_paths=(crash, stall))
+    elif len(sys.argv) == 4 and sys.argv[1] == '--gain-vst-test':
+        runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+        host, plugin = (Path(value).resolve(strict=True) for value in sys.argv[2:])
+        if (not host.is_relative_to(runner) or not plugin.is_relative_to(runner)
+                or host.name != 'newsrs_vst3_host.exe' or plugin.name != 'newsrs_vst3_gain_fixture.dll'):
+            raise SystemExit('Only freshly built synthetic gain fixture is allowed')
+        main(vst_paths=(host, plugin, None), verify_gain=True)
     elif len(sys.argv) == 4 and sys.argv[1] == '--real-vst-test':
         runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
         host, bundle = (Path(value).resolve(strict=True) for value in sys.argv[2:])
