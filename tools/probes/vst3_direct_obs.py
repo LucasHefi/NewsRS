@@ -35,12 +35,15 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--plugin-sha256', required=True)
     parser.add_argument('--mode', choices=('dry', 'effect', 'bypass', 'skip-reset', 'skip-reset-delay', 'failure-fallback', 'failure-stop'), required=True)
+    parser.add_argument('--known-effect', choices=('compressor', 'graphic-eq'), default='compressor')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.run_synthetic_obs:
         parser.error('Explicit --run-synthetic-obs is required.')
+    if args.known_effect != 'compressor' and args.mode not in ('effect', 'bypass'):
+        parser.error('The graphic EQ is only supported by effect and bypass probes.')
     args.bundle, args.host, args.plugin = (path.resolve(strict=True) for path in (args.bundle, args.host, args.plugin))
     expected_name = 'LongDelay.vst3' if args.mode == 'skip-reset-delay' else 'Failure.vst3' if args.mode in ('failure-fallback', 'failure-stop') else 'lsp-plugins.vst3'
     if args.plugin.name != expected_name:
@@ -55,6 +58,7 @@ def main():
             command = ['unshare', '--user', '--map-root-user', '--net', sys.executable, str(Path(__file__).resolve()),
                        '--run-synthetic-obs', '--inner', '--guard-port', str(guard.getsockname()[1]),
                        '--parent-net', str(os.stat('/proc/self/ns/net').st_ino), '--mode', args.mode,
+                       '--known-effect', args.known_effect,
                        '--bundle', str(args.bundle), '--bundle-sha256', args.bundle_sha256,
                        '--host', str(args.host), '--host-sha256', args.host_sha256,
                        '--plugin', str(args.plugin), '--plugin-sha256', args.plugin_sha256]
@@ -75,8 +79,10 @@ def main():
             if runner.count(anchor) != 1:
                 raise RuntimeError('Unexpected bridge fixture.')
             synthetic = args.mode in ('skip-reset-delay', 'failure-fallback', 'failure-stop')
-            class_id = '4E5253544553544C4154454E43593031' if synthetic else '647370206B31732020202020756E7363'
-            parameters = [] if synthetic else [{'id':536350147,'value':.5}]
+            class_id = ('4E5253544553544C4154454E43593031' if synthetic else
+                        '6473702067653136732020206172676C' if args.known_effect == 'graphic-eq' else
+                        '647370206B31732020202020756E7363')
+            parameters = [] if synthetic else [{'id':536350147,'value':.7 if args.known_effect == 'graphic-eq' else .5}]
             setup = f"""   inputs=root/'vst3-inputs';inputs.mkdir(mode=0o700)
    host=inputs/'vst3-host';shutil.copyfile({str(source / 'vst3-host')!r},host);host.chmod(0o500)
    plugin=inputs/{args.plugin.name!r};shutil.copytree({str(source / args.plugin.name)!r},plugin)
@@ -96,7 +102,7 @@ def main():
      control=check(client.get('/api/v1/obs/hls-bridge/live-effect-control'))
      if control.get('state')=='active':break
      time.sleep(.05)
-    else:raise RuntimeError('VST3 control did not become active')
+    else:raise RuntimeError('VST3 control did not become active: '+repr(control)+'; status='+repr(check(client.get('/api/v1/obs/hls-bridge/live-effect-status')))+'; live='+repr(check(client.get('/api/v1/obs/hls-bridge/live-status'))))
     effect_session=control['session_id']
     print(json.dumps({'phase':'vst3-ready'}),flush=True)
     for bypassed in (True,False):
