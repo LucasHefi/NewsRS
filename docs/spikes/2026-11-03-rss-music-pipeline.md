@@ -93,3 +93,11 @@ Ze zdrojové revize `5f4146e` vznikly neinstalované místní prototypy [Flatpak
 Pro navazující test se zkopírovala stejná dočasná databáze a výsledný WAV do samostatné izolace. OBS 33.0.1 odeslalo obraz a zvuk pouze místnímu testovacímu RTMP přijímači: přijal 167 snímků a porovnání obálek zvuku našlo korelaci 0,9692 v překryvu 9,95 s. Negativní kontrola izolace a ukončení OBS, mostu, aplikace, pracovníka i místního textového serveru prošly. Sonda ověřila pouze testovací schválení a potvrzení podmínek v dočasných datech; obsah zprávy a textu se do evidence neukládá. Prošlo 119 souvisejících kontrol sond a izolace. [Úplná evidence](evidence/2026-11-06-current18-public-rss-gpu-obs.json).
 
 OBS používalo kopii testovacích dat, nikoli přímý tok z běžícího Flatpaku. Zkouška nedokazuje poslechovou kvalitu ani práva, skutečný účet, veřejné vysílání, běžný profil OBS, dlouhodobý provoz, Windows nebo systémovou instalaci; dialogy spouštěče byly simulované. NEWSRS-005, 017, 019, 024 a 039 zůstávají OPEN.
+
+### 6. 11. 2026 — veřejné RSS až po zvukový most běžícího Flatpaku
+
+Dočasný Flatpak `.26` ze zdrojové revize `96f125e` načetl veřejné RSS iROZHLAS, prohlížeč vybral zprávu a místní Qwen vytvořil návrh. Po testovacím schválení GPU worker YuE2 z rozbaleného DEB vytvořil přibližně 10s skladbu, která byla v téže dočasné databázi schválena a vložena do playlistu. Test zaznamenal 71 vzorků GPU procesu, maximum 3 112 MiB; nejde o nepřetržité měření.
+
+Bez kopírování databáze či skladby běžící Flatpak následně spustil svůj zvukový HLS most. Vrácený segment byl bitově shodný s nezávislým převodem téže skladby pomocí FFmpegu téhož runtime. Po odvolání zprávy v testovací databázi nové požadavky na seznam i segment vrátily 409; most a testovací procesy skončily. Prošlo 12 souvisejících testů sond. První pokus o jejich spuštění obsahoval neexistující název souboru, opravená sada prošla. [Evidence a otisky](evidence/2026-11-06-flatpak26-public-rss-running-hls.json).
+
+Nešlo o přehrání v OBS nebo o vysílání; návazný průchod skutečným OBS zůstává doložen dřívější zkouškou s kopií dat, nikoli touto přímou cestou. Dialogy spouštěče byly simulované; neověřily se poslech, práva obsahu, běžná instalace, platformní účty ani Windows. NEWSRS-005, 010, 017, 018, 023, 024 a 039 zůstávají OPEN.

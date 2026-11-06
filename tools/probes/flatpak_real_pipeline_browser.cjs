@@ -70,7 +70,7 @@ async function main() {
     console.log(JSON.stringify({ok:true,public_rss_retrieved:true,rss_feed_url:config.feed_url,
       actual_local_text_model:config.text_model,article_selected:true,source_and_prompt_revisions_matched:true,
       lyric_approved_in_test:true,track_approved_in_test:true,artifact_matches_playlist:true,
-      job_id:snapshot.jobs[0].job_id || snapshot.jobs[0].id,playlist_entry_id:snapshot.playlist.entries[0].id,
+      job_id:snapshot.jobs[0].job_id || snapshot.jobs[0].id,playlist_entry_id:snapshot.playlist.entries[0].id,article_id:selected.id,
       playlist_audio_played_muted:true,actual_duration_seconds:snapshot.jobs[0].actual_duration_seconds,
       obs_started:false,external_stream:false,license_acknowledgment_in_disposable_data_only:true}))
   } catch(error) { console.error('Pipeline stage: '+stage);throw error }

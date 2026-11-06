@@ -77,6 +77,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-public-rss-gpu',action='store_true')
     parser.add_argument('--test-isolated-obs',action='store_true',help='Use a copied test playlist in isolated OBS with a local-only receiver.')
+    parser.add_argument('--test-running-flatpak-hls',action='store_true',help='Test the running disposable Flatpak audio bridge and revoke only its test article.')
     parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--chromium',type=Path,required=True)
@@ -139,7 +140,7 @@ esac
           '--setenv','OLLAMA_MODELS','/models','--setenv','OLLAMA_NO_CLOUD','1','--setenv','CUDA_VISIBLE_DEVICES','-1',
           '/opt/ollama/bin/ollama','serve']
         llm=companion=application=browser=None
-        samples=[];complete=False;clean_app=clean_companion=clean_llm=False;obs_result=None
+        samples=[];complete=False;clean_app=clean_companion=clean_llm=False;obs_result=None;hls_result=None
         try:
             llm=subprocess.Popen(ollama_cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             for _ in range(200):
@@ -202,6 +203,19 @@ esac
                     from rss_music_pipeline import test_isolated_obs
                     artifact,job_id,entry_id,digest=pipeline_artifact(data,result)
                     obs_result=test_isolated_obs(data,artifact,job_id,entry_id,digest)
+                if args.test_running_flatpak_hls:
+                    from flatpak_acestep_browser import test_generated_audio_in_flatpak_hls
+                    artifact, job_id, entry_id, digest = pipeline_artifact(data, result)
+                    article_id=result.get('article_id')
+                    try:
+                        if not isinstance(article_id,str) or str(UUID(article_id)) != article_id: raise ValueError
+                    except (ValueError, AttributeError):
+                        raise RuntimeError('Invalid disposable article identity') from None
+                    base=[*shared,'--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3',APP_ID,'-c']
+                    with httpx.Client(base_url=origin,headers={'Origin':origin},timeout=60,trust_env=False) as client:
+                        hls_result=test_generated_audio_in_flatpak_hls(data,client,result,origin,article_id,base,env)
+                    if hls_result['source_audio_sha256'] != digest:
+                        raise RuntimeError('Live bridge source differs from browser artifact')
                 complete=True
         finally:
             if browser is not None and browser.poll() is None:stop(browser)
@@ -219,7 +233,7 @@ esac
             'flatpak_normal_launcher':True,'disposable_installation':True,'test_dialogs_and_browser_open_simulated':True,
             'host_companion_from_deb':True,'gpu_samples':len(samples),'gpu_memory_max_mib':max(samples),
             'flatpak_and_companion_stopped':True,'local_text_service_stopped':True,'browser':result,
-            'isolated_obs':obs_result},ensure_ascii=False))
+            'isolated_obs':obs_result,'running_flatpak_hls':hls_result},ensure_ascii=False))
       return 0
     finally:
       signal.signal(signal.SIGTERM,old_handler)

@@ -1,0 +1,51 @@
+{
+  "source_revision": "96f125e",
+  "probe_sources_sha256": {
+    "tools/probes/flatpak_real_pipeline.py": "af7be8f0d4c84a6fef2357a288ffb9fd35c8e7c5f79d921e920a7e79a41cd739",
+    "tools/probes/flatpak_real_pipeline_browser.cjs": "d2a8d89e954854fe2a59119025f76c7a7fa7790fa224a47ed01240b2f035143f",
+    "tools/probes/flatpak_acestep_browser.py": "6acedd57f99feddef5e96dab3c39aed6169c928d47f60dda538b908894b06244"
+  },
+  "result": {
+    "ok": true,
+    "bundle_sha256": "0a0ecb4d0fb1dc3e857721c206013f7feae57b8a330c0ed4499b1fe26045c868",
+    "deb_sha256": "10074ee55f9310a9285804a9735e93600107d2132a42cdea477d56693aed58ca",
+    "flatpak_normal_launcher": true,
+    "disposable_installation": true,
+    "test_dialogs_and_browser_open_simulated": true,
+    "host_companion_from_deb": true,
+    "gpu_samples": 71,
+    "gpu_memory_max_mib": 3112,
+    "flatpak_and_companion_stopped": true,
+    "local_text_service_stopped": true,
+    "browser": {
+      "ok": true,
+      "public_rss_retrieved": true,
+      "rss_feed_url": "https://www.irozhlas.cz/rss/irozhlas",
+      "actual_local_text_model": "qwen2.5:7b-instruct",
+      "article_selected": true,
+      "source_and_prompt_revisions_matched": true,
+      "lyric_approved_in_test": true,
+      "track_approved_in_test": true,
+      "artifact_matches_playlist": true,
+      "job_id": "265a68a9-dfc9-45d1-8d56-173349f8f8cf",
+      "playlist_entry_id": "82aee278-6d11-4682-afcc-3656faf07f16",
+      "article_id": "345ef181-d3d0-43c3-a199-64ee625ffdea",
+      "playlist_audio_played_muted": true,
+      "actual_duration_seconds": 9.998666666666667,
+      "obs_started": false,
+      "external_stream": false,
+      "license_acknowledgment_in_disposable_data_only": true
+    },
+    "isolated_obs": null,
+    "running_flatpak_hls": {
+      "packaged_flatpak_hls": true,
+      "runtime_ffmpeg": "flatpak_runtime",
+      "source_audio_sha256": "d8784464a0681efdb3c265f005a454fc61f87daf5750bcd8a30df778089ff596",
+      "segment_sha256": "267a06a2a0c55a58a190a0d40d5d502a4249c6e64312ff66f6e57778a6411c33",
+      "segment_bytes": 307004,
+      "independent_encoding_matches": true,
+      "revoked_manifest_status": 409,
+      "revoked_segment_status": 409
+    }
+  }
+}

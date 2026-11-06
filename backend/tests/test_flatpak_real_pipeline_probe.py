@@ -23,8 +23,9 @@ def arguments(path):
             '--ollama-install', str(path), '--ollama-models', str(path), '--text-model', 'test']
 
 
-def test_explicit_opt_in_precedes_file_or_process_access(probe, monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing'))
+@pytest.mark.parametrize('extra', [[], ['--test-running-flatpak-hls']])
+def test_explicit_opt_in_precedes_file_or_process_access(probe, monkeypatch, tmp_path, extra):
+    monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing') + extra)
     monkeypatch.setattr(probe, 'checked', lambda *_: pytest.fail('Unexpected package access'))
     monkeypatch.setattr(probe.subprocess, 'Popen', lambda *_a, **_k: pytest.fail('Unexpected process'))
     with pytest.raises(SystemExit) as error: probe.main()
