@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record a packaged live bridge with or without its own VST3 effect in isolated OBS.
 
-Only hash-pinned local test files, synthetic audio, a disposable Flatpak and a
+Only hash-pinned local test files, test audio, a disposable Flatpak and a
 private loopback-only network are used. There is no external streaming.
 """
 import argparse
@@ -37,6 +37,8 @@ def main():
     parser.add_argument('--mode', choices=('dry', 'effect', 'bypass', 'skip-reset', 'skip-reset-delay', 'failure-fallback', 'failure-stop'), required=True)
     parser.add_argument('--known-effect', choices=('compressor', 'graphic-eq'), default='compressor')
     parser.add_argument('--observe-continuity', action='store_true', help='Measure synthetic stereo tone in 50 ms windows with a continuously enabled effect.')
+    parser.add_argument('--generated-audio', type=Path, help='Pinned generated test WAV under data/spikes.')
+    parser.add_argument('--audio-sha256', help='Expected SHA-256 of the generated test WAV.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -47,6 +49,18 @@ def main():
         parser.error('The graphic EQ is only supported by effect and bypass probes.')
     if args.observe_continuity and args.mode != 'effect':
         parser.error('Continuity observation requires a continuously enabled effect.')
+    if bool(args.generated_audio) != bool(args.audio_sha256):
+        parser.error('Generated audio requires its SHA-256.')
+    if args.generated_audio:
+        if args.mode != 'effect' or args.observe_continuity or args.known_effect != 'compressor':
+            parser.error('Generated audio requires the standalone compressor effect test.')
+        source=args.generated_audio
+        if source.is_symlink(): parser.error('Generated reference must not be a symbolic link.')
+        source=source.resolve(strict=True)
+        if (not source.is_relative_to((smoke.ROOT/'data/spikes').resolve()) or not source.is_file()
+                or not re.fullmatch('[0-9a-f]{64}',args.audio_sha256) or digest(source)!=args.audio_sha256):
+            parser.error('Generated reference does not match its expected hash.')
+        args.generated_audio=source
     args.bundle, args.host, args.plugin = (path.resolve(strict=True) for path in (args.bundle, args.host, args.plugin))
     expected_name = 'LongDelay.vst3' if args.mode == 'skip-reset-delay' else 'Failure.vst3' if args.mode in ('failure-fallback', 'failure-stop') else 'lsp-plugins.vst3'
     if args.plugin.name != expected_name:
@@ -67,6 +81,8 @@ def main():
                        '--plugin', str(args.plugin), '--plugin-sha256', args.plugin_sha256]
             if args.observe_continuity:
                 command.append('--observe-continuity')
+            if args.generated_audio:
+                command.extend(['--generated-audio',str(args.generated_audio),'--audio-sha256',args.audio_sha256])
             return subprocess.run(command, stdin=subprocess.DEVNULL, timeout=180).returncode
     if os.getuid() != 0:
         raise RuntimeError('Private user namespace missing.')
@@ -147,6 +163,22 @@ def main():
             allowed = "('fallback',)" if args.mode == 'failure-fallback' else "('failed',)" if args.mode == 'failure-stop' else "('active','ready')"
             runner = runner.replace(revoke, revoke + f"\n    if check(client.get('/api/v1/obs/hls-bridge/live-effect-status'))['state'] not in {allowed}:raise RuntimeError('Unexpected live effect state')", 1)
         smoke.hls.RUNNER = runner
+        if args.generated_audio:
+            original_generated = smoke.generated_audio_experiment
+            def measured(experiment, reference_pcm, full_track=False):
+                program = original_generated(experiment, reference_pcm, full_track)
+                anchor = "  unrelated=similarity([rng.uniform(200,10000) for _ in reference_envelope],captured)"
+                if anchor not in program: raise RuntimeError('Unexpected generated-audio comparison fixture.')
+                gain = '''  offset=round(comparison['capture_offset_seconds']/.05)
+  start_reference=max(0,-offset);start_capture=max(0,offset);count=round(comparison['overlap_seconds']/.05)
+  captured_envelope=_envelope(captured)
+  original=reference_envelope[start_reference:start_reference+count];processed=captured_envelope[start_capture:start_capture+count]
+  if len(original)!=count or len(processed)!=count or sum(original)<=0:raise RuntimeError('Invalid gain comparison')
+  gain_ratio=sum(processed)/sum(original)
+  if not .02<gain_ratio<.85:raise RuntimeError('Expected compressor attenuation not observed: '+str(gain_ratio))
+'''
+                return program.replace(anchor,gain+anchor,1).replace("'generated_audio_similarity':comparison", "'gain_ratio':round(gain_ratio,4),'generated_audio_similarity':comparison",1)
+            smoke.generated_audio_experiment=measured
         if args.observe_continuity:
             smoke.OBS_EXPERIMENT = 'NEWSRS_FULL_TRACK_MARKER=True\n' + smoke.add_transport_diagnostic(smoke.OBS_EXPERIMENT).replace('run(),timeout=35', 'run(),timeout=55', 1)
         original_popen = subprocess.Popen
@@ -238,8 +270,11 @@ def main():
             subprocess.run = run
         sys.argv = ['flatpak_obs_hls_smoke.py', '--inner', '--guard-port', str(args.guard_port),
                     '--parent-net', str(args.parent_net), '--bundle', str(args.bundle),
-                    '--expected-sha256', args.bundle_sha256, '--run-synthetic-recording', '--live-audio',
-                    '--manual-skip' if args.mode in ('skip-reset', 'skip-reset-delay') else '--repeat']
+                    '--expected-sha256', args.bundle_sha256, '--run-synthetic-recording', '--live-audio']
+        if args.generated_audio:
+            sys.argv.extend(['--generated-audio',str(args.generated_audio),'--expected-audio-sha256',args.audio_sha256,'--full-track'])
+        else:
+            sys.argv.append('--manual-skip' if args.mode in ('skip-reset', 'skip-reset-delay') else '--repeat')
         if args.mode == 'skip-reset-delay':
             sys.argv.extend(['--manual-skip-after','4'])
         return smoke.inner(smoke.arguments())

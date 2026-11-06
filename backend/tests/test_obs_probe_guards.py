@@ -24,6 +24,20 @@ def test_vst3_continuity_requires_constant_effect_before_opening_files(tmp_path)
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize('extra,message', [
+    (['--generated-audio', 'missing.wav'], 'requires its SHA-256'),
+    (['--generated-audio', 'missing.wav', '--audio-sha256', '0'*64], 'standalone compressor'),
+])
+def test_generated_audio_vst3_rejects_invalid_scope_before_opening_files(tmp_path, extra, message):
+    result = subprocess.run([sys.executable, str(PROBES / 'vst3_direct_obs.py'),
+                             '--run-synthetic-obs', '--mode', 'bypass', '--bundle', 'absent',
+                             '--bundle-sha256', 'x', '--host', 'absent', '--host-sha256', 'x',
+                             '--plugin', 'absent', '--plugin-sha256', 'x', *extra],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 2 and message in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_obs_nvenc_rejects_duration_option_without_music(tmp_path):
     result = subprocess.run([sys.executable, str(PROBES / 'obs_nvenc_monitor.py'),
                              '--run-synthetic-nvenc', '--prevent-early-end'],
