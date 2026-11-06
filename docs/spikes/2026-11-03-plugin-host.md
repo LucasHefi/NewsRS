@@ -132,3 +132,9 @@ Doplňující zkouška místního Flatpaku ze zdrojové revize `5411706` prošla
 Načtení seznamu má nyní limit 10 sekund, kontrola manifestu 30 sekund a změna registrace 15 sekund. Po vypršení čtecí kontroly lze akci zkusit znovu. Pokud vyprší čekání na změnu, rozhraní označí výsledek za nejistý, skryje starý seznam a před dalším pokusem vyžádá jeho nové načtení. Samotné zrušení čekání nezaručuje zastavení již odeslané operace a nové načtení nemusí zachytit operaci, která ještě běží.
 
 Prohlížečová zkouška se syntetickým pluginem a dočasnou databází urychlila časovače, zpozdila odpovědi všech tří druhů a ověřila obnovení. Při odebrání propustila skutečný zápis na backend a pozdržela pouze odpověď; aplikace požadavek neopakovala a po obnovení zobrazila skutečně prázdný seznam. Prošly také stávající scénáře registrace, aktualizace a izolovaného generování; sestavení rozhraní prošlo. Nové balíky, Windows a skutečný výpadek sítě se nezkoušely. NEWSRS-037 zůstává OPEN.
+
+### 6. 11. 2026 — vypnutí během běžícího pluginu
+
+Integrační test se syntetickým registrovaným textovým pluginem spustil samostatný izolovaný proces, jehož ukázkový kód čekal tři sekundy. Zatímco byl proces stále aktivní, API plugin vypnulo. Nový požadavek s jiným identifikátorem byl odmítnut a katalog jej nenabízel; původní požadavek doběhl, vytvořil jeden návrh a zachoval otisk schváleného manifestu v původu. Jde o potvrzení stávajícího chování: vypnutí neukončuje již spuštěnou práci.
+
+Prošlo 24 testů registru, katalogu a hostitele včetně této zkoušky. Použit byl Linux, lokální testovací databáze a dočasná kopie ukázkového kódu. Ověření se netýká Flatpaku, Windows, současného nahrazení souborů za běhu, libovolných potomků ani bezpečnostního auditu. NEWSRS-037 zůstává OPEN.

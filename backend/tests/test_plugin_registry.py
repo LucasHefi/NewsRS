@@ -1,5 +1,6 @@
 """Manage pinned text plugins without executing code during registration."""
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from pathlib import Path
 import json
 import shutil
@@ -66,6 +67,47 @@ def test_disable_and_reenable_plugin_preserves_pin_and_rejects_changed_files(set
     result = client.post(url, json=enable)
     assert result.status_code == 200 and result.json()['plugins'][0]['enabled']
     assert client.get('/api/v1/lyric-generations/plugins').json()['plugins'][0]['plugin_id'] == info['plugin_id']
+
+
+def test_disabling_running_plugin_allows_existing_request_but_denies_new_one(
+        setup_generation, tmp_path, monkeypatch, isolated_runtime):
+    import newsrs.plugin_host as host
+    client, payload, *_ = setup_generation
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST', raising=False)
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS', raising=False)
+    manifest = copy_plugin(tmp_path)
+    code = manifest.parent / 'provider.py'
+    code.write_text('import time\ntime.sleep(3)\n' + code.read_text())
+    value = json.loads(manifest.read_text())
+    value['entrypoint_sha256'] = sha256(code.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(value))
+    info = preview(client, manifest)
+    registration = add(client, manifest, info).json()
+    data = {key: item for key, item in payload.items() if key != 'endpoint'}
+    data.update(model='demo-template', plugin_id=info['plugin_id'], plugin_version=info['version'],
+                manifest_sha256=info['manifest_sha256'], confirm_plugin=True)
+    started = Event()
+    processes = []
+    original = host.asyncio.create_subprocess_exec
+    async def capture_process(*args, **kwargs):
+        process = await original(*args, **kwargs)
+        processes.append(process)
+        started.set()
+        return process
+    monkeypatch.setattr(host.asyncio, 'create_subprocess_exec', capture_process)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        running = executor.submit(client.post, '/api/v1/lyric-generations/plugin', json=data)
+        assert started.wait(10), 'Izolovaný proces se nespustil.'
+        disabled = client.post('/api/v1/text-plugin-registry/set-enabled', json={'plugin_id': info['plugin_id'],
+            'enabled': False, 'confirmed': True, 'expected_revision': registration['revision']})
+        assert disabled.status_code == 200 and processes[0].returncode is None
+        assert client.get('/api/v1/lyric-generations/plugins').json()['plugins'] == []
+        assert client.post('/api/v1/lyric-generations/plugin', json={**data, 'request_key': str(uuid4())}).status_code == 409
+        completed = running.result(timeout=15)
+    assert completed.status_code == 200 and completed.json()['status'] == 'completed'
+    assert processes[0].returncode == 0
+    lyrics = client.get('/api/v1/lyrics').json()
+    assert len(lyrics) == 1 and lyrics[0]['generation']['plugin_manifest_sha256'] == info['manifest_sha256']
 
 
 def test_updating_disabled_plugin_does_not_enable_it(setup_generation, tmp_path, monkeypatch):
