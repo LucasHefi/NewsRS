@@ -39,3 +39,9 @@ Hudební výpočet a API běžely v dočasném Flatpaku bez síťového a hardwa
 Opakování s konečným Flatpakem `data/build/newsrs-prototype_20261103.63_x86_64.flatpak` (SHA-256 `c5494745b67db64497d01e82cccfb77d5dd708d10a02e012ef3f212ec8e12536`) a hostitelským společníkem z DEB `.63` (SHA-256 `618572d2048ec14620285b3f2bc6c760f45d1f9e07c9cae1fe5d7c745a22e749`) znovu prošlo generováním, odečtem za běhu i zobrazením zdroje a času v prohlížeči. Po vypnutí dohledu zůstal GPU údaj nedostupný. V jednom vzorku se zobrazilo 94 % využití, přibližně 4,33 GiB celkem obsazené VRAM a 55 °C; platí stejná omezení jako výše. Výsledek je připojen k [evidenci](evidence/2026-11-03-flatpak-host-gpu-metrics.json).
 
 [Regresní kontrola rozhraní Windows Serveru 2025](https://github.com/LucasHefi/NewsRS/actions/runs/41726009446) na commitu `0e2017b` po úpravě společného kódu prošla. Test neověřuje fyzické NVIDIA GPU ani Windows 11.
+
+### 6. 11. 2026 — čerstvost hodnot na Přehledu
+
+Panel počítače již nevydává starý souhrn za současné měření: při stáří nad 15 sekund nebo čase více než dvě sekundy v budoucnosti skryje hodnoty a uvede neznámý stav. Zvláštní vzorek GPU z hostitelského dohledu používá hranici 12 sekund a při jeho zastarání zůstávají ostatní čerstvá měření viditelná. Kontrola času v otevřené aplikaci běží po pěti sekundách a při návratu do okna; pozastavení prohlížeče a změna systémového času mohou zobrazení ovlivnit.
+
+Prohlížeč s dočasnou databází a simulovanými metrikami ověřil čerstvé údaje, zvlášť zastaralou GPU, zachované CPU, zastarání celého souhrnu a návrat nových dat. Prošlo také 31 testů sběru metrik a hostitelského GPU dohledu a sestavení UI. Nešlo o skutečné uspání, fyzický posun hodin, Windows ani zabalenou aplikaci. Sonda `tools/probes/hardware_freshness_browser.cjs`.
