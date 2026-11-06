@@ -553,12 +553,13 @@ esac
                                'NODE_PATH': os.environ.get('NODE_PATH', '')}
                 browser = subprocess.run(['node', str(ROOT / 'tools/probes/overview_player_browser.cjs'),
                     '--run-disposable-browser', '--chromium', str(args.chromium),
-                    '--external-synthetic-origin', url, '--expected-track-id', synthetic_job],
-                    capture_output=True, text=True, env=browser_env, timeout=120)
+                    '--external-synthetic-origin', url, '--expected-track-id', synthetic_job,
+                    '--artifact-directory', str(app_data / 'music-artifacts')],
+                    capture_output=True, text=True, env=browser_env, timeout=240)
                 if browser.returncode:
                     raise RuntimeError('Disposable overview player browser failed: ' + browser.stderr[-2500:])
                 overview_player_browser = json.loads(browser.stdout)
-                if overview_player_browser.get('ok') is not True or overview_player_browser.get('packaged_flatpak') is not True:
+                if overview_player_browser.get('ok') is not True or overview_player_browser.get('packaged_flatpak') is not True or overview_player_browser.get('unsafe_directory_warning_and_recovery') is not True:
                     raise RuntimeError('Disposable overview player browser returned an invalid result.')
                 if args.playback_start_timeout_browser:
                     browser = subprocess.run(['node', str(ROOT / 'tools/probes/playlist_start_timeout_browser.cjs'),

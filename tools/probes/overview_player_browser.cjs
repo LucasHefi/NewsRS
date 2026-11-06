@@ -2,7 +2,7 @@
 // Exercise the real player using only a temporary silent synthetic playlist.
 const {chromium}=require('playwright')
 const {spawn}=require('node:child_process')
-const {mkdtempSync,rmSync}=require('node:fs')
+const {mkdtempSync,rmSync,chmodSync,realpathSync,statSync}=require('node:fs')
 const {tmpdir}=require('node:os')
 const {join,resolve}=require('node:path')
 const assert=require('node:assert/strict')
@@ -14,9 +14,10 @@ function contrast(a,b){
 }
 async function main(){
  const arg=name=>{const i=process.argv.indexOf(name);return i<0?null:process.argv[i+1]}
- const chrome=arg('--chromium'),external=arg('--external-synthetic-origin'),target=arg('--expected-track-id'),screenshots=arg('--screenshots')
+ const chrome=arg('--chromium'),external=arg('--external-synthetic-origin'),target=arg('--expected-track-id'),screenshots=arg('--screenshots'),artifactDirectory=arg('--artifact-directory')
  if(!process.argv.includes('--run-disposable-browser')||!chrome?.startsWith('/'))throw Error('Explicit disposable browser and Chromium required')
  if(external&&(!/^http:\/\/127\.0\.0\.1:\d+$/.test(external)||!/^[a-f0-9-]{36}$/.test(target||'')))throw Error('Invalid synthetic fixture identity')
+ if(artifactDirectory&&(!external||!/^\/tmp\/newsrs-flatpak-bundle-[a-zA-Z0-9_-]+\/newsrs-data\/music-artifacts$/.test(artifactDirectory)||realpathSync(artifactDirectory)!==artifactDirectory||!statSync(artifactDirectory).isDirectory()))throw Error('Expected disposable Flatpak artifact directory')
  if(screenshots&&!/^\/tmp\/newsrs-player-[a-z0-9-]+$/.test(screenshots))throw Error('Screenshot prefix must be a safe temporary path')
  const root=resolve(__dirname,'../..'),dir=external?null:mkdtempSync(join(tmpdir(),'newsrs-overview-player-'))
  const server=external?null:spawn(join(root,'.venv/bin/python'),[join(__dirname,'overview_player_server.py'),'--disposable-test-data',dir]);let browser
@@ -129,14 +130,16 @@ async function main(){
   await workflow.getByText('Vybraných zpráv: 1',{exact:true}).waitFor()
   await player.getByRole('button',{name:'Přehrát playlist'}).waitFor()
   await player.getByText('Píseň ·',{exact:false}).waitFor()
-  if(!external){
+  if(!external||artifactDirectory){
    await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
    const order=page.locator('section').filter({has:page.getByRole('heading',{name:'Pořadí skladeb'})})
    await order.getByRole('button',{name:/Přehrát playlist od 1/}).waitFor()
-   assert.equal((await page.request.post(origin+'/__test/artifact-directory/false')).ok(),true)
+   if(artifactDirectory)chmodSync(artifactDirectory,0o755)
+   else assert.equal((await page.request.post(origin+'/__test/artifact-directory/false')).ok(),true)
    await order.getByText('Skladba, její soubor, text nebo zdroj již nejsou dostupné',{exact:false}).waitFor({timeout:20000})
    assert.equal(await order.getByRole('button',{name:/Přehrát playlist od 1/}).isDisabled(),true)
-   assert.equal((await page.request.post(origin+'/__test/artifact-directory/true')).ok(),true)
+   if(artifactDirectory)chmodSync(artifactDirectory,0o700)
+   else assert.equal((await page.request.post(origin+'/__test/artifact-directory/true')).ok(),true)
    await order.getByText('Skladba, její soubor, text nebo zdroj již nejsou dostupné',{exact:false}).waitFor({state:'hidden',timeout:20000})
    assert.equal(await order.getByRole('button',{name:/Přehrát playlist od 1/}).isEnabled(),true)
    const failPlaylist=route=>route.fulfill({status:503,json:{detail:'synthetic outage'}})
@@ -229,7 +232,24 @@ async function main(){
   await solo.getByRole('button',{name:'Načíst pravidla znovu'}).click();await solo.getByRole('alert').waitFor()
   await solo.locator('summary').click();assert.equal(await solo.getByRole('alert').isVisible(),true)
   await page.unroute('**/api/v1/playlist/rules',fail)
-  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,unsafe_directory_warning_and_recovery:!external,simulated_frozen_clock_stops_and_can_restart:true,workflow_counts_and_failure_recovery:true,slow_selected_news_clears_and_recovers:true,empty_workflow_suggests_news:true,draft_suggests_text_review:true,playlist_suggests_review:true,unavailable_has_no_priority:true,article_lyrics_navigation:true,lyric_source_outage_draft_preserved:true,lyrics_outage_preserves_selection:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
- }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
+  let releaseStale, observedStale
+  const staleReady=new Promise(resolve=>{observedStale=resolve}), staleGate=new Promise(resolve=>{releaseStale=resolve})
+  let holdNext=true
+  const delayedPlaylist=async route=>{
+   if(!holdNext)return route.continue()
+   holdNext=false
+   const response=await route.fetch();observedStale();await staleGate
+   await route.fulfill({response}).catch(()=>{})
+  }
+  await page.route('**/api/v1/playlist',delayedPlaylist)
+  await Promise.race([staleReady,new Promise((_,reject)=>setTimeout(()=>reject(Error('Background playlist request missing')),20000))])
+  const order=page.locator('section').filter({has:page.getByRole('heading',{name:'Pořadí skladeb'})})
+  await order.getByRole('button',{name:'Odebrat skladbu Píseň z playlistu'}).click()
+  await order.getByText('Playlist je prázdný.',{exact:true}).waitFor()
+  releaseStale();await page.waitForTimeout(500)
+  assert.equal(await order.getByText('Playlist je prázdný.',{exact:true}).isVisible(),true)
+  await page.unroute('**/api/v1/playlist',delayedPlaylist)
+  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,unsafe_directory_warning_and_recovery:!external||!!artifactDirectory,simulated_frozen_clock_stops_and_can_restart:true,workflow_counts_and_failure_recovery:true,slow_selected_news_clears_and_recovers:true,empty_workflow_suggests_news:true,draft_suggests_text_review:true,playlist_suggests_review:true,unavailable_has_no_priority:true,article_lyrics_navigation:true,lyric_source_outage_draft_preserved:true,lyrics_outage_preserves_selection:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+ }finally{if(artifactDirectory)chmodSync(artifactDirectory,0o700);if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})
