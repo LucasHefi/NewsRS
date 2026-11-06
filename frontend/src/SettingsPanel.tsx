@@ -340,7 +340,7 @@ export function SettingsPanel() {
       const result: unknown = await response.json()
       if (!result || typeof result !== 'object' || !('directory' in result) || typeof result.directory !== 'string') throw new Error('Odpověď serveru není platná.')
       setRestored(result as RestoreResult); setMessage('Obnova do nové složky je dokončena.'); await load(undefined, true)
-    } catch (err) { setMessage(''); setPollError(true); setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnova mohla pokračovat; před opakováním zkontrolujte složku restores.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.') }
+    } catch (err) { setMessage(''); setPollError(true); setError(`${err instanceof TypeError ? 'Spojení se přerušilo.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.'} Výsledek může být nejistý; před opakováním zkontrolujte obnovené složky.`) }
     finally { active.current = false; setBusy(false) }
   }
   async function verify(id: string) {
@@ -360,7 +360,7 @@ export function SettingsPanel() {
       if (!result || typeof result !== 'object' || !('directory' in result) || typeof result.directory !== 'string') throw new Error('Odpověď serveru není platná.')
       setRestored(result as RestoreResult); setMessage('Obnova do nové složky je dokončena.'); await load(undefined, true)
     } catch (err) {
-      setMessage(''); setPollError(true); setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnova mohla pokračovat; před opakováním zkontrolujte složku restores.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.')
+      setMessage(''); setPollError(true); setError(`${err instanceof TypeError ? 'Spojení se přerušilo.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.'} Výsledek může být nejistý; před opakováním zkontrolujte obnovené složky.`)
     } finally { active.current = false; setBusy(false) }
   }
   return <>
