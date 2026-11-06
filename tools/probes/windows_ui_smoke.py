@@ -278,6 +278,20 @@ class Browser:
             stop(self.process)
 
 
+def verify_model_catalog(browser):
+    browser.click('aside nav li:nth-child(7) button')
+    def execute(script): return browser.run('POST', '/execute/sync', {'script': script, 'args': []})
+    # The select appears only after the real catalog passed UI validation.
+    wait_for(lambda: execute("return [...document.querySelectorAll('section')].some(s=>s.querySelector('h2')?.textContent==='YuE2 3B' && [...s.querySelectorAll('label')].some(l=>l.textContent.includes('Varianta vah') && l.querySelector('select')?.options.length===3))"))
+    data=json.loads(request(BASE+'/api/v1/models')[1])
+    if len(data['variants'])!=3 or type(data['download']['running']) is not bool:
+        raise RuntimeError('Windows model catalog was not valid')
+    if execute("return [...document.querySelectorAll('section')].find(s=>s.querySelector('h2')?.textContent==='YuE2 3B')?.textContent.includes('Odpověď serveru není platná.')"):
+        raise RuntimeError('The valid Windows model catalog was rejected')
+    print(json.dumps({'windows_model_catalog_rendered': True, 'variants':3,
+                      'model_download_running':data['download']['running'], 'synthetic_data':True}), flush=True)
+
+
 def verify_feed_pagination(browser):
     # The server and all 55 added sources live only in the disposable runner.
     for index in range(55):
@@ -352,6 +366,8 @@ def main():
                 browser.element('aside[aria-label="Hlavní navigace"]')
                 browser.element('progress[aria-label="CPU"]')
                 browser.element('progress[aria-label="RAM · odhad využití"]')
+                verify_model_catalog(browser)
+                browser.click('aside nav li:nth-child(1) button')
                 verify_windows_alerts(browser, root / 'Data česká')
                 browser.click('#alert-center button')
                 verify_prompt_search(browser)
