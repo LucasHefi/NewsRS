@@ -25,15 +25,20 @@ async function main() {
     const page = await browser.newPage({ viewport:{ width:1280, height:800 } })
     await page.addInitScript(() => {
       const timeout = AbortSignal.timeout.bind(AbortSignal)
-      AbortSignal.timeout = ms => timeout(ms === 45000 ? 1000 : ms)
+      AbortSignal.timeout = ms => timeout(ms === 45000 || ms === 90000 ? 1000 : ms)
     })
     const identifier = '0123456789ABCDEF0123456789ABCDEF', signature = 'a'.repeat(64)
-    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, failed = false, staleControl = false, stopCalls = 0, parameterFailure = false
+    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, failed = false, staleControl = false, stopCalls = 0, parameterFailure = false, slowScan = false
+    let markSlowScanStarted
+    const slowScanStarted = new Promise(resolve => { markSlowScanStarted = resolve })
     const effectSession = 'b'.repeat(32)
-    await page.route('**/api/v1/vst3/**', route => {
+    await page.route('**/api/v1/vst3/**', async route => {
       const path = new URL(route.request().url()).pathname
-      if (path.endsWith('/scan')) return route.fulfill({ json:{ classes:[{ class_id:identifier, name:'Testovací efekt', vendor:'Test', version:'1' }], snapshot_signature:signature, compatibility_verified:false } })
-      if (path.endsWith('/parameters')) return parameterFailure ? route.fulfill({ status:503, json:{ detail:'Testovací výpadek parametrů.' } }) : route.fulfill({ json:{ class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, title:'Hlasitost', unit:'', steps:0, editable:true, current:0.5 }] } })
+      if (path.endsWith('/scan')) { if (slowScan) { markSlowScanStarted(); await new Promise(resolve => setTimeout(resolve, 2500)) } return route.fulfill({ json:{ classes:[{ class_id:identifier, name:'Testovací efekt', vendor:'Test', version:'1' }], snapshot_signature:signature, compatibility_verified:false } }).catch(() => {}) }
+      if (path.endsWith('/parameters')) {
+        if (parameterFailure === 'slow') { await new Promise(resolve => setTimeout(resolve, 3000)); return route.fulfill({ json:{} }).catch(() => {}) }
+        return parameterFailure ? route.fulfill({ status:503, json:{ detail:'Testovací výpadek parametrů.' } }) : route.fulfill({ json:{ class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, title:'Hlasitost', unit:'', steps:0, editable:true, current:0.5 }] } })
+      }
       return route.continue()
     })
     await page.route('**/api/v1/obs/hls-bridge**', async route => {
@@ -81,10 +86,25 @@ async function main() {
     assert.equal(await start.isEnabled(), false)
     await panel.getByLabel('Úplná cesta k VST3 hostiteli').fill('/tmp/host')
     await panel.getByLabel('Úplná cesta k VST3 balíku').fill('/tmp/effect.vst3')
+    slowScan = true
+    await panel.getByRole('button', { name:'Načíst vybraný efekt' }).click()
+    await slowScanStarted
+    await panel.getByText('Načítám efekt…').waitFor()
+    await panel.getByLabel('Druh zvukového zdroje').selectOption('hls')
+    await panel.getByLabel('Druh zvukového zdroje').selectOption('live')
+    await panel.getByLabel('Použít VST3 efekt v průběžném toku').check()
+    await panel.getByLabel('Úplná cesta k VST3 hostiteli').fill('/tmp/host')
+    await panel.getByLabel('Úplná cesta k VST3 balíku').fill('/tmp/effect.vst3')
+    await panel.getByLabel('Při selhání běžícího efektu pokračovat bez jeho účinku').check()
+    slowScan = false
     await panel.getByRole('button', { name:'Načíst vybraný efekt' }).click()
     await panel.getByLabel('Třída efektu').selectOption(identifier)
     await panel.getByRole('button', { name:'Načíst parametry' }).click()
     await panel.locator('#live-vst3-param-3').fill('0.25')
+    parameterFailure = 'slow'
+    await panel.getByRole('button', { name:'Načíst parametry' }).click()
+    await panel.getByText('Načítání parametrů trvalo příliš dlouho.', { exact:false }).waitFor()
+    assert.equal(await start.isDisabled(), true)
     parameterFailure = true
     await panel.getByRole('button', { name:'Načíst parametry' }).click()
     await panel.getByRole('alert').filter({ hasText:'Před spuštěním toku načtěte údaje znovu.' }).waitFor()

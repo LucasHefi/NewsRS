@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from './api'
 
 export type LiveVst3Config = { host_path: string; plugin_path: string; class_id: string; snapshot_signature: string; parameters: { id: number; value: number }[]; on_failure: 'stop' | 'dry'; confirmed: true }
@@ -19,6 +19,9 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   const [onFailure, setOnFailure] = useState<'stop' | 'dry'>('stop')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const activeRequest = useRef<AbortController | null>(null)
+
+  useEffect(() => () => { activeRequest.current?.abort(); activeRequest.current = null; onBusyChange(false) }, [onBusyChange])
 
   useEffect(() => {
     const changes = (parameters ?? []).filter(item => item.editable && values[item.id] !== item.current)
@@ -33,26 +36,32 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   async function scan() {
     if (busy || !host || !plugin) return
     clear(); onBusyChange(true); setBusy(true)
+    const controller = new AbortController(); activeRequest.current = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)])
     try {
       const response = await apiRequest('/api/v1/vst3/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true }) })
+        body: JSON.stringify({ host_path: host, plugin_path: plugin, confirmed: true }), signal })
       const value: unknown = await response.json()
+      signal.throwIfAborted()
       if (!value || typeof value !== 'object' || !('classes' in value) || !Array.isArray(value.classes) || value.classes.length > 1024 ||
           !('snapshot_signature' in value) || typeof value.snapshot_signature !== 'string' || !/^[0-9a-f]{64}$/.test(value.snapshot_signature)) throw new Error('Seznam efektů není platný.')
       const rows = value.classes as Effect[]
       if (rows.some(row => !row || !/^[0-9A-F]{32}$/.test(row.class_id) || typeof row.name !== 'string' || !row.name || row.name.length > 1024 ||
           typeof row.vendor !== 'string' || row.vendor.length > 1024 || typeof row.version !== 'string' || row.version.length > 1024)) throw new Error('Seznam efektů není platný.')
       setEffects(rows); setSignature(value.snapshot_signature)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Efekty se nepodařilo načíst.') }
-    finally { setBusy(false); onBusyChange(false) }
+    } catch (reason) { if (!controller.signal.aborted) setError(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Načítání efektu trvalo příliš dlouho.' : reason instanceof Error ? reason.message : 'Efekty se nepodařilo načíst.') }
+    finally { if (activeRequest.current === controller) { activeRequest.current = null; setBusy(false); onBusyChange(false) } }
   }
   async function loadParameters() {
     if (busy || !selected || !signature) return
     onChange({ enabled, config: null }); onBusyChange(true); setBusy(true); setError(''); setParameters(null); setValues({})
+    const controller = new AbortController(); activeRequest.current = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)])
     try {
       const response = await apiRequest('/api/v1/vst3/parameters', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, confirmed: true }) })
+        body: JSON.stringify({ host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, confirmed: true }), signal })
       const value: unknown = await response.json()
+      signal.throwIfAborted()
       if (!value || typeof value !== 'object' || !('class_id' in value) || value.class_id !== selected || !('snapshot_signature' in value) || value.snapshot_signature !== signature ||
           !('parameters' in value) || !Array.isArray(value.parameters) || value.parameters.length > 1024) throw new Error('Parametry nejsou platné.')
       const rows = value.parameters as Parameter[]; const seen = new Set<number>()
@@ -64,8 +73,8 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
         seen.add(row.id)
       }
       setParameters(rows); setValues(Object.fromEntries(rows.map(row => [row.id, row.current])))
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Parametry se nepodařilo načíst.') }
-    finally { setBusy(false); onBusyChange(false) }
+    } catch (reason) { if (!controller.signal.aborted) setError(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Načítání parametrů trvalo příliš dlouho.' : reason instanceof Error ? reason.message : 'Parametry se nepodařilo načíst.') }
+    finally { if (activeRequest.current === controller) { activeRequest.current = null; setBusy(false); onBusyChange(false) } }
   }
 
   return <div>

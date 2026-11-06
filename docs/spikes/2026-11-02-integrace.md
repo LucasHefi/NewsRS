@@ -909,6 +909,8 @@ Tento jednotlivý řízený scénář nepokrývá pád běžného pluginu, přes
 
 **Chyba při načítání parametrů:** Pokud opětovné načtení VST3 parametrů selže, rozhraní nedovolí spustit most s výchozími hodnotami místo dříve upravených. Požaduje nové úspěšné načtení; výchozí hodnoty lze nadále použít, pokud uživatel parametry vůbec nenačítal. Prohlížeč se simulovaným efektem ověřil úpravu hodnoty, chybu při opakovaném načtení, zablokování spuštění a opětovné nastavení po zotavení; navazující scénář ovládání mostu a sestavení prošly. Nešlo o skutečný plugin, OBS, Windows ani nový balík. NEWSRS-030 zůstává OPEN.
 
+Načtení tříd a parametrů má nyní také devadesátisekundový limit v prohlížeči; při opuštění nastavení se čekající požadavek zruší a příznak práce uvolní. Pozdní odpověď opuštěného požadavku se nepoužije. Prohlížečová sonda se simulovaným efektem ověřila přepnutí typu zvukového zdroje během skutečně zadržené odpovědi i časový limit parametrů, blokaci spuštění a následné zotavení. Testový limit byl urychlen na jednu sekundu; sestavení prošlo. Zrušení prohlížečem samo nedokazuje ukončení již běžícího serverového procesu. Skutečný plugin, OBS, Windows a balíky se nezkoušely; NEWSRS-030 zůstává OPEN.
+
 Prohlížečová sonda simulovala záložní režim a následně selhání toku, přičemž ovládací endpoint záměrně vracel starou aktivní relaci; ověřila upozornění a nepřítomnost starého tlačítka i popisu. Prošla také dříve zahrnutá kontrola zapnutí, přepínání, opožděné odpovědi a zastavení; sestavení UI prošlo. Zde se simulovaly odpovědi efektu a mostu, nejde o opakování pádu v OBS ani test systémového doručení upozornění, balíku nebo Windows. NEWSRS-024 a 030 zůstávají OPEN.
 ### 6. 11. 2026 — nová skladba v aktuálním Flatpaku a OBS
 
