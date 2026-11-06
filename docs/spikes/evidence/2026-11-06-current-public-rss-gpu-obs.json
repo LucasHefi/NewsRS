@@ -1,0 +1,55 @@
+{
+  "source_revision": "a6d9a45",
+  "orchestrator_sources_sha256": {
+    "tools/probes/flatpak_real_pipeline.py": "08907ef655f79afbf5b3e9a63d2e215c768d8a84aeaad332f0587ad3423cd427",
+    "tools/probes/flatpak_real_pipeline_browser.cjs": "b5c81f4952ed1f87ade5fbc85b272ee3d708090200083ad30a808f9921750ab5"
+  },
+  "result": {
+    "ok": true,
+    "bundle_sha256": "dcd246c816763d83039821ad35e9ffe862934c4a5e3f13e4810e2a3c5bdc4ec2",
+    "deb_sha256": "719da2f99b22f7b2ecf4f3f53bdce2ae34b1a64d5cd52b6d325889da64856e38",
+    "flatpak_normal_launcher": true,
+    "disposable_installation": true,
+    "test_dialogs_and_browser_open_simulated": true,
+    "host_companion_from_deb": true,
+    "gpu_samples": 67,
+    "gpu_memory_max_mib": 3110,
+    "flatpak_and_companion_stopped": true,
+    "local_text_service_stopped": true,
+    "browser": {
+      "ok": true,
+      "public_rss_retrieved": true,
+      "rss_feed_url": "https://www.irozhlas.cz/rss/irozhlas",
+      "actual_local_text_model": "qwen2.5:7b-instruct",
+      "article_selected": true,
+      "source_and_prompt_revisions_matched": true,
+      "lyric_approved_in_test": true,
+      "track_approved_in_test": true,
+      "artifact_matches_playlist": true,
+      "playlist_audio_played_muted": true,
+      "actual_duration_seconds": 9.998666666666667,
+      "obs_started": false,
+      "external_stream": false,
+      "license_acknowledgment_in_disposable_data_only": true
+    },
+    "isolated_obs": {
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "snapshot_read_only": true,
+      "source_audio_sha256": "a0a00942932235504f58b25350f791b3d5894d9ad51cbc2eb069b2a5610c0166",
+      "obs_version": "33.0.1",
+      "local_rtmp_stream_start": "observed",
+      "local_rtmp_stream_stop": "observed",
+      "received_frames": 169,
+      "received_audio": {
+        "capture_offset_seconds": 0.7,
+        "correlation": 0.9486,
+        "matched": true,
+        "overlap_seconds": 9.95
+      },
+      "received_red_pixels": 2304,
+      "obs_exited": 0,
+      "managed_bridge_stopped": true
+    }
+  }
+}
