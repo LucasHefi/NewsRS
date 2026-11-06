@@ -697,6 +697,29 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                 browser.click('form.feed-form button[type="submit"]')
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
+                browser.click('aside nav li:nth-child(7) button')
+                def model_download_controls(require_enabled):
+                    return browser.run('POST', '/execute/sync', {'script': '''
+const text = document.body.textContent;
+const find = label => [...document.querySelectorAll('button')].find(x => x.textContent.trim() === label);
+const download = find('Stáhnout nebo pokračovat'), local = find('Převzít místní modely');
+return text.includes('generování, převzetí místního enginu a odstranění modelu zde zatím nejsou dostupné') &&
+  !!download && !!local && download.disabled === !arguments[0] && local.disabled;
+''', 'args': [require_enabled]})
+                wait_for(lambda: model_download_controls(False))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const label = [...document.querySelectorAll('label')].find(x => x.textContent.includes('Seznámil/a jsem se s podmínkami této konkrétní verze modelu.'));
+if (!label) return false; label.querySelector('input').click(); return true;
+''', 'args': []}))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Uložit potvrzení');
+if (!button || button.disabled) return false; button.click(); return true;
+''', 'args': []}))
+                wait_for(lambda: model_download_controls(True))
+                model_state = json.loads(request(BASE+'/api/v1/models')[1])
+                if not model_state['download_supported'] or model_state['download']['running']:
+                    raise RuntimeError('Windows model availability or idle status differs')
+                print(json.dumps({'windows_model_download_controls_and_consent_verified':True}), flush=True)
                 browser.click('aside nav li:nth-child(4) button')
                 def unavailable_generation():
                     return browser.run('POST', '/execute/sync', {'script': '''
