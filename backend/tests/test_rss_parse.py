@@ -107,6 +107,24 @@ def test_atom_prefers_html_alternate_without_changing_legacy_identity():
     assert second.url == 'https://news.example/only.pdf'
 
 
+def test_atom_tries_other_alternates_after_an_invalid_address_or_base():
+    import hashlib
+    xml = b'''<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://news.example/root/">
+      <entry><title>Article</title><link type="application/pdf" href="paper.pdf"/>
+        <link type="text/html" href="javascript:alert(1)"/>
+        <link type="text/html" xml:base="file:///tmp/" href="bad"/>
+        <link type="text/html" xml:base="stories/" href="good"/></entry>
+      <entry><id>other</id><title>Other</title><link href="file:///tmp/a"/>
+        <link type="application/pdf" href="only.pdf"/></entry>
+      <entry><id>none</id><title>None</title><link href="file:///tmp/a"/>
+        <link xml:base="file:///tmp/" href="b"/></entry></feed>'''
+    first, second, third = parse_feed(xml, 'https://example.org/feed')
+    assert first.url == 'https://news.example/root/stories/good'
+    assert first.identity_key == hashlib.sha256(b'url:https://example.org/paper.pdf').hexdigest()
+    assert second.url == 'https://news.example/root/only.pdf'
+    assert third.url is None
+
+
 @pytest.mark.parametrize("xml", [
     b'<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&xxe;</title></item></channel></rss>',
     b'<!DOCTYPE rss><rss><channel/></rss>',

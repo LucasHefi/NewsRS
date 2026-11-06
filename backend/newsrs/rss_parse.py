@@ -145,15 +145,26 @@ def _article_url(node, base_url: str, atom: bool, root=None, *, xml_base=True, p
         for child in links:
             if child.get('href') or not prefer_html:
                 value = child.get("href", "")
+                candidate_base = base_url
                 if xml_base:
                     try:
                         for element in (root, node, child):
                             base = element.get('{http://www.w3.org/XML/1998/namespace}base') if element is not None else None
                             if base is not None:
-                                base_url = validate_feed_url(urljoin(base_url, base))
+                                candidate_base = validate_feed_url(urljoin(candidate_base, base))
                     except ValueError:
+                        if prefer_html:
+                            continue
                         return None
-                break
+                try:
+                    if value:
+                        return validate_feed_url(urljoin(candidate_base, value))
+                except ValueError:
+                    if prefer_html:
+                        continue
+                if not prefer_html:
+                    return None
+        return None
     else:
         value = _text(_first(node, "link"), 2048)
     if not value:
