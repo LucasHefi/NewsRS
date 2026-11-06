@@ -17,11 +17,11 @@ from typing import Annotated, Literal, TypedDict
 from urllib.parse import urlencode
 
 from pydantic import TypeAdapter
-from newsrs.agent_audio_api import AgentUpdateDraft, LyricListItem
+from newsrs.agent_audio_api import AgentUpdateDraft, AgentPromptRevision, LyricListItem
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext
 from newsrs.articles import ArticleView
 from newsrs.feeds import FeedView
-from newsrs.prompts import PromptView, RevisionView
+from newsrs.prompts import PromptView
 from newsrs.lyrics import LyricView, LyricRevisionView
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, AgentJobRetry, AgentJobRetryResult, CancelableStatus
@@ -105,7 +105,7 @@ class PromptPage(TypedDict):
 
 
 class PromptRevisionPage(TypedDict):
-    items: list[RevisionView]
+    items: list[AgentPromptRevision]
     next_offset: int | None
 
 
@@ -398,7 +398,11 @@ def get_prompt(prompt_id: str) -> PromptView:
 def list_prompt_revisions(prompt_id: str, limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
                           offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0) -> PromptRevisionPage:
     """Načte stránku historie šablony od nejnovějšího znění."""
-    return _page('PROMPTS', f'/api/v1/prompts/{_id(prompt_id)}/revisions', RevisionView, limit, offset)
+    prompt_id = _id(prompt_id)
+    result = _page('PROMPTS', f'/api/v1/prompts/{prompt_id}/revisions', AgentPromptRevision, limit, offset)
+    if any(item['prompt_id'] != prompt_id for item in result['items']):
+        raise ToolError('Historie neodpovídá vybrané šabloně.')
+    return result
 
 
 @mcp.tool(annotations=READ_ONLY)

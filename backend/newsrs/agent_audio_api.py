@@ -223,6 +223,10 @@ class LyricListItem(BaseModel):
     sources_current: bool
 
 
+class AgentPromptRevision(RevisionView):
+    prompt_id: str
+
+
 class AgentUpdateDraft(stream_profiles.UpdateDraft):
     model_config = ConfigDict(json_schema_extra={'required': [*stream_profiles.Draft.model_fields, 'expected_revision']})
 
@@ -255,14 +259,16 @@ def read_prompt(prompt_id: str, session: Session = Depends(session_for_request))
     return prompt_view(session, get_template(session, _canonical_id(prompt_id)))
 
 
-@app.get('/api/v1/prompts/{prompt_id}/revisions', response_model=list[RevisionView], dependencies=[Depends(prompts_permission)])
+@app.get('/api/v1/prompts/{prompt_id}/revisions', response_model=list[AgentPromptRevision], dependencies=[Depends(prompts_permission)])
 def read_prompt_revisions(prompt_id: str, limit: int = Query(default=10, ge=1, le=25),
                           offset: int = Query(default=0, ge=0, le=1000000),
                           session: Session = Depends(session_for_request)):
     prompt_id = _canonical_id(prompt_id)
     get_template(session, prompt_id)
-    return list(session.scalars(select(PromptRevision).where(PromptRevision.template_id == prompt_id)
-                                .order_by(PromptRevision.sequence.desc()).offset(offset).limit(limit)))
+    revisions = session.scalars(select(PromptRevision).where(PromptRevision.template_id == prompt_id)
+                                .order_by(PromptRevision.sequence.desc()).offset(offset).limit(limit))
+    return [AgentPromptRevision(**RevisionView.model_validate(revision).model_dump(), prompt_id=prompt_id)
+            for revision in revisions]
 
 
 @app.get('/api/v1/feeds', response_model=list[FeedView], dependencies=[Depends(news_permission)])

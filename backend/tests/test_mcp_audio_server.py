@@ -44,6 +44,15 @@ PROMPTS_TOKEN = 'r' * 43
 ID = '00000000-0000-0000-0000-000000000001'
 
 
+def test_prompt_history_refuses_response_for_different_prompt(monkeypatch):
+    from datetime import datetime, timezone
+    other = server.AgentPromptRevision(id=ID, prompt_id=str(uuid4()), sequence=1,
+        instruction='Syntetický prompt', origin='local', created_at=datetime.now(timezone.utc))
+    monkeypatch.setattr(server, '_json_response', lambda *_args: [other])
+    with pytest.raises(ToolError, match='Historie neodpovídá'):
+        server.list_prompt_revisions(ID)
+
+
 def test_invalid_inputs_and_response_do_not_leak_tokens(monkeypatch):
     monkeypatch.setenv('NEWSRS_AGENT_AUDIO_TOKEN', AUDIO_TOKEN)
     with pytest.raises(ToolError): server.audio_read_chunk('../etc/passwd')
@@ -419,6 +428,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 assert not detail.is_error and detail.structured_content['current']['instruction'] == 'Upravené'
                 old = await mcp.call_tool('list_prompt_revisions', {'prompt_id':prompt['id'], 'limit':1, 'offset':1})
                 assert not old.is_error and old.structured_content['items'][0]['instruction'] == 'Původní'
+                assert old.structured_content['items'][0]['prompt_id'] == prompt['id']
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
                 assert annotations['list_scenes'].read_only_hint and annotations['get_scene'].read_only_hint
                 assert annotations['update_scene'].destructive_hint
