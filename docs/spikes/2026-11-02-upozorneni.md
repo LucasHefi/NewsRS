@@ -117,3 +117,7 @@ Prohlížeč se simulovaným vzorkem a posunem hodin ověřil čerstvé varován
 ### 6. 11. 2026 — skutečné čidlo NVIDIA
 
 Zdrojová aplikace a prohlížeč s dočasnou databází načetly skutečnou teplotu NVIDIA RTX 3070. Nezávislé čtení před zkouškou i po ní, API a zobrazení v centru upozornění ukázaly 44 °C. K vyvolání varování byl pouze v dočasné databázi uložen práh 41 °C; teplota nebyla záměrně zvyšována. Zkouška kontrolovala odchylku do 5 °C a proběhla dvakrát, podruhé i s kontrolou číselné hodnoty v rozhraní. Nejde o přehřátí, provoz po delší dobu, skutečné doručení systémové notifikace, Flatpak, Windows nebo test uspání. Sonda `tools/probes/gpu_alert_real_browser.cjs`.
+
+### 6. 11. 2026 — potvrzení uložených prahů
+
+Rozhraní po uložení porovnává kromě nové verze také všechny čtyři vrácené hodnoty prahů se zadáním. Při nesouladu ponechá formulář otevřený, zablokuje další uložení a vyžádá nové načtení. Prohlížeč se skutečným lokálním API a dočasnými daty nechal změnu zapsat, ale upravil jednu hodnotu v odpovědi: rozhraní nezobrazilo potvrzení, zachovalo zadání a po obnovení načetlo skutečně uložené hodnoty; zápis se neopakoval. Sestavení prošlo. Nejde o skutečný výpadek, balíky, Windows ani fyzická čidla. NEWSRS-033 zůstává OPEN.

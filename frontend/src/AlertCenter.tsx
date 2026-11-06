@@ -38,7 +38,7 @@ function ThresholdForm({ initial, onSaved, onClose }: { initial: Thresholds; onS
     try {
       const response = await apiRequest('/api/v1/alert-thresholds', { method:'PUT', signal:AbortSignal.timeout(10000), headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
       const saved: unknown = await response.json()
-      if (!validThresholds(saved) || saved.revision !== initial.revision + 1) throw new Error('Uložení se nepodařilo ověřit. Načtěte aktuální prahy znovu.')
+      if (!validThresholds(saved) || saved.revision !== initial.revision + 1 || saved.disk_warning_mib !== data.disk_warning_mib || saved.disk_critical_mib !== data.disk_critical_mib || saved.gpu_warning_c !== data.gpu_warning_c || saved.gpu_critical_c !== data.gpu_critical_c) throw new Error('Uložení se nepodařilo ověřit. Načtěte aktuální prahy znovu.')
       onSaved()
     } catch (err) {
       setNeedsReload(true)
