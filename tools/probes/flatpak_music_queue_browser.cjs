@@ -44,13 +44,13 @@ async function main() {
   await page.waitForFunction(()=>document.querySelector('#music-lyric')?.value==='')
   const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Fronta generování'})})
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor()
-  assert.equal(await panel.getByText('Čeká ve frontě',{exact:false}).count(),0)
+  assert.equal(await panel.locator('li').getByText('Čeká ve frontě',{exact:false}).count(),0)
   assert.equal(await panel.getByRole('button',{name:'Spustit čekající úlohu'}).count(),0)
   failed=true
   await panel.getByText('Nejbližší čekající hudební úlohu nelze ověřit.').waitFor({timeout:12000})
   failed=false
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor({timeout:12000})
-  await panel.getByLabel('Zobrazit jen čekající úlohy').check()
+  await panel.getByLabel('Stav úlohy').selectOption('queued')
   await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor()
   const failQueue=route=>route.fulfill({status:503,json:{detail:'synthetic queue outage'}})
   await page.route('**/api/v1/music/jobs?**',failQueue)

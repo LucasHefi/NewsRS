@@ -44,7 +44,7 @@ async function main(){
   const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Fronta generování'})})
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor()
   const start=panel.getByRole('button',{name:'Spustit čekající úlohu'})
-  await start.waitFor();assert.equal(await panel.getByText('Čeká ve frontě',{exact:false}).count(),0)
+  await start.waitFor();assert.equal(await panel.locator('li').getByText('Čeká ve frontě',{exact:false}).count(),0)
   await start.click()
   await panel.getByText('Požadavek mohl proběhnout; ověřte stav ve frontě.',{exact:false}).waitFor()
   failStart=false
@@ -55,9 +55,9 @@ async function main(){
   assert.equal(await start.count(),0)
   failNext=false
   await start.waitFor({timeout:12000})
-  await panel.getByLabel('Zobrazit jen čekající úlohy').check()
+  await panel.getByLabel('Stav úlohy').selectOption('queued')
   await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor()
-  assert.equal(await panel.getByText('Zrušeno',{exact:true}).count(),0)
+  assert.equal(await panel.locator('li').getByText('Zrušeno',{exact:true}).count(),0)
   const jobCard=panel.locator('li').filter({hasText:'Čeká ve frontě · agentní API'})
   const failQueue=route=>route.fulfill({status:503,json:{detail:'synthetic queue outage'}})
   await page.route('**/api/v1/music/jobs?**',failQueue)
