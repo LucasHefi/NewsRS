@@ -13,8 +13,8 @@ from newsrs.models import Feed
 
 router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 MAX_OPML_BYTES = 512 * 1024
-MAX_OUTLINES = 1000
-MAX_SOURCES = 200
+MAX_OUTLINES = 2000
+MAX_SOURCES = 1000
 
 
 class OpmlInput(BaseModel):
@@ -63,7 +63,7 @@ def parse_opml(content: str) -> tuple[list[tuple[str, str]], int]:
         if "xmlurl" not in attributes:
             continue  # An outline may be a folder.
         if len(found) + skipped >= MAX_SOURCES:
-            raise ValueError("Jeden import může obsahovat nejvýše 200 zdrojů.")
+            raise ValueError(f"Jeden import může obsahovat nejvýše {MAX_SOURCES} zdrojů.")
         try:
             url = validate_feed_url(attributes["xmlurl"])
         except ValueError:

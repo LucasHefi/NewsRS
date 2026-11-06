@@ -30,3 +30,26 @@ def test_import_export_opml_is_safe_and_deduplicated(tmp_path, monkeypatch):
     assert client.post("/api/v1/feeds/import-opml", json={"content": '<!DOCTYPE opml><opml><body/></opml>'}).status_code == 422
     assert client.post("/api/v1/feeds/import-opml", json={"content": "<opml><body>" + "<outline>" * 70 + "</outline>" * 70 + "</body></opml>"}).status_code == 422
     assert len(client.get("/api/v1/feeds").json()) == 1
+
+
+def test_large_export_can_be_imported_and_excess_is_atomic(tmp_path, monkeypatch):
+    first = tmp_path / 'first'; first.mkdir()
+    second = tmp_path / 'second'; second.mkdir()
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(first))
+    upgrade_database(first / 'newsrs.sqlite3')
+    client = TestClient(app)
+    outlines = ''.join(f'<outline text="Zdroj {i}" xmlUrl="https://example.org/{i}"/>' for i in range(1000))
+    document = f'<opml><body>{outlines}</body></opml>'
+    assert client.post('/api/v1/feeds/import-opml', json={'content': document}).json() == {'added': 1000, 'skipped': 0}
+    exported = client.get('/api/v1/feeds/export-opml').text
+    assert len(ET.fromstring(exported).findall('./body/outline')) == 1000
+
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(second))
+    upgrade_database(second / 'newsrs.sqlite3')
+    excess = document.replace('</body>', '<outline text="Navíc" xmlUrl="https://example.org/extra"/></body>')
+    rejected = client.post('/api/v1/feeds/import-opml', json={'content': excess})
+    assert rejected.status_code == 422 and '1000' in rejected.json()['detail']
+    assert client.get('/api/v1/feeds').json() == []
+    assert client.post('/api/v1/feeds/import-opml', json={'content': exported}).json() == {'added': 1000, 'skipped': 0}
+    assert client.post('/api/v1/feeds/import-opml', json={'content': exported}).json() == {'added': 0, 'skipped': 1000}
+    assert len(client.get('/api/v1/feeds').json()) == 1000
