@@ -27,9 +27,14 @@ try:
  if added.status_code!=201:raise RuntimeError('Test playlist creation failed.')
  if seed:print(json.dumps({'track_id':job.id}),flush=True)
  else:
+  @app.post('/__test/artifact-directory/{accessible}')
+  def set_artifact_directory_access(accessible:bool):
+   folder.chmod(0o700 if accessible else 0o755)
+   return {'accessible':accessible}
   listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
   origin=f'http://127.0.0.1:{listener.getsockname()[1]}';app.state.desktop_origin=origin;mount_web(app,web)
   print(json.dumps({'url':origin,'track_id':job.id}),flush=True)
   uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False)).run(sockets=[listener])
 finally:
+ if 'folder' in locals() and folder.exists():folder.chmod(0o700)
  client.close();engine.dispose();patch.undo()

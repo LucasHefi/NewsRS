@@ -129,6 +129,20 @@ async function main(){
   await workflow.getByText('Vybraných zpráv: 1',{exact:true}).waitFor()
   await player.getByRole('button',{name:'Přehrát playlist'}).waitFor()
   await player.getByText('Píseň ·',{exact:false}).waitFor()
+  if(!external){
+   assert.equal((await page.request.post(origin+'/__test/artifact-directory/false')).ok(),true)
+   await player.getByText('vyžaduje kontrolu',{exact:false}).waitFor({timeout:15000})
+   await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
+   const order=page.locator('section').filter({has:page.getByRole('heading',{name:'Pořadí skladeb'})})
+   await order.getByText('Skladba, její soubor, text nebo zdroj již nejsou dostupné',{exact:false}).waitFor()
+   assert.equal(await order.getByRole('button',{name:/Přehrát playlist od 1/}).isDisabled(),true)
+   assert.equal((await page.request.post(origin+'/__test/artifact-directory/true')).ok(),true)
+   await order.getByRole('button',{name:'Obnovit',exact:true}).click()
+   await order.getByText('Skladba, její soubor, text nebo zdroj již nejsou dostupné',{exact:false}).waitFor({state:'hidden'})
+   assert.equal(await order.getByRole('button',{name:/Přehrát playlist od 1/}).isEnabled(),true)
+   await page.getByRole('button',{name:'Přehled',exact:true}).first().click()
+   await player.getByText('Píseň ·',{exact:false}).waitFor()
+  }
   assert.equal(await player.getByRole('checkbox',{name:'Opakovat playlist'}).isVisible(),false)
   await page.getByRole('button',{name:'Přehrát playlist'}).focus();await page.keyboard.press('Tab')
   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('type')),'range')
@@ -210,7 +224,7 @@ async function main(){
   await solo.getByRole('button',{name:'Načíst pravidla znovu'}).click();await solo.getByRole('alert').waitFor()
   await solo.locator('summary').click();assert.equal(await solo.getByRole('alert').isVisible(),true)
   await page.unroute('**/api/v1/playlist/rules',fail)
-  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,simulated_frozen_clock_stops_and_can_restart:true,workflow_counts_and_failure_recovery:true,slow_selected_news_clears_and_recovers:true,empty_workflow_suggests_news:true,draft_suggests_text_review:true,playlist_suggests_review:true,unavailable_has_no_priority:true,article_lyrics_navigation:true,lyric_source_outage_draft_preserved:true,lyrics_outage_preserves_selection:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,real_api_and_silent_audio:true,unsafe_directory_warning_and_recovery:!external,simulated_frozen_clock_stops_and_can_restart:true,workflow_counts_and_failure_recovery:true,slow_selected_news_clears_and_recovers:true,empty_workflow_suggests_news:true,draft_suggests_text_review:true,playlist_suggests_review:true,unavailable_has_no_priority:true,article_lyrics_navigation:true,lyric_source_outage_draft_preserved:true,lyrics_outage_preserves_selection:true,workflow_keyboard_focus_visible:true,workflow_news_action_navigation:true,priority_contrast_dark:darkPriority,priority_contrast_light:lightPriority,hardware_metrics_simulated:true,keyboard_and_rules_persisted:true,play_pause_resume_stop:true,next_previous_tested:true,icon_controls_named:true,small_screen_no_overflow:true,mobile_stream_metrics_single_column:true,workflow_fits_1920_640_390:true,css_zoom_200_controls_fit:true,overview_typography:typography,light_workflow_colors:lightWorkflow,dark_colors:colors,light_colors:light,failed_rules_visible_when_collapsed:true,packaged_flatpak:!!external,packaged_backend_and_ui:!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})
