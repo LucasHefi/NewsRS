@@ -267,6 +267,8 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         current = os.stat(part_name, dir_fd=dir_fd, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):
             raise DownloadError("Rozpracovaný soubor se během kontroly změnil.")
+        if cancel.is_set():
+            raise DownloadCancelled()
         _publish_model(dir_fd, part_name, file.name)
     except (httpx.HTTPError, OSError):
         raise DownloadError("Stahování nebo zápis selhaly; rozpracovaný soubor zůstal zachován.") from None
@@ -343,6 +345,8 @@ def import_one(directory: int, source_directory: Path, file: ModelFile, cancel: 
         current = os.stat(part_name, dir_fd=directory, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):
             raise DownloadError('Rozpracovaný soubor se během kontroly změnil.')
+        if cancel.is_set():
+            raise DownloadCancelled()
         _publish_model(directory, part_name, file.name)
     except OSError:
         raise DownloadError('Místní model nelze přečíst nebo kopii uložit; rozpracovaný soubor zůstal zachován.') from None

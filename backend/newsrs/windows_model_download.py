@@ -57,6 +57,8 @@ def download_one(client, directory: Path, item: ModelFile, cancel, report):
                     _verify(fd, item, cancel, report)
                 except DownloadError as error:
                     raise DownloadError(f'{error} Rozpracovaná část zůstala zachována; před novou přípravou ji můžete odstranit v části Začít přípravu souborů znovu.') from None
+                if cancel.is_set():
+                    raise DownloadCancelled()
                 rename_open_file_no_replace(fd, final)
                 flush_directory(directory)
             finally:

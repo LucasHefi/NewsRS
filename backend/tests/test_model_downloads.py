@@ -573,6 +573,37 @@ def test_import_cancellation_keeps_resumable_partial(tmp_path, monkeypatch):
         os.close(fd)
 
 
+@pytest.mark.parametrize('operation', ['download', 'import'])
+def test_cancel_after_verification_keeps_complete_partial_resumable(tmp_path, monkeypatch, operation):
+    import newsrs.model_downloads as downloads
+    data = b'fully checked synthetic model'
+    spec = item(data)
+    target = tmp_path / 'target'; target.mkdir()
+    source = tmp_path / 'source'; source.mkdir(); (source / spec.name).write_bytes(data)
+    stop = Event()
+    original = downloads._digest
+    def cancel_after_digest(*args):
+        digest = original(*args)
+        stop.set()
+        return digest
+    monkeypatch.setattr(downloads, '_digest', cancel_after_digest)
+    def run():
+        if operation == 'download':
+            with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=data))) as client:
+                download_one(client, target, spec, stop, lambda *_: None)
+        else:
+            directory = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+            try: downloads.import_one(directory, source, spec, stop, lambda *_: None)
+            finally: os.close(directory)
+    with pytest.raises(DownloadCancelled): run()
+    assert not (target / spec.name).exists()
+    assert (target / (spec.name + '.part')).read_bytes() == data
+    stop.clear(); monkeypatch.setattr(downloads, '_digest', original)
+    run()
+    assert (target / spec.name).read_bytes() == data
+    assert not (target / (spec.name + '.part')).exists()
+
+
 def test_import_endpoint_requires_acknowledgment(tmp_path, monkeypatch):
     from test_job_queue import fixture_queue
     from newsrs.models_api import manager

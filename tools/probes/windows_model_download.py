@@ -113,6 +113,25 @@ def main():
                 raise
             if (target/cancelled.name).read_bytes() != content:
                 raise RuntimeError('Cancelled download did not resume correctly')
+            # Cancellation after the digest must still leave the verified part
+            # available for a later retry rather than publish it as complete.
+            import newsrs.windows_model_download as windows_download
+            late = ModelFile('late-cancel.gguf', len(content), item.sha256, 'test')
+            original_verify = windows_download._verify
+            def stop_after_verification(*args):
+                original_verify(*args)
+                cancel.set()
+            mode[0] = 'full'
+            with patch.object(windows_download, '_verify', stop_after_verification):
+                try: download_one(client, target, late, cancel, report)
+                except DownloadCancelled: pass
+                else: raise RuntimeError('Late cancellation was not honored')
+            if (target/late.name).exists() or (target/(late.name+'.part')).read_bytes() != content:
+                raise RuntimeError('Late cancellation did not preserve the partial')
+            cancel.clear(); before = len(observed)
+            download_one(client, target, late, cancel, report)
+            if (target/late.name).read_bytes() != content or len(observed) != before:
+                raise RuntimeError('Verified partial did not resume without another download')
             transient = ModelFile('transient.gguf', len(content), item.sha256, 'test')
             progress = []; before = len(observed); mode[0] = 'transient'
             download_one(client, target, transient, Event(), lambda *args: progress.append(args))
@@ -132,7 +151,7 @@ def main():
                 mode[0] = 'full'; download_one(client, target, variant, cancel, report)
                 if (target/name).read_bytes() != content:
                     raise RuntimeError('Published model filename or content differs')
-            expected_names = {item.name, cancelled.name, transient.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
+            expected_names = {item.name, cancelled.name, late.name, transient.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
             if {path.name for path in target.iterdir()} != expected_names:
                 raise RuntimeError('Published model produced an unexpected filename')
             coordinated = parent/'coordinated'
@@ -161,7 +180,7 @@ def main():
             _prepare_files(client, coordinated, (first, second), Event(), report)
         print(json.dumps({'short_download_retained':True, 'invalid_range_rejected':True,
                           'range_resume_verified':True, 'transport_retry_verified':True, 'existing_file_preserved':True,
-                          'cancellation_resumed':True, 'hardlinked_partial_rejected':True,
+                          'cancellation_resumed':True, 'late_cancellation_resumed':True, 'hardlinked_partial_rejected':True,
                           'multiple_exact_names_verified':True,
                           'two_file_preparation_and_process_exclusion':True}), flush=True)
 
