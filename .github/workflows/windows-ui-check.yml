@@ -38,6 +38,11 @@ jobs:
         run: |
           & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_restore_cancellation.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check older restored dataset selection
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_restored_pagination.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise local UI and public RSS source
         shell: pwsh
         run: |
