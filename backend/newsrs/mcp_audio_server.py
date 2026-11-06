@@ -26,7 +26,7 @@ from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCrea
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, CancelableStatus
 from newsrs.agent_tracks import TrackContext, TrackDecisionInput, TrackDecisionResult, Decision as TrackDecision
 from newsrs.source_selection import AdditionalSource
-from newsrs.music_api import MusicJobView, MusicRequest
+from newsrs.music_api import JobStatus, MusicJobView, MusicRequest
 from newsrs.stream_profiles import Draft
 from newsrs.obs_video_apply import Target, VideoState
 
@@ -455,9 +455,12 @@ def edit_lyric_draft(document_id: str, expected_revision_id: str, title: str, bo
 
 @mcp.tool(annotations=READ_ONLY)
 def list_jobs(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
-              offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0) -> JobPage:
-    """Stavy hudebních úloh bez povolení ke spouštění; vyžaduje oprávnění JOBS."""
-    return _page('JOBS', '/api/v1/jobs', MusicJobView, limit, offset)
+              offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0,
+              status: JobStatus | None = None, lyric_document_id: str | None = None) -> JobPage:
+    """Stavy úloh, volitelně podle stavu a všech znění textu; vyžaduje oprávnění JOBS."""
+    if lyric_document_id is not None:
+        _id(lyric_document_id)
+    return _page('JOBS', '/api/v1/jobs', MusicJobView, limit, offset, status=status, lyric_document_id=lyric_document_id)
 
 
 @mcp.tool(annotations=READ_ONLY)

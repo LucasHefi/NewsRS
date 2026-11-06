@@ -28,6 +28,7 @@ from newsrs.obs_video_apply import _local
 from fastapi import Request
 
 router = APIRouter(prefix="/api/v1/music", tags=["music"])
+JobStatus = Literal['queued', 'running', 'cancel_requested', 'interrupted', 'failed', 'cancelled', 'succeeded']
 
 
 class MusicRequest(BaseModel):
@@ -67,7 +68,7 @@ class MusicJobView(BaseModel):
     retry_job_id: str | None
     title: str
     engine: str
-    status: Literal["queued", "running", "cancel_requested", "interrupted", "failed", "cancelled", "succeeded"]
+    status: JobStatus
     model: str
     duration_seconds: int
     actual_duration_seconds: float | None
@@ -259,11 +260,18 @@ def save_acestep_settings(data: AceSettingsInput, request: Request, response: Re
 
 @router.get("/jobs", response_model=list[MusicJobView])
 def list_jobs(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
-              status: Literal['queued', 'running', 'cancel_requested', 'interrupted', 'failed', 'cancelled', 'succeeded'] | None = None,
+              status: JobStatus | None = None, lyric_document_id: str | None = None,
               session: Session = Depends(session_for_request)):
     query = select(GenerationJob)
     if status is not None:
         query = query.where(GenerationJob.status == status)
+    if lyric_document_id is not None:
+        try:
+            MusicRequest.canonical_id(lyric_document_id)
+        except ValueError:
+            raise HTTPException(422, 'Neplatný identifikátor textu.') from None
+        revisions = select(LyricRevision.id).where(LyricRevision.document_id == lyric_document_id)
+        query = query.where(GenerationJob.lyric_revision_id.in_(revisions))
     jobs = list(session.scalars(query.order_by(GenerationJob.created_at.desc(), GenerationJob.id).offset(offset).limit(limit)))
     children = dict(session.execute(select(GenerationJob.retry_of_job_id, GenerationJob.id)
         .where(GenerationJob.retry_of_job_id.in_([job.id for job in jobs]))).all()) if jobs else {}

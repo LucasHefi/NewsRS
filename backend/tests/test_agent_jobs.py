@@ -33,6 +33,35 @@ def setup(tmp_path, monkeypatch):
     return path, engine, queue, ordinary, client(), data, article
 
 
+def test_agent_job_filters_apply_before_pagination_and_include_old_lyric_revisions(tmp_path, monkeypatch):
+    _, engine, queue, ordinary, api, data, article = setup(tmp_path, monkeypatch)
+    try:
+        spec = JobSpec(data['lyric_revision_id'], 'yue2', 'yue2-3b-q8_0', 10, 42)
+        old, _ = queue.enqueue('older-queued', spec)
+        for index in range(30):
+            newer, _ = queue.enqueue(f'newer-cancelled-{index}', spec)
+            queue.cancel(newer.id)
+        other = ordinary.post('/api/v1/lyrics', json={'article_id':article['id'],
+            'article_revision_id':article['current_revision_id'], 'title':'Jiný text', 'body':'Sloka'}).json()
+        other = ordinary.post(f"/api/v1/lyrics/{other['id']}/approval", json={'expected_revision_id':other['current']['id']}).json()
+        other_spec = JobSpec(other['current']['id'], 'yue2', 'yue2-3b-q8_0', 10, 42)
+        different, _ = queue.enqueue('different-lyric', other_spec)
+        edited = ordinary.post(f"/api/v1/lyrics/{data['lyric_document_id']}/revisions", json={
+            'expected_revision_id':data['lyric_revision_id'], 'title':'Nové znění', 'body':'Jiná sloka'})
+        assert edited.status_code == 200
+        params = {'status':'queued','lyric_document_id':data['lyric_document_id'],'limit':1}
+        response = api.get('/api/v1/jobs', headers=auth(READ), params=params)
+        assert response.status_code == 200 and [job['id'] for job in response.json()] == [old.id]
+        assert api.get('/api/v1/jobs', headers=auth(READ), params={**params,'offset':1}).json() == []
+        assert [job['id'] for job in api.get('/api/v1/jobs', headers=auth(READ), params={'status':'queued','lyric_document_id':other['id']}).json()] == [different.id]
+        assert ordinary.get('/api/v1/music/jobs', params=params).json()[0]['id'] == old.id
+        assert api.get('/api/v1/jobs', headers=auth(READ), params={'status':'invalid'}).status_code == 422
+        assert api.get('/api/v1/jobs', headers=auth(READ), params={'lyric_document_id':'invalid'}).status_code == 422
+        assert api.get('/api/v1/jobs', headers=auth(WRITE), params=params).status_code == 403
+    finally:
+        engine.dispose()
+
+
 def test_agent_queue_scopes_replay_context_and_cancel(tmp_path, monkeypatch):
     path, engine, queue, ordinary, api, data, _ = setup(tmp_path, monkeypatch)
     url = '/api/v1/jobs'

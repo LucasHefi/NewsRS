@@ -31,7 +31,7 @@ from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCrea
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, create as agent_job_create, context as agent_job_context, cancel as agent_job_cancel
 from newsrs.agent_tracks import TrackContext, TrackDecisionInput, TrackDecisionResult, context as agent_track_context, decide as agent_track_decide
 from newsrs.models import Feed, GenerationJob, LyricDocument, LyricRevision
-from newsrs.music_api import MusicJobView, MusicRequest, _view as job_view, list_jobs
+from newsrs.music_api import JobStatus, MusicJobView, MusicRequest, _view as job_view, list_jobs
 from newsrs.tracks import stream_track
 from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, get_rules,
                              playlist_audio, _add_entry, _remove_entry, _reorder)
@@ -300,8 +300,9 @@ def edit_agent_lyric(document_id: str, data: AgentLyricEdit, session: Session = 
 
 @app.get('/api/v1/jobs', response_model=list[MusicJobView], dependencies=[Depends(jobs_permission)])
 def read_jobs(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+              status: JobStatus | None = None, lyric_document_id: str | None = Query(default=None, min_length=1, max_length=36),
               session: Session = Depends(session_for_request)):
-    return list_jobs(limit=limit, offset=offset, session=session)
+    return list_jobs(limit=limit, offset=offset, status=status, lyric_document_id=lyric_document_id, session=session)
 
 
 @app.post('/api/v1/jobs', response_model=AgentJobCreation, dependencies=[Depends(jobs_write_permission)])

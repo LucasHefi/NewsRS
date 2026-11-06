@@ -283,6 +283,10 @@ uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), proxy_headers=False, a
                 first=await mcp.call_tool('enqueue_music_job',args)
                 assert not first.is_error and first.structured_content['created']
                 job_id=first.structured_content['job_id']
+                queued = await mcp.call_tool('list_jobs', {'status':'queued', 'lyric_document_id':lyric['id']})
+                assert not queued.is_error and [job['id'] for job in queued.structured_content['items']] == [job_id]
+                assert (await mcp.call_tool('list_jobs', {'status':'failed'})).structured_content['items'] == []
+                assert (await mcp.call_tool('list_jobs', {'lyric_document_id':'invalid'})).is_error
                 assert not (await mcp.call_tool('enqueue_music_job',args)).structured_content['created']
                 assert (await mcp.call_tool('enqueue_music_job',{'request':{**args['request'],'seed':43}})).is_error
                 assert (await mcp.call_tool('get_job',{'job_id':job_id})).structured_content['queue_origin']=='agent'
@@ -291,6 +295,8 @@ uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), proxy_headers=False, a
                 cancel={'job_id':job_id,'expected_status':context['status'],'expected_sequence':context['sequence']}
                 result=await mcp.call_tool('cancel_music_job',cancel)
                 assert not result.is_error and result.structured_content=={'job_id':job_id,'status':'cancelled','sequence':2,'changed':True}
+                assert (await mcp.call_tool('list_jobs', {'status':'queued'})).structured_content['items'] == []
+                assert [job['id'] for job in (await mcp.call_tool('list_jobs', {'status':'cancelled', 'lyric_document_id':lyric['id']})).structured_content['items']] == [job_id]
                 assert (await mcp.call_tool('cancel_music_job',cancel)).is_error
                 invalid=await mcp.call_tool('enqueue_music_job',{'request':{**args['request'],'seed':True,'style':'soukromý-test'}})
                 assert invalid.is_error and 'soukromý-test' not in str(invalid.content)
