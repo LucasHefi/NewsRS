@@ -213,6 +213,7 @@ def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
                 source_article_id: str | None = Query(default=None, min_length=1, max_length=36),
                 status: Literal['draft', 'approved'] | None = None,
                 q: str | None = Query(default=None, max_length=200),
+                sources_current: bool = False,
                 session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN"))
     query = select(LyricDocument)
@@ -232,8 +233,28 @@ def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
             LyricDocumentSource.document_id == LyricDocument.id,
             LyricDocumentSource.article_revision_id.in_(revisions)))
         query = query.where(or_(LyricDocument.article_revision_id.in_(revisions), additional))
-    documents = list(session.scalars(query.order_by(LyricDocument.created_at.desc(), LyricDocument.id)
-                                     .offset(offset).limit(limit)))
+    query = query.order_by(LyricDocument.created_at.desc(), LyricDocument.id)
+    if not sources_current:
+        documents = list(session.scalars(query.offset(offset).limit(limit)))
+    else:
+        # Apply the same provenance check used by approval and generation before
+        # pagination, in this read transaction. Keep scanning until the requested
+        # page is filled rather than hiding older usable texts behind stale ones.
+        documents = []
+        scanned = matched = 0
+        while len(documents) < limit:
+            batch = list(session.scalars(query.offset(scanned).limit(100)))
+            if not batch:
+                break
+            scanned += len(batch)
+            for document in batch:
+                if not _document_sources_confirmed(session, document):
+                    continue
+                if matched >= offset:
+                    documents.append(document)
+                    if len(documents) == limit:
+                        break
+                matched += 1
     return [_view(session, document) for document in documents]
 
 

@@ -159,7 +159,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       if (trackQuery) libraryParams.set('q', trackQuery)
       if (trackStatus) libraryParams.set('status', trackStatus)
       if (onlyHandoff && handoff) libraryParams.set('lyric_document_id', handoff.documentId)
-      const lyricParams = new URLSearchParams({ limit: '101', offset: String(lyricsPage * 100), status: 'approved' })
+      const lyricParams = new URLSearchParams({ limit: '101', offset: String(lyricsPage * 100), status: 'approved', sources_current: 'true' })
       if (lyricsQuery) lyricParams.set('q', lyricsQuery)
       const [core, library, queue] = await Promise.allSettled([
         Promise.all([

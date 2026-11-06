@@ -101,7 +101,7 @@ async function main(){
   const input=await (await fetch(config.origin+`/api/v1/music/jobs/${config.job_id}/input`)).json()
   assert.equal(await jobCard.getByText(input.lyric_body,{exact:true}).count(),1)
   assert.match(await jobCard.innerText(),new RegExp('seed '+input.seed))
-  const list=await (await fetch(config.origin+'/api/v1/lyrics?status=approved')).json()
+  const list=await (await fetch(config.origin+'/api/v1/lyrics?status=approved&sources_current=true')).json()
   const lyric=list.find(item=>item.current.id===input.lyric_revision_id)
   const edit=await fetch(config.origin+`/api/v1/lyrics/${lyric.id}/revisions`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision_id:input.lyric_revision_id,title:'Pozdější znění',body:'Nová sloka'})})
   assert.equal(edit.status,200)

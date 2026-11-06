@@ -79,6 +79,37 @@ def test_search_uses_current_approved_revision_before_pagination(tmp_path, monke
     assert client.get('/api/v1/lyrics', params={'status': 'invalid'}).status_code == 422
 
 
+def test_current_sources_filter_before_pagination_preserves_revocation(tmp_path, monkeypatch):
+    client, _, articles = _manual_multi_fixture(tmp_path, monkeypatch)
+    primary, extra = articles
+    def create(title, with_extra=False):
+        payload = {'article_id': primary['id'], 'article_revision_id': primary['current_revision_id'],
+                   'title': title, 'body': 'Sloka'}
+        if with_extra:
+            payload['additional_sources'] = [{'article_id': extra['id'], 'article_revision_id': extra['current_revision_id']}]
+        lyric = client.post('/api/v1/lyrics', json=payload).json()
+        approved = client.post(f"/api/v1/lyrics/{lyric['id']}/approval", json={'expected_revision_id': lyric['current']['id']})
+        assert approved.status_code == 200
+        return lyric['id']
+    current_ids = {create('Použitelný text jedna'), create('Použitelný text dva')}
+    stale_ids = {create(f'Zastaralý text {index}', True) for index in range(5)}
+    assert client.post(f"/api/v1/articles/{extra['id']}/decision", json={'decision': 'rejected'}).status_code == 200
+    assert client.post(f"/api/v1/articles/{extra['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    assert len(client.get('/api/v1/lyrics', params={'status': 'approved'}).json()) == 7
+    params = {'status': 'approved', 'sources_current': 'true', 'limit': 1}
+    page1 = client.get('/api/v1/lyrics', params=params).json()
+    page2 = client.get('/api/v1/lyrics', params={**params, 'offset': 1}).json()
+    assert {page1[0]['id'], page2[0]['id']} == current_ids
+    assert not ({item['id'] for item in page1 + page2} & stale_ids)
+    assert client.get('/api/v1/lyrics', params={**params, 'offset': 2}).json() == []
+    assert client.get('/api/v1/lyrics', params={**params, 'q': 'Zastaralý'}).json() == []
+    assert all(item['sources_current'] for item in page1 + page2)
+    assert client.post(f"/api/v1/articles/{primary['id']}/decision", json={'decision': 'rejected'}).status_code == 200
+    assert client.get('/api/v1/lyrics', params=params).json() == []
+    assert client.post(f"/api/v1/articles/{primary['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    assert client.get('/api/v1/lyrics', params=params).json() == []
+
+
 def test_filter_texts_by_primary_or_additional_source_including_history(tmp_path, monkeypatch):
     client, feed, articles = _manual_multi_fixture(tmp_path, monkeypatch)
     first, second = articles
