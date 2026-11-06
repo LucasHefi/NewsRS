@@ -34,7 +34,7 @@ def main():
     parser.add_argument('--host-sha256', required=True)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--plugin-sha256', required=True)
-    parser.add_argument('--mode', choices=('dry', 'effect', 'bypass', 'skip-reset', 'skip-reset-delay', 'failure-fallback'), required=True)
+    parser.add_argument('--mode', choices=('dry', 'effect', 'bypass', 'skip-reset', 'skip-reset-delay', 'failure-fallback', 'failure-stop'), required=True)
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -42,7 +42,7 @@ def main():
     if not args.run_synthetic_obs:
         parser.error('Explicit --run-synthetic-obs is required.')
     args.bundle, args.host, args.plugin = (path.resolve(strict=True) for path in (args.bundle, args.host, args.plugin))
-    expected_name = 'LongDelay.vst3' if args.mode == 'skip-reset-delay' else 'Failure.vst3' if args.mode == 'failure-fallback' else 'lsp-plugins.vst3'
+    expected_name = 'LongDelay.vst3' if args.mode == 'skip-reset-delay' else 'Failure.vst3' if args.mode in ('failure-fallback', 'failure-stop') else 'lsp-plugins.vst3'
     if args.plugin.name != expected_name:
         parser.error('Unexpected test VST3 bundle.')
     binary = args.plugin / 'Contents/x86_64-linux' / (args.plugin.stem + '.so')
@@ -70,11 +70,11 @@ def main():
         if runner.count(temp) != 1:
             raise RuntimeError('Unexpected data-directory fixture.')
         runner = runner.replace(temp, "tempfile.TemporaryDirectory(prefix='newsrs-flatpak-hls-data-',dir=os.environ['XDG_DATA_HOME'])", 1)
-        if args.mode in ('effect', 'bypass', 'skip-reset', 'skip-reset-delay', 'failure-fallback'):
+        if args.mode in ('effect', 'bypass', 'skip-reset', 'skip-reset-delay', 'failure-fallback', 'failure-stop'):
             anchor = "   started=check(client.post('/api/v1/obs/hls-bridge/start',json={'allow_local_clients':True,'ffmpeg_source':selected_source}))"
             if runner.count(anchor) != 1:
                 raise RuntimeError('Unexpected bridge fixture.')
-            synthetic = args.mode in ('skip-reset-delay', 'failure-fallback')
+            synthetic = args.mode in ('skip-reset-delay', 'failure-fallback', 'failure-stop')
             class_id = '4E5253544553544C4154454E43593031' if synthetic else '647370206B31732020202020756E7363'
             parameters = [] if synthetic else [{'id':536350147,'value':.5}]
             setup = f"""   inputs=root/'vst3-inputs';inputs.mkdir(mode=0o700)
@@ -113,7 +113,7 @@ def main():
      print(json.dumps({'phase':'vst3-bypass','bypassed':bypassed}),flush=True)
 """
                 runner = runner.replace(revoke, toggles + revoke, 1)
-            if args.mode == 'failure-fallback':
+            if args.mode in ('failure-fallback', 'failure-stop'):
                 wait_failure = """    import time
     if sys.stdin.readline().strip()!='await-effect-failure':raise RuntimeError('Invalid effect control setup')
     deadline=time.monotonic()+25;observed_active=False
@@ -127,8 +127,13 @@ def main():
     if check(client.get('/api/v1/obs/hls-bridge/live-status')).get('phase')!='sending':raise RuntimeError('Live audio stopped after effect failure')
     print(json.dumps({'phase':'vst3-fallback'}),flush=True)
 """
+                if args.mode == 'failure-stop':
+                    wait_failure = (wait_failure.replace("status.get('state')=='fallback'", "status.get('state')=='failed'")
+                        .replace("get('phase')!='sending'", "get('phase')!='failed'")
+                        .replace("Live audio stopped after effect failure", "Live audio did not stop after effect failure")
+                        .replace("'phase':'vst3-fallback'", "'phase':'vst3-failed'"))
                 runner = runner.replace(revoke, wait_failure + revoke, 1)
-            allowed = "('fallback',)" if args.mode == 'failure-fallback' else "('active','ready')"
+            allowed = "('fallback',)" if args.mode == 'failure-fallback' else "('failed',)" if args.mode == 'failure-stop' else "('active','ready')"
             runner = runner.replace(revoke, revoke + f"\n    if check(client.get('/api/v1/obs/hls-bridge/live-effect-status'))['state'] not in {allowed}:raise RuntimeError('Unexpected live effect state')", 1)
         smoke.hls.RUNNER = runner
         original_popen = subprocess.Popen
@@ -164,7 +169,7 @@ def main():
                 return process
             return original_popen(command, *pos, **kwargs)
         subprocess.Popen = popen
-        if args.mode in ('bypass', 'failure-fallback'):
+        if args.mode in ('bypass', 'failure-fallback', 'failure-stop'):
             def run(command, *pos, **kwargs):
                 if not (isinstance(command, list) and len(command) >= 3 and command[1:3] == ['-c', smoke.OBS_CHILD]):
                     return original_run(command, *pos, **kwargs)
@@ -172,14 +177,20 @@ def main():
                 if command[-1].count('   await asyncio.sleep(12)') != 1:
                     raise RuntimeError('Unexpected OBS recording interval.')
                 command[-1] = command[-1].replace('   await asyncio.sleep(12)', '   await asyncio.sleep(24)', 1).replace('run(),timeout=35', 'run(),timeout=55', 1)
+                if args.mode == 'failure-stop':
+                    before="if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')"
+                    after="if len(good)<3 or any(max(row)>=300 for row in windows[20:]):raise RuntimeError('Expected tone followed by silence was not recorded')"
+                    if command[-1].count(before)!=1:raise RuntimeError('Unexpected failure stop audio fixture.')
+                    command[-1]=command[-1].replace(before,after,1)
                 errors = []
                 def toggle():
                     try:
                         process = processes['flatpak']
-                        if args.mode == 'failure-fallback':
+                        if args.mode in ('failure-fallback', 'failure-stop'):
                             process.stdin.write('await-effect-failure\n'); process.stdin.flush()
-                            if smoke.hls.read_event(process, timeout=35) != {'phase':'vst3-fallback'}:
-                                raise RuntimeError('Effect did not enter dry fallback.')
+                            expected='vst3-failed' if args.mode == 'failure-stop' else 'vst3-fallback'
+                            if smoke.hls.read_event(process, timeout=35) != {'phase':expected}:
+                                raise RuntimeError('Effect failure did not enter the expected state.')
                             return
                         process.stdin.write('prepare-effect-control\n'); process.stdin.flush()
                         if smoke.hls.read_event(process, timeout=35) != {'phase':'vst3-ready'}:
@@ -202,8 +213,10 @@ def main():
                            and row[0] > 4 * row[1] and row[3] > 4 * row[2]]
                     high = [i for i, row in enumerate(observed) if 3000 < row[0] < 5000 and 3000 < row[3] < 5000
                             and row[0] > 4 * row[1] and row[3] > 4 * row[2]]
-                    if len(high) < 3 or len([i for i in low if i < min(high)]) < 3:
+                    if args.mode != 'failure-stop' and (len(high) < 3 or len([i for i in low if i < min(high)]) < 3):
                         raise RuntimeError('OBS did not record the expected wet/dry stereo pattern.')
+                    if args.mode == 'failure-stop' and len(low)<3:
+                        raise RuntimeError('OBS did not record the expected processed stereo before failure.')
                     if args.mode == 'bypass' and len([i for i in low if i > max(high)]) < 3:
                         raise RuntimeError('OBS did not record return to wet stereo.')
                 return result
