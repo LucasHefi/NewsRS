@@ -39,7 +39,8 @@ def _public_address(value: str) -> str:
     except ValueError as exc:
         raise FetchError("Překlad adresy vrátil neplatnou IP adresu.") from exc
     mapped = getattr(address, "ipv4_mapped", None)
-    if not address.is_global or address.is_multicast or (mapped is not None and not mapped.is_global):
+    if (not address.is_global or address.is_multicast
+            or (mapped is not None and (not mapped.is_global or mapped.is_multicast))):
         raise FetchError("Zdroj směřuje na neveřejnou nebo nepovolenou adresu.")
     return str(address)
 

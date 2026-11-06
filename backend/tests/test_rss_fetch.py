@@ -143,6 +143,22 @@ def test_rejects_private_addresses_and_redirects_before_connection(feed_server):
         fetch_feed("http://feed.example:8080/", resolver=resolver, connector=connector)
 
 
+@pytest.mark.parametrize('address', ['224.0.0.1', '::ffff:224.0.0.1', '::ffff:239.0.0.1', '::ffff:127.0.0.1'])
+def test_rejects_mapped_multicast_and_private_addresses_before_connecting(address):
+    connected = []
+    with pytest.raises(FetchError, match='neveřejnou'):
+        fetch_feed('http://feed.example/', resolver=lambda *_: ['8.8.8.8', address],
+                   connector=lambda *args: connected.append(args))
+    assert connected == []
+
+
+def test_allows_mapped_public_unicast_address(feed_server):
+    _seen, _resolver, connector = feed_server
+    result = fetch_feed('http://feed.example/good', resolver=lambda *_: ['::ffff:8.8.8.8'],
+                        connector=lambda _address, port, timeout: connector('8.8.8.8', port, timeout))
+    assert result.status == 200
+
+
 @pytest.mark.parametrize("endpoint", ["large", "compressed", "truncated"])
 def test_rejects_oversized_compressed_and_truncated_data(feed_server, endpoint):
     _seen, resolver, connector = feed_server
