@@ -1,4 +1,6 @@
 import xml.etree.ElementTree as ET
+from io import BytesIO
+from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
 
@@ -43,6 +45,11 @@ def test_large_export_can_be_imported_and_excess_is_atomic(tmp_path, monkeypatch
     assert client.post('/api/v1/feeds/import-opml', json={'content': document}).json() == {'added': 1000, 'skipped': 0}
     exported = client.get('/api/v1/feeds/export-opml').text
     assert len(ET.fromstring(exported).findall('./body/outline')) == 1000
+    assert client.post('/api/v1/feeds', json={'title': 'Další', 'url': 'https://example.org/extra'}).status_code == 201
+    split = client.get('/api/v1/feeds/export-opml-parts')
+    with ZipFile(BytesIO(split.content)) as archive:
+        counts = [len(ET.fromstring(archive.read(name)).findall('./body/outline')) for name in archive.namelist()]
+    assert counts == [1000, 1]
 
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(second))
     upgrade_database(second / 'newsrs.sqlite3')
@@ -53,3 +60,28 @@ def test_large_export_can_be_imported_and_excess_is_atomic(tmp_path, monkeypatch
     assert client.post('/api/v1/feeds/import-opml', json={'content': exported}).json() == {'added': 1000, 'skipped': 0}
     assert client.post('/api/v1/feeds/import-opml', json={'content': exported}).json() == {'added': 0, 'skipped': 1000}
     assert len(client.get('/api/v1/feeds').json()) == 1000
+
+
+def test_split_export_can_be_reimported_when_size_and_count_exceed_limits(tmp_path, monkeypatch):
+    first = tmp_path / 'first'; first.mkdir()
+    second = tmp_path / 'second'; second.mkdir()
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(first))
+    upgrade_database(first / 'newsrs.sqlite3')
+    client = TestClient(app)
+    for start, end in ((0, 500), (500, 1001)):
+        outlines = ''.join(f'<outline text="Zdroj {i}" xmlUrl="https://example.org/{i}/' + 'x' * 600 + '"/>' for i in range(start, end))
+        assert client.post('/api/v1/feeds/import-opml', json={'content': f'<opml><body>{outlines}</body></opml>'}).status_code == 200
+    original = {(feed['title'], feed['url']) for feed in client.get('/api/v1/feeds').json()}
+    response = client.get('/api/v1/feeds/export-opml-parts')
+    assert response.status_code == 200 and response.headers['cache-control'] == 'private, no-store'
+    with ZipFile(BytesIO(response.content)) as archive:
+        names = archive.namelist()
+        assert len(names) >= 2 and all(name.startswith('newsrs-zdroje-') and name.endswith('.opml') for name in names)
+        parts = [archive.read(name) for name in names]
+    assert all(len(part) <= 512 * 1024 and len(ET.fromstring(part).findall('./body/outline')) <= 1000 for part in parts)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(second))
+    upgrade_database(second / 'newsrs.sqlite3')
+    for part in parts:
+        imported = client.post('/api/v1/feeds/import-opml', json={'content': part.decode('utf-8')})
+        assert imported.status_code == 200 and imported.json()['skipped'] == 0
+    assert {(feed['title'], feed['url']) for feed in client.get('/api/v1/feeds').json()} == original
