@@ -401,19 +401,22 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
 }
 
 function App() {
+  const [sessionExpired, setSessionExpired] = useState(false)
+  const [sessionCheck, setSessionCheck] = useState<'idle' | 'checking' | 'error'>('idle')
+  const sessionExpiredRef = useRef(false)
   useEffect(() => {
     const controller = new AbortController()
     const enabled = location.hostname === 'newsrs.localhost' && location.port === '18765'
     let lastSent = -Infinity
     const activity = (event: Event) => {
-      if (!enabled || !event.isTrusted || document.visibilityState !== 'visible') return
+      if (!enabled || sessionExpiredRef.current || !event.isTrusted || document.visibilityState !== 'visible') return
       const now = performance.now()
       if (now - lastSent < 60000) return
       lastSent = now
       void fetch('/auth/activity', { method:'POST', signal:AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
         .then(response => {
           if (controller.signal.aborted) return
-          if (response.status === 401) location.assign('/auth/login')
+          if (response.status === 401) { sessionExpiredRef.current = true; setSessionExpired(true) }
           else if (!response.ok) lastSent = performance.now() - 55000
         })
         .catch(() => { if (!controller.signal.aborted) lastSent = performance.now() - 55000 })
@@ -432,6 +435,15 @@ function App() {
       document.removeEventListener('wheel', activity, true)
     }
   }, [])
+  async function resumeSession() {
+    if (sessionCheck === 'checking') return
+    setSessionCheck('checking')
+    try {
+      const response = await fetch('/auth/activity', { method:'POST', signal:AbortSignal.timeout(10000), cache:'no-store' })
+      if (!response.ok) throw new Error('session unavailable')
+      sessionExpiredRef.current = false; setSessionExpired(false); setSessionCheck('idle')
+    } catch { setSessionCheck('error') }
+  }
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
@@ -498,6 +510,12 @@ function App() {
 
   return <div className="app-shell">
     <a className="skip-link" href="#main">Přejít na obsah</a>
+    {sessionExpired && <div role="alert" className="session-expired">
+      <p>Přihlášení vypršelo. Rozepsaný obsah zůstává v této kartě; uložení a další načítání vyžaduje nové přihlášení.</p>
+      <a href="/auth/login" target="_blank" rel="noopener noreferrer">Přihlásit se v nové kartě</a>{' '}
+      <button type="button" disabled={sessionCheck === 'checking'} onClick={() => void resumeSession()}>Ověřit přihlášení</button>
+      {sessionCheck === 'error' && <p>Platné přihlášení se nepodařilo ověřit. Přihlaste se znovu a zkuste ověření opakovat.</p>}
+    </div>}
     <header className="topbar">
       <div className="brand"><AudioLines size={26} aria-hidden /><strong>NewsRS</strong></div>
       <span className="product-name">Hudební zpravodajské studio</span>
