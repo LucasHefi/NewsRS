@@ -59,11 +59,47 @@ async function main() {
     await page.getByText('Soubor se změnil; zkontrolujte jej a potvrďte znovu.').waitFor({ timeout: 10000 })
     assert.equal(await button.isDisabled(), true)
     await confirmation.check()
+    let removalWrites = 0
+    const lostRemoval = async route => { removalWrites++; await route.fetch(); await route.fulfill({status:503,json:{detail:'synteticky ztracena odpoved'}}) }
+    await page.route('**/api/v1/models/managed/remove', lostRemoval)
     await button.click()
-    await page.getByText('Varianta byla odstraněna z úložiště NewsRS.').waitFor()
+    await page.getByText('Výsledek nemusí být známý; před dalším pokusem obnovte stav modelů.', {exact:false}).waitFor()
     assert.equal(existsSync(target), false)
+    assert.equal(removalWrites, 1)
+    assert.equal(await page.getByLabel('Varianta vah').isDisabled(), true)
+    await page.waitForTimeout(3000)
+    assert.equal(await page.getByLabel('Varianta vah').isDisabled(), true)
+    await page.unroute('**/api/v1/models/managed/remove', lostRemoval)
+    await page.locator('section').filter({has:page.getByRole('heading',{name:'YuE2 3B'})}).getByRole('button',{name:'Obnovit',exact:true}).click()
+    await page.waitForFunction(()=>!document.querySelector('select')?.disabled)
+    assert.equal(removalWrites, 1)
     assert.equal(readFileSync(join(folder, 'YuE2-3B-Q6_K.gguf'), 'utf8'), 'synthetic other model')
     assert.equal(readFileSync(join(folder, 'YuE2-Vae-F32.gguf'), 'utf8'), 'synthetic shared vae')
+    let acknowledgeWrites=0, releaseAck, observedAck
+    const ackStarted=new Promise(done=>{observedAck=done}), ackHeld=new Promise(done=>{releaseAck=done})
+    const delayedAck=async route=>{acknowledgeWrites++;const response=await route.fetch();observedAck();await ackHeld;await route.fulfill({response}).catch(()=>{})}
+    await page.route('**/api/v1/models/acknowledgment', delayedAck)
+    await page.getByLabel('Seznámil/a jsem se s podmínkami této konkrétní verze modelu.').check()
+    await page.getByRole('button',{name:'Uložit potvrzení'}).click()
+    await ackStarted
+    await page.getByText('Výsledek nemusí být známý; před dalším pokusem obnovte stav modelů.',{exact:false}).waitFor({timeout:15000})
+    assert.equal(acknowledgeWrites,1)
+    assert.equal(await page.getByLabel('Varianta vah').isDisabled(),true)
+    releaseAck(); await page.unroute('**/api/v1/models/acknowledgment',delayedAck)
+    await page.locator('section').filter({has:page.getByRole('heading',{name:'YuE2 3B'})}).getByRole('button',{name:'Obnovit',exact:true}).click()
+    await page.getByText('Seznámení s podmínkami této konkrétní revize je zaznamenáno.').waitFor()
+    assert.equal(acknowledgeWrites,1)
+    let malformedWrites=0
+    const malformedStart=route=>{malformedWrites++;return route.fulfill({status:200,contentType:'application/json',body:'{invalid'})}
+    await page.route('**/api/v1/models/download',malformedStart)
+    await page.getByRole('button',{name:'Stáhnout nebo pokračovat'}).click()
+    await page.getByText('Výsledek nemusí být známý; před dalším pokusem obnovte stav modelů.',{exact:false}).waitFor()
+    assert.equal(malformedWrites,1)
+    assert.equal(await page.getByLabel('Varianta vah').isDisabled(),true)
+    await page.unroute('**/api/v1/models/download',malformedStart)
+    await page.locator('section').filter({has:page.getByRole('heading',{name:'YuE2 3B'})}).getByRole('button',{name:'Obnovit',exact:true}).click()
+    await page.getByText('Výsledek nemusí být známý; před dalším pokusem obnovte stav modelů.',{exact:false}).waitFor({state:'hidden'})
+    assert.equal(malformedWrites,1)
     fakeProgress = 'downloading'
     const progress = page.getByLabel('Průběh aktuálního souboru')
     await progress.waitFor({ timeout:10000 })
@@ -107,7 +143,7 @@ async function main() {
     assert.equal(await page.getByLabel('Varianta modelu').inputValue(), 'acestep-v15-turbo')
     assert.equal(await page.getByLabel('Počet kroků').inputValue(), '8')
     console.log(JSON.stringify({ ok: true, synthetic_files: true, real_backend: true, confirmation_required: true,
-      changed_file_requires_reconfirmation: true, selected_variant_removed: true, other_variant_and_vae_preserved: true, slow_initial_catalog_recovers: true,
+      changed_file_requires_reconfirmation: true, selected_variant_removed: true, lost_response_requires_explicit_refresh: true, timeout_after_acknowledgment_requires_explicit_refresh: true, malformed_success_requires_explicit_refresh: true, other_variant_and_vae_preserved: true, slow_initial_catalog_recovers: true,
       active_variant_file_progress: true, resume_estimate: true, insufficient_space_warning: true, verification_not_misreported_as_progress: true,
       packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_WEB_ROOT && process.env.NEWSRS_TEST_BACKEND_ROOT) }))
   } finally {

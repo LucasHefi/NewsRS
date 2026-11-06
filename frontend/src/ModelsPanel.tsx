@@ -36,6 +36,21 @@ function remainingBytes(files: ModelFile[]): number | null {
   return Number.isSafeInteger(total) ? total : null
 }
 
+function validActionResult(path: string, payload: object | null, value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const v = value as Record<string, unknown>, p = payload as Record<string, unknown> | null
+  const count = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0
+  if (path === '/api/v1/models/acknowledgment') return v.acknowledged === true && typeof v.revision === 'string'
+  if (path === '/api/v1/models/engine/import-local') return typeof v.created === 'boolean'
+  if (path.startsWith('/api/v1/models/verify/')) { const parsed = new URL(path, window.location.origin); return v.source === parsed.pathname.split('/').at(-1) && v.model === parsed.searchParams.get('model') && typeof v.verified_at === 'string' && Number.isFinite(Date.parse(v.verified_at)) }
+  if (path === '/api/v1/models/select') return v.source === p?.source && count(v.preference_revision)
+  if (path === '/api/v1/models/download' || path === '/api/v1/models/import-local') return v.started === true
+  if (path === '/api/v1/models/download/cancel') return v.cancel_requested === true
+  if (path === '/api/v1/models/download/reset') return count(v.removed_bytes)
+  if (path === '/api/v1/models/managed/remove') return v.model === p?.model && count(v.removed_bytes)
+  return false
+}
+
 export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [model, setModel] = useState<ModelId>('yue2-3b-q8_0')
@@ -47,13 +62,14 @@ export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [pollError, setPollError] = useState(false)
+  const [needsReview, setNeedsReview] = useState(false)
   const [notice, setNotice] = useState('')
   const [ace, setAce] = useState<AceStatus | null>(null)
   const [aceError, setAceError] = useState(false)
   const [aceRefresh, setAceRefresh] = useState(0)
   const sequence = useRef(0)
   const inFlight = useRef(false)
-  const load = useCallback(async (signal?: AbortSignal, quiet = false) => {
+  const load = useCallback(async (signal?: AbortSignal, quiet = false, confirmReview = false) => {
     const request = ++sequence.current
     if (!quiet) setLoading(true)
     const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000)
@@ -62,16 +78,16 @@ export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
       const data: unknown = await response.json()
       requestSignal.throwIfAborted()
       if (!isCatalog(data)) throw new Error('Odpověď serveru není platná.')
-      if (!signal?.aborted && request === sequence.current) { setCatalog(data); setPollError(false); setLoadError('') }
+      if (!signal?.aborted && request === sequence.current) { setCatalog(data); setPollError(false); setLoadError(''); if (confirmReview) { setNeedsReview(false); setError('') } }
     } catch (err) {
       if (!signal?.aborted && request === sequence.current) {
-        if (quiet) setPollError(true)
-        else setLoadError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání modelů trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Modely nelze načíst.')
+        setPollError(true)
+        if (!quiet) setLoadError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání modelů trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Modely nelze načíst.')
       }
     }
     finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
   }, [])
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); const timer = window.setInterval(() => void load(controller.signal, true), 2500); return () => { controller.abort(); window.clearInterval(timer) } }, [load])
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); const timer = window.setInterval(() => { if (!inFlight.current) void load(controller.signal, true) }, 2500); return () => { controller.abort(); window.clearInterval(timer) } }, [load])
   useEffect(() => {
     const controller = new AbortController()
     setAce(null); setAceError(false)
@@ -93,14 +109,24 @@ export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
     return () => controller.abort()
   }, [aceRefresh])
   async function action(path: string, payload: object | null, message: string) {
-    if (inFlight.current) return
-    inFlight.current = true; setBusy(true); setError(''); setNotice('')
+    if (inFlight.current || needsReview || pollError) return
+    inFlight.current = true; sequence.current++; setBusy(true); setError(''); setNotice('')
     try {
-      await apiRequest(path, { method: 'POST', ...(payload === null ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }) })
+      const longCheck = path.includes('/verify/') || path.endsWith('/engine/import-local') || path.endsWith('/select')
+      const response = await fetch(path, { method: 'POST', signal: AbortSignal.timeout(longCheck ? 120000 : 10000), ...(payload === null ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }) })
+      if (!response.ok) {
+        const value: unknown = await response.json().catch(() => null)
+        throw new Error(value && typeof value === 'object' && 'detail' in value && typeof value.detail === 'string' ? value.detail : 'Požadavek se nepodařilo potvrdit.')
+      }
+      const value: unknown = await response.json()
+      if (!validActionResult(path, payload, value)) throw new Error('Odpověď není platná.')
       setNotice(message); await load(undefined, true)
-    } catch (err) { setError(err instanceof TypeError ? 'Spojení selhalo; před opakováním obnovte stav.' : err instanceof Error ? err.message : 'Akci nelze dokončit.') }
-    finally { inFlight.current = false; setBusy(false) }
+    } catch (err) {
+      setNeedsReview(true)
+      setError(`${err instanceof Error && !(err instanceof TypeError) && !(err instanceof DOMException) && !(err instanceof SyntaxError) ? err.message : 'Odpověď chybí, je nečitelná nebo vypršel časový limit.'} Výsledek nemusí být známý; před dalším pokusem obnovte stav modelů. Operace může ještě dobíhat.`)
+    } finally { inFlight.current = false; setBusy(false) }
   }
+  const blocked = busy || pollError || needsReview
   const download = catalog?.download
   const downloadSupported = catalog?.download_supported ?? (catalog?.managed_engine_state !== 'unsupported')
   const variant = catalog?.variants.find(item => item.model === model)
@@ -114,33 +140,33 @@ export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
     ? { value: download.bytes, max: activeFileSize } : null
   return <>
     <div className="page-heading"><p className="eyebrow">HUDEBNÍ ENGINE</p><h1>Modely</h1><p>Ověřte dostupnost hudebních modelů a připravte soubory pro generování.</p></div>
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>YuE2 3B</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div><div className="article-content">
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>YuE2 3B</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load(undefined, false, true)}>Obnovit</button></div><div className="article-content">
       {loading && !catalog && <p role="status">Načítání modelu…</p>}{busy && <p role="status">Probíhá kontrola nebo ukládání…</p>}{pollError && <p role="alert" className="error-message">Stav se nyní nedaří aktualizovat; zobrazené údaje mohou být zastaralé.</p>}{loadError && <p role="alert" className="error-message">{loadError}</p>}{error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
       {catalog && <>
-        <label>Varianta vah <select value={model} disabled={busy || download?.running} onChange={event => { setModel(event.target.value as ModelId); setResetConfirmed(false); setRemoveIdentity(null) }}>{catalog.variants.map(item => <option key={item.model} value={item.model}>{item.variant}{item.model !== 'yue2-3b-q8_0' ? ' · experimentální' : ''}</option>)}</select></label>
+        <label>Varianta vah <select value={model} disabled={blocked || download?.running} onChange={event => { setModel(event.target.value as ModelId); setResetConfirmed(false); setRemoveIdentity(null) }}>{catalog.variants.map(item => <option key={item.model} value={item.model}>{item.variant}{item.model !== 'yue2-3b-q8_0' ? ' · experimentální' : ''}</option>)}</select></label>
         <p>Varianta se volí také u jednotlivého generování. Q5_K_M a Q6_K prošly jednou krátkou zkouškou na Linuxu s RTX 3070; kvalita zpěvu a delší běh zatím ověřené nejsou.</p>
         <p>Model: <a href={catalog.upstream_url} target="_blank" rel="noopener noreferrer">Multimodal Art Projection (MAP)</a> · GGUF: <a href={catalog.model_url} target="_blank" rel="noopener noreferrer">{catalog.publisher}, konkrétní revize</a>.</p>
         <p>Engine: <a href={catalog.engine_url} target="_blank" rel="noopener noreferrer">yue2.cpp</a> · místní zdrojový checkout {catalog.engine_revision.slice(0, 12)} · Vulkan. Binární soubory se ověřují podle uložených součtů, jejich sestavení z uvedené revize nebylo nezávisle prokázáno. Zkoušeno na Linuxu s NVIDIA RTX 3070; nejde o záruku kompatibility jiného zařízení.</p>
         <p>{catalog.managed_engine_state === 'present' ? 'Kopie enginu v úložišti NewsRS je nalezena; před generováním se znovu kontrolují součty.' : catalog.managed_engine_state === 'unsafe' ? 'Kopii enginu v úložišti NewsRS nelze bezpečně použít. Nebude automaticky přepsána.' : catalog.managed_engine_state === 'unsupported' ? 'Převzetí enginu není v tomto systému zatím dostupné.' : 'Engine se zatím používá z Local Recording Studio; vlastní kopie v NewsRS chybí.'}</p>
-        <button type="button" className="subtle-button enabled-button" disabled={busy || ['unsafe', 'unsupported'].includes(catalog.managed_engine_state)} onClick={() => void action('/api/v1/models/engine/import-local', null, 'Kopie enginu je ověřená a připravená v úložišti NewsRS.')}>{catalog.managed_engine_state === 'present' ? 'Zkontrolovat kopii enginu' : 'Převzít ověřený místní engine'}</button>
+        <button type="button" className="subtle-button enabled-button" disabled={blocked || ['unsafe', 'unsupported'].includes(catalog.managed_engine_state)} onClick={() => void action('/api/v1/models/engine/import-local', null, 'Kopie enginu je ověřená a připravená v úložišti NewsRS.')}>{catalog.managed_engine_state === 'present' ? 'Zkontrolovat kopii enginu' : 'Převzít ověřený místní engine'}</button>
         <p>Vydavatel převedených vah uvádí <a href={catalog.license_url} target="_blank" rel="noopener noreferrer">{catalog.license_id}</a>. Před použitím zkontrolujte všechny podmínky modelu, zdrojů a zamýšleného použití. Potvrzení níže samo nezakládá oprávnění ke komerčnímu využití ani nedokládá původ místní kopie.</p>
-        {catalog.license_acknowledged ? <p>Seznámení s podmínkami této konkrétní revize je zaznamenáno.</p> : <div><label><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> Seznámil/a jsem se s podmínkami této konkrétní verze modelu.</label> <button type="button" className="subtle-button enabled-button" disabled={busy || !accepted} onClick={() => void action('/api/v1/models/acknowledgment', { acknowledge: true }, 'Potvrzení bylo uloženo pro tuto revizi modelu.')}>Uložit potvrzení</button></div>}
+        {catalog.license_acknowledged ? <p>Seznámení s podmínkami této konkrétní revize je zaznamenáno.</p> : <div><label><input type="checkbox" checked={accepted} disabled={blocked} onChange={event => setAccepted(event.target.checked)} /> Seznámil/a jsem se s podmínkami této konkrétní verze modelu.</label> <button type="button" className="subtle-button enabled-button" disabled={blocked || !accepted} onClick={() => void action('/api/v1/models/acknowledgment', { acknowledge: true }, 'Potvrzení bylo uloženo pro tuto revizi modelu.')}>Uložit potvrzení</button></div>}
         <p>Odhad volného místa v cílovém úložišti modelů: {bytes(catalog.disk_free_bytes)}. Potřebné soubory celkem: {bytes(modelSources[0]?.files.reduce((sum, file) => sum + file.expected_size_bytes, 0) ?? null)}. Místo včetně rezervy se znovu ověří při zahájení přípravy.</p>
         <p>Pro vybranou variantu zbývá přibližně {bytes(remaining)}; navíc je potřeba rezerva {bytes(catalog.disk_reserve_bytes)}. Odhad předpokládá, že nalezené a rozpracované soubory jsou platné; jejich integrita se ověřuje při přípravě.</p>
         {!pollError && remaining !== null && catalog.disk_free_bytes !== null && catalog.disk_free_bytes < remaining + catalog.disk_reserve_bytes && <p role="status" className="error-message">Podle poslední kontroly nemusí být v cílovém úložišti dost místa pro zbývající soubory a rezervu.</p>}
         <ul className="article-list">{modelSources.map(source => <li key={source.id}><div className="feed-row-title"><strong>{sourceLabels[source.id]}</strong><span className="tag">{catalog.selected_source === source.id ? 'Vybráno' : 'Nevybráno'}</span></div>
           <p>{source.detected ? 'Hlavní soubory a engine nalezeny. Knihovny a integritu je nutné ověřit.' : 'Některé soubory nebo engine chybí.'}</p>
           <ul>{source.files.map(file => <li key={file.name}>{file.name} · {bytes(file.expected_size_bytes)} · {file.present ? 'soubor nalezen, aktuální stav integrity není znám' : file.partial_bytes !== null ? `rozpracováno ${bytes(file.partial_bytes)}` : 'chybí'}</li>)}</ul>
-          <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || !source.detected} onClick={() => void action(`/api/v1/models/verify/${source.id}?model=${encodeURIComponent(model)}`, null, `Kontrola ${sourceLabels[source.id]} prošla. Před generováním se soubory ověří znovu.`)}>Ověřit soubory</button>{catalog.selected_source !== source.id && <button type="button" className="subtle-button enabled-button" disabled={busy || !source.detected || !catalog.license_acknowledged} onClick={() => void action('/api/v1/models/select', { source: source.id, model, expected_revision: catalog.preference_revision }, `Vybráno: ${sourceLabels[source.id]}.`)}>Použít tento zdroj</button>}</div>
+          <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={blocked || !source.detected} onClick={() => void action(`/api/v1/models/verify/${source.id}?model=${encodeURIComponent(model)}`, null, `Kontrola ${sourceLabels[source.id]} prošla. Před generováním se soubory ověří znovu.`)}>Ověřit soubory</button>{catalog.selected_source !== source.id && <button type="button" className="subtle-button enabled-button" disabled={blocked || !source.detected || !catalog.license_acknowledged} onClick={() => void action('/api/v1/models/select', { source: source.id, model, expected_revision: catalog.preference_revision }, `Vybráno: ${sourceLabels[source.id]}.`)}>Použít tento zdroj</button>}</div>
         </li>)}</ul>
         {catalog.managed_engine_state === 'unsupported' ? <p role="status">{downloadSupported ? 'Soubory modelu a VAE lze připravit stažením, ale generování a převzetí místního enginu zde zatím nejsou dostupné.' : 'Stahování, převzetí a odstraňování spravovaných modelů nejsou v tomto systému zatím dostupné.'}</p> : <p>Zvolenou variantu a společný VAE lze stáhnout ze sítě nebo převzít z Local Recording Studio, pokud je tam máte. Obojí lze po přerušení opakovat; hotové soubory se nepřepisují. Pro provoz bez Local Recording Studio je nutné samostatně převzít i engine a vybrat úložiště NewsRS.</p>}
-        {download?.running ? <><p role="status">{download.state === 'unknown' ? 'Stav přípravy modelů nelze ověřit; zkuste jej znovu načíst.' : download.external ? 'Příprava modelů probíhá v jiné instanci aplikace.' : download.state === 'verifying' ? 'Ověřuji soubor' : download.state === 'starting' ? 'Připravuji soubory' : download.state === 'retrying' ? 'Spojení se přerušilo, zkouším navázat' : download.state === 'copying' ? 'Kopíruji místní soubor' : 'Stahuji'}{download.file ? `: ${download.file}` : ''}{['downloading', 'copying', 'retrying'].includes(download.state) ? ` · ${bytes(download.bytes)}` : ''}</p>{!download.external && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action('/api/v1/models/download/cancel', null, 'Požádáno o zastavení. Rozpracovaný soubor zůstane pro pokračování.')}>Zastavit přípravu</button>}</> : <div className="feed-actions"><button type="button" className="primary-button" disabled={busy || !catalog.license_acknowledged || !downloadSupported} onClick={() => void action('/api/v1/models/download', { model }, 'Stahování se připravuje.')}>Stáhnout nebo pokračovat</button><button type="button" className="subtle-button enabled-button" disabled={busy || !catalog.license_acknowledged || catalog.managed_engine_state === 'unsupported'} onClick={() => void action('/api/v1/models/import-local', { model }, 'Převzetí místních modelových souborů se připravuje.')}>Převzít místní modely</button></div>}
+        {download?.running ? <><p role="status">{download.state === 'unknown' ? 'Stav přípravy modelů nelze ověřit; zkuste jej znovu načíst.' : download.external ? 'Příprava modelů probíhá v jiné instanci aplikace.' : download.state === 'verifying' ? 'Ověřuji soubor' : download.state === 'starting' ? 'Připravuji soubory' : download.state === 'retrying' ? 'Spojení se přerušilo, zkouším navázat' : download.state === 'copying' ? 'Kopíruji místní soubor' : 'Stahuji'}{download.file ? `: ${download.file}` : ''}{['downloading', 'copying', 'retrying'].includes(download.state) ? ` · ${bytes(download.bytes)}` : ''}</p>{!download.external && <button type="button" className="subtle-button enabled-button" disabled={blocked} onClick={() => void action('/api/v1/models/download/cancel', null, 'Požádáno o zastavení. Rozpracovaný soubor zůstane pro pokračování.')}>Zastavit přípravu</button>}</> : <div className="feed-actions"><button type="button" className="primary-button" disabled={blocked || !catalog.license_acknowledged || !downloadSupported} onClick={() => void action('/api/v1/models/download', { model }, 'Stahování se připravuje.')}>Stáhnout nebo pokračovat</button><button type="button" className="subtle-button enabled-button" disabled={blocked || !catalog.license_acknowledged || catalog.managed_engine_state === 'unsupported'} onClick={() => void action('/api/v1/models/import-local', { model }, 'Převzetí místních modelových souborů se připravuje.')}>Převzít místní modely</button></div>}
         {progress && <div><label htmlFor="model-file-progress">Průběh aktuálního souboru</label> <progress id="model-file-progress" value={progress.value} max={progress.max} /> <span>{Math.floor(100 * progress.value / progress.max)} % · {bytes(progress.value)} z {bytes(progress.max)}</span><p>Po dokončení přenosu se soubor ještě ověří.</p></div>}
         {!download?.running && download?.state === 'complete' && download?.model === model && variant?.sources[1]?.present && <p role="status">Soubory v úložišti NewsRS byly zkontrolovány. {catalog.selected_source === 'managed' ? 'Tento zdroj je vybraný.' : 'Pro použití zvolte tento zdroj.'}</p>}{!download?.running && download?.state === 'cancelled' && download?.model === model && <p>Příprava souborů byla zastavena; lze v ní pokračovat.</p>}{download?.error && download.model === model && <p className="error-message" role="alert">{download.error}</p>}
-        {downloadSupported && !download?.running && modelSources[1]?.files.some(file => file.partial_bytes !== null) && <details><summary>Začít přípravu souborů znovu</summary><p>Odstraní se rozpracovaná část vybrané varianty a společného VAE v úložišti NewsRS. Hotové soubory zůstanou zachovány.</p><label><input type="checkbox" checked={resetConfirmed} onChange={event => setResetConfirmed(event.target.checked)} /> Chci odstranit rozpracované části.</label> <button type="button" className="subtle-button enabled-button" disabled={busy || !resetConfirmed} onClick={() => { setResetConfirmed(false); void action('/api/v1/models/download/reset', { confirm: true, model }, 'Rozpracované části byly odstraněny.') }}>Odstranit rozpracované části</button></details>}
+        {downloadSupported && !download?.running && modelSources[1]?.files.some(file => file.partial_bytes !== null) && <details><summary>Začít přípravu souborů znovu</summary><p>Odstraní se rozpracovaná část vybrané varianty a společného VAE v úložišti NewsRS. Hotové soubory zůstanou zachovány.</p><label><input type="checkbox" checked={resetConfirmed} disabled={blocked} onChange={event => setResetConfirmed(event.target.checked)} /> Chci odstranit rozpracované části.</label> <button type="button" className="subtle-button enabled-button" disabled={blocked || !resetConfirmed} onClick={() => { setResetConfirmed(false); void action('/api/v1/models/download/reset', { confirm: true, model }, 'Rozpracované části byly odstraněny.') }}>Odstranit rozpracované části</button></details>}
         {(catalog.removal_supported ?? catalog.managed_engine_state !== 'unsupported') && !download?.running && variant?.sources[1]?.removal_identity && <details><summary>Odstranit tuto variantu z NewsRS</summary><p>Odstraní se pouze soubor {variant.name} ({bytes(variant.sources[1].size_bytes)}) z úložiště NewsRS. Společný VAE, engine, soubory Local Recording Studio a hotové skladby zůstanou. Pro opětovné použití bude nutné variantu znovu připravit. Nejprve ukončete hudební dohled a dokončete nebo zrušte čekající úlohy této varianty.</p>
-          <label><input type="checkbox" checked={removeIdentity === variant.sources[1].removal_identity} disabled={busy} onChange={event => setRemoveIdentity(event.target.checked ? variant.sources[1].removal_identity : null)} /> Chci odstranit uvedenou variantu.</label>{removeIdentity && removeIdentity !== variant.sources[1].removal_identity && <p role="alert">Soubor se změnil; zkontrolujte jej a potvrďte znovu.</p>}
-          <button type="button" className="subtle-button enabled-button" disabled={busy || !removeIdentity || removeIdentity !== variant.sources[1].removal_identity} onClick={() => { const identity = removeIdentity; setRemoveIdentity(null); void action('/api/v1/models/managed/remove', { confirm: true, model, expected_identity: identity }, 'Varianta byla odstraněna z úložiště NewsRS.') }}>Odstranit variantu</button></details>}
+          <label><input type="checkbox" checked={removeIdentity === variant.sources[1].removal_identity} disabled={blocked} onChange={event => setRemoveIdentity(event.target.checked ? variant.sources[1].removal_identity : null)} /> Chci odstranit uvedenou variantu.</label>{removeIdentity && removeIdentity !== variant.sources[1].removal_identity && <p role="alert">Soubor se změnil; zkontrolujte jej a potvrďte znovu.</p>}
+          <button type="button" className="subtle-button enabled-button" disabled={blocked || !removeIdentity || removeIdentity !== variant.sources[1].removal_identity} onClick={() => { const identity = removeIdentity; setRemoveIdentity(null); void action('/api/v1/models/managed/remove', { confirm: true, model, expected_identity: identity }, 'Varianta byla odstraněna z úložiště NewsRS.') }}>Odstranit variantu</button></details>}
       </>}
     </div></section>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>ACE-Step 1.5 Turbo · experimentální</h2></div></div><div className="article-content">
