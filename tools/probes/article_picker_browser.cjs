@@ -102,10 +102,12 @@ async function main() {
     await ai.getByLabel('Prompt', { exact: true }).selectOption({ label: 'Zkusebni prompt · verze 1' })
     await ai.getByLabel('Název návrhu').fill('AI archiv')
     await ai.getByLabel('Název modelu ve službě').fill('fake')
+    await ai.getByLabel('Časový limit v sekundách').fill('37')
     let sent = 0, requestKey = '', savedId = ''
     const loseReply = async route => {
       if (route.request().method() !== 'POST') return route.continue()
-      sent++; requestKey = route.request().postDataJSON().request_key
+      sent++; const body = route.request().postDataJSON(); requestKey = body.request_key
+      assert.equal(body.timeout_seconds, 37)
       const upstream = await route.fetch(); assert.equal(upstream.status(), 200)
       savedId = (await upstream.json()).document_id
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{' })
@@ -122,6 +124,7 @@ async function main() {
     lyrics = await (await fetch(origin + '/api/v1/lyrics')).json()
     item = lyrics.find(value => value.current.title === 'AI archiv')
     assert.deepEqual(item.sources.map(value => value.title), ['Archiv A starsi zdroj', 'Archiv B druhy zdroj'])
+    assert.equal((await (await fetch(origin + `/api/v1/lyrics/${item.id}/generation-input`)).json()).timeout_seconds, 37)
 
     picker = await search(preview, 'Archiv A starsi')
     await picker.getByRole('button', { name: 'Použít jako hlavní' }).click()

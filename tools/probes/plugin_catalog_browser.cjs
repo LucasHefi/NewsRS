@@ -33,6 +33,7 @@ async function main(){
     await selection.selectOption('newsrs-text-summary');assert.equal(await consent.isChecked(),false)
     await panel.getByLabel('Název modelu ve službě').fill('demo-summary');await consent.check()
     await panel.getByLabel('Styl (volitelně)').fill('syntetický');assert.equal(await consent.isChecked(),false)
+    await consent.check();await panel.getByLabel('Časový limit v sekundách').fill('37');assert.equal(await consent.isChecked(),false)
     await consent.check();await panel.getByRole('button',{name:'Vytvořit návrh'}).click()
     await page.getByText('Návrh je uložený mezi texty písní.').waitFor()
     let saved=await page.evaluate(async()=>(await fetch('/api/v1/lyrics')).json())

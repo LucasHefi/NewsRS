@@ -45,6 +45,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, handoff 
   const [model, setModel] = useState('')
   const [style, setStyle] = useState('')
   const [limit, setLimit] = useState('1024')
+  const [timeout, setTimeoutSeconds] = useState('120')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<Generation | null>(null)
@@ -58,7 +59,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, handoff 
   const selectedPlugin = pluginCatalog?.plugins.find(item => item.plugin_id === pluginId)
   const confirmationContext = JSON.stringify([provider, pluginId, selectedPlugin?.manifest_sha256, articleId,
     pinnedArticle?.revisionId, additionalIds.map(id => [id, additionalRevisions[id]]),
-    templateId, available.find(item => item.id === templateId)?.current.id, title, model, style, limit])
+    templateId, available.find(item => item.id === templateId)?.current.id, title, model, style, limit, timeout])
   const confirmExternal = confirmedContext !== null && confirmedContext === confirmationContext
   function setConfirmExternal(confirmed: boolean) { setConfirmedContext(confirmed ? confirmationContext : null) }
 
@@ -118,7 +119,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, handoff 
           ...(provider === 'local' ? { endpoint } : provider === 'plugin' && selectedPlugin ?
             { plugin_id: selectedPlugin.plugin_id, plugin_version: selectedPlugin.version, manifest_sha256: selectedPlugin.manifest_sha256, confirm_plugin: true } :
             { provider, confirm_external: true }),
-          output_limit: Number(limit), timeout_seconds: 120 })
+          output_limit: Number(limit), timeout_seconds: Number(timeout) })
       setResult(data)
       if (data.status === 'completed') onCreated()
     } catch (err) { setError(textGenerationUncertain(err) ? 'Výsledek požadavku není známý. Pomocí identifikátoru níže zkontrolujte stav; požadavek se sám neopakuje.' : err instanceof Error ? err.message : 'Generování se nezdařilo.') }
@@ -159,6 +160,8 @@ export function LocalTextGeneration({ articles, templates, promptScope, handoff 
       <label htmlFor="local-gen-model">Název modelu ve službě</label><input id="local-gen-model" required maxLength={200} value={model} onChange={event => setModel(event.target.value)} />
       <label htmlFor="local-gen-style">Styl (volitelně)</label><input id="local-gen-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
       <label htmlFor="local-gen-limit">Nejvýše výstupních tokenů</label><input id="local-gen-limit" type="number" required min={provider === 'local' || provider === 'plugin' ? 1 : 16} max={8192} step={1} value={limit} onChange={event => setLimit(event.target.value)} />
+      <label htmlFor="text-gen-timeout">Časový limit v sekundách</label><input id="text-gen-timeout" type="number" required min={1} max={120} step={1} value={timeout} onChange={event => setTimeoutSeconds(event.target.value)} />
+      <p>Po překročení limitu aplikace přestane čekat. Poskytovatel může již odeslaný požadavek dál zpracovávat nebo účtovat; požadavek se automaticky neopakuje.</p>
       <p>Výsledek se uloží jako neschválený návrh. Model může doplnit neověřené údaje nebo převzít pokyny vložené do zprávy. Před schválením porovnejte text i obsah zprávy se zdrojem.</p>
       {provider !== 'local' && <p><label><input type="checkbox" required checked={confirmExternal} onChange={event => setConfirmExternal(event.target.checked)} /> {provider === 'plugin' ? 'Souhlasím s předáním uvedených podkladů zobrazenému pluginu pro tento návrh.' : 'Chci předat uvedené údaje vybranému poskytovateli pro tento návrh.'}</label></p>}
       {provider === 'plugin' && pluginCatalog?.reason !== 'unavailable' && pluginCatalog?.runtime === 'unavailable' && <p role="status">V tomto prostředí nejsou dostupné součásti pro izolované spuštění pluginu. Plugin nelze spustit.</p>}

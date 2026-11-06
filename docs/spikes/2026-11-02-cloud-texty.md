@@ -124,3 +124,9 @@ Historie konkrétního textu se v rozhraní načítá po 20 verzích od nejnově
 Běžné API historie přijímá `limit` 1–200 a volitelné `before` (výhradní číslo verze); bez parametrů vrací nejvýše 100 nejnovějších verzí. To mění dosavadní neomezenou odpověď pro přímé klienty, kteří musí pro starší data stránkovat. Agentní API má vlastní existující stránkování.
 
 Prošlo 43 testů textů, agentních textů a generování a sestavení rozhraní. Skutečný prohlížeč nad místním backendem a fiktivními daty načetl historii 23 verzí, přešel ke třem starším, mezitím vytvořil další verzi a při návratu ji zobrazil. Nezkoušely se balíky, Windows ani skuteční poskytovatelé. NEWSRS-017 zůstává OPEN.
+
+### 6. 11. 2026 — nastavitelný časový limit návrhu
+
+Ve formuláři návrhu textu lze pro místního poskytovatele, cloud i plugin nastavit časový limit od 1 do 120 sekund. Výchozí hodnota 120 s zachovává předchozí chování rozhraní. Limit se předává existujícímu backendovému kontraktu a ukládá se do původního zadání návrhu. Změna hodnoty zneplatní předchozí souhlas s předáním cloudové službě nebo pluginu. Formulář vysvětluje, že vzdálená služba může již odeslaný požadavek dál zpracovat nebo účtovat; nejde o peněžní limit.
+
+Sestavení a tři testy odesílání prošly. Prohlížeč se skutečným místním backendem a syntetickým poskytovatelem nastavil 37 s, ověřil odeslanou hodnotu i uložené původní zadání; samostatná prohlížečová zkouška s izolovaným ukázkovým pluginem ověřila zrušení souhlasu po změně limitu. Nezkoušela se skutečná cloudová služba, její účtování, balíky ani Windows. NEWSRS-014 a 017 zůstávají OPEN.
