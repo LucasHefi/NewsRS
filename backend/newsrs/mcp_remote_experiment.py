@@ -106,3 +106,12 @@ def create_pinned_jwt_experimental_app(public_key_pem: bytes, *, issuer_url: str
     verifier = PinnedJWTVerifier(public_key_pem, issuer=issuer_url, audience=resource_url,
                                  max_lifetime_seconds=max_lifetime_seconds)
     return create_experimental_app(verifier, issuer_url=issuer_url, resource_url=resource_url)
+
+
+def create_introspection_experimental_app(endpoint: str, *, issuer_url: str, resource_url: str,
+                                          client_id: str, client_secret: str, tls_context=None):
+    """Bind introspection and MCP metadata to the same issuer and resource."""
+    from newsrs.mcp_introspection import IntrospectionVerifier
+    verifier = IntrospectionVerifier(endpoint, issuer=issuer_url, audience=resource_url,
+                                     client_id=client_id, client_secret=client_secret, tls_context=tls_context)
+    return create_experimental_app(verifier, issuer_url=issuer_url, resource_url=resource_url)
