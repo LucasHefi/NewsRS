@@ -33,6 +33,8 @@ jobs:
           $env:PYTHONPATH = "$env:GITHUB_WORKSPACE/backend"
           & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_model_download.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/newsrs-python/Scripts/python.exe" tools/probes/windows_model_manager_check.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify real VAE download and resume
         if: ${{ inputs.real_vae }}
         shell: pwsh

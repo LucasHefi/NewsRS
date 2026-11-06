@@ -424,7 +424,11 @@ class DownloadManager:
                 self._state = 'idle'; self._error = None; self._file = None; self._bytes = 0; self._model = None
 
 
-manager = DownloadManager()
+if sys.platform == 'win32':
+    from newsrs.windows_model_manager import WindowsDownloadManager
+    manager = WindowsDownloadManager()
+else:
+    manager = DownloadManager()
 
 
 def _locked_by_other_instance() -> bool:

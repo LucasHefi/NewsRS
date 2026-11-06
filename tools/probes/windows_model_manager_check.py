@@ -1,0 +1,99 @@
+"""Exercise the application Windows model manager with disposable synthetic files."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from threading import Event
+import time
+
+import httpx
+
+
+def main():
+    if (sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
+        raise SystemExit('Run only on a disposable GitHub-hosted Windows runner.')
+    from fastapi.testclient import TestClient
+    from newsrs.main import app
+    from newsrs.migrate import upgrade_database
+    from newsrs.model_catalog import ModelFile
+    from newsrs.model_downloads import manager
+    from newsrs.windows_files import create_private_directory, hold_directory
+    import newsrs.windows_model_manager as module
+
+    runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix='newsrs-windows-model-manager-', dir=runner) as temporary:
+        parent = Path(temporary); data = parent/'data'
+        with hold_directory(parent): create_private_directory(data)
+        os.environ['NEWSRS_DATA_DIR'] = str(data)
+        upgrade_database(data/'newsrs.sqlite3')
+        payload = b'NewsRS synthetic model data.' * 100000
+        digest = hashlib.sha256(payload).hexdigest()
+        first = ModelFile('synthetic-model.gguf', len(payload), digest, 'test')
+        second = ModelFile('synthetic-vae.gguf', len(payload), digest, 'test')
+        model_id = 'yue2-3b-q8_0'
+        module.MODEL_IDS = {model_id:first}
+        module.files_for_model = lambda _: (first, second)
+        gate = Event(); started = Event(); calls = []
+        class Partial(httpx.SyncByteStream):
+            def __iter__(self):
+                yield payload[:1024*1024]
+                started.set()
+                if not gate.wait(20): raise RuntimeError('Test did not release transfer')
+                yield payload[1024*1024:]
+        def handler(request):
+            name = request.url.path.rsplit('/', 1)[-1]
+            offset = request.headers.get('range')
+            calls.append((name, offset))
+            if name == first.name and offset is None:
+                return httpx.Response(200, stream=Partial())
+            if offset:
+                start = int(offset.removeprefix('bytes=').removesuffix('-'))
+                return httpx.Response(206, headers={'Content-Range':f'bytes {start}-{len(payload)-1}/{len(payload)}'}, content=payload[start:])
+            return httpx.Response(200, content=payload)
+        manager._client_factory = lambda **kwargs: httpx.Client(transport=httpx.MockTransport(handler), **kwargs)
+        try:
+            with TestClient(app) as client:
+                if client.post('/api/v1/models/download').status_code != 409:
+                    raise RuntimeError('Model consent was bypassed')
+                if client.post('/api/v1/models/acknowledgment', json={'acknowledge':True}).status_code != 200:
+                    raise RuntimeError('Synthetic model acknowledgment failed')
+                if client.post('/api/v1/models/download').status_code != 202 or not started.wait(15):
+                    raise RuntimeError('Synthetic download did not start')
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline and manager.status()['bytes'] < 1024*1024: time.sleep(.05)
+                if manager.status()['bytes'] != 1024*1024:
+                    raise RuntimeError('Progress was not observable')
+                other = module.WindowsDownloadManager()
+                if not other.status()['external']:
+                    raise RuntimeError('Other manager did not observe the lock')
+                try: other.start()
+                except Exception: pass
+                else: raise RuntimeError('Concurrent manager was accepted')
+                if client.post('/api/v1/models/download/cancel').status_code != 200:
+                    raise RuntimeError('Cancellation was not accepted')
+                gate.set(); manager._thread.join(timeout=20)
+                if manager._thread.is_alive() or manager.status()['state'] != 'cancelled':
+                    raise RuntimeError('Cancellation did not complete')
+                directory = data/'models'/'yue2-gguf'/module.REVISION
+                if (directory/first.name).exists() or (directory/(first.name+'.part')).stat().st_size != 1024*1024:
+                    raise RuntimeError('Cancelled partial was not retained')
+                if client.post('/api/v1/models/download').status_code != 202:
+                    raise RuntimeError('Resume did not start')
+                manager._thread.join(timeout=30)
+                if manager._thread.is_alive() or manager.status()['state'] != 'complete':
+                    raise RuntimeError('Resume did not complete')
+                if any((directory/item.name).read_bytes() != payload for item in (first, second)):
+                    raise RuntimeError('Prepared model bytes differ')
+                if (first.name, 'bytes=1048576-') not in calls:
+                    raise RuntimeError('Resume did not request the expected range')
+                print(json.dumps({'consent_required':True, 'progress_observed':True,
+                                  'other_manager_excluded':True, 'cancel_kept_partial':True,
+                                  'resumed_two_files_verified':True}), flush=True)
+        finally:
+            gate.set(); manager.close()
+
+
+if __name__ == '__main__': main()

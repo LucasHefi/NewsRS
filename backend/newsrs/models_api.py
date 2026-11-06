@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import shutil
 import stat
+import sys
 from threading import Lock
 from typing import Literal
 
@@ -125,6 +126,7 @@ def catalog(session: Session = Depends(session_for_request)):
         'repository': REPOSITORY, 'publisher': PUBLISHER, 'revision': REVISION, 'model_url': MODEL_URL,
         'upstream_url': UPSTREAM_URL, 'license_id': 'CC BY-NC 4.0', 'license_url': LICENSE_URL,
         'engine_url': ENGINE_URL, 'engine_revision': ENGINE_REVISION, 'managed_engine_state': managed_engine_state()[0],
+        'download_supported': sys.platform.startswith('linux') or sys.platform == 'win32',
         'license_acknowledged': _ack(session), 'selected_source': preference.source, 'preference_revision': preference.revision,
         'disk_free_bytes': free, 'disk_reserve_bytes': RESERVE, 'download': manager.status(),
         'sources': [{'id': source, 'detected': runtime_for_source(source) is not None,
