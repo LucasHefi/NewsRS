@@ -7,6 +7,7 @@ import { compareAlertLevels, notificationText, type AlertLevels } from './localN
 import { AlertHistory } from './AlertHistory'
 import { ObsAlertHistory, parseObsHistory, type ObsHistoryPage } from './ObsAlertHistory'
 import { liveEffectMessage, parseLiveEffect, type LiveEffectObservation } from './liveEffectAlert'
+import { liveAudioMessage, parseLiveAudio, type LiveAudioObservation } from './liveAudioAlert'
 
 type Issue = { key: 'disk' | 'feeds' | 'jobs' | 'gpu_temperature'; severity: 'critical' | 'warning'; count: number; available_bytes?: number; highest_celsius?: number }
 type Thresholds = { revision: number; disk_warning_mib: number; disk_critical_mib: number; gpu_warning_c: number; gpu_critical_c: number }
@@ -85,6 +86,9 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
   const [liveEffect, setLiveEffect] = useState<LiveEffectObservation | null>(null)
   const [effectCheckedAt, setEffectCheckedAt] = useState<number | null>(null)
   const effectRelevant = useRef(false)
+  const [liveAudio, setLiveAudio] = useState<LiveAudioObservation | null>(null)
+  const [audioCheckedAt, setAudioCheckedAt] = useState<number | null>(null)
+  const audioRelevant = useRef(false)
   const staleSnapshot = rawState === 'ready' && rawSnapshot !== null && (obsClock - Date.parse(rawSnapshot.observed_at) > 90000 || Date.parse(rawSnapshot.observed_at) - obsClock > 5000)
   const state = staleSnapshot ? 'stale' : rawState
   const snapshot = staleSnapshot ? null : rawSnapshot
@@ -119,6 +123,25 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
       } finally {
         if (!controller.signal.aborted) timer = window.setTimeout(poll, 8000)
       }
+    }
+    void poll()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [refresh])
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number | undefined
+    async function poll() {
+      try {
+        const response = await apiRequest('/api/v1/obs/hls-bridge/live-status', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), cache: 'no-store' })
+        const data = parseLiveAudio(await response.json())
+        if (!controller.signal.aborted) {
+          if (data.state === 'stopped') audioRelevant.current = false
+          else if (data.state === 'ready') audioRelevant.current = data.phase !== 'idle'
+          setLiveAudio(data); setAudioCheckedAt(Date.now()); setObsClock(Date.now())
+        }
+      } catch {
+        if (!controller.signal.aborted) { setLiveAudio(null); setAudioCheckedAt(null); setObsClock(Date.now()) }
+      } finally { if (!controller.signal.aborted) timer = window.setTimeout(poll, 8000) }
     }
     void poll()
     return () => { controller.abort(); window.clearTimeout(timer) }
@@ -167,6 +190,10 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
   const effectCurrent = effectStale ? null : liveEffect
   const effectMessage = liveEffectMessage(effectCurrent)
   const unknownEffect = effectRelevant.current && (!effectCurrent || effectCurrent.state === 'unavailable')
+  const audioStale = audioCheckedAt === null || obsClock - audioCheckedAt > 30000 || audioCheckedAt - obsClock > 5000
+  const audioCurrent = audioStale ? null : liveAudio
+  const audioMessage = liveAudioMessage(audioCurrent)
+  const unknownAudio = audioRelevant.current && (!audioCurrent || audioCurrent.state === 'unavailable' || audioCurrent.state === 'changed')
   useEffect(() => {
     if (!notifications) { previousLevels.current = null; return }
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
@@ -183,6 +210,7 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
       obs_direct: directObsMessage ? 'warning' : (obs.phase === 'watching' || obs.phase === 'snapshot') && obs.snapshot ? 'ok' : 'unknown',
       obs_background: backgroundMessage ? 'warning' : backgroundObs?.enabled && !backgroundUnavailable && !staleObs && (backgroundObs.state === 'active' || backgroundObs.state === 'inactive') ? 'ok' : 'unknown',
       live_vst3: effectMessage ? 'warning' : effectCurrent && (effectCurrent.state === 'active' || effectCurrent.state === 'disabled' || effectCurrent.state === 'stopped') ? 'ok' : 'unknown',
+      live_audio: audioMessage ? 'warning' : audioCurrent && (audioCurrent.state === 'stopped' || audioCurrent.state === 'ready' && audioCurrent.phase === 'sending') ? 'ok' : 'unknown',
     }
     if (previousLevels.current === null) { previousLevels.current = current; return }
     const { next, changes } = compareAlertLevels(previousLevels.current, current)
@@ -191,7 +219,7 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
       try { const notice = notificationText(changes); new Notification(notice.title, { body: notice.body, tag: 'newsrs-sledovane-stavy' }) }
       catch { setNotifications(false); setNotificationError('Systémové upozornění se nepodařilo zobrazit. Zkontrolujte nastavení prohlížeče.') }
     }
-  }, [notifications, snapshot, state, gpuStale, directObsMessage, backgroundMessage, staleObs, obs.phase, obs.snapshot, backgroundObs, backgroundUnavailable, effectMessage, effectCurrent])
+  }, [notifications, snapshot, state, gpuStale, directObsMessage, backgroundMessage, staleObs, obs.phase, obs.snapshot, backgroundObs, backgroundUnavailable, effectMessage, effectCurrent, audioMessage, audioCurrent])
   async function enableNotifications() {
     if (!window.isSecureContext || typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
       setNotificationError('Systémová upozornění nejsou v tomto prohlížeči dostupná.'); return
@@ -204,20 +232,20 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
     } catch { setNotificationError('Oprávnění se nepodařilo získat. Zkontrolujte nastavení prohlížeče.') }
     finally { setNotificationBusy(false) }
   }
-  const count = currentIssues.length + (obsMessage ? 1 : 0) + (effectMessage ? 1 : 0)
+  const count = currentIssues.length + (obsMessage ? 1 : 0) + (effectMessage ? 1 : 0) + (audioMessage ? 1 : 0)
   const unknownDisk = state === 'ready' && snapshot?.checks.disk === 'unknown'
   const unknownGpu = state === 'ready' && (gpuStale || snapshot?.checks.gpu !== 'available')
   const unknownObs = (backgroundUnavailable && !backgroundObs?.enabled) || (backgroundObs?.enabled && backgroundObs.state === 'starting' && !backgroundMessage)
   const critical = currentIssues.some(issue => issue.severity === 'critical')
   const categories: Record<Issue['key'], string> = { disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU' }
-  const details = [...currentIssues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`), ...(obsMessage ? ['upozornění: sledování OBS'] : []), ...(effectMessage ? ['upozornění: průběžný VST3 efekt'] : [])].join(', ')
-  const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'stale' ? 'Upozornění: kontrola zastarala' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}${unknownObs ? ', stav sledování OBS na pozadí není známý' : ''}${unknownEffect ? ', stav VST3 efektu není známý' : ''}`
+  const details = [...currentIssues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`), ...(obsMessage ? ['upozornění: sledování OBS'] : []), ...(effectMessage ? ['upozornění: průběžný VST3 efekt'] : []), ...(audioMessage ? ['upozornění: průběžný zvukový tok'] : [])].join(', ')
+  const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'stale' ? 'Upozornění: kontrola zastarala' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}${unknownObs ? ', stav sledování OBS na pozadí není známý' : ''}${unknownEffect ? ', stav VST3 efektu není známý' : ''}${unknownAudio ? ', stav průběžného zvuku není známý' : ''}`
   function openPage(page: 'sources' | 'music' | 'stream') {
     if (onNavigate(page)) setOpen(false)
   }
   return <div className="alerts-wrap" onKeyDown={event => { if (event.key === 'Escape' && open) { setOpen(false); button.current?.focus() } }}>
     <span className="sr-only" role="status">{label}</span>
-    <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || state === 'stale' || unknownDisk || unknownGpu || unknownObs || unknownEffect) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
+    <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || state === 'stale' || unknownDisk || unknownGpu || unknownObs || unknownEffect || unknownAudio) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
     {(open || editingThresholds) && <section hidden={!open} className="alerts-popover" id="alert-center" aria-label="Centrum upozornění">
       <div className="alerts-heading"><h2>Upozornění</h2><button type="button" className="subtle-button enabled-button" onClick={() => { setOpen(false); button.current?.focus() }}>Zavřít</button></div>
       {state === 'loading' ? <p role="status">Načítám sledované stavy…</p> : state === 'stale' ? <p role="status">Poslední kontrola zastarala nebo má neplatný čas. Aktuální stav není známý.</p> : state === 'error' ? <p role="status">Stav aplikace není dostupný. Zkuste zkontrolovat připojení.</p> : snapshot && <p className="alerts-meta">Kontrola {new Date(snapshot.observed_at).toLocaleString('cs-CZ')} · obnova přibližně po 8 sekundách</p>}
@@ -227,10 +255,11 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
           {issue.key === 'disk' ? <p>Na úložišti dat aplikace zbývá přibližně {((issue.available_bytes ?? 0) / 1024 ** 2).toLocaleString('cs-CZ', { maximumFractionDigits: 0 })} MiB. Uvolněte místo.</p> : issue.key === 'feeds' ? <p>Zapnuté zdroje s chybou obnovy nebo nerozhodnutými duplicitami: {issue.count}. Podrobnosti najdete ve Zprávách.</p> : issue.key === 'jobs' ? <p>Hudební úlohy se selháním nebo přerušením za posledních 24 hodin: {issue.count}. Podrobnosti najdete v Generování.</p> : <p>Teplota nejteplejší NVIDIA GPU: {issue.highest_celsius?.toLocaleString('cs-CZ')} °C. Počet karet nad prahem: {issue.count}. Zkontrolujte chlazení a zatížení.</p>}
           {issue.key === 'feeds' && <button type="button" onClick={() => openPage('sources')}>Zobrazit zdroje</button>}
           {issue.key === 'jobs' && <button type="button" onClick={() => openPage('music')}>Zobrazit hudební úlohy</button>}
-        </li>)}{obsMessage && <li><strong>Upozornění</strong><p>{obsMessage}</p><button type="button" onClick={() => openPage('stream')}>Zobrazit stav OBS</button></li>}{effectMessage && <li><strong>Upozornění</strong><p>{effectMessage}</p><button type="button" onClick={() => openPage('stream')}>Zkontrolovat průběžný zvuk</button></li>}</ul>}
+        </li>)}{obsMessage && <li><strong>Upozornění</strong><p>{obsMessage}</p><button type="button" onClick={() => openPage('stream')}>Zobrazit stav OBS</button></li>}{effectMessage && <li><strong>Upozornění</strong><p>{effectMessage}</p><button type="button" onClick={() => openPage('stream')}>Zkontrolovat průběžný zvuk</button></li>}{audioMessage && <li><strong>Upozornění</strong><p>{audioMessage}</p><button type="button" onClick={() => openPage('stream')}>Zkontrolovat zvukový tok</button></li>}</ul>}
       {snapshot?.checks.disk === 'unknown' && <p>Volné místo se nepodařilo zjistit.</p>}
       {unknownObs && <p>Stav sledování OBS na pozadí není známý.</p>}
       {unknownEffect && <p>Stav průběžného VST3 efektu není známý. Zkontrolujte průběžný zvuk a OBS.</p>}
+      {unknownAudio && <p>Stav průběžného zvukového toku není známý. Zkontrolujte most a OBS.</p>}
       {gpuStale && <p>Poslední měření teploty NVIDIA GPU není aktuální; současná teplota není známá.</p>}
       {!gpuStale && snapshot?.checks.gpu === 'unknown' && <p>Teplota NVIDIA GPU není dostupná; jiné typy GPU se zatím nesledují.</p>}
       {!gpuStale && snapshot?.checks.gpu === 'partial' && <p>Některé teploty NVIDIA GPU nejsou dostupné.</p>}

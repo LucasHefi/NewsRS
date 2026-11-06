@@ -54,6 +54,28 @@ async function main() {
     await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
     await panel.getByText('Průběžný tok s VST3 hlásí selhání.',{exact:false}).waitFor({state:'hidden'})
     await page.unroute('**/api/v1/obs/hls-bridge/live-effect-status',effectRoute)
+    const trackId='00000000-0000-0000-0000-000000000001'
+    let audio={state:'ready',phase:'sending',entry_id:trackId,skipped:0,last_skipped_entry_id:null}
+    const audioRoute=route=>route.fulfill({status:200,json:audio})
+    await page.route('**/api/v1/obs/hls-bridge/live-status',audioRoute)
+    await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/v1/obs/hls-bridge/live-status')),
+      page.evaluate(()=>window.dispatchEvent(new Event('focus')))])
+    audio={state:'ready',phase:'waiting',entry_id:null,skipped:0,last_skipped_entry_id:null}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Průběžný zvukový tok čeká na další skladbu a připravuje ticho.').waitFor()
+    audio={state:'unavailable'}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Stav průběžného zvukového toku není známý.',{exact:false}).waitFor()
+    audio={state:'ready',phase:'failed',entry_id:null,skipped:0,last_skipped_entry_id:null}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Průběžný zvukový tok hlásí selhání.',{exact:false}).waitFor()
+    audio={state:'ready',phase:'sending',entry_id:trackId,skipped:1,last_skipped_entry_id:trackId}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Průběžný zvukový tok přeskočil nedostupné položky.',{exact:false}).waitFor()
+    audio={state:'stopped'}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Průběžný zvukový tok přeskočil nedostupné položky.',{exact:false}).waitFor({state:'hidden'})
+    await page.unroute('**/api/v1/obs/hls-bridge/live-status',audioRoute)
     await panel.getByText('Historie upozornění',{exact:true}).click()
     await panel.getByText('Úložiště: Bez aktuálního upozornění',{exact:true}).waitFor({timeout:15000})
     assert.equal((await page.request.post(origin+'/test-only/disk/low')).ok(),true)

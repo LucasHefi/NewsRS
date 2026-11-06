@@ -1,5 +1,5 @@
 /** Diff only known observations; an unavailable sensor is not a recovery. */
-export const alertKeys = ['backend', 'disk', 'feeds', 'jobs', 'gpu_temperature', 'obs_direct', 'obs_background', 'live_vst3'] as const
+export const alertKeys = ['backend', 'disk', 'feeds', 'jobs', 'gpu_temperature', 'obs_direct', 'obs_background', 'live_vst3', 'live_audio'] as const
 export type AlertKey = typeof alertKeys[number]
 export type AlertLevel = 'unknown' | 'ok' | 'warning' | 'critical'
 export type AlertLevels = Record<AlertKey, AlertLevel>
@@ -20,7 +20,7 @@ export function compareAlertLevels(previous: AlertLevels, current: AlertLevels):
   return { next, changes }
 }
 
-const names: Record<AlertKey, string> = { backend: 'spojení s aplikací', disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU', obs_direct: 'sledování OBS v kartě', obs_background: 'sledování OBS na pozadí', live_vst3: 'průběžný VST3 efekt' }
+const names: Record<AlertKey, string> = { backend: 'spojení s aplikací', disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU', obs_direct: 'sledování OBS v kartě', obs_background: 'sledování OBS na pozadí', live_vst3: 'průběžný VST3 efekt', live_audio: 'průběžný zvukový tok' }
 
 /** Only fixed category names leave the application, never item data or errors. */
 export function notificationText(changes: AlertChange[]): { title: string; body: string } {
