@@ -754,3 +754,13 @@ Pro další přípravu Windows efektů přibyl omezený soupis hostitele a celé
 [Běh 42146625045](https://github.com/LucasHefi/NewsRS/actions/runs/42146625045) na Windows Serveru 2025 použil DISTRHO 3 Band EQ s dalším syntetickým souborem v podsložce. Ověřil jeho zahrnutí do soupisu, shodnou identitu nezměněného balíku, odmítnutí pevného odkazu a uměle sníženého limitu, odmítnutí přepisu drženého binárního souboru a zjištění nově přidané položky. Osm souvisejících místních testů prošlo. Před konečnou úpravou limitů prošly také běhy 42145921652, 42146128069 a 42146376322.
 
 Soupis zatím nevytváří chráněnou kopii a není připojený k uživatelskému rozhraní. Souběžná změna a okamžité vrácení, další typy souborových systémů, kompletní externí závislosti, izolace, Windows 11 a OBS nebyly ověřeny. NEWSRS-006 a 030 OPEN.
+
+### 6. 11. 2026 — interní pracovní kopie Windows VST3
+
+Interní soupis nyní umí z držených zdrojových souborů připravit hostitele a celý vybraný VST3 balík do předem existující prázdné soukromé složky. Vytváří soukromé podsložky, nepřepisuje existující položky, počítá SHA-256 kopírovaných dat a znovu porovná zdrojový soupis i identitu vytvořené kopie. Při chybě může zůstat neúplná pracovní složka; její úklid je odpovědností volajícího a není zde automaticky prováděn.
+
+[Běh 42147083984](https://github.com/LucasHefi/NewsRS/actions/runs/42147083984) na Windows Serveru 2025 připravil kopii DISTRHO 3 Band EQ se syntetickým dodatečným souborem, ověřil shodnou identitu a výčet tříd z kopie. Změněný zdroj odmítl před vytvořením souborů a neprázdnou cílovou složku nepřijal. Osm souvisejících místních testů prošlo. Test nepokrýval přerušení během kopírování, výpadek úložiště, souběžnou změnu a návrat obsahu ani jiné souborové systémy.
+
+Soukromá práva neizolují plugin od procesů stejného uživatele a ověření není důkazem původu ani kontroly všech externích závislostí. Kopie není zapojena do běžného Windows rozhraní; Windows 11, OBS a bezpečná izolace nedůvěryhodného pluginu zůstávají otevřené. NEWSRS-006 a 030 OPEN.
+
+Následný [běh 42147374377](https://github.com/LucasHefi/NewsRS/actions/runs/42147374377) zopakoval ověření po oddělení soupisu předaného volajícímu od interních údajů pro kopírování. Test záměrně pozměnil vrácenou cestu a ověřil, že vytvořená kopie přesto odpovídá původnímu soupisu. Omezení předchozí zkoušky trvají.
