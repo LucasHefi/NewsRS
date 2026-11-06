@@ -1,0 +1,20 @@
+{
+  "source_revision": "44a29dd",
+  "bundle_sha256": "0f16554ecff7bc7aa312dfd02254dceb8f3321981d12469c9f0477fb3b34af2e",
+  "probe_sha256": "a504c1e6af79b720b142ef4bd3364172bb736421c4ed3ca06391de02c4ed4097",
+  "isolation_probe_sha256": "1cbcc70e7584ce403b14b4041400d1750a6dd6a6940ffe0646fb605fdaa348df",
+  "obs_version": "33.0.1",
+  "plugin": "LSP Compressor Stereo VST2",
+  "synthetic_data": true,
+  "test_toggles": [false, true, false],
+  "toggle_median_left_right": [[12288.28, 12285.09], [8781.06, 8781.23], [12281.75, 12287.31]],
+  "control_median_left_right": [[12287.64, 12284.81], [12276.31, 12278.75], [12281.4, 12284.92]],
+  "toggle_pattern_matched": true,
+  "disabled_control_stable": true,
+  "both_isolation_checks_passed": true,
+  "both_obs_exit_codes": [0, 0],
+  "both_public_streams_inactive": true,
+  "physical_audio_tested": false,
+  "windows_tested": false,
+  "system_installation_tested": false
+}
