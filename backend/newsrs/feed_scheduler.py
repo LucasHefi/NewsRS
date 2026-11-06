@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.models import Feed, utc_now
-from newsrs.refresh import refresh_feed
+from newsrs.refresh import refresh_feed_with_lease
 
 POLL_SECONDS = 30
 LEASE_SECONDS = 90
@@ -70,7 +70,7 @@ def run_one(path: Path, clock=utc_now) -> bool:
         conflict = False
         try:
             with Session(engine) as session:
-                refresh_feed(feed_id, session)
+                refresh_feed_with_lease(feed_id, session, token)
         except HTTPException as exc:
             conflict = exc.status_code in (404, 409)
             error = str(exc.detail) if isinstance(exc.detail, str) else "Načtení zdroje se nezdařilo."

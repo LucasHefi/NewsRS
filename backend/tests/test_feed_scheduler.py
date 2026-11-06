@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import threading
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -148,6 +149,44 @@ def test_only_one_lease_is_granted_and_expired_or_revoked_claim_cannot_finish(tm
             assert source.refresh_lease_token is None
             assert source.last_refresh_error is None
             assert source.next_refresh_at is None
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize('old_request_fails', [False, True])
+def test_replaced_claim_cannot_write_observations_or_failure(tmp_path, monkeypatch, old_request_fails):
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    now = utc_now()
+    replacement = []
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = now
+            session.commit()
+
+        def slow_fetch(url, **_kwargs):
+            replacement.append(claim_due(engine, now + timedelta(seconds=91)))
+            assert replacement[0] is not None
+            if old_request_fails:
+                raise FetchError('Zastaralá chyba.')
+            return FeedResponse(200, b'<rss><channel><item><title>Stara zprava</title></item></channel></rss>', None, None, url)
+
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', slow_fetch)
+        assert run_one(path, clock=lambda: now) is True
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert feed.refresh_lease_token == replacement[0][1]
+            assert feed.last_refresh_error is None
+            assert feed.last_fetched_at is None
+            assert feed.refresh_failures == 0
+        assert client.get('/api/v1/articles').json() == []
+
+        from newsrs.refresh import refresh_feed_with_lease
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **_kwargs:
+                            FeedResponse(200, b'<rss><channel><item><title>Nova zprava</title></item></channel></rss>', None, None, url))
+        with Session(engine) as session:
+            assert refresh_feed_with_lease(feed_id, session, replacement[0][1]).added == 1
+        assert client.get('/api/v1/articles').json()[0]['title'] == 'Nova zprava'
     finally:
         engine.dispose()
 
