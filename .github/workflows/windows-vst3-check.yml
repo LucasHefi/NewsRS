@@ -78,7 +78,7 @@ jobs:
         if: ${{ inputs.appcontainer }}
         shell: pwsh
         run: |
-          & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_vst3/check_appcontainer.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_appcontainer_probe.exe"
+          & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_vst3/check_appcontainer.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_appcontainer_probe.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_fixture.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check synthetic VST3 in the live Windows bridge
         if: ${{ inputs.live_bridge }}
