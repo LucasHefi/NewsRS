@@ -99,6 +99,24 @@ def main():
         parent = Path(temporary); staged_root = parent/'stage'; rejected_root = parent/'rejected'
         with hold_directory(parent):
             create_private_directory(staged_root); create_private_directory(rejected_root)
+        import newsrs.windows_vst3_bundle as bundle_inventory
+        from types import SimpleNamespace
+        from newsrs.vst3_process import Vst3Error
+        original_disk_usage = bundle_inventory.shutil.disk_usage
+        try:
+            with inventory_bundle(host, plugin) as source:
+                bundle_inventory.shutil.disk_usage = lambda _: SimpleNamespace(free=0)
+                try: source['stage_to'](rejected_root)
+                except Vst3Error: pass
+                else: raise RuntimeError('Insufficient disk space was accepted')
+                def unavailable(_): raise OSError('simulated disk error')
+                bundle_inventory.shutil.disk_usage = unavailable
+                try: source['stage_to'](rejected_root)
+                except Vst3Error: pass
+                else: raise RuntimeError('Unknown disk space was accepted')
+                if any(rejected_root.iterdir()): raise RuntimeError('Disk preflight created staged files')
+        finally:
+            bundle_inventory.shutil.disk_usage = original_disk_usage
         with inventory_bundle(host, plugin) as source:
             added = plugin/'synthetic-stage-change.txt'; added.write_text('changed', encoding='utf-8')
             try:
@@ -121,7 +139,8 @@ def main():
             try: source['stage_to'](staged_root)
             except Vst3Error: pass
             else: raise RuntimeError('Nonempty stage was accepted')
-    print(json.dumps({'windows_private_bundle_stage_verified':True, 'source_changes_rejected':True}), flush=True)
+    print(json.dumps({'windows_private_bundle_stage_verified':True, 'source_changes_rejected':True,
+                      'disk_preflight_rejected_without_writes':True}), flush=True)
     with inventory_bundle(host, plugin) as inventory:
         if not any(item['path'] == 'Contents/Resources/synthetic-resource.txt' for item in inventory['manifest']['files']):
             raise RuntimeError('Bundle resource was missing from inventory')

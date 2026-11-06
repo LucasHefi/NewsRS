@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import sys
 
@@ -18,6 +19,7 @@ from newsrs.windows_yue_inputs import ExpectedInput
 MAX_ENTRIES = 4096
 MAX_BYTES = 512 * 1024 * 1024
 MAX_DEPTH = 32
+STAGE_RESERVE_BYTES = 64 * 1024 * 1024
 
 
 def _signature(info):
@@ -107,6 +109,11 @@ def inventory_bundle(host, bundle):
                     require_private_directory_acl(destination)
                     if next(destination.iterdir(), None) is not None:
                         raise Vst3Error('Cílová složka kopie není prázdná.')
+                    try: free_bytes = shutil.disk_usage(destination).free
+                    except (OSError, ValueError):
+                        raise Vst3Error('Volné místo pro pracovní kopii nelze zjistit.') from None
+                    if free_bytes < total[0] + STAGE_RESERVE_BYTES:
+                        raise Vst3Error('Pro pracovní kopii efektu není dost volného místa.')
                     staged_bundle = destination / bundle.name
                     for index, (source_directory, _, _) in enumerate(directory_records):
                         relative = source_directory.relative_to(bundle)
