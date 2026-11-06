@@ -104,6 +104,7 @@ int wmain(int argc, wchar_t** argv) {
                         if (CreateProcessW(argv[5], host_command.data(), nullptr, nullptr, TRUE,
                                            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, folder.c_str(),
                                            &startup.StartupInfo, &host)) {
+                            std::fprintf(stderr, "host_pid:%lu\n", host.dwProcessId); std::fflush(stderr);
                             DWORD wait = WaitForSingleObject(host.hProcess, 15000), exit_code = 99;
                             if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(host.hProcess, &exit_code)) {
                                 result = exit_code == 0 ? 0 : 8;
@@ -124,6 +125,7 @@ int wmain(int argc, wchar_t** argv) {
     FreeSid(sid);
     HRESULT removed = DeleteAppContainerProfile(name);
     if (FAILED(removed)) { std::fprintf(stderr, "profile_cleanup_failed:%08lx\n", static_cast<unsigned long>(removed)); return 6; }
+    std::fprintf(stderr, "profile_removed\n"); std::fflush(stderr);
     if (result == 0) std::puts("{\"appcontainer_file_network_negative_controls\":true,\"profile_removed\":true}");
     return result;
 }
