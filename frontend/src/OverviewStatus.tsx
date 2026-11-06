@@ -20,6 +20,7 @@ function useStatus<T>(url: string, valid: (value: unknown) => value is T): { val
     let serial = 0
     let ended = false
     async function poll() {
+      if (document.hidden) return
       const request = ++serial
       controller?.abort(); controller = new AbortController()
       const current = controller
@@ -33,9 +34,16 @@ function useStatus<T>(url: string, valid: (value: unknown) => value is T): { val
         if (!ended && request === serial) { setValue(null); setError(true) }
       } finally { window.clearTimeout(timeout); if (!ended && request === serial) setLoading(false) }
     }
+    const onVisibility = () => {
+      serial++
+      controller?.abort()
+      setValue(null); setLoading(true); setError(false)
+      if (!document.hidden) void poll()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     void poll()
     const timer = window.setInterval(() => void poll(), 5000)
-    return () => { ended = true; controller?.abort(); window.clearInterval(timer) }
+    return () => { ended = true; controller?.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility) }
   }, [url, valid])
   return { value, loading, error }
 }

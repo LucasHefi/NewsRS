@@ -32,6 +32,20 @@ async function main() {
     assert.equal(await workflow.locator('.stage-first').count(), 1)
     assert.equal(await workflow.locator('.stage-first button').innerText(), 'Vybrat zprávy')
     if (screenshot) await page.screenshot({ path: screenshot, fullPage: true })
+    let releaseStatus, sawStatus
+    const heldStatus = new Promise(done => { releaseStatus=done })
+    const statusRequested = new Promise(done => { sawStatus=done })
+    const delayedStatus = async route => { sawStatus(); await heldStatus; await route.continue().catch(()=>{}) }
+    await page.route('**/api/v1/workflow/status', delayedStatus)
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable:true,value:true}); document.dispatchEvent(new Event('visibilitychange')) })
+    await workflow.getByText('Začněte výběrem zprávy.', {exact:false}).waitFor({state:'hidden'})
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable:true,value:false}); document.dispatchEvent(new Event('visibilitychange')) })
+    await statusRequested
+    assert.equal(await workflow.getByText('Začněte výběrem zprávy.',{exact:false}).count(),0)
+    assert.ok(await workflow.getByText('Načítání stavu…',{exact:true}).count()>0)
+    releaseStatus()
+    await workflow.getByText('Začněte výběrem zprávy.',{exact:false}).waitFor()
+    await page.unroute('**/api/v1/workflow/status',delayedStatus)
     await page.evaluate(async () => {
       async function request(path, method='GET', body) {
         const result=await fetch(path,{method,headers:body ? {'Content-Type':'application/json'} : {},body:body ? JSON.stringify(body) : undefined})
@@ -95,7 +109,7 @@ async function main() {
     assert.equal(await page.title(), 'Zprávy — NewsRS')
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'feed-title')
-    console.log(JSON.stringify({ ok: true, actual_empty_database: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
+    console.log(JSON.stringify({ ok: true, actual_empty_database: true, visibility_refresh_hides_old_workflow: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,
       no_horizontal_overflow_390: true, page_navigation_focus_and_title:true, related_tracks_focused:true, simulated_workflow_scenarios: scenarios.length, no_recommendation_on_error:true, metrics_and_alerts_simulated_unavailable: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
