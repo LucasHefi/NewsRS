@@ -22,6 +22,7 @@ function ThresholdForm({ initial, onSaved, onClose }: { initial: Thresholds; onS
   const [values, setValues] = useState({ disk_warning_mib: String(initial.disk_warning_mib), disk_critical_mib: String(initial.disk_critical_mib), gpu_warning_c: String(initial.gpu_warning_c), gpu_critical_c: String(initial.gpu_critical_c) })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [needsReload, setNeedsReload] = useState(false)
   const fields = [
     ['disk_warning_mib', 'Varování při volném místě pod (MiB)', 2, 1048576],
     ['disk_critical_mib', 'Kritický stav při volném místě pod (MiB)', 1, 1048575],
@@ -30,23 +31,28 @@ function ThresholdForm({ initial, onSaved, onClose }: { initial: Thresholds; onS
   ] as const
   async function save(event: React.FormEvent) {
     event.preventDefault()
-    if (busy) return
+    if (busy || needsReload) return
     const data = { revision: initial.revision, disk_warning_mib: Number(values.disk_warning_mib), disk_critical_mib: Number(values.disk_critical_mib), gpu_warning_c: Number(values.gpu_warning_c), gpu_critical_c: Number(values.gpu_critical_c) }
     if (Object.values(values).some(value => !/^\d+$/.test(value)) || !validThresholds(data)) { setError('Zkontrolujte hodnoty: kritická hranice místa musí být nižší a kritická teplota vyšší než varovná.'); return }
     setBusy(true); setError('')
     try {
-      const response = await apiRequest('/api/v1/alert-thresholds', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
+      const response = await apiRequest('/api/v1/alert-thresholds', { method:'PUT', signal:AbortSignal.timeout(10000), headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
       const saved: unknown = await response.json()
       if (!validThresholds(saved) || saved.revision !== initial.revision + 1) throw new Error('Uložení se nepodařilo ověřit. Načtěte aktuální prahy znovu.')
       onSaved()
-    } catch (err) { setError(err instanceof Error ? err.message : 'Prahy se nepodařilo uložit.') }
+    } catch (err) {
+      setNeedsReload(true)
+      setError(err instanceof TypeError || err instanceof SyntaxError || (err instanceof DOMException && err.name === 'TimeoutError')
+        ? 'Výsledek uložení není známý. Zavřete formulář a znovu načtěte aktuální prahy.'
+        : (err instanceof Error ? err.message : 'Prahy se nepodařilo uložit.') + ' Uložení nelze potvrdit; před dalším pokusem zavřete formulář a načtěte aktuální prahy.')
+    }
     finally { setBusy(false) }
   }
   return <form onSubmit={event => void save(event)}>
     <p>Limity jsou orientační, nikoli doporučení výrobce. Změna prahu může změnit stav a vyvolat oznámení, aniž by se změnila naměřená hodnota.</p>
     {fields.map(([key, label, min, max]) => <label key={key} style={{display:'block', margin:'8px 0'}}>{label}<input type="number" required min={min} max={max} step={1} value={values[key]} onChange={event => setValues(current => ({...current, [key]:event.target.value}))} /></label>)}
     {error && <p role="alert" className="error-message">{error}</p>}
-    <button type="submit" disabled={busy}>Uložit prahy</button>{' '}
+    <button type="submit" disabled={busy || needsReload}>Uložit prahy</button>{' '}
     <button type="button" disabled={busy} onClick={onClose}>Zavřít a znovu načíst</button>
   </form>
 }
@@ -70,7 +76,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const [notifications, setNotifications] = useState(false)
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationError, setNotificationError] = useState('')
-  const [editingThresholds, setEditingThresholds] = useState(false)
+  const [editingThresholds, setEditingThresholds] = useState<Thresholds | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [backgroundObs, setBackgroundObs] = useState<ObsHistoryPage | null>(null)
   const [backgroundUnavailable, setBackgroundUnavailable] = useState(false)
@@ -80,6 +86,11 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const snapshot = staleSnapshot ? null : rawSnapshot
   const previousLevels = useRef<AlertLevels | null>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const alertGeneration = useRef(0)
+  function reloadThresholds() {
+    alertGeneration.current++
+    setEditingThresholds(null); setSnapshot(null); setState('loading'); setRefresh(value => value + 1)
+  }
   useEffect(() => {
     const timer = window.setInterval(() => setObsClock(Date.now()), 5000)
     const resumed = () => { if (document.visibilityState === 'visible') { setObsClock(Date.now()); setRefresh(value => value + 1) } }
@@ -91,12 +102,13 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
     const controller = new AbortController()
     let timer: number | undefined
     async function poll() {
+      const generation = alertGeneration.current
       try {
         const response = await apiRequest('/api/v1/alerts', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), cache: 'no-store' })
         const data = parseSnapshot(await response.json())
-        if (!controller.signal.aborted) { setSnapshot(data); setState('ready'); setObsClock(Date.now()) }
+        if (!controller.signal.aborted && generation === alertGeneration.current) { setSnapshot(data); setState('ready'); setObsClock(Date.now()) }
       } catch {
-        if (!controller.signal.aborted) { setSnapshot(null); setState('error') }
+        if (!controller.signal.aborted && generation === alertGeneration.current) { setSnapshot(null); setState('error') }
       } finally {
         if (!controller.signal.aborted) timer = window.setTimeout(poll, 30000)
       }
@@ -172,7 +184,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   return <div className="alerts-wrap" onKeyDown={event => { if (event.key === 'Escape' && open) { setOpen(false); button.current?.focus() } }}>
     <span className="sr-only" role="status">{label}</span>
     <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || state === 'stale' || unknownDisk || unknownGpu || unknownObs) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
-    {open && <section className="alerts-popover" id="alert-center" aria-label="Centrum upozornění">
+    {(open || editingThresholds) && <section hidden={!open} className="alerts-popover" id="alert-center" aria-label="Centrum upozornění">
       <div className="alerts-heading"><h2>Upozornění</h2><button type="button" className="subtle-button enabled-button" onClick={() => { setOpen(false); button.current?.focus() }}>Zavřít</button></div>
       {state === 'loading' ? <p role="status">Načítám sledované stavy…</p> : state === 'stale' ? <p role="status">Poslední kontrola zastarala nebo má neplatný čas. Aktuální stav není známý.</p> : state === 'error' ? <p role="status">Stav aplikace není dostupný. Zkuste zkontrolovat připojení.</p> : snapshot && <p className="alerts-meta">Kontrola {new Date(snapshot.observed_at).toLocaleString('cs-CZ')} · obnova přibližně po 30 sekundách</p>}
       {state === 'ready' && !count && <p>Ve sledovaných oblastech nejsou aktuální upozornění.</p>}
@@ -190,7 +202,8 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       {notifications ? <button type="button" className="subtle-button enabled-button" onClick={() => { setNotifications(false); setNotificationError('') }}>Vypnout systémová upozornění</button> : <button type="button" className="subtle-button enabled-button" disabled={notificationBusy} onClick={() => void enableNotifications()}>Zapnout systémová upozornění</button>}
       {notifications && <p role="status">Systémová upozornění jsou zapnutá pro tuto kartu.</p>}{notificationError && <p role="alert" className="error-message">{notificationError}</p>}
       {state === 'ready' && snapshot && <><h3>Prahy upozornění</h3><p className="alerts-meta">Volné místo pod {snapshot.thresholds.disk_warning_mib} MiB / kriticky pod {snapshot.thresholds.disk_critical_mib} MiB; teplota NVIDIA GPU od {snapshot.thresholds.gpu_warning_c} °C / kriticky od {snapshot.thresholds.gpu_critical_c} °C.</p>
-        {editingThresholds ? <ThresholdForm initial={snapshot.thresholds} onSaved={() => { setEditingThresholds(false); setRefresh(value => value + 1) }} onClose={() => { setEditingThresholds(false); setRefresh(value => value + 1) }} /> : <button type="button" onClick={() => setEditingThresholds(true)}>Upravit prahy</button>}</>}
+        {!editingThresholds && <button type="button" onClick={() => setEditingThresholds(snapshot.thresholds)}>Upravit prahy</button>}</>}
+      {editingThresholds && <ThresholdForm initial={editingThresholds} onSaved={reloadThresholds} onClose={reloadThresholds} />}
       <AlertHistory />
       <ObsAlertHistory />
     </section>}
