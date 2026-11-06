@@ -204,6 +204,37 @@ def test_range_ignored_restarts_and_invalid_remote_never_publishes(tmp_path):
     assert not (tmp_path / 'model.gguf').exists() and partial.exists()
 
 
+def test_corrupt_full_partial_can_be_reset_and_downloaded(tmp_path, monkeypatch):
+    from newsrs.model_downloads import discard_partials, managed_directory_fd
+    base = tmp_path / 'data'; base.mkdir(mode=0o700)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(base))
+    data = b'valid model bytes'; spec = item(data)
+    monkeypatch.setattr('newsrs.model_downloads.FILES', (spec,))
+    directory = managed_directory_fd()
+    try:
+        fd = os.open(spec.name + '.part', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+        os.write(fd, b'x' * len(data)); os.close(fd)
+        requests = []
+        def handler(request):
+            requests.append(request)
+            return httpx.Response(200, content=data)
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(DownloadError, match='Začít přípravu souborů znovu'):
+                download_one(client, directory, spec, Event(), lambda *args: None)
+            assert requests == []
+            assert os.stat(spec.name + '.part', dir_fd=directory).st_size == len(data)
+            with pytest.raises(FileNotFoundError): os.stat(spec.name, dir_fd=directory)
+            assert discard_partials() == len(data)
+            download_one(client, directory, spec, Event(), lambda *args: None)
+        assert len(requests) == 1
+        fd = os.open(spec.name, os.O_RDONLY, dir_fd=directory)
+        try: assert os.read(fd, len(data) + 1) == data
+        finally: os.close(fd)
+        with pytest.raises(FileNotFoundError): os.stat(spec.name + '.part', dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
 def test_partial_symlink_and_existing_file_are_never_overwritten(tmp_path):
     data = b'valid bytes'; spec = item(data)
     outside = tmp_path / 'outside'; outside.write_bytes(b'untouched')

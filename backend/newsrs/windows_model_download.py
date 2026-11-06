@@ -53,7 +53,10 @@ def download_one(client, directory: Path, item: ModelFile, cancel, report):
                 if offset < item.size and shutil.disk_usage(directory).free < item.size - offset + RESERVE:
                     raise DownloadError('Pro stažení modelu není dost volného místa.')
                 _transfer_with_retry(client, fd, item, cancel, report)
-                _verify(fd, item, cancel, report)
+                try:
+                    _verify(fd, item, cancel, report)
+                except DownloadError as error:
+                    raise DownloadError(f'{error} Rozpracovaná část zůstala zachována; před novou přípravou ji můžete odstranit v části Začít přípravu souborů znovu.') from None
                 rename_open_file_no_replace(fd, final)
                 flush_directory(directory)
             finally:

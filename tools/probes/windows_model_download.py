@@ -61,6 +61,16 @@ def main():
             return httpx.Response(200, content=content)
         cancel = Event(); report = lambda *_: None
         with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            corrupt_item = ModelFile('corrupt.gguf', len(content), item.sha256, 'test')
+            corrupt_partial = target/(corrupt_item.name+'.part'); corrupt_partial.write_bytes(b'x' * len(content))
+            try: download_one(client, target, corrupt_item, cancel, report)
+            except DownloadError as error:
+                if 'Začít přípravu souborů znovu' not in str(error): raise RuntimeError('Missing reset guidance') from error
+            else: raise RuntimeError('Corrupt completed partial was accepted')
+            if not corrupt_partial.is_file() or (target/corrupt_item.name).exists() or observed:
+                raise RuntimeError('Corrupt partial handling changed files or used the network')
+            corrupt_partial.unlink()
+            print(json.dumps({'corrupt_partial_preserved_and_reset_guidance':True}), flush=True)
             try: download_one(client, target, item, cancel, report)
             except DownloadError: pass
             else: raise RuntimeError('Short download unexpectedly succeeded')

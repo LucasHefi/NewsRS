@@ -206,7 +206,7 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         report(file.name, 'verifying', file.size)
         before = os.fstat(fd)
         if before.st_size != file.size or _digest(fd, cancel, file.size) != file.sha256 or _signature(before) != _signature(os.fstat(fd)):
-            raise DownloadError("Kontrolní součet staženého souboru nesouhlasí.")
+            raise DownloadError("Kontrolní součet staženého souboru nesouhlasí. Rozpracovaná část zůstala zachována; před novou přípravou ji můžete odstranit v části Začít přípravu souborů znovu.")
         current = os.stat(part_name, dir_fd=dir_fd, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):
             raise DownloadError("Rozpracovaný soubor se během kontroly změnil.")
