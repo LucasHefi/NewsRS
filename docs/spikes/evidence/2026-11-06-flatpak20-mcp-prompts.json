@@ -1,0 +1,19 @@
+{
+  "bundle_sha256": "cf726f6030b619cf89356abbeb15c237cc14c300d262e259d82df29c166a7e5f",
+  "packaged_agent_and_mcp": true,
+  "private_unix_socket": true,
+  "synthetic_feed_and_versioned_decision": true,
+  "lyric_creation_edit_history_and_replay": false,
+  "job_queue_replay_and_cancel": false,
+  "job_retry_and_replay": false,
+  "model_and_terms_simulated": false,
+  "track_review_and_approval": false,
+  "scene_creation_update_scope_and_provenance": false,
+  "prompt_current_history_and_scope": true,
+  "isolated_network": true,
+  "disposable_installation": true,
+  "system_installation": false,
+  "actual_obs_started": false,
+  "source_revision": "6421b6f",
+  "probe_sha256": "6d7eaf9a51d0ea1016dac3f8cb3a26cfb888e7a8f471716a402ffb9502e71624"
+}

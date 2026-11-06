@@ -17,7 +17,7 @@ from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 from newsrs.migrate import upgrade_database
 from newsrs.db import create_sqlite_engine
-from newsrs.models import Feed, Article
+from newsrs.models import Feed, Article, PromptTemplate, PromptRevision
 from newsrs.article_revisions import ensure_current_revision
 from sqlalchemy.orm import Session
 from uuid import uuid4
@@ -29,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
     job_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3)) if os.environ.get('NEWSRS_PROBE_JOB_WRITE') == '1' else ()
     track_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3)) if os.environ.get('NEWSRS_PROBE_TRACK_REVIEW') == '1' else ()
     scene_tokens = tuple(secrets.token_urlsafe(32) for _ in range(2)) if os.environ.get('NEWSRS_PROBE_SCENES') == '1' else ()
+    prompt_token = secrets.token_urlsafe(32) if os.environ.get('NEWSRS_PROBE_PROMPTS') == '1' else None
     upgrade_database(Path(directory) / 'newsrs.sqlite3')
     engine = create_sqlite_engine(Path(directory) / 'newsrs.sqlite3')
     with Session(engine) as session:
@@ -36,6 +37,11 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
         session.add(feed); session.flush(); identifier = feed.id
         article = Article(feed_id=identifier, identity_key='a' * 64, title='Fiktivní zpráva')
         session.add(article); session.flush(); ensure_current_revision(session, article)
+        if prompt_token:
+            prompt=PromptTemplate(name='Zkušební šablona',enabled=True)
+            session.add(prompt);session.flush();prompt_id=prompt.id
+            session.add_all([PromptRevision(template_id=prompt_id,sequence=1,instruction='Původní instrukce'),
+                             PromptRevision(template_id=prompt_id,sequence=2,instruction='Aktuální instrukce')])
         article_id = article.id; session.commit()
     engine.dispose()
     env = os.environ.copy(); env['NEWSRS_AGENT_NEWS_TOKEN'] = token
@@ -49,6 +55,8 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
         env['NEWSRS_AGENT_TRACKS_TOKEN'], env['NEWSRS_AGENT_TRACK_AUDIO_TOKEN'], env['NEWSRS_AGENT_TRACKS_WRITE_TOKEN'] = track_tokens
     if scene_tokens:
         env['NEWSRS_AGENT_SCENES_TOKEN'], env['NEWSRS_AGENT_SCENES_WRITE_TOKEN'] = scene_tokens
+    if prompt_token:
+        env['NEWSRS_AGENT_PROMPTS_TOKEN'] = prompt_token
     env.pop('NEWSRS_AGENT_AUDIO_PORT', None); env.pop('NEWSRS_AGENT_SOCKET', None)
     # Fake only model availability and terms in this disposable test process;
     # no model is downloaded, started, or verified by this packaging probe.
@@ -89,8 +97,20 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
                 options.update(NEWSRS_AGENT_TRACKS_TOKEN=track_tokens[0], NEWSRS_AGENT_TRACK_AUDIO_TOKEN=track_tokens[1], NEWSRS_AGENT_TRACKS_WRITE_TOKEN=track_tokens[2])
             if scene_tokens:
                 options.update(NEWSRS_AGENT_SCENES_TOKEN=scene_tokens[0], NEWSRS_AGENT_SCENES_WRITE_TOKEN=scene_tokens[1])
+            if prompt_token:
+                options['NEWSRS_AGENT_PROMPTS_TOKEN']=prompt_token
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options)
             async with Client(params) as client:
+                if prompt_token:
+                    found=await client.call_tool('list_prompts',{'query':'Zkušební'})
+                    detail=await client.call_tool('get_prompt',{'prompt_id':prompt_id})
+                    older=await client.call_tool('list_prompt_revisions',{'prompt_id':prompt_id,'limit':1,'offset':1})
+                    if (found.is_error or found.structured_content['items'][0]['id']!=prompt_id
+                            or detail.is_error or detail.structured_content['current']['instruction']!='Aktuální instrukce'
+                            or older.is_error or older.structured_content['items'][0]['instruction']!='Původní instrukce'
+                            or older.structured_content['items'][0]['prompt_id']!=prompt_id):raise RuntimeError('MCP prompt read failed')
+                    with httpx.Client(transport=httpx.HTTPTransport(uds=path),base_url='http://127.0.0.1',trust_env=False) as scoped:
+                        if scoped.get('/api/v1/prompts',headers={'Authorization':'Bearer '+token}).status_code!=403:raise RuntimeError('Prompt scopes not separated')
                 if scene_tokens:
                     scene_id=str(uuid4())
                     data={'name':'Testovací scéna','items':[],'overlays':[],'text_layers':[{'content':'Testovací titulek'}], 'transition':'cut','confirmed':True}
@@ -215,7 +235,7 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
         try: out, err = process.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill(); out, err = process.communicate(timeout=5)
-        if any(secret in out + err for secret in (token, write_token, *lyric_tokens, *job_tokens, *track_tokens, *scene_tokens)): raise RuntimeError('token exposed')
+        if any(secret in out + err for secret in (token, write_token, *lyric_tokens, *job_tokens, *track_tokens, *scene_tokens, *((prompt_token,) if prompt_token else ()))): raise RuntimeError('token exposed')
 print('MCP_UNIX_OK', flush=True)
 '''
 
@@ -230,6 +250,7 @@ def main():
     parser.add_argument('--check-track-review', action='store_true')
     parser.add_argument('--check-retry', action='store_true')
     parser.add_argument('--check-scenes', action='store_true')
+    parser.add_argument('--check-prompts', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local: parser.error('Pass --run-synthetic-local.')
     if args.check_job_write and not args.check_lyric_write: parser.error('Job checks require --check-lyric-write.')
@@ -261,6 +282,7 @@ def main():
         if args.check_track_review: command.append('--env=NEWSRS_PROBE_TRACK_REVIEW=1')
         if args.check_retry: command.append('--env=NEWSRS_PROBE_JOB_RETRY=1')
         if args.check_scenes: command.append('--env=NEWSRS_PROBE_SCENES=1')
+        if args.check_prompts: command.append('--env=NEWSRS_PROBE_PROMPTS=1')
         command += ['--command=python3', APP, '-c', SCRIPT]
         result = subprocess.run(command, env=env, capture_output=True, text=True,
                                 check=True, timeout=60)
@@ -270,6 +292,7 @@ def main():
                       'job_queue_replay_and_cancel':args.check_job_write, 'job_retry_and_replay':args.check_retry, 'model_and_terms_simulated':args.check_job_write,
                       'track_review_and_approval':args.check_track_review,
                       'scene_creation_update_scope_and_provenance':args.check_scenes,
+                      'prompt_current_history_and_scope':args.check_prompts,
                       'isolated_network': True, 'disposable_installation': True,
                       'system_installation': False, 'actual_obs_started': False}))
 
