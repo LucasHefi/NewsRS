@@ -481,7 +481,7 @@ esac
                 browser = subprocess.run(['node', str(ROOT / 'tools/probes/flatpak_music_queue_browser.cjs')],
                     input=json.dumps({'url': url, 'job_id': synthetic_job, 'chromium': str(args.chromium),
                                       'expect_ace_unavailable':args.expect_ace_unavailable}) + '\n',
-                    capture_output=True, text=True, env=browser_env, timeout=60)
+                    capture_output=True, text=True, env=browser_env, timeout=120)
                 if browser.returncode:
                     raise RuntimeError('Disposable queue browser failed: ' + browser.stderr[-1500:])
                 queue_browser = json.loads(browser.stdout)

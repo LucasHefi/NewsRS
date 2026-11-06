@@ -12,7 +12,36 @@ async function main() {
   const page = await browser.newPage({viewport:{width:1280,height:800}})
   let failed=false
   await page.route('**/api/v1/music/jobs/next',route=>failed ? route.fulfill({status:503,json:{detail:'synthetic failure'}}) : route.continue())
+  const simulatedRuntime=async route=>{
+   const response=await route.fetch(), runtime=await response.json()
+   runtime.generation_available=true;runtime.license_acknowledged=true
+   runtime.variants=runtime.variants.map(item=>item.model==='yue2-3b-q8_0'?{...item,detected:true}:item)
+   await route.fulfill({response,json:runtime})
+  }
+  await page.route('**/api/v1/music/runtime',simulatedRuntime)
   await page.goto(config.url); await page.getByRole('button',{name:'Generování',exact:true}).first().click()
+  const form=page.locator('section').filter({has:page.getByRole('heading',{name:'Nová hudební úloha'})})
+  const lyricSelect=form.getByLabel('Schválený text',{exact:true})
+  await lyricSelect.locator('option').filter({hasText:'Píseň'}).waitFor({state:'attached'})
+  await form.getByLabel('Hledat schválené texty podle názvu').fill('nenalezený text')
+  await form.getByRole('button',{name:'Hledat texty'}).click()
+  await form.getByText('Na této stránce není schválený text',{exact:false}).waitFor()
+  await form.getByLabel('Hledat schválené texty podle názvu').fill('Píseň')
+  await form.getByLabel('Hledat schválené texty podle názvu').press('Enter')
+  await lyricSelect.locator('option').filter({hasText:'Píseň'}).waitFor({state:'attached'})
+  await lyricSelect.selectOption({label:'Píseň'})
+  assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isEnabled(),true)
+  const failLyrics=route=>route.fulfill({status:503,json:{detail:'synthetic lyric outage'}})
+  await page.route('**/api/v1/lyrics?**',failLyrics)
+  await form.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({timeout:15000})
+  assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isDisabled(),true)
+  await page.unroute('**/api/v1/lyrics?**',failLyrics)
+  await form.getByText('Aktuální stav generování se nepodařilo načíst.').waitFor({state:'hidden',timeout:15000})
+  assert.equal(await lyricSelect.inputValue() !== '',true)
+  assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isEnabled(),true)
+  await page.unroute('**/api/v1/music/runtime',simulatedRuntime)
+  await form.getByRole('button',{name:'Zrušit hledání textů'}).click()
+  await page.waitForFunction(()=>document.querySelector('#music-lyric')?.value==='')
   const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Fronta generování'})})
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor()
   assert.equal(await panel.getByText('Čeká ve frontě',{exact:false}).count(),0)
@@ -41,7 +70,7 @@ async function main() {
   await panel.getByText('Text při zařazení:',{exact:false}).waitFor()
   const original=await (await page.request.get(config.url+`/api/v1/music/jobs/${config.job_id}/input`)).json()
   assert.equal(await panel.getByText(original.lyric_body,{exact:true}).count(),1)
-  const lyrics=await (await page.request.get(config.url+'/api/v1/lyrics')).json()
+  const lyrics=await (await page.request.get(config.url+'/api/v1/lyrics?status=approved&sources_current=true')).json()
   const lyric=lyrics.find(item=>item.current.id===original.lyric_revision_id)
   const edited=await page.request.post(config.url+`/api/v1/lyrics/${lyric.id}/revisions`,{data:{expected_revision_id:original.lyric_revision_id,title:'Pozdější znění',body:'Nová sloka'}})
   assert.equal(edited.status(),200)
@@ -54,7 +83,6 @@ async function main() {
   const history=await (await fetch(config.url+'/api/v1/music/jobs?status=cancelled&limit=100')).json()
   assert.equal(next.job,null); assert(history.some(job=>job.id===config.job_id))
   if (config.expect_ace_unavailable) {
-   const form=page.locator('section').filter({has:page.getByRole('heading',{name:'Nová hudební úloha'})})
    await form.getByLabel('Varianta modelu').selectOption('acestep-v15-turbo')
    await form.getByText('Engine nebo soubory vybrané varianty zatím nebyly nalezeny.',{exact:false}).waitFor()
    await form.getByLabel('Složka připraveného ACE-Step').fill('/synthetic-no-such-acestep')
@@ -65,6 +93,7 @@ async function main() {
    assert.equal(await form.getByRole('button',{name:'Zařadit generování'}).isDisabled(),true)
   }
   console.log(JSON.stringify({ok:true,packaged_flatpak_backend_and_ui:true,external_worker_mode:true,old_job_found_beyond_first_page:true,
+   eligible_lyric_search:true,lyric_outage_blocks_and_recovers_with_simulated_runtime:true,
    filter_and_cancel:true,original_job_input_and_stale_warning:true,stale_state_dropped_and_recovered:true,queue_error_distinct_from_empty:true,queue_visible_during_runtime_failure:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
  } finally { await browser.close() }
 }
