@@ -36,6 +36,7 @@ def main():
     parser.add_argument('--plugin-sha256', required=True)
     parser.add_argument('--mode', choices=('dry', 'effect', 'bypass', 'skip-reset', 'skip-reset-delay', 'failure-fallback', 'failure-stop'), required=True)
     parser.add_argument('--known-effect', choices=('compressor', 'graphic-eq'), default='compressor')
+    parser.add_argument('--observe-continuity', action='store_true', help='Measure synthetic stereo tone in 50 ms windows with a continuously enabled effect.')
     parser.add_argument('--inner', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
@@ -44,6 +45,8 @@ def main():
         parser.error('Explicit --run-synthetic-obs is required.')
     if args.known_effect != 'compressor' and args.mode not in ('effect', 'bypass'):
         parser.error('The graphic EQ is only supported by effect and bypass probes.')
+    if args.observe_continuity and args.mode != 'effect':
+        parser.error('Continuity observation requires a continuously enabled effect.')
     args.bundle, args.host, args.plugin = (path.resolve(strict=True) for path in (args.bundle, args.host, args.plugin))
     expected_name = 'LongDelay.vst3' if args.mode == 'skip-reset-delay' else 'Failure.vst3' if args.mode in ('failure-fallback', 'failure-stop') else 'lsp-plugins.vst3'
     if args.plugin.name != expected_name:
@@ -62,6 +65,8 @@ def main():
                        '--bundle', str(args.bundle), '--bundle-sha256', args.bundle_sha256,
                        '--host', str(args.host), '--host-sha256', args.host_sha256,
                        '--plugin', str(args.plugin), '--plugin-sha256', args.plugin_sha256]
+            if args.observe_continuity:
+                command.append('--observe-continuity')
             return subprocess.run(command, stdin=subprocess.DEVNULL, timeout=180).returncode
     if os.getuid() != 0:
         raise RuntimeError('Private user namespace missing.')
@@ -142,6 +147,8 @@ def main():
             allowed = "('fallback',)" if args.mode == 'failure-fallback' else "('failed',)" if args.mode == 'failure-stop' else "('active','ready')"
             runner = runner.replace(revoke, revoke + f"\n    if check(client.get('/api/v1/obs/hls-bridge/live-effect-status'))['state'] not in {allowed}:raise RuntimeError('Unexpected live effect state')", 1)
         smoke.hls.RUNNER = runner
+        if args.observe_continuity:
+            smoke.OBS_EXPERIMENT = 'NEWSRS_FULL_TRACK_MARKER=True\n' + smoke.add_transport_diagnostic(smoke.OBS_EXPERIMENT).replace('run(),timeout=35', 'run(),timeout=55', 1)
         original_popen = subprocess.Popen
         original_run = subprocess.run
         processes = {}
@@ -175,7 +182,7 @@ def main():
                 return process
             return original_popen(command, *pos, **kwargs)
         subprocess.Popen = popen
-        if args.mode in ('bypass', 'failure-fallback', 'failure-stop'):
+        if args.mode in ('bypass', 'failure-fallback', 'failure-stop') or args.observe_continuity:
             def run(command, *pos, **kwargs):
                 if not (isinstance(command, list) and len(command) >= 3 and command[1:3] == ['-c', smoke.OBS_CHILD]):
                     return original_run(command, *pos, **kwargs)
@@ -183,6 +190,8 @@ def main():
                 if command[-1].count('   await asyncio.sleep(12)') != 1:
                     raise RuntimeError('Unexpected OBS recording interval.')
                 command[-1] = command[-1].replace('   await asyncio.sleep(12)', '   await asyncio.sleep(24)', 1).replace('run(),timeout=35', 'run(),timeout=55', 1)
+                if args.observe_continuity:
+                    return original_run(command, *pos, **kwargs)
                 if args.mode == 'failure-stop':
                     before="if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')"
                     after="if len(good)<3 or any(max(row)>=300 for row in windows[20:]):raise RuntimeError('Expected tone followed by silence was not recorded')"

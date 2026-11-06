@@ -968,6 +968,12 @@ Samostatný izolovaný Linuxový host zpracoval syntetické stereo se současný
 
 Jde o dvě pásma a dva čisté tóny jednoho efektu; normalizovaná hodnota neurčuje univerzální počet dB. Měření nedokazuje kvalitu poslechem, další frekvence, délku bezvýpadkového provozu, skutečné zvukové zařízení, OBS, Flatpak ani Windows. Postup `tools/probes/vst3_eq_bands.py`, [evidence](evidence/2026-11-06-vst3-eq-bands.json); NEWSRS-006 a 030 zůstávají OPEN.
 
+### 6. 11. 2026 — průběžný VST3 ekvalizér a měření tónu v OBS
+
+Oddělený Flatpak `.14` ze zdrojové revize `453acb9` předával opakované syntetické stereo přes LSP Graphic Equalizer x16 Stereo do lokálního záznamu izolovaného OBS 33.0.1. Použita byla vstupní úroveň 0,7; efekt nebyl během měření záměrně vyřazen a jeho stav byl na konci průchodu ověřen. Ve 320 50ms oknech každého kanálu od 4. do 20. sekundy časové osy záznamu nebyl tón ani RMS pod polovinou vlastního mediánu. Nejnižší poměr síly tónu k mediánu byl vlevo 0,985 a vpravo 0,981; sonda neoznačila ani změnu fáze překračující svůj práh 0,4 rad mezi sousedními okny. OBS a posluchač skončili, veřejný stream zůstal vypnutý. Prošlo 90 souvisejících testů sond včetně odmítnutí měření se záměrným přepínáním efektu.
+
+Jde o jediný krátký syntetický běh jednoho efektu a nastavení; okna nevylučují kratší či menší výpadky a relativní práh neurčuje kvalitu poslechem. Tato zkouška neměřila frekvenční pásma ekvalizéru, přesnou latenci, fyzické audio, GPU, běžný profil OBS, Windows 11 ani veřejné vysílání. [Úplná evidence](evidence/2026-11-06-vst3-eq-obs-continuity.json), sonda `tools/probes/vst3_direct_obs.py --mode effect --known-effect graphic-eq --observe-continuity`. NEWSRS-006, 024 a 030 zůstávají OPEN.
+
 ## 6. 11. 2026 — 30 sekund OBS NVENC při úloze ACE-Step
 
 Aktuální místní Flatpak a hostitelský doprovodný proces z rozbaleného DEB ze zdrojové revize `c8ed0f3` zadaly syntetickou 45sekundovou úlohu ACE-Step. Ve vlastním izolovaném OBS 33.0.1 současně vznikl třicetisekundový místní záznam pohyblivé scény a syntetického tónu při 1920 × 1080 / 30 fps a H.264 NVENC. Nová úloha doběhla a vytvořila nenulový WAV o 2 160 000 stereo snímcích; log označil fázi CUDA. Ve 30,054s měřeném intervalu OBS čítače vykázaly 902 vykreslených a 901 výstupních snímků a žádné přeskočené; záznam obsahoval 922 dekódovaných snímků a tón. OBS i dohled se řádně ukončily a stream zůstal vypnutý.
