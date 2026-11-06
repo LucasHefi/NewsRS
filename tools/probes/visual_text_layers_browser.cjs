@@ -75,21 +75,27 @@ async function main() {
     // Commit the write at the server, then drop only the response seen by the UI.
     await panel.getByRole('button', { name: 'Nová scéna', exact: true }).click()
     await panel.getByLabel('Název scény').fill('Nejisté vytvoření')
-    let lostPost = 0
-    const postRoute = async route => { if (route.request().method() !== 'POST') return route.continue(); lostPost++; await route.fetch(); await route.abort() }
-    await page.route('**/api/v1/visual/scenes', postRoute)
+    let lostPost = 0, requestedId = ''
+    const postRoute = async route => { if (route.request().method() !== 'POST') return route.continue(); lostPost++; requestedId = new URL(route.request().url()).searchParams.get('scene_id'); await route.fetch(); await route.abort() }
+    const sceneListRoute = url => url.pathname === '/api/v1/visual/scenes'
+    await page.route(sceneListRoute, postRoute)
     await panel.getByRole('button', { name: 'Uložit scénu' }).click()
     await panel.getByText('Výsledek uložení není známý.', { exact: false }).waitFor()
     assert(await panel.getByRole('button', { name: 'Uložit scénu' }).isDisabled())
     assert.equal(await panel.getByLabel('Název scény').inputValue(), 'Nejisté vytvoření')
     assert.equal(lostPost, 1)
-    await page.unroute('**/api/v1/visual/scenes', postRoute)
+    await page.unroute(sceneListRoute, postRoute)
+    const missingRoute = route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"nenalezena"}' })
+    await page.route(`**/api/v1/visual/scenes/${requestedId}`, missingRoute)
     await panel.getByRole('button', { name: 'Ověřit stav uložení' }).click()
-    await panel.getByText('Posledních až 100 scén', { exact: false }).waitFor()
+    await panel.getByText('její nepřítomnost zatím nepotvrzuje', { exact: false }).waitFor()
+    assert(await panel.getByRole('button', { name: 'Uložit scénu' }).isDisabled())
+    await page.unroute(`**/api/v1/visual/scenes/${requestedId}`, missingRoute)
+    await panel.getByRole('button', { name: 'Ověřit stav uložení' }).click()
+    await panel.getByText('Aktuální uložená verze vytvořené scény:').waitFor()
     assert.equal((await (await fetch(origin + '/api/v1/visual/scenes')).json()).filter(x => x.name === 'Nejisté vytvoření').length, 1)
-    await panel.getByRole('button', { name: 'Stav jsem zkontroloval(a)' }).click()
     page.once('dialog', dialog => dialog.accept())
-    await panel.locator('li').filter({ hasText: 'Nejisté vytvoření' }).getByRole('button', { name: 'Načíst scénu' }).click()
+    await panel.getByRole('button', { name: 'Načíst ověřenou scénu' }).click()
     await panel.getByLabel('Název scény').fill('Nejistá úprava')
     let lostPut = 0
     const putRoute = async route => { if (route.request().method() !== 'PUT') return route.continue(); lostPut++; await route.fetch(); await route.abort() }
@@ -103,9 +109,8 @@ async function main() {
     await panel.getByRole('button', { name: 'Ověřit stav uložení' }).click()
     await panel.getByText('Aktuální uložená verze:').waitFor()
     assert.equal((await (await fetch(origin + '/api/v1/visual/scenes')).json()).find(x => x.name === 'Nejistá úprava').revision, 2)
-    await panel.getByRole('button', { name: 'Stav jsem zkontroloval(a)' }).click()
     page.once('dialog', dialog => dialog.accept())
-    await panel.locator('li').filter({ hasText: 'Nejistá úprava' }).getByRole('button', { name: 'Načíst scénu' }).click()
+    await panel.getByRole('button', { name: 'Načíst ověřenou scénu' }).click()
     // Even saving without changes can succeed while its response is lost.
     await page.route('**/api/v1/visual/scenes/*', putRoute)
     await panel.getByRole('button', { name: 'Uložit scénu' }).click()

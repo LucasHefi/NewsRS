@@ -48,6 +48,17 @@ def test_scene_search_uses_current_name_and_paginates_literal_matches(visual_cli
     assert client.get('/api/v1/visual/scenes', params={'q': 'x' * 201}).status_code == 422
 
 
+def test_scene_client_identifier_allows_precise_reconciliation_without_overwrite(visual_client):
+    scene_id = '68ad66c1-7f6b-4a86-b208-8bc065a914ae'
+    url = '/api/v1/visual/scenes'
+    created = visual_client.post(url, params={'scene_id': scene_id}, json={'name': 'Nová scéna'})
+    assert created.status_code == 201 and created.json()['id'] == scene_id
+    assert visual_client.get(f'{url}/{scene_id}').json()['name'] == 'Nová scéna'
+    assert visual_client.post(url, params={'scene_id': scene_id}, json={'name': 'Jiná'}).status_code == 409
+    assert visual_client.get(f'{url}/{scene_id}').json()['name'] == 'Nová scéna'
+    assert visual_client.post(url, params={'scene_id': 'neplatné'}, json={'name': 'Jiná'}).status_code == 422
+
+
 def test_windows_disk_worker_waits_for_active_write_after_repeated_cancellation():
     from newsrs.visual_media import _disk_work_wait
     started, release = threading.Event(), threading.Event()

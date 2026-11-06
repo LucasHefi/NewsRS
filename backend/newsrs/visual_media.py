@@ -624,9 +624,13 @@ def list_scenes(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
 
 
 @router.post('/scenes', status_code=201)
-def create_scene(data: SceneInput, session: Session = Depends(session_for_request)):
+def create_scene(data: SceneInput, scene_id: str | None = Query(default=None), session: Session = Depends(session_for_request)):
+    if scene_id is not None and not _canonical(scene_id):
+        raise HTTPException(422, 'Neplatný identifikátor scény.')
     session.execute(text('BEGIN IMMEDIATE'))
-    scene_id = str(uuid4()); now = _now()
+    scene_id = scene_id or str(uuid4()); now = _now()
+    if session.execute(text('SELECT 1 FROM visual_scenes WHERE id=:id'), {'id': scene_id}).first():
+        raise HTTPException(409, 'Identifikátor scény je již použitý.')
     session.execute(text('INSERT INTO visual_scenes (id,current_revision,created_at,updated_at) VALUES (:id,1,:now,:now)'), {'id': scene_id, 'now': now})
     _record_scene(session, scene_id, 1, data, now)
     result = _scene(session, scene_id); session.commit(); return result

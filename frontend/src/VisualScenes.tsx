@@ -42,7 +42,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [loading, setLoading] = useState(true)
   const [mediaAvailable, setMediaAvailable] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
-  const [uncertain, setUncertain] = useState<{ id: string | null; name: string } | null>(null)
+  const [uncertain, setUncertain] = useState<{ id: string; name: string; creating: boolean } | null>(null)
   const [review, setReview] = useState<Scene[] | null>(null)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -114,11 +114,12 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     finally { active.current = false; setBusy(false) }
   }
   function switchScene(scene: Scene | null) {
-    if (dirty && !window.confirm('Máte neuložené změny scény nebo vybraný soubor. Chcete je zahodit?')) return
+    if (dirty && !window.confirm('Máte neuložené změny scény nebo vybraný soubor. Chcete je zahodit?')) return false
     const nextName = scene?.name ?? ''; const nextItems = scene?.items.map(item => ({ ...item })) ?? []; const nextOverlays = scene?.overlays.map(layer => ({ ...layer })) ?? []; const nextTextLayers = scene?.text_layers?.map(layer => ({ ...layer })) ?? []
     const nextTransition = scene?.transition ?? 'cut'
     setSelected(scene); setName(nextName); setItems(nextItems); setOverlays(nextOverlays); setTextLayers(nextTextLayers); setTransition(nextTransition); setBaseline(JSON.stringify({ name: nextName, items: payloadItems(nextItems), overlays: payloadOverlays(nextOverlays), text_layers: nextTextLayers, transition: nextTransition }))
     setFile(null); setTitle(''); setFileKey(current => current + 1); setPreview(false); setHistory(null); setObsAudio(null); setObsTarget(null); setError(''); setMessage('')
+    return true
   }
   function editItem(index: number, patch: Partial<Item>) { setPreview(false); setItems(current => current.map((item, position) => position === index ? { ...item, ...patch } : item)); setMessage('') }
   function move(index: number, direction: number) {
@@ -150,36 +151,37 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     event.preventDefault()
     if (active.current || uncertain) return
     active.current = true; setBusy(true); setError(''); setMessage('')
+    let intendedId: string | null = selected?.id ?? null
     try {
+      intendedId ??= crypto.randomUUID()
       const body = { name, items: payloadItems(items), overlays: payloadOverlays(overlays), text_layers: textLayers, transition, ...(selected ? { expected_revision: selected.revision } : {}) }
-      const response = await fetch(selected ? `/api/v1/visual/scenes/${encodeURIComponent(selected.id)}` : '/api/v1/visual/scenes', { method: selected ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }).catch(() => { throw new Error('unknown-save') })
+      const response = await fetch(selected ? `/api/v1/visual/scenes/${encodeURIComponent(intendedId)}` : `/api/v1/visual/scenes?scene_id=${encodeURIComponent(intendedId)}`, { method: selected ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }).catch(() => { throw new Error('unknown-save') })
       if (response.status === 408 || response.status >= 500) throw new Error('unknown-save')
       if (!response.ok) {
         const errorBody: unknown = await response.json().catch(() => null)
         throw new Error(errorBody && typeof errorBody === 'object' && 'detail' in errorBody && typeof errorBody.detail === 'string' ? errorBody.detail : 'Scénu nelze uložit.')
       }
       const value: unknown = await response.json().catch(() => { throw new Error('unknown-save') })
-      if (!isScene(value) || (selected && (value.id !== selected.id || value.revision !== selected.revision + 1))) throw new Error('unknown-save')
+      if (!isScene(value) || value.id !== intendedId || value.revision !== (selected ? selected.revision + 1 : 1)) throw new Error('unknown-save')
       const saved = value
       const savedTextLayers = saved.text_layers ?? []
       setSelected(saved); setName(saved.name); setItems(saved.items); setOverlays(saved.overlays); setTextLayers(savedTextLayers); setTransition(saved.transition); setBaseline(JSON.stringify({ name: saved.name, items: payloadItems(saved.items), overlays: payloadOverlays(saved.overlays), text_layers: savedTextLayers, transition: saved.transition })); setHistory(null)
       setMessage('Scéna je uložená v aplikaci. Do OBS se nic nezapsalo.')
       if (scenePage !== 0) setScenePage(0); else await load(assetPage, 0)
-    } catch (err) { if (err instanceof Error && err.message === 'unknown-save') { setUncertain({ id: selected?.id ?? null, name }); setReview(null); setError('Výsledek uložení není známý. Před dalším uložením ověřte stav; vaše úpravy zůstaly zachovány.') } else setError(err instanceof Error ? err.message : 'Scénu nelze uložit.') }
+    } catch (err) { if (err instanceof Error && err.message === 'unknown-save' && intendedId) { setUncertain({ id: intendedId, name, creating: !selected }); setReview(null); setError('Výsledek uložení není známý. Před dalším uložením ověřte stav; vaše úpravy zůstaly zachovány.') } else setError(err instanceof Error ? err.message : 'Scénu nelze uložit.') }
     finally { active.current = false; setBusy(false) }
   }
   async function checkSave() {
     if (!uncertain || active.current) return
     active.current = true; setBusy(true); setError(''); setReview(null)
     try {
-      const response = await apiRequest(uncertain.id ? `/api/v1/visual/scenes/${encodeURIComponent(uncertain.id)}` : '/api/v1/visual/scenes?limit=100&offset=0', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+      const response = await apiRequest(`/api/v1/visual/scenes/${encodeURIComponent(uncertain.id)}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
       const data: unknown = await response.json()
-      const result = uncertain.id ? [data] : data
-      if (!Array.isArray(result) || !result.every(isScene) || (uncertain.id && (result.length !== 1 || result[0].id !== uncertain.id))) throw new Error('Odpověď není platná.')
+      const result = [data]
+      if (!result.every(isScene) || result[0].id !== uncertain.id) throw new Error('Odpověď není platná.')
       setReview(result)
-      if (!uncertain.id) { setSceneSearchInput(''); setSceneSearch(''); setScenes(result); setScenePage(0) }
-      else setScenes(current => current.map(scene => scene.id === uncertain.id ? result[0] : scene))
-    } catch { setError('Stav se nepodařilo ověřit. Zkuste kontrolu znovu.') }
+      setScenes(current => current.map(scene => scene.id === uncertain.id ? result[0] : scene))
+    } catch { setError('Scénu se nepodařilo načíst. Zkuste kontrolu znovu; její nepřítomnost zatím nepotvrzuje, že se uložení nedokončí.') }
     finally { active.current = false; setBusy(false) }
   }
   async function showHistory() {
@@ -208,9 +210,12 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       <div className="feed-actions"><button type="button" disabled={busy || loading || scenePage === 0} onClick={() => setScenePage(page => page - 1)}>Předchozí scény</button><span>Strana {scenePage + 1}</span><button type="button" disabled={busy || loading || scenes.length < 100} onClick={() => setScenePage(page => page + 1)}>Další scény</button></div>
     </div>
     {uncertain && <div className="article-content" role="status"><p>Uložení scény „{uncertain.name}“ mohlo proběhnout. Nejprve zkontrolujte aktuální stav.</p>
+      <p>Identifikátor pokusu: {uncertain.id}</p>
       <button type="button" disabled={busy} onClick={() => void checkSave()}>Ověřit stav uložení</button>
-      {review && <><p>{uncertain.id ? 'Aktuální uložená verze:' : 'Posledních až 100 scén; seznam sám nepotvrzuje, která vznikla tímto uložením:'}</p>
+      {!review && <button type="button" disabled={busy} onClick={() => { if (window.confirm('Uložení se může ještě dokončit. Pokud budete pokračovat bez ověření, opakované vytvoření může založit druhou scénu. Chcete ukončit ověřování?')) { setUncertain(null); setError(''); setMessage(`Ověření jste ukončili. Identifikátor původního pokusu: ${uncertain.id}`) } }}>Ukončit ověřování</button>}
+      {review && <><p>Aktuální uložená verze{uncertain.creating ? ' vytvořené scény' : ''}:</p>
         {review.length ? <ul>{review.map(scene => <li key={scene.id}>{scene.name} · verze {scene.revision} · {scene.id}</li>)}</ul> : <p>V seznamu nejsou žádné scény.</p>}
+        <button type="button" disabled={busy} onClick={() => { if (switchScene(review[0])) { setUncertain(null); setReview(null); setMessage('Načetli jste aktuální uloženou scénu.') } }}>Načíst ověřenou scénu</button>
         <button type="button" disabled={busy} onClick={() => { setUncertain(null); setReview(null); setError(''); setMessage('Stav jste zkontrolovali. Před dalším uložením případně načtěte aktuální scénu; tím zahodíte neuložené úpravy až po potvrzení.') }}>Stav jsem zkontroloval(a)</button></>}
     </div>}
     <form className="feed-form" onSubmit={event => void save(event)}><h3>{selected ? `Upravit scénu · verze ${selected.revision}` : 'Nová scéna'}</h3>
