@@ -8,7 +8,11 @@ V místním prohlížeči s oddělenou databází a fiktivním WAV prošlo schv�
 
 NEWSRS-023 je dále **OPEN**. Přehrávač v prohlížeči má dvě volitelná pravidla: opakování playlistu a přeskočení položky, která při kontrole již nemá platné schválení, text, zdroj nebo soubor. Výchozí stav má obě volby vypnuté; od databázové revize 0028 se uživatelská změna trvale ukládá a ovlivní další výběr. Zkouší se vždy jen aktuální pořadí a nejvýše jeden průchod, včetně současné skladby při opakování. Pokud jsou všechny uvažované položky neplatné, přehrávání se zastaví s vysvětlením; prázdný playlist se zastaví také.
 
-Před použitím každé další položky zůstává kontrola schválení a souboru na serveru. Přeskočí se jen známá neplatnost z načteného seznamu nebo odpovědi 404/409 při kontrole. Síťová chyba, jiná chyba serveru či chyba samotného přehrávání způsobí zastavení; po úspěšné kontrole se stav může ještě změnit a audio přehrávač může část obsahu přednačíst. Novější průběžná kontrola za přehrávání je popsána níže. Pokud prohlížeč zakáže automatické spuštění, vyžádá se přehrání tlačítkem. Opakování lze také kdykoli vypnout. Při prázdném playlistu a chybě se zatím nehraje náhradní zvuk ani ticho pro vysílání.
+Před použitím každé další položky zůstává kontrola schválení a souboru na serveru. Přeskočí se jen známá neplatnost z načteného seznamu nebo odpovědi 404/409 při kontrole. Síťová chyba, jiná chyba serveru či chyba samotného přehrávání způsobí zastavení; po úspěšné kontrole se stav může ještě změnit a audio přehrávač může část obsahu přednačíst. Novější průběžná kontrola za přehrávání je popsána níže. Pokud prohlížeč zakáže automatické spuštění, vyžádá se přehrání tlačítkem. Opakování lze také kdykoli vypnout. Místní prohlížečový přehrávač se při prázdném playlistu zastaví; později doplněný samostatný průběžný most pro OBS během čekání připravuje ticho, jak popisuje [jeho dokumentace](2026-11-02-agent-audio-api.md).
+
+### 6. 11. 2026 — souhrnná délka playlistu
+
+Playlist zobrazuje počet všech položek, součet jejich evidované délky pro jeden průchod a počet položek vyžadujících kontrolu. Celkový čas zahrnuje i neaktuální položky, nepočítá opakování ani přestávky a není odhadem zbývajícího vysílání. Při výpadku průběžné kontroly jsou údaje označeny jako poslední známé. Prohlížeč s dočasnými daty ověřil prázdný a jednopoložkový playlist, simulovanou neplatnou položku, výpadek a zotavení; sestavení prošlo. OBS, reálné vysílání, Windows a balíky touto změnou ověřeny nebyly. NEWSRS-023 zůstává OPEN.
 
 ## Průběžná kontrola přehrávané skladby — 3. 11. 2026
 
