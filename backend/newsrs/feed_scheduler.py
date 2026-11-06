@@ -41,10 +41,15 @@ def finish_claim(engine, feed_id, token, now, error=None, *, conflict=False, exp
     with Session(engine) as session:
         session.execute(text("BEGIN IMMEDIATE"))
         feed = session.get(Feed, feed_id)
-        if (feed is None or feed.refresh_lease_token != token
-                or feed.refresh_lease_until is None or feed.refresh_lease_until <= now):
+        if feed is None or feed.refresh_lease_token != token:
             session.rollback()
             return
+        # Once expired, never publish the old request's result or error.  If
+        # nobody has claimed it in the meantime, record only the expiry and
+        # apply the usual backoff so a slow source cannot monopolize the loop.
+        if feed.refresh_lease_until is None or feed.refresh_lease_until <= now:
+            error = "Plánované načítání překročilo časový limit. Další pokus byl odložen."
+            conflict = False
         feed.refresh_lease_until = feed.refresh_lease_token = None
         if (error is not None and feed.enabled and feed.refresh_interval_minutes
                 and (expected_version is None or feed.updated_at == expected_version)):

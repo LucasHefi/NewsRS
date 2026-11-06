@@ -154,7 +154,7 @@ def test_only_one_lease_is_granted_and_expired_or_revoked_claim_cannot_finish(tm
 
 
 @pytest.mark.parametrize('old_request_fails', [False, True])
-def test_expired_claim_without_replacement_cannot_write_or_finish(tmp_path, monkeypatch, old_request_fails):
+def test_expired_claim_without_replacement_records_timeout_and_backs_off(tmp_path, monkeypatch, old_request_fails):
     path, client, feed_id = setup_feed(tmp_path, monkeypatch)
     engine = create_sqlite_engine(path)
     current = utc_now()
@@ -174,16 +174,21 @@ def test_expired_claim_without_replacement_cannot_write_or_finish(tmp_path, monk
         assert run_one(path, clock=lambda: current)
         with Session(engine) as session:
             feed = session.get(Feed, feed_id)
-            assert feed.refresh_lease_token is not None
-            assert feed.last_refresh_error is None and feed.last_fetched_at is None
-            assert feed.refresh_failures == 0
+            assert feed.refresh_lease_token is None
+            assert 'časový limit' in feed.last_refresh_error and 'Opožděná chyba' not in feed.last_refresh_error
+            assert feed.last_fetched_at is None and feed.refresh_failures == 1
+            assert feed.next_refresh_at == current + timedelta(minutes=5)
         assert client.get('/api/v1/articles').json() == []
+        assert not run_one(path, clock=lambda: current)
+        current += timedelta(minutes=5)
         monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **_kwargs:
                             FeedResponse(200, b'<rss><channel><item><title>Nova zprava</title></item></channel></rss>', None, None, url))
         assert run_one(path, clock=lambda: current)
         assert client.get('/api/v1/articles').json()[0]['title'] == 'Nova zprava'
         with Session(engine) as session:
-            assert session.get(Feed, feed_id).refresh_lease_token is None
+            feed = session.get(Feed, feed_id)
+            assert feed.refresh_lease_token is None
+            assert feed.refresh_failures == 0 and feed.last_refresh_error is None
     finally:
         engine.dispose()
 
@@ -222,6 +227,60 @@ def test_replaced_claim_cannot_write_observations_or_failure(tmp_path, monkeypat
         with Session(engine) as session:
             assert refresh_feed_with_lease(feed_id, session, replacement[0][1]).added == 1
         assert client.get('/api/v1/articles').json()[0]['title'] == 'Nova zprava'
+    finally:
+        engine.dispose()
+
+
+def test_expired_claim_preserves_newer_source_edit(tmp_path, monkeypatch):
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    now = utc_now()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = now
+            session.commit()
+        claim = claim_due(engine, now)
+        assert claim is not None
+        assert client.patch(f'/api/v1/feeds/{feed_id}', json={'title': 'Nový název'}).status_code == 200
+        with Session(engine) as session:
+            updated = session.get(Feed, feed_id)
+            expected_schedule = updated.next_refresh_at
+            assert updated.updated_at != claim[2]
+        finish_claim(engine, feed_id, claim[1], now + timedelta(seconds=91), 'Stará chyba', expected_version=claim[2])
+        with Session(engine) as session:
+            updated = session.get(Feed, feed_id)
+            assert updated.title == 'Nový název' and updated.last_refresh_error is None
+            assert updated.refresh_failures == 0 and updated.next_refresh_at == expected_schedule
+    finally:
+        engine.dispose()
+
+
+def test_expired_feed_does_not_block_other_due_feed(tmp_path, monkeypatch):
+    path, client, slow_id = setup_feed(tmp_path, monkeypatch)
+    other = client.post('/api/v1/feeds', json={'title': 'Druhý', 'url': 'https://example.org/other'}).json()
+    assert client.patch(f"/api/v1/feeds/{other['id']}", json={'refresh_interval_minutes': 5}).status_code == 200
+    engine = create_sqlite_engine(path)
+    current = utc_now()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, slow_id).next_refresh_at = current - timedelta(seconds=1)
+            session.get(Feed, other['id']).next_refresh_at = current
+            session.commit()
+
+        def fetch(url, **_kwargs):
+            nonlocal current
+            if url.endswith('/feed'):
+                current += timedelta(seconds=scheduler.LEASE_SECONDS)
+            return FeedResponse(200, b'<rss><channel><item><title>Aktualni</title></item></channel></rss>', None, None, url)
+
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', fetch)
+        assert run_one(path, clock=lambda: current)
+        assert run_one(path, clock=lambda: current)
+        with Session(engine) as session:
+            assert session.get(Feed, slow_id).refresh_failures == 1
+            assert session.get(Feed, other['id']).last_fetched_at is not None
+        articles = client.get('/api/v1/articles').json()
+        assert len(articles) == 1 and articles[0]['feed_id'] == other['id']
     finally:
         engine.dispose()
 
