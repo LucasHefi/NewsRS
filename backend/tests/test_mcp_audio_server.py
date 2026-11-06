@@ -86,6 +86,17 @@ def test_scene_write_never_retries_or_leaks_content(monkeypatch):
     assert SCENES_WRITE_TOKEN not in str(error.value) and 'Soukromý název' not in str(error.value)
 
 
+def test_scene_history_rejects_other_scene_in_response(monkeypatch):
+    monkeypatch.setenv('NEWSRS_AGENT_SCENES_TOKEN', SCENES_TOKEN)
+    real_client = httpx.Client
+    def handler(request):
+        return httpx.Response(200, json=[{'scene_id': str(uuid4()), 'sequence': 1, 'name': 'Jiná',
+                                         'created_at': '2026-11-06T00:00:00Z', 'origin': 'agent'}])
+    monkeypatch.setattr(server.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    with pytest.raises(ToolError):
+        server.list_scene_revisions(ID)
+
+
 def test_agent_lyric_write_does_not_retry_or_leak(monkeypatch):
     monkeypatch.setenv('NEWSRS_AGENT_LYRICS_WRITE_TOKEN', LYRICS_WRITE_TOKEN)
     real_client = httpx.Client; calls = []
@@ -398,7 +409,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_scenes', 'get_scene', 'create_scene', 'update_scene', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_scenes', 'get_scene', 'list_scene_revisions', 'get_scene_revision', 'create_scene', 'update_scene', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
                 assert annotations['list_scenes'].read_only_hint and annotations['get_scene'].read_only_hint
                 assert annotations['update_scene'].destructive_hint
@@ -408,9 +419,19 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 scene_data = {'name': 'Agentní scéna', 'items': [], 'overlays': [], 'text_layers': [{'content': 'Test'}], 'transition': 'fade', 'confirmed': True}
                 new_scene = await mcp.call_tool('create_scene', {'scene_id': write_id, 'scene': scene_data})
                 assert not new_scene.is_error and new_scene.structured_content['id'] == write_id
-                change = {**scene_data, 'name': 'Změněná scéna', 'expected_revision': 1}
+                change = {**scene_data, 'name': 'Změněná scéna', 'text_layers': [{'content': 'Nový text'}], 'expected_revision': 1}
                 changed = await mcp.call_tool('update_scene', {'scene_id': write_id, 'scene': change})
                 assert not changed.is_error and changed.structured_content['revision'] == 2
+                history = await mcp.call_tool('list_scene_revisions', {'scene_id': write_id, 'limit': 1})
+                assert not history.is_error and history.structured_content['items'][0]['origin'] == 'agent'
+                assert history.structured_content['items'][0]['sequence'] == 2 and history.structured_content['next_offset'] == 1
+                older = await mcp.call_tool('list_scene_revisions', {'scene_id': write_id, 'limit': 1, 'offset': 1})
+                assert older.structured_content['items'][0]['sequence'] == 1
+                old_scene = await mcp.call_tool('get_scene_revision', {'scene_id': write_id, 'revision': 1})
+                assert not old_scene.is_error and old_scene.structured_content['name'] == 'Agentní scéna'
+                assert old_scene.structured_content['origin'] == 'agent' and old_scene.structured_content['text_layers'][0]['content'] == 'Test'
+                assert (await mcp.call_tool('get_scene_revision', {'scene_id': write_id, 'revision': 9})).is_error
+                assert (await mcp.call_tool('list_scene_revisions', {'scene_id': '../bad'})).is_error
                 assert (await mcp.call_tool('update_scene', {'scene_id': write_id, 'scene': change})).is_error
                 assert (await mcp.call_tool('create_scene', {'scene_id': str(uuid4()), 'scene': {'name': 'Neúplné', 'confirmed': True}})).is_error
                 scenes = await mcp.call_tool('list_scenes', {'query': 'MCP', 'limit': 1})

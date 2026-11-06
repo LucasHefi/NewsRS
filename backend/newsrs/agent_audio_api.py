@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path as ApiPath, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -38,7 +38,7 @@ from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, 
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
                                    heartbeat as heartbeat_playback, release as release_playback, current_report)
 from newsrs.visual_media import _scene, asset_content, list_scenes as list_visual_scenes, _create_scene, _update_scene, SceneInput, SceneUpdate
-from newsrs.agent_scenes import SceneView, AgentSceneCreate, AgentSceneUpdate
+from newsrs.agent_scenes import SceneView, SceneRevisionView, SceneRevisionDetail, AgentSceneCreate, AgentSceneUpdate
 from newsrs import agent_obs_video, stream_profiles
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
@@ -501,6 +501,36 @@ def read_scene_for_agent(scene_id: str, session: Session = Depends(session_for_r
     _canonical_id(scene_id)
     session.execute(text('BEGIN'))
     return _scene(session, scene_id)
+
+
+@app.get('/api/v1/scenes/{scene_id}/revisions', response_model=list[SceneRevisionView], dependencies=[Depends(scenes_permission)])
+def read_scene_revisions_for_agent(scene_id: str, limit: int = Query(default=10, ge=1, le=25),
+                                   offset: int = Query(default=0, ge=0, le=1000000),
+                                   session: Session = Depends(session_for_request)):
+    _canonical_id(scene_id)
+    session.execute(text('BEGIN'))
+    if not session.execute(text('SELECT 1 FROM visual_scenes WHERE id=:id'), {'id': scene_id}).first():
+        raise HTTPException(404, 'Scéna nebyla nalezena.')
+    return [dict(row) for row in session.execute(text('''SELECT r.scene_id,r.sequence,r.name,r.created_at,
+        CASE WHEN a.scene_id IS NULL THEN 'unknown' ELSE 'agent' END AS origin
+        FROM visual_scene_revisions r LEFT JOIN visual_scene_agent_revisions a
+        ON a.scene_id=r.scene_id AND a.sequence=r.sequence WHERE r.scene_id=:id
+        ORDER BY r.sequence DESC LIMIT :limit OFFSET :offset'''),
+        {'id': scene_id, 'limit': limit, 'offset': offset}).mappings()]
+
+
+@app.get('/api/v1/scenes/{scene_id}/revisions/{revision}', response_model=SceneRevisionDetail, dependencies=[Depends(scenes_permission)])
+def read_scene_revision_for_agent(scene_id: str, revision: int = ApiPath(ge=1, le=1000001),
+                                  session: Session = Depends(session_for_request)):
+    _canonical_id(scene_id)
+    session.execute(text('BEGIN'))
+    scene = _scene(session, scene_id, revision)
+    provenance = session.execute(text('''SELECT r.created_at,
+        CASE WHEN a.scene_id IS NULL THEN 'unknown' ELSE 'agent' END AS origin
+        FROM visual_scene_revisions r LEFT JOIN visual_scene_agent_revisions a
+        ON a.scene_id=r.scene_id AND a.sequence=r.sequence WHERE r.scene_id=:id AND r.sequence=:revision'''),
+        {'id': scene_id, 'revision': revision}).mappings().one()
+    return {**scene, 'revision_created_at': provenance['created_at'], 'origin': provenance['origin']}
 
 
 @app.post('/api/v1/scenes/{scene_id}', status_code=201, response_model=SceneView, dependencies=[Depends(scenes_write_permission)])

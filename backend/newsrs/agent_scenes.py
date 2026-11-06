@@ -1,6 +1,7 @@
 """Read-only, separately authorized views of saved visual scenes."""
 from uuid import UUID
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from newsrs.visual_media import Item, Overlay, SceneInput
 
@@ -49,3 +50,19 @@ class SceneView(SceneInput):
         except (ValueError, TypeError, AttributeError):
             raise ValueError('Neplatný identifikátor scény.') from None
         return value
+
+
+class SceneRevisionView(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    scene_id: str = Field(min_length=36, max_length=36)
+    sequence: int = Field(ge=1)
+    name: str
+    created_at: str
+    origin: Literal['agent', 'unknown']
+
+    _scene_id = field_validator('scene_id')(SceneView.canonical_scene_id.__func__)
+
+
+class SceneRevisionDetail(SceneView):
+    revision_created_at: str
+    origin: Literal['agent', 'unknown']

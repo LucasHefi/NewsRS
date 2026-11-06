@@ -101,17 +101,29 @@ def test_scene_write_requires_separate_scope_full_document_and_revision(tmp_path
     created = api.post(url, headers=auth(SCENES_WRITE_TOKEN), json=data)
     assert created.status_code == 201 and created.json()['revision'] == 1
     assert api.post(url, headers=auth(SCENES_WRITE_TOKEN), json=data).status_code == 409
-    updated = {**data, 'name': 'Aktualizace', 'expected_revision': 1}
+    updated = {**data, 'name': 'Aktualizace', 'text_layers': [{'content': 'Druhý'}], 'expected_revision': 1}
     assert api.put(url, headers=auth(SCENES_WRITE_TOKEN), json=updated).json()['revision'] == 2
     assert api.put(url, headers=auth(SCENES_WRITE_TOKEN), json=updated).status_code == 409
     assert api.get(url, headers=auth(SCENES_WRITE_TOKEN)).status_code == 403
     missing = {**updated, 'expected_revision': 2, 'items': [{'asset_id': str(uuid4())}]}
     assert api.put(url, headers=auth(SCENES_WRITE_TOKEN), json=missing).status_code == 409
     assert api.get(url, headers=auth(SCENES_TOKEN)).json()['revision'] == 2
-    assert ordinary.get('/api/v1/visual/scenes/' + scene_id).json()['text_layers'][0]['content'] == 'První'
+    assert ordinary.get('/api/v1/visual/scenes/' + scene_id).json()['text_layers'][0]['content'] == 'Druhý'
     ordinary_change = {'name': 'Místní změna', 'items': [], 'overlays': [], 'text_layers': [], 'transition': 'cut', 'expected_revision': 2}
     assert ordinary.put('/api/v1/visual/scenes/' + scene_id, json=ordinary_change).status_code == 200
     assert [item['origin'] for item in ordinary.get('/api/v1/visual/scenes/' + scene_id + '/history').json()] == ['unknown', 'agent', 'agent']
+    history_url = url + '/revisions'
+    assert api.get(history_url, headers=auth(SCENES_WRITE_TOKEN)).status_code == 403
+    first_page = api.get(history_url, params={'limit': 2}, headers=auth(SCENES_TOKEN)).json()
+    assert [row['sequence'] for row in first_page] == [3, 2]
+    assert [row['origin'] for row in first_page] == ['unknown', 'agent']
+    assert api.get(history_url, params={'limit': 2, 'offset': 2}, headers=auth(SCENES_TOKEN)).json()[0]['sequence'] == 1
+    old = api.get(history_url + '/1', headers=auth(SCENES_TOKEN))
+    assert old.status_code == 200 and old.json()['name'] == 'Návrh' and old.json()['origin'] == 'agent'
+    assert old.json()['text_layers'][0]['content'] == 'První'
+    assert api.get(history_url + '/4', headers=auth(SCENES_TOKEN)).status_code == 404
+    assert api.get(history_url + '/0', headers=auth(SCENES_TOKEN)).status_code == 422
+    assert api.get('/api/v1/scenes/' + str(uuid4()) + '/revisions', headers=auth(SCENES_TOKEN)).status_code == 404
     with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
         with pytest.raises(sqlite3.IntegrityError):
             db.execute('DELETE FROM visual_scene_agent_revisions')

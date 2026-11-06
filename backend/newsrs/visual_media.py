@@ -564,10 +564,11 @@ def asset_content(asset_id: str, request: Request, session: Session = Depends(se
         os.close(fd); raise
 
 
-def _scene(session: Session, scene_id: str):
+def _scene(session: Session, scene_id: str, revision: int | None = None):
     if not _canonical(scene_id): raise HTTPException(404, 'Scéna nebyla nalezena.')
     head = session.execute(text('''SELECT s.id,s.created_at,s.updated_at,r.sequence,r.name,r.transition FROM visual_scenes s
-        JOIN visual_scene_revisions r ON r.scene_id=s.id AND r.sequence=s.current_revision WHERE s.id=:id'''), {'id': scene_id}).mappings().first()
+        JOIN visual_scene_revisions r ON r.scene_id=s.id AND r.sequence=COALESCE(:revision,s.current_revision) WHERE s.id=:id'''),
+        {'id': scene_id, 'revision': revision}).mappings().first()
     if head is None: raise HTTPException(404, 'Scéna nebyla nalezena.')
     items = session.execute(text('''SELECT i.asset_id,i.duration_seconds,i.fit,i.caption,a.title,a.media_type FROM visual_scene_items i
         JOIN visual_assets a ON a.id=i.asset_id WHERE i.scene_id=:id AND i.sequence=:sequence ORDER BY i.position'''), {'id': scene_id, 'sequence': head['sequence']}).mappings()

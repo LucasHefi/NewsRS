@@ -29,7 +29,7 @@ from newsrs.source_selection import AdditionalSource
 from newsrs.music_api import JobStatus, MusicJobView, MusicRequest
 from newsrs.stream_profiles import Draft
 from newsrs.obs_video_apply import Target, VideoState
-from newsrs.agent_scenes import SceneView, AgentSceneCreate, AgentSceneUpdate
+from newsrs.agent_scenes import SceneView, SceneRevisionView, SceneRevisionDetail, AgentSceneCreate, AgentSceneUpdate
 from newsrs.visual_media import SceneInput, Item, Overlay
 
 CHUNK = 256 * 1024
@@ -149,6 +149,11 @@ class StreamPage(TypedDict):
 
 class ScenePage(TypedDict):
     items: list[SceneView]
+    next_offset: int | None
+
+
+class SceneRevisionPage(TypedDict):
+    items: list[SceneRevisionView]
     next_offset: int | None
 
 
@@ -607,6 +612,27 @@ def get_scene(scene_id: str) -> SceneView:
     result = _json_response('SCENES', '/api/v1/scenes/' + identifier, TypeAdapter(SceneView))
     if result.id != identifier:
         raise ToolError('Odpověď scény neodpovídá požadavku.')
+    return result
+
+
+@mcp.tool(annotations=READ_ONLY)
+def list_scene_revisions(scene_id: str, limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
+                         offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0) -> SceneRevisionPage:
+    """Historie verzí a zaznamenaný původ; vyžaduje SCENES. Neidentifikuje člověka ani aktivní vysílání."""
+    identifier = _id(scene_id)
+    result = _page('SCENES', f'/api/v1/scenes/{identifier}/revisions', SceneRevisionView, limit, offset)
+    if any(item['scene_id'] != identifier for item in result['items']):
+        raise ToolError('Odpověď historie neodpovídá požadované scéně.')
+    return result
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_scene_revision(scene_id: str, revision: Annotated[int, Field(strict=True, ge=1, le=1000001)]) -> SceneRevisionDetail:
+    """Obsah starší verze scény; aktualizace scény a vysílání se tím neprovádí."""
+    identifier = _id(scene_id)
+    result = _json_response('SCENES', f'/api/v1/scenes/{identifier}/revisions/{revision}', TypeAdapter(SceneRevisionDetail))
+    if result.id != identifier or result.revision != revision:
+        raise ToolError('Odpověď verze neodpovídá požadavku.')
     return result
 
 
