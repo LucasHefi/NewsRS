@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
     lyric_tokens = (secrets.token_urlsafe(32), secrets.token_urlsafe(32)) if os.environ.get('NEWSRS_PROBE_LYRIC_WRITE') == '1' else ()
     job_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3)) if os.environ.get('NEWSRS_PROBE_JOB_WRITE') == '1' else ()
     track_tokens = tuple(secrets.token_urlsafe(32) for _ in range(3)) if os.environ.get('NEWSRS_PROBE_TRACK_REVIEW') == '1' else ()
+    scene_tokens = tuple(secrets.token_urlsafe(32) for _ in range(2)) if os.environ.get('NEWSRS_PROBE_SCENES') == '1' else ()
     upgrade_database(Path(directory) / 'newsrs.sqlite3')
     engine = create_sqlite_engine(Path(directory) / 'newsrs.sqlite3')
     with Session(engine) as session:
@@ -46,6 +47,8 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
         env['NEWSRS_MUSIC_WORKER_MODE'] = 'external'
     if track_tokens:
         env['NEWSRS_AGENT_TRACKS_TOKEN'], env['NEWSRS_AGENT_TRACK_AUDIO_TOKEN'], env['NEWSRS_AGENT_TRACKS_WRITE_TOKEN'] = track_tokens
+    if scene_tokens:
+        env['NEWSRS_AGENT_SCENES_TOKEN'], env['NEWSRS_AGENT_SCENES_WRITE_TOKEN'] = scene_tokens
     env.pop('NEWSRS_AGENT_AUDIO_PORT', None); env.pop('NEWSRS_AGENT_SOCKET', None)
     # Fake only model availability and terms in this disposable test process;
     # no model is downloaded, started, or verified by this packaging probe.
@@ -84,8 +87,28 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
                 options.update(NEWSRS_AGENT_JOBS_TOKEN=job_tokens[0], NEWSRS_AGENT_JOBS_WRITE_TOKEN=job_tokens[1], NEWSRS_AGENT_JOBS_CANCEL_TOKEN=job_tokens[2])
             if track_tokens:
                 options.update(NEWSRS_AGENT_TRACKS_TOKEN=track_tokens[0], NEWSRS_AGENT_TRACK_AUDIO_TOKEN=track_tokens[1], NEWSRS_AGENT_TRACKS_WRITE_TOKEN=track_tokens[2])
+            if scene_tokens:
+                options.update(NEWSRS_AGENT_SCENES_TOKEN=scene_tokens[0], NEWSRS_AGENT_SCENES_WRITE_TOKEN=scene_tokens[1])
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options)
             async with Client(params) as client:
+                if scene_tokens:
+                    scene_id=str(uuid4())
+                    data={'name':'Testovací scéna','items':[],'overlays':[],'text_layers':[{'content':'Testovací titulek'}], 'transition':'cut','confirmed':True}
+                    created=await client.call_tool('create_scene',{'scene_id':scene_id,'scene':data})
+                    if created.is_error or created.structured_content['revision']!=1:raise RuntimeError('MCP scene creation failed')
+                    update={**data,'name':'Aktualizovaná scéna','expected_revision':1}
+                    changed_scene=await client.call_tool('update_scene',{'scene_id':scene_id,'scene':update})
+                    if changed_scene.is_error or changed_scene.structured_content['revision']!=2:raise RuntimeError('MCP scene update failed')
+                    if not (await client.call_tool('update_scene',{'scene_id':scene_id,'scene':update})).is_error:raise RuntimeError('MCP accepted stale scene')
+                    found=await client.call_tool('get_scene',{'scene_id':scene_id})
+                    if found.is_error or found.structured_content['text_layers'][0]['content']!='Testovací titulek':raise RuntimeError('MCP scene read failed')
+                    from newsrs.visual_media import scene_history
+                    scene_engine=create_sqlite_engine(Path(directory)/'newsrs.sqlite3')
+                    with Session(scene_engine) as session:
+                        if [row['origin'] for row in scene_history(scene_id,session)] != ['agent','agent']:raise RuntimeError('Scene provenance missing')
+                    scene_engine.dispose()
+                    with httpx.Client(transport=httpx.HTTPTransport(uds=path),base_url='http://127.0.0.1',trust_env=False) as scoped:
+                        if scoped.get('/api/v1/scenes',headers={'Authorization':'Bearer '+scene_tokens[1]}).status_code != 403:raise RuntimeError('Scene scopes not separated')
                 response = await client.call_tool('list_feeds', {})
                 if response.is_error or response.structured_content['items'][0]['id'] != identifier:
                     raise RuntimeError('MCP request failed')
@@ -192,7 +215,7 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
         try: out, err = process.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill(); out, err = process.communicate(timeout=5)
-        if any(secret in out + err for secret in (token, write_token, *lyric_tokens, *job_tokens, *track_tokens)): raise RuntimeError('token exposed')
+        if any(secret in out + err for secret in (token, write_token, *lyric_tokens, *job_tokens, *track_tokens, *scene_tokens)): raise RuntimeError('token exposed')
 print('MCP_UNIX_OK', flush=True)
 '''
 
@@ -206,6 +229,7 @@ def main():
     parser.add_argument('--check-job-write', action='store_true')
     parser.add_argument('--check-track-review', action='store_true')
     parser.add_argument('--check-retry', action='store_true')
+    parser.add_argument('--check-scenes', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local: parser.error('Pass --run-synthetic-local.')
     if args.check_job_write and not args.check_lyric_write: parser.error('Job checks require --check-lyric-write.')
@@ -236,6 +260,7 @@ def main():
         if args.check_job_write: command.append('--env=NEWSRS_PROBE_JOB_WRITE=1')
         if args.check_track_review: command.append('--env=NEWSRS_PROBE_TRACK_REVIEW=1')
         if args.check_retry: command.append('--env=NEWSRS_PROBE_JOB_RETRY=1')
+        if args.check_scenes: command.append('--env=NEWSRS_PROBE_SCENES=1')
         command += ['--command=python3', APP, '-c', SCRIPT]
         result = subprocess.run(command, env=env, capture_output=True, text=True,
                                 check=True, timeout=60)
@@ -244,6 +269,7 @@ def main():
                       'synthetic_feed_and_versioned_decision': True, 'lyric_creation_edit_history_and_replay':args.check_lyric_write,
                       'job_queue_replay_and_cancel':args.check_job_write, 'job_retry_and_replay':args.check_retry, 'model_and_terms_simulated':args.check_job_write,
                       'track_review_and_approval':args.check_track_review,
+                      'scene_creation_update_scope_and_provenance':args.check_scenes,
                       'isolated_network': True, 'disposable_installation': True,
                       'system_installation': False, 'actual_obs_started': False}))
 

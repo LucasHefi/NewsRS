@@ -1,0 +1,28 @@
+{
+  "source_revision": "204e698",
+  "old_schema": "0048_obs_alert_history",
+  "new_schema": "0049_agent_scene_revisions",
+  "old_deb_sha256": "6d5aa7eeb786729eddbe18445eb801c5541ff7e9bab3b56a10d06ee8f7f2a262",
+  "new_deb_sha256": "7a54614199f50940de82e63d695dcfbe4ea2872c1a43a6711a9fb3c7097f2407",
+  "flatpak_sha256": "50ad279366d899df2f8529a5749df17dc69b96454d89911ee55fc1619f016514",
+  "upgrade_probe": "tools/probes/packaged_upgrade_smoke.py --run-synthetic-local --check-agent-scenes",
+  "upgrade_deb_and_flatpak": {
+    "decline_preserved_old_version": true,
+    "confirmed_upgrade": true,
+    "old_backup_available": true,
+    "backup_listed_and_downloaded": true,
+    "synthetic_feed_preserved": true,
+    "agent_scene_schema_and_legacy_origin_checked": true
+  },
+  "mcp_probe": "tools/probes/flatpak_mcp_unix.py --run-synthetic-local --check-scenes",
+  "mcp_flatpak": {
+    "private_unix_socket": true,
+    "isolated_network": true,
+    "scene_creation_update_scope_and_provenance": true,
+    "synthetic_data": true
+  },
+  "fake_desktop_dialogs": true,
+  "real_browser_used": false,
+  "system_installation": false,
+  "actual_obs_started": false
+}
