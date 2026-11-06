@@ -1,0 +1,560 @@
+{
+  "source_revision": "21a9420ff53a47c45b240e5a8607125d9fbc0995",
+  "bundle_sha256": "6046aa0a609df947022de0a672d64b4636af19fbdfd14976dbe0cb026298df2f",
+  "browser_and_pcm": {
+    "ok": true,
+    "app_data_staging": true,
+    "private_marker_rejected": true,
+    "unconfined_control_rejected": true,
+    "loopback_listener_reachable_from_parent": true,
+    "network_and_bus_excluded_by_guard": true,
+    "host_and_plugin_read_only": true,
+    "child_exited_after_client_killed": true,
+    "classes": 194,
+    "class_id": "647370206B31732020202020756E7363",
+    "frames": 1024,
+    "channels": 2,
+    "latency_samples": 0,
+    "output_rms": [
+      0.1419831360136948,
+      0.14106829943733248
+    ],
+    "newsrs_api": {
+      "status_available": true,
+      "classes": 194,
+      "parameters": 48,
+      "inputs_from_app_data": true,
+      "preview_created": true,
+      "saved_as_draft": true,
+      "tail_seconds": 1,
+      "source_unchanged": true,
+      "backend_from_bundle": true,
+      "child_exited_after_parent_crash": true,
+      "completed_snapshots_removed": true,
+      "crash_snapshot_explicitly_removed": true,
+      "unconfirmed_and_changed_cleanup_rejected": true
+    },
+    "realtime_pcm": {
+      "backend_from_bundle": true,
+      "portal_isolation_checked": true,
+      "chunks": 10,
+      "frames": 48000,
+      "sample_rate": 48000,
+      "audio_changed": true,
+      "clipped_samples": 306,
+      "effect_reported_latency_frames": 0,
+      "completed_snapshot_removed": true,
+      "elapsed_seconds": 0.98
+    },
+    "browser": {
+      "ok": true,
+      "browser_scan": true,
+      "parameter_changed": true,
+      "preview_created": true,
+      "draft_saved": true,
+      "tail_seconds": 1,
+      "real_effect": true,
+      "synthetic_track": true,
+      "crash_snapshot_removed_in_ui": true,
+      "settings_persisted_after_reload": true,
+      "settings_applied_before_preview": true,
+      "two_stage_chain_in_flatpak": true,
+      "pinned_survives_filter_and_failure_invalidates": true
+    },
+    "portal_unavailable_reported": true,
+    "bundle_sha256": "6046aa0a609df947022de0a672d64b4636af19fbdfd14976dbe0cb026298df2f",
+    "host_sha256": "149eb7688613a7c81f8121cc2940758dc206d119673e322b2811d82494d4df5c",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "temporary_installation": true,
+    "system_configuration_changed": false,
+    "actual_audio_device_used": false
+  },
+  "obs_bypass": {
+    "ok": true,
+    "bundle_sha256": "6046aa0a609df947022de0a672d64b4636af19fbdfd14976dbe0cb026298df2f",
+    "private_loopback_only": true,
+    "host_guard_unreachable": true,
+    "actual_obs_started": true,
+    "obs_separate_sandbox": true,
+    "newsrs_packaged_flatpak": true,
+    "synthetic_data": true,
+    "audio_mode": "live",
+    "repeat_test": true,
+    "skip_test": false,
+    "manual_skip_test": false,
+    "playlist_edit_test": false,
+    "reconnect_test": false,
+    "packaged_visual_test": false,
+    "visual_diagnostic": false,
+    "slideshow_test": false,
+    "slideshow_stability_test": false,
+    "overlay_stability_test": false,
+    "visual_recovery_test": false,
+    "synthetic_visual_restored": null,
+    "vst2_product_test": false,
+    "vst2_control_test": false,
+    "vst2_diagnostic_test": false,
+    "tone_long_test": false,
+    "transport_observation": null,
+    "vst2_product_toggles": null,
+    "generated_audio_reference_sha256": null,
+    "generated_audio_reference_read_only": null,
+    "new_generated_track_from_shared_dataset": false,
+    "full_track_test": false,
+    "soak_seconds": 0,
+    "user_installation_changed": false,
+    "runtime_choice_status": 200,
+    "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+    "segment_sha256": "e1de38c089adfea6f9eaf36c745542479b8ddf9c09b98f78703fa24161715804",
+    "source_revocation_refused": true,
+    "listener_closed": true,
+    "obs_exited_cleanly": true,
+    "obs": {
+      "alternate_profile_visible": false,
+      "app_exists": true,
+      "application_writable": false,
+      "backend_exists": true,
+      "backend_writable": false,
+      "display": ":87",
+      "document_portal_visible": false,
+      "env_leak": false,
+      "etc_writable": false,
+      "extra_fds": [],
+      "flatpak_profile_visible": false,
+      "graphics_device_visible": false,
+      "home_is_disposable": true,
+      "home_writable": true,
+      "host_test_listener_reachable": true,
+      "mesa_exists": true,
+      "mesa_writable": false,
+      "normal_profile_visible": false,
+      "obs_smoke": {
+        "browser_acceleration_log": [
+          "info: Browser Hardware Acceleration: false"
+        ],
+        "browser_source_available": true,
+        "client_ok": true,
+        "ffmpeg_source_available": true,
+        "input_count": 0,
+        "integration": {
+          "audio_test_ok": true,
+          "decoded_frames": 1289216,
+          "frequency_windows": [
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              126.94,
+              0.36,
+              2.55,
+              123.09
+            ],
+            [
+              1286.34,
+              0.03,
+              0.04,
+              1287.55
+            ],
+            [
+              1290.58,
+              0.06,
+              0.06,
+              1288.81
+            ],
+            [
+              1288.45,
+              0.07,
+              0.05,
+              1288.21
+            ],
+            [
+              1291.64,
+              0.03,
+              0.06,
+              1294.03
+            ],
+            [
+              1292.45,
+              0.03,
+              0.05,
+              1291.25
+            ],
+            [
+              1284.84,
+              0.04,
+              0.06,
+              1290.75
+            ],
+            [
+              1293.5,
+              0.04,
+              0.09,
+              1289.84
+            ],
+            [
+              1292.87,
+              0.02,
+              0.06,
+              1290.23
+            ],
+            [
+              2661.21,
+              3.59,
+              3.38,
+              2657.47
+            ],
+            [
+              4094.94,
+              0.28,
+              0.15,
+              4090.35
+            ],
+            [
+              4095.66,
+              0.24,
+              0.11,
+              4090.09
+            ],
+            [
+              4094.12,
+              0.35,
+              0.32,
+              4088.51
+            ],
+            [
+              4089.06,
+              0.14,
+              0.03,
+              4086.41
+            ],
+            [
+              4097.05,
+              0.11,
+              0.26,
+              4088.72
+            ],
+            [
+              4075.08,
+              0.21,
+              0.13,
+              4081.15
+            ],
+            [
+              4093.01,
+              0.15,
+              0.15,
+              4081.78
+            ],
+            [
+              4084.89,
+              0.08,
+              0.14,
+              4080.37
+            ],
+            [
+              4088.64,
+              0.03,
+              0.12,
+              4079.09
+            ],
+            [
+              4082.11,
+              0.06,
+              0.17,
+              4078.43
+            ],
+            [
+              4091.53,
+              0.1,
+              0.23,
+              4078.39
+            ],
+            [
+              3289.16,
+              3.39,
+              3.38,
+              3282.41
+            ],
+            [
+              1290.9,
+              0.04,
+              0.06,
+              1289.11
+            ],
+            [
+              1292.84,
+              0.02,
+              0.07,
+              1292.08
+            ],
+            [
+              1289.76,
+              0.06,
+              0.07,
+              1292.17
+            ],
+            [
+              1287.39,
+              0.04,
+              0.07,
+              1292.46
+            ],
+            [
+              1291.1,
+              0.05,
+              0.03,
+              1287.69
+            ],
+            [
+              1288.76,
+              0.01,
+              0.07,
+              1288.54
+            ],
+            [
+              1286.18,
+              0.03,
+              0.02,
+              1288.89
+            ],
+            [
+              1290.53,
+              0.02,
+              0.03,
+              1289.79
+            ],
+            [
+              1290.69,
+              0.03,
+              0.04,
+              1288.72
+            ],
+            [
+              1288.32,
+              0.04,
+              0.06,
+              1288.34
+            ],
+            [
+              1289.47,
+              0.06,
+              0.04,
+              1289.35
+            ],
+            [
+              1292.31,
+              0.02,
+              0.07,
+              1290.09
+            ],
+            [
+              1289.17,
+              0.01,
+              0.04,
+              1288.37
+            ],
+            [
+              1290.59,
+              0.02,
+              0.02,
+              1289.57
+            ],
+            [
+              1288.71,
+              0.03,
+              0.02,
+              1289.17
+            ],
+            [
+              1289.89,
+              0.03,
+              0.01,
+              1288.96
+            ],
+            [
+              1289.28,
+              0.02,
+              0.01,
+              1289.21
+            ],
+            [
+              1290.19,
+              0.0,
+              0.01,
+              1290.21
+            ],
+            [
+              1290.14,
+              0.01,
+              0.02,
+              1290.23
+            ],
+            [
+              1289.78,
+              0.02,
+              0.02,
+              1289.91
+            ],
+            [
+              1290.29,
+              0.01,
+              0.02,
+              1289.94
+            ],
+            [
+              1290.21,
+              0.0,
+              0.01,
+              1289.92
+            ],
+            [
+              1289.57,
+              0.0,
+              0.01,
+              1289.97
+            ],
+            [
+              1289.77,
+              0.0,
+              0.02,
+              1289.87
+            ],
+            [
+              1290.71,
+              0.01,
+              0.02,
+              1290.11
+            ],
+            [
+              1289.0,
+              0.01,
+              0.01,
+              1289.93
+            ],
+            [
+              1290.45,
+              0.01,
+              0.01,
+              1289.99
+            ],
+            [
+              1291.01,
+              0.01,
+              0.01,
+              1289.89
+            ]
+          ],
+          "live_status": {
+            "entry_id": "9a6266ba-c4fa-440a-95ac-a7afd9a9ec4b",
+            "last_skipped_entry_id": null,
+            "phase": "sending",
+            "skipped": 0
+          },
+          "matching_stereo_windows": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52
+          ],
+          "ok": true,
+          "recording_end_monotonic": 44682.970458953,
+          "recording_inactive_confirmed": true,
+          "recording_start_monotonic": 44656.945190948,
+          "recording_stopped": true,
+          "stream_inactive": true,
+          "time_namespace": 4026531834
+        },
+        "integration_exit_code": 0,
+        "launched": true,
+        "log_tail": [],
+        "obs_exit_code": 0,
+        "obs_version": "33.0.1",
+        "output_active": false,
+        "scene_count": 1,
+        "socket_ready": true,
+        "vlc_source_available": false,
+        "vst_filters": [
+          "vst_filter"
+        ],
+        "websocket_version": "5.7.6"
+      },
+      "packages_exist": true,
+      "packages_writable": false,
+      "pass": true,
+      "pipewire_visible": false,
+      "private_display_responded": true,
+      "private_network_verified": true,
+      "runtime_writable": false,
+      "session_bus_visible": false,
+      "system_bus_visible": false,
+      "test_leak_visible": false,
+      "uid": 0,
+      "user_home_visible": false,
+      "visual_exists": true,
+      "visual_writable": false,
+      "x_entries": [
+        "X87"
+      ]
+    }
+  }
+}
