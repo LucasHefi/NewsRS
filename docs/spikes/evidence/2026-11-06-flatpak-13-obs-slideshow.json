@@ -1,0 +1,18 @@
+{
+  "source_revision": "44a29dd",
+  "bundle_sha256": "0f16554ecff7bc7aa312dfd02254dceb8f3321981d12469c9f0477fb3b34af2e",
+  "ok": true,
+  "synthetic_data": true,
+  "packaged_flatpak": true,
+  "slideshow_test": true,
+  "live_audio_and_repeat": true,
+  "sampled_colors": "GYGYGBBBBB?RRRRR?YYYYYGYYBBBBB",
+  "obs_version": "33.0.1",
+  "obs_isolation_passed": true,
+  "obs_exit_code": 0,
+  "public_stream_active": false,
+  "artificial_load_delay_tested_in_obs": false,
+  "physical_audio_tested": false,
+  "windows_tested": false,
+  "system_installation_tested": false
+}
