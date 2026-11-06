@@ -30,6 +30,12 @@ Při vypnutí či restartu se neukládá aktuální skladba, pozice, hlasitost a
 
 Na dočasných datech se ověřila validace, souběžný zápis, zachování při záloze a obnově, aktualizace předchozího schématu i odmítnutí chybějící tabulky. Ve dvou kartách prohlížeče prošlo odmítnutí zastaralé změny a nové načtení. Samostatná zkouška aplikaci vypnula a znovu spustila s jiným místním portem: nastavení zůstalo zachováno a přehrávání se nespustilo. Výsledky a omezení jsou v [evidenci](evidence/2026-11-03-playlist-saved-rules.json). Nejde o obnovu vysílání po pádu nebo provozní plánování; NEWSRS-023 zůstává OPEN.
 
+### 6. 11. 2026 — připravené položky playlistu
+
+Playlist vedle délky všech položek zobrazuje počet a evidovanou délku položek, které byly při poslední kontrole schválené a měly dostupný soubor i aktuální text a zdroj. U ostatních vypisuje konkrétní nevyhovující podmínky. Jde o součet celé nabídky, nikoli zbývající čas ani záruku souvislého přehrávání; přehrávač se podle nastavení může zastavit před neplatnou položkou a stav se mezi kontrolami může změnit.
+
+Sestavení UI a prohlížečový scénář se syntetickými daty a skutečným místním API prošly pro prázdný, připravený, neplatný i smíšený seznam a návrat po obnovení. Označení problémů a jeden ze smíšených seznamů poskytla simulovaná odpověď; kontrola neprokazuje fyzické audio, OBS, Windows ani instalační balíky. NEWSRS-023 zůstává OPEN.
+
 Playlist se nesynchronizuje s externím M3U přehrávačem ani s OBS. Web Locks brání souběhu mezi kartami stejného profilu a navíc místní aplikace koordinuje spolupracující přehrávače přes společnou databázi; externí klienti a jednotlivé poslechy v knihovně do toho nespadají. Samotné přehrávání se po restartu neobnovuje automaticky. Automatické rozvrhování, celosystémový zámek a úplná obnova po restartu zůstávají otevřené.
 
 ## Kontroly
