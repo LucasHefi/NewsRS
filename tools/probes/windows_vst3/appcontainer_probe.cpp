@@ -23,7 +23,18 @@ static bool connect_local(int port) {
     if (s == INVALID_SOCKET) { WSACleanup(); return false; }
     sockaddr_in address{}; address.sin_family = AF_INET; address.sin_port = htons(static_cast<u_short>(port));
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    bool ok = connect(s, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+    u_long nonblocking = 1;
+    if (ioctlsocket(s, FIONBIO, &nonblocking) != 0) { closesocket(s); WSACleanup(); return false; }
+    int result = connect(s, reinterpret_cast<sockaddr*>(&address), sizeof(address));
+    bool ok = result == 0;
+    if (!ok && WSAGetLastError() == WSAEWOULDBLOCK) {
+        fd_set write_set; FD_ZERO(&write_set); FD_SET(s, &write_set);
+        timeval timeout{2, 0};
+        if (select(0, nullptr, &write_set, nullptr, &timeout) > 0) {
+            int error = 0, size = sizeof(error);
+            ok = getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size) == 0 && error == 0;
+        }
+    }
     closesocket(s); WSACleanup(); return ok;
 }
 static bool grant_read_execute(const std::wstring& path, PSID sid) {
@@ -76,7 +87,7 @@ int wmain(int argc, wchar_t** argv) {
                                    &startup.StartupInfo, &child)) {
                     DWORD wait = WaitForSingleObject(child.hProcess, 15000), exit_code = 99;
                     if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(child.hProcess, &exit_code)) result = static_cast<int>(exit_code);
-                    else { TerminateProcess(child.hProcess, 1); WaitForSingleObject(child.hProcess, 5000); }
+                    else { std::fprintf(stderr, "child_timeout_or_wait_failed:%lu\n", wait); TerminateProcess(child.hProcess, 1); WaitForSingleObject(child.hProcess, 5000); }
                     CloseHandle(child.hThread); CloseHandle(child.hProcess);
                 } else std::fprintf(stderr, "create_failed:%lu\n", GetLastError());
             }
