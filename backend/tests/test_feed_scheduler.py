@@ -193,6 +193,44 @@ def test_expired_claim_without_replacement_records_timeout_and_backs_off(tmp_pat
         engine.dispose()
 
 
+def test_lease_expiring_during_batch_rolls_back_articles_and_validators(tmp_path, monkeypatch):
+    import newsrs.refresh as refresh
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    current = utc_now()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = current
+            session.commit()
+        monkeypatch.setattr(refresh, 'fetch_feed', lambda url, **_kwargs:
+                            FeedResponse(200, b'<rss><channel><item><title>Zprava</title></item></channel></rss>',
+                                         '"new"', None, url))
+        original = refresh.ensure_current_revision
+        def expire_during_write(*args, **kwargs):
+            nonlocal current
+            result = original(*args, **kwargs)
+            current += timedelta(seconds=scheduler.LEASE_SECONDS)
+            return result
+        monkeypatch.setattr(refresh, 'ensure_current_revision', expire_during_write)
+        assert run_one(path, clock=lambda: current)
+        assert client.get('/api/v1/articles').json() == []
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert feed.etag is None and feed.last_fetched_at is None
+            assert feed.refresh_lease_token is None and feed.refresh_failures == 1
+            assert 'časový limit' in feed.last_refresh_error
+            assert feed.next_refresh_at == current + timedelta(minutes=5)
+        monkeypatch.setattr(refresh, 'ensure_current_revision', original)
+        current += timedelta(minutes=5)
+        assert run_one(path, clock=lambda: current)
+        assert client.get('/api/v1/articles').json()[0]['title'] == 'Zprava'
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert feed.etag == '"new"' and feed.refresh_failures == 0
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize('old_request_fails', [False, True])
 def test_replaced_claim_cannot_write_observations_or_failure(tmp_path, monkeypatch, old_request_fails):
     path, client, feed_id = setup_feed(tmp_path, monkeypatch)

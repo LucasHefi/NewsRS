@@ -208,6 +208,12 @@ def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | N
     feed.refresh_failures = 0
     if feed.enabled and feed.refresh_interval_minutes:
         feed.next_refresh_at = feed.last_fetched_at + timedelta(minutes=feed.refresh_interval_minutes)
+    # Parsing and applying a large batch can outlive the lease even though it
+    # was still valid when the write transaction began. Discard the entire
+    # batch before commit in that case; the scheduler records the timeout.
+    if lease_token is not None and (feed.refresh_lease_until is None or feed.refresh_lease_until <= clock()):
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Platnost plánovaného načítání během zpracování vypršela.")
     session.commit()
     return RefreshResult(added=added, auto_selected=auto_selected, updated=updated, changed=len(changed_ids), selections_stale=len(stale_ids),
                          conflicts=conflicts, unchanged=response.status == 304)
