@@ -11,6 +11,7 @@ import { SceneOutput } from './SceneOutput'
 import { HardwareStatus } from './HardwareStatus'
 import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
+import { StatisticsPanel } from './StatisticsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
 import { OverviewGeneration, OverviewPlaylist, OverviewWorkflow } from './OverviewStatus'
 import { AlertCenter } from './AlertCenter'
@@ -23,6 +24,7 @@ import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 type BackendState = 'loading' | 'connected' | 'unavailable'
+type AppPage = 'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'statistics' | 'settings'
 type Feed = { id: string; title: string; url: string; enabled: boolean; last_fetched_at: string | null; refresh_interval_minutes: number | null; next_refresh_at: string | null; last_refresh_error: string | null; last_refresh_conflicts: number | null }
 type Decision = 'selected' | 'rejected' | 'deferred'
 type Article = { id: string; feed_title: string; title: string; url: string | null; summary: string | null; published_at: string | null; decision: Decision | null; decision_origin: 'manual' | 'automatic' | 'agent' | null; decision_stale: boolean; current_revision_id: string | null }
@@ -48,6 +50,7 @@ const navigation: { label: string; icon: Icon }[] = [
   { label: 'Modely', icon: Box }, { label: 'Statistiky', icon: BarChart3 },
   { label: 'Nastavení', icon: Settings },
 ]
+const navigationPages: AppPage[] = ['overview', 'sources', 'prompts', 'music', 'playlist', 'stream', 'models', 'statistics', 'settings']
 
 function readTheme(): 'dark' | 'light' {
   try { return localStorage.getItem('newsrs-theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
@@ -491,7 +494,7 @@ function App() {
   }
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
-  const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
+  const [page, setPage] = useState<AppPage>('overview')
   const [sourceDirty, setSourceDirty] = useState(false)
   const [streamDirty, setStreamDirty] = useState(false)
   const [lyricDirty, setLyricDirty] = useState(false)
@@ -537,7 +540,7 @@ function App() {
   }
 
   useLayoutEffect(() => {
-    const titles: Record<typeof page, string> = { overview: 'Přehled', sources: 'Zprávy', prompts: 'Texty a prompty', music: 'Generování a skladby', playlist: 'Playlist', stream: 'Stream a kvalita', models: 'Modely', settings: 'Nastavení' }
+    const titles: Record<typeof page, string> = { overview: 'Přehled', sources: 'Zprávy', prompts: 'Texty a prompty', music: 'Generování a skladby', playlist: 'Playlist', stream: 'Stream a kvalita', models: 'Modely', statistics: 'Statistiky', settings: 'Nastavení' }
     document.title = `${titles[page]} — NewsRS`
     if (initialPage.current) { initialPage.current = false; return }
     mainRef.current?.focus()
@@ -592,8 +595,7 @@ function App() {
 
     <aside className="sidebar" aria-label="Hlavní navigace">
       <nav><ul>{navigation.map(({ label, icon: ItemIcon }, index) => <li key={label}>
-        {index < 7 || index === 8 ? <button className={`nav-item ${page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 5 ? 'stream' : index === 6 ? 'models' : 'settings') ? 'active' : ''}`} type="button" aria-current={page === (index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 5 ? 'stream' : index === 6 ? 'models' : 'settings') ? 'page' : undefined} onClick={() => navigate(index === 0 ? 'overview' : index === 1 ? 'sources' : index === 2 ? 'prompts' : index === 3 ? 'music' : index === 4 ? 'playlist' : index === 5 ? 'stream' : index === 6 ? 'models' : 'settings')}><ItemIcon size={20} aria-hidden /><span>{label}</span></button> :
-          <button className="nav-item" type="button" disabled title="Připravujeme"><ItemIcon size={20} aria-hidden /><span>{label}</span><span className="sr-only"> – zatím nedostupné</span></button>}
+        <button className={`nav-item ${page === navigationPages[index] ? 'active' : ''}`} type="button" aria-current={page === navigationPages[index] ? 'page' : undefined} onClick={() => navigate(navigationPages[index])}><ItemIcon size={20} aria-hidden /><span>{label}</span></button>
       </li>)}</ul></nav>
       <div className="sidebar-note"><span className="eyebrow">VÝVOJOVÁ VERZE</span><p>Další funkce postupně doplňujeme.</p></div>
     </aside>
@@ -622,7 +624,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} onDirtyChange={setSourceDirty} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} onPromptDirtyChange={setPromptDirty} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} onDirtyChange={setSourceDirty} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} onPromptDirtyChange={setPromptDirty} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : page === 'statistics' ? <StatisticsPanel /> : <SettingsPanel />}
     </main>
   </div>
 }
