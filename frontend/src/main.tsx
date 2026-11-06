@@ -422,12 +422,14 @@ function App() {
     document.addEventListener('click', activity, true)
     document.addEventListener('keydown', activity, true)
     document.addEventListener('input', activity, true)
+    document.addEventListener('wheel', activity, { capture:true, passive:true })
     return () => {
       controller.abort()
       document.removeEventListener('pointerdown', activity, true)
       document.removeEventListener('click', activity, true)
       document.removeEventListener('keydown', activity, true)
       document.removeEventListener('input', activity, true)
+      document.removeEventListener('wheel', activity, true)
     }
   }, [])
   const [backend, setBackend] = useState<BackendState>('loading')
