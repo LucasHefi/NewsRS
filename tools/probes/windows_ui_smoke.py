@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from windows_obs_vst2 import listener_owned_by
@@ -124,6 +125,37 @@ def verify_windows_alerts(browser, data_dir):
         'args': []}), timeout=40)
     print(json.dumps({'windows_disk_matches_independent_api': True, 'critical_disk_alert_in_ui': True,
                       'critical_disk_alert_recorded': True}), flush=True)
+
+
+def verify_prompt_search(browser):
+    """Find and select a synthetic prompt beyond the former 200-item limit."""
+    for i in range(205):
+        status, _ = request(BASE + '/api/v1/prompts', 'POST', {'name': f'A {i:03}', 'instruction': 'Fiktivní pokyny'})
+        if status != 201: raise RuntimeError('Could not seed synthetic prompts')
+    status, raw = request(BASE + '/api/v1/prompts', 'POST', {'name': 'Žlutý %_', 'instruction': 'Cílové fiktivní pokyny'})
+    if status != 201: raise RuntimeError('Could not seed target prompt')
+    target = json.loads(raw)
+    if len(json.loads(request(BASE + '/api/v1/prompts')[1])) != 200:
+        raise RuntimeError('Unexpected default prompt limit')
+    query = urllib.parse.urlencode({'q': 'žLUTÝ %_', 'limit': 51})
+    matches = json.loads(request(BASE + '/api/v1/prompts?' + query)[1])
+    if len(matches) != 1 or matches[0]['id'] != target['id']:
+        raise RuntimeError('Filtered prompt was not found beyond the old limit')
+    browser.click('aside nav li:nth-child(3) button')
+    browser.fill('#prompt-search', 'žLUTÝ %_')
+    browser.click('section[aria-labelledby="prompt-search-title"] form button')
+    script = "return [...document.querySelectorAll('#local-gen-prompt option')].some(o => o.value === arguments[0])"
+    wait_for(lambda: browser.run('POST', '/execute/sync', {'script': script, 'args': [target['id']]}))
+    script = "const e=document.querySelector('#local-gen-prompt'); e.value=arguments[0]; e.dispatchEvent(new Event('change',{bubbles:true})); return e.value"
+    if browser.run('POST', '/execute/sync', {'script': script, 'args': [target['id']]}) != target['id']:
+        raise RuntimeError('Target prompt could not be selected in the browser')
+    browser.run('POST', '/element/' + browser.element('#prompt-search') + '/clear', {})
+    browser.fill('#prompt-search', 'A 0')
+    browser.click('section[aria-labelledby="prompt-search-title"] form button')
+    script = "const e=document.querySelector('#local-gen-prompt'); return e && ![...e.options].some(o=>o.value===arguments[0]) && e.value===''"
+    wait_for(lambda: browser.run('POST', '/execute/sync', {'script': script, 'args': [target['id']]}))
+    print(json.dumps({'windows_prompt_beyond_200_found': True, 'unicode_and_literal_search': True,
+                      'browser_prompt_selection_cleared_on_search': True}), flush=True)
 
 
 def stop(process, *, tree=False):
@@ -296,6 +328,7 @@ def main():
                 browser.element('progress[aria-label="RAM · odhad využití"]')
                 verify_windows_alerts(browser, root / 'Data česká')
                 browser.click('#alert-center button')
+                verify_prompt_search(browser)
                 browser.click('aside nav li:nth-child(2) button')
                 browser.fill('#feed-title', 'Testovací český zdroj')
                 browser.fill('#feed-url', RSS)
