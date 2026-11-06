@@ -1010,6 +1010,25 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if request(BASE+'/api/v1/playlist/entries/'+restored_entry['id']+'/audio')[1] != saved_audio:
                     raise RuntimeError('UI-restored audio delivered to player differs')
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
+                downloads = root/'track-downloads'; downloads.mkdir()
+                browser.run('POST', '/goog/cdp/execute', {'cmd': 'Page.setDownloadBehavior',
+                    'params': {'behavior': 'allow', 'downloadPath': str(downloads)}})
+                browser.click('aside nav li:nth-child(4) button')
+                track_id = restored_entry['artifact_id']
+                download_selector = f'a[download="newsrs-{track_id}.wav"]'
+                browser.element(download_selector)
+                before_tracks = json.loads(request(BASE+'/api/v1/tracks?artifact_id='+track_id)[1])
+                browser.click(download_selector)
+                downloaded = downloads / f'newsrs-{track_id}.wav'
+                wait_for(lambda: downloaded.is_file() and downloaded.stat().st_size == len(saved_audio), timeout=30)
+                if downloaded.read_bytes() != saved_audio:
+                    raise RuntimeError('Browser download differs from synthetic track')
+                after_tracks = json.loads(request(BASE+'/api/v1/tracks?artifact_id='+track_id)[1])
+                if len(before_tracks) != 1 or len(after_tracks) != 1 or before_tracks[0]['status'] != after_tracks[0]['status']:
+                    raise RuntimeError('Track state changed during download')
+                if len(json.loads(request(BASE+'/api/v1/playlist')[1])['entries']) != 1:
+                    raise RuntimeError('Playlist changed during download')
+                print(json.dumps({'windows_installed_browser_track_download_verified': True}), flush=True)
                 browser.click('aside nav li:nth-child(5) button')
                 selector = 'button[aria-label^="Přehrát playlist od 1."]'
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
