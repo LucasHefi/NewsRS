@@ -58,7 +58,7 @@ def test_track_agent_scope_audio_review_and_approval(tmp_path, monkeypatch):
     assert context.status_code==200 and context.headers['cache-control']=='private, no-store'
     value=context.json(); raw=(tmp_path/'music-artifacts'/f'{track}.wav').read_bytes()
     assert value=={'artifact_id':track,'sha256':hashlib.sha256(raw).hexdigest(),'size_bytes':len(raw),
-                   'status':'draft','sequence':0,'source_current':True,'lyric_current':True,'file_present':True}
+                   'status':'draft','sequence':0,'source_current':True,'lyric_current':True,'file_present':True,'vst3_clipped_samples':[]}
     assert api.get(url+'/decision-context',headers=auth(AUDIO)).status_code==403
     assert api.get(url+'/audio',headers=auth(READ)).status_code==403
     assert api.get(url+'/audio').status_code==401

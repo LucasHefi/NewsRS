@@ -1,6 +1,6 @@
 """Scoped track review, bound to a particular artifact and decision version."""
 import stat
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -39,6 +39,9 @@ class TrackContext(BaseModel):
     source_current: bool
     lyric_current: bool
     file_present: bool
+    # Counts are per VST3 render step, not a general audio quality test.
+    # None means the ancestry could not be verified; [] means no VST3 steps.
+    vst3_clipped_samples: list[Annotated[int, Field(ge=0)]] | None = Field(max_length=4)
 
 
 class TrackDecisionInput(BaseModel):
@@ -61,6 +64,9 @@ def context(artifact_id: str, session: Session) -> TrackContext:
     artifact, job = _track(session, artifact_id)
     last = _latest_decision(session, artifact.id)
     source_current, lyric_current = _valid_source(session, job)
+    from newsrs.vst3_chain import trace
+    chain = trace(session, job)
+    clipped_samples = None if chain is None else [step.clipped_samples for step in chain]
     try:
         info = (default_database_path().parent / 'music-artifacts' / f'{artifact.id}.wav').lstat()
         present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
@@ -68,7 +74,8 @@ def context(artifact_id: str, session: Session) -> TrackContext:
         present = False
     return TrackContext(artifact_id=artifact.id, sha256=artifact.sha256, size_bytes=artifact.size_bytes,
         status=last.decision if last else 'draft', sequence=last.sequence if last else 0,
-        source_current=source_current, lyric_current=lyric_current, file_present=present)
+        source_current=source_current, lyric_current=lyric_current, file_present=present,
+        vst3_clipped_samples=clipped_samples)
 
 
 def decide(artifact_id: str, data: TrackDecisionInput, session: Session) -> TrackDecisionResult:

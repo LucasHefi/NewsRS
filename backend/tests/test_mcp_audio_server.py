@@ -435,6 +435,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 assert (await mcp.call_tool('list_tracks', {'limit':26})).is_error
                 track_context = await mcp.call_tool('get_track_decision_context', {'artifact_id':draft_track})
                 assert not track_context.is_error and track_context.structured_content['status']=='draft'
+                assert track_context.structured_content['vst3_clipped_samples'] == []
                 reviewed = await mcp.call_tool('track_audio_read_chunk', {'artifact_id':draft_track})
                 assert not reviewed.is_error and reviewed.structured_content['sha256']==track_context.structured_content['sha256']
                 assert base64.b64decode(reviewed.structured_content['base64']) == (tmp_path/'music-artifacts'/f'{draft_track}.wav').read_bytes()

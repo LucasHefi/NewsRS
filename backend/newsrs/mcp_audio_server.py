@@ -541,7 +541,7 @@ def list_tracks(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
 
 @mcp.tool(annotations=READ_ONLY)
 def get_track_decision_context(artifact_id: str) -> TrackContext:
-    """Načte rozhodnutí a kontrolní součet konkrétní skladby; vyžaduje TRACKS."""
+    """Načte rozhodnutí, kontrolní součet a počty ořezaných vzorků VST3 kroků; null znamená neověřený původ, prázdný seznam žádné VST3 kroky. Údaj nenahrazuje poslech; vyžaduje TRACKS."""
     artifact_id = _id(artifact_id)
     result = _json_response('TRACKS', f'/api/v1/tracks/{artifact_id}/decision-context', TypeAdapter(TrackContext))
     if result.artifact_id != artifact_id:

@@ -140,3 +140,33 @@ def test_previous_backup_restores_single_effect_with_no_invented_steps(prepared,
         assert len(next(t for t in setup.get('/api/v1/tracks').json() if t['id'] == second)['vst3_chain']) == 2
     finally:
         engine.dispose()
+
+
+def test_agent_review_reports_clipping_and_unverifiable_ancestry(prepared, tmp_path, monkeypatch):
+    from test_agent_audio_api import auth, client
+    local, setup, original, base, _, _, _ = prepared
+    counts = iter([0, 30, 0])
+    def render(source, target, **_kwargs):
+        shutil.copyfile(source, target)
+        return {'clipped_samples': next(counts), 'latency_samples': 0}
+    monkeypatch.setattr(vst3_api, 'render_wav', render)
+    source = original
+    for index in range(1, 4):
+        source, _ = create_copy(local, source, base, index)
+        if index < 3:
+            approve(setup, source)
+    token = 'r' * 43
+    monkeypatch.setenv('NEWSRS_AGENT_TRACKS_TOKEN', token)
+    agent = client()
+    url = f'/api/v1/tracks/{source}/decision-context'
+    assert agent.get(url).status_code == 401
+    response = agent.get(url, headers=auth(token))
+    assert response.status_code == 200
+    assert response.json()['vst3_clipped_samples'] == [0, 30, 0]
+    assert response.json()['source_current'] is True
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as database:
+        database.execute('UPDATE vst3_derivations SET source_sha256=? WHERE artifact_id=?', ('0' * 64, source))
+    response = agent.get(url, headers=auth(token))
+    assert response.status_code == 200
+    assert response.json()['vst3_clipped_samples'] is None
+    assert response.json()['source_current'] is False
