@@ -1,0 +1,328 @@
+{
+  "ok": true,
+  "bundle_sha256": "4d21df368f0ecf52974050df877c2cc5419ba623c50be07404d82c67c5948257",
+  "private_loopback_only": true,
+  "host_guard_unreachable": true,
+  "actual_obs_started": true,
+  "obs_separate_sandbox": true,
+  "newsrs_packaged_flatpak": true,
+  "synthetic_data": true,
+  "audio_mode": "live",
+  "repeat_test": true,
+  "skip_test": false,
+  "manual_skip_test": false,
+  "playlist_edit_test": false,
+  "reconnect_test": false,
+  "packaged_visual_test": true,
+  "visual_diagnostic": false,
+  "slideshow_test": true,
+  "slideshow_stability_test": false,
+  "overlay_stability_test": false,
+  "visual_recovery_test": false,
+  "synthetic_visual_restored": null,
+  "vst2_product_test": false,
+  "vst2_control_test": false,
+  "vst2_diagnostic_test": false,
+  "tone_long_test": false,
+  "transport_observation": null,
+  "vst2_product_toggles": null,
+  "generated_audio_reference_sha256": null,
+  "generated_audio_reference_read_only": null,
+  "new_generated_track_from_shared_dataset": false,
+  "full_track_test": false,
+  "soak_seconds": 0,
+  "user_installation_changed": false,
+  "runtime_choice_status": 200,
+  "ffmpeg_version": "ffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers",
+  "segment_sha256": "e1de38c089adfea6f9eaf36c745542479b8ddf9c09b98f78703fa24161715804",
+  "source_revocation_refused": true,
+  "listener_closed": true,
+  "obs_exited_cleanly": true,
+  "obs": {
+    "alternate_profile_visible": false,
+    "app_exists": true,
+    "application_writable": false,
+    "backend_exists": true,
+    "backend_writable": false,
+    "display": ":87",
+    "document_portal_visible": false,
+    "env_leak": false,
+    "etc_writable": false,
+    "extra_fds": [],
+    "flatpak_profile_visible": false,
+    "graphics_device_visible": false,
+    "home_is_disposable": true,
+    "home_writable": true,
+    "host_test_listener_reachable": true,
+    "mesa_exists": true,
+    "mesa_writable": false,
+    "normal_profile_visible": false,
+    "obs_smoke": {
+      "browser_acceleration_log": [
+        "info: Browser Hardware Acceleration: false"
+      ],
+      "browser_source_available": true,
+      "client_ok": true,
+      "ffmpeg_source_available": true,
+      "input_count": 0,
+      "integration": {
+        "audio_test_ok": true,
+        "decoded_frames": 712704,
+        "frequency_windows": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            2423.88,
+            1.05,
+            6.78,
+            2374.41
+          ],
+          [
+            4095.2,
+            0.14,
+            0.49,
+            4044.63
+          ],
+          [
+            4089.13,
+            0.27,
+            0.72,
+            4093.5
+          ],
+          [
+            4091.01,
+            0.16,
+            0.33,
+            4067.68
+          ],
+          [
+            4108.66,
+            0.17,
+            0.14,
+            4092.21
+          ],
+          [
+            4090.44,
+            0.08,
+            0.19,
+            4088.31
+          ],
+          [
+            4088.74,
+            0.08,
+            0.21,
+            4073.19
+          ],
+          [
+            4101.94,
+            0.12,
+            0.06,
+            4073.37
+          ],
+          [
+            4097.98,
+            0.14,
+            0.16,
+            4096.77
+          ],
+          [
+            4092.46,
+            0.08,
+            0.07,
+            4086.46
+          ],
+          [
+            4104.41,
+            0.05,
+            0.12,
+            4097.27
+          ],
+          [
+            4090.11,
+            0.1,
+            0.06,
+            4091.2
+          ],
+          [
+            4091.2,
+            0.26,
+            0.29,
+            4087.0
+          ],
+          [
+            4100.7,
+            0.16,
+            0.31,
+            4092.12
+          ],
+          [
+            4089.43,
+            0.08,
+            0.31,
+            4087.05
+          ],
+          [
+            4083.55,
+            0.09,
+            0.1,
+            4086.27
+          ],
+          [
+            4090.04,
+            0.14,
+            0.26,
+            4083.18
+          ],
+          [
+            4083.19,
+            0.04,
+            0.21,
+            4084.55
+          ],
+          [
+            4083.36,
+            0.05,
+            0.07,
+            4068.79
+          ],
+          [
+            4082.94,
+            0.19,
+            0.22,
+            4076.89
+          ],
+          [
+            4094.3,
+            0.11,
+            0.07,
+            4075.02
+          ],
+          [
+            4082.66,
+            0.19,
+            0.13,
+            4081.93
+          ],
+          [
+            4084.2,
+            0.21,
+            0.11,
+            4088.23
+          ],
+          [
+            4082.79,
+            0.25,
+            0.18,
+            4087.29
+          ],
+          [
+            4090.91,
+            0.11,
+            0.06,
+            4088.07
+          ],
+          [
+            4082.91,
+            0.1,
+            0.03,
+            4092.75
+          ],
+          [
+            4089.91,
+            0.16,
+            0.07,
+            4091.74
+          ]
+        ],
+        "live_status": {
+          "entry_id": "a32c33d7-467a-4c74-b709-5d29fe0a60f2",
+          "last_skipped_entry_id": null,
+          "phase": "sending",
+          "skipped": 0
+        },
+        "matching_stereo_windows": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28
+        ],
+        "ok": true,
+        "recording_end_monotonic": 53512.821241843,
+        "recording_inactive_confirmed": true,
+        "recording_start_monotonic": 53498.800505808,
+        "recording_stopped": true,
+        "slideshow": {
+          "matched": true,
+          "media_order": "VBRVB",
+          "sampled_colors": "GYGYBBBBBBRRRRRRGYGYGYGYBBBBBB"
+        },
+        "stream_inactive": true,
+        "time_namespace": 4026531834,
+        "visual_red_pixels": 0
+      },
+      "integration_exit_code": 0,
+      "launched": true,
+      "log_tail": [],
+      "obs_exit_code": 0,
+      "obs_version": "33.0.1",
+      "output_active": false,
+      "scene_count": 1,
+      "socket_ready": true,
+      "vlc_source_available": false,
+      "vst_filters": [
+        "vst_filter"
+      ],
+      "websocket_version": "5.7.6"
+    },
+    "packages_exist": true,
+    "packages_writable": false,
+    "pass": true,
+    "pipewire_visible": false,
+    "private_display_responded": true,
+    "private_network_verified": true,
+    "runtime_writable": false,
+    "session_bus_visible": false,
+    "system_bus_visible": false,
+    "test_leak_visible": false,
+    "uid": 0,
+    "user_home_visible": false,
+    "visual_exists": true,
+    "visual_writable": false,
+    "x_entries": [
+      "X87"
+    ]
+  }
+}

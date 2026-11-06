@@ -196,3 +196,7 @@ Doplnění 2026-11-06: Nejasný výsledek uložení chrání před nechtěným o
 ### 6. 11. 2026 — obnovení obrazové scény v aktuálním Flatpaku `.10`
 
 V dočasné instalaci Flatpaku `.10` a odděleném OBS 33.0.1 běžel syntetický obraz se současným opakovaným stereo zvukem. Původně nedostupný testovací obrázek byl během záznamu obnoven; v kontrolovaném snímku před obnovením bylo nalezeno 0 červených bodů a v následném 2 222. Očekávaný stereo signál byl rozpoznán v 71 půlsekundových oknech (indexy 2–72). Stream zůstal vypnutý a OBS se ukončilo čistě. Jde o jeden izolovaný syntetický běh, nikoli ověření skutečných médií, běžného profilu OBS, GPU, Windows, dlouhodobého provozu nebo veřejného vysílání. [Evidence](evidence/2026-11-06-flatpak-10-obs-visual-recovery.json); NEWSRS-025 zůstává OPEN.
+
+### 6. 11. 2026 — slideshow v aktuálním Flatpaku `.10`
+
+Dočasně instalovaný Flatpak `.10` a oddělené OBS 33.0.1 zaznamenaly syntetickou prezentaci s opakovaným zvukem. Dva snímky za sekundu zachytily pořadí video → modrý obrázek → červený obrázek → video → modrý obrázek; v syntetickém videu se objevily zelená i žlutá fáze. Stereo signál vyhověl kontrole ve 27 půlsekundových oknech. Stream byl vypnutý a OBS se čistě ukončilo. Jde o jeden krátký běh se syntetickými médii, nikoli ověření běžného profilu, skutečných médií, Windows 11, dlouhodobého provozu nebo veřejného vysílání. [Evidence](evidence/2026-11-06-flatpak-10-obs-slideshow.json); NEWSRS-025 zůstává OPEN.
