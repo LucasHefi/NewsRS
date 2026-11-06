@@ -146,3 +146,7 @@ Prohlížeč nad skutečným místním backendem a dočasnými syntetickými skl
 ### 6. 11. 2026 — ověření odpovědi po změně playlistu
 
 Rozhraní před potvrzením změny kontroluje strukturu playlistu, jeho verzi a požadovaný výsledek přidání, odebrání či přeřazení. Pokud odpověď neodpovídá žádosti, výsledek označí za nejistý, změnu neopakuje a vyžádá obnovení. Prohlížečová sonda na Linuxu nad dočasnými syntetickými daty ověřila odebrání skutečně uložené na serveru s chybnou odpovědí: nezobrazilo se falešné potvrzení a po obnovení se ukázal skutečný stav. Prošlo sestavení rozhraní; balíčky, Windows a OBS se touto změnou neověřovaly.
+
+### 6. 11. 2026 — neplatné položky nabídky skladeb
+
+Při načítání i průběžné obnově nabídky playlist kontroluje údaje každé vrácené skladby. Neplatný seznam zobrazí jako nedostupnou nabídku a ponechá existující playlist upravitelný; po platné odpovědi se nabídka obnoví. Prohlížečová zkouška na Linuxu s dočasnou knihovnou ověřila platný JSON obsahující neplatnou položku, upozornění, dostupnost odebrání a následné obnovení. Sestavení UI prošlo; balíčky, Windows a OBS se neověřovaly.

@@ -22,6 +22,21 @@ function isPlaylist(value: unknown): value is Playlist {
   }
   return true
 }
+function isTrackPage(value: unknown): value is Track[] {
+  if (!Array.isArray(value) || value.length > 101) return false
+  const ids = new Set<string>()
+  return value.every((item: unknown) => {
+    if (!item || typeof item !== 'object') return false
+    const track = item as Track
+    if (!canonicalId(track.id) || ids.has(track.id) || typeof track.title !== 'string' || typeof track.source_title !== 'string' ||
+        typeof track.duration_seconds !== 'number' || !Number.isFinite(track.duration_seconds) || track.duration_seconds < 0 ||
+        typeof track.created_at !== 'string' || !Number.isFinite(Date.parse(track.created_at)) ||
+        !['draft', 'approved', 'rejected'].includes(track.status) ||
+        ![track.file_present, track.source_current, track.lyric_current].every(value => typeof value === 'boolean')) return false
+    ids.add(track.id)
+    return true
+  })
+}
 function matchesChange(previous: Playlist, updated: Playlist, path: string, payload: object): boolean {
   if (updated.revision !== previous.revision + 1) return false
   const oldIds = previous.entries.map(entry => entry.id), newIds = updated.entries.map(entry => entry.id)
@@ -72,7 +87,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       const data: unknown = list.value
       if (!isPlaylist(data)) throw new Error('Odpověď playlistu není platná.')
       setPlaylist(data); setError(''); setRefreshError(false)
-      if (library.status === 'fulfilled' && Array.isArray(library.value)) {
+      if (library.status === 'fulfilled' && isTrackPage(library.value)) {
         const page: Track[] = library.value.slice(0, 100)
         const included = new Set(data.entries.map(item => item.artifact_id))
         setSelected(previous => page.some(item => item.id === previous && item.status === 'approved' && item.file_present && item.source_current && item.lyric_current && !included.has(item.id)) ? previous : '')
@@ -112,7 +127,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
         if (controller.signal.aborted || request !== sequence.current || inFlight.current || !playlistRef.current) return
         if (data.revision < playlistRef.current.revision) { setRefreshError(true); return }
         setPlaylist(data)
-        if (library.status === 'fulfilled' && Array.isArray(library.value)) {
+        if (library.status === 'fulfilled' && isTrackPage(library.value)) {
           const page: Track[] = library.value.slice(0, 100)
           const included = new Set(data.entries.map(item => item.artifact_id))
           setSelected(previous => page.some(item => item.id === previous && item.status === 'approved' && item.file_present && item.source_current && item.lyric_current && !included.has(item.id)) ? previous : '')
