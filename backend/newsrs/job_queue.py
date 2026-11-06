@@ -156,7 +156,7 @@ class JobQueue:
         self.engine = engine
         self.clock = clock
 
-    def enqueue(self, key: str, spec: JobSpec, *, agent: bool = False) -> tuple[JobSnapshot, bool]:
+    def enqueue(self, key: str, spec: JobSpec, *, agent: bool = False, expected_parent: tuple[str, int] | None = None) -> tuple[JobSnapshot, bool]:
         if type(agent) is not bool:
             raise ValueError('Neplatný původ požadavku.')
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
@@ -173,6 +173,10 @@ class JobQueue:
                 parent = session.get(GenerationJob, spec.retry_of_job_id)
                 if parent is None or parent.status not in {"interrupted", "failed"}:
                     raise JobConflict("Opakovat lze pouze přerušenou nebo neúspěšnou úlohu.")
+                if expected_parent is not None:
+                    sequence = session.scalar(select(func.max(GenerationJobEvent.sequence)).where(GenerationJobEvent.job_id == parent.id))
+                    if (parent.status, sequence) != expected_parent:
+                        raise JobConflict("Stav úlohy se změnil; načtěte jej znovu.")
                 parent_values = _snapshot(parent)
                 if any((getattr(parent_values, name) != getattr(spec, name)) for name in
                        ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "steps", "prevent_early_end")):

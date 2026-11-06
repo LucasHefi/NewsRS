@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue
 from newsrs.models import GenerationJob, GenerationJobEvent
-from newsrs.music_api import MusicRequest, _create_job, supported_jobs
+from newsrs.music_api import MusicRequest, RetryRequest, _create_job, _retry_job, supported_jobs
 
 Status = Literal['queued', 'running', 'cancel_requested', 'interrupted', 'failed', 'cancelled', 'succeeded']
 CancelableStatus = Literal['queued', 'running', 'cancel_requested', 'cancelled']
@@ -24,11 +24,20 @@ class AgentJobCreation(BaseModel):
     worker_mode: Literal['local', 'external']
 
 
+class AgentJobRetryResult(AgentJobCreation):
+    parent_job_id: str
+
+
 class AgentJobContext(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     job_id: str
     status: Status
     sequence: int = Field(ge=1, lt=2**31)
+
+
+class AgentJobRetry(RetryRequest):
+    expected_status: Literal['interrupted', 'failed']
+    expected_sequence: int = Field(ge=1, lt=2**31)
 
 
 class AgentJobCancel(BaseModel):
@@ -58,6 +67,15 @@ def context(job_id: str, session: Session) -> AgentJobContext:
     if type(sequence) is not int or not 1 <= sequence < 2**31:
         raise HTTPException(409, 'Historie hudební úlohy není dostupná.')
     return AgentJobContext(job_id=job.id, status=job.status, sequence=sequence)
+
+
+def retry(job_id: str, data: AgentJobRetry, session: Session) -> AgentJobRetryResult:
+    current = context(job_id, session)
+    if (current.status, current.sequence) != (data.expected_status, data.expected_sequence):
+        raise HTTPException(409, 'Stav úlohy se změnil; načtěte jej znovu.')
+    result = _retry_job(job_id, RetryRequest(request_key=data.request_key), session, agent=True,
+                        expected_parent=(data.expected_status, data.expected_sequence))
+    return AgentJobRetryResult.model_validate({**result, 'parent_job_id': job_id})
 
 
 def cancel(job_id: str, data: AgentJobCancel) -> AgentJobCancellation:

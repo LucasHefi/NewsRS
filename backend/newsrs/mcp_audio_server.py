@@ -23,7 +23,7 @@ from newsrs.articles import ArticleView
 from newsrs.feeds import FeedView
 from newsrs.lyrics import LyricView, LyricRevisionView
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate
-from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, CancelableStatus
+from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, AgentJobRetry, AgentJobRetryResult, CancelableStatus
 from newsrs.agent_tracks import TrackListItem, TrackContext, TrackDecisionInput, TrackDecisionResult, Decision as TrackDecision
 from newsrs.source_selection import AdditionalSource
 from newsrs.music_api import JobStatus, MusicJobView, MusicRequest
@@ -497,12 +497,28 @@ def enqueue_music_job(request: MusicRequest) -> AgentJobCreation:
 
 @mcp.tool(annotations=READ_ONLY)
 def get_job_control_context(job_id: str) -> AgentJobContext:
-    """Načte stav a číslo poslední události pro bezpečný požadavek na zrušení; vyžaduje JOBS."""
+    """Načte stav a číslo poslední události pro bezpečné zrušení či opakování; vyžaduje JOBS."""
     job_id = _id(job_id)
     result = _json_response('JOBS', f'/api/v1/jobs/{job_id}/control-context', TypeAdapter(AgentJobContext))
     if result.job_id != job_id:
         raise ToolError('Odpověď služby neodpovídá vybrané úloze.')
     return result
+
+
+@mcp.tool(annotations=WRITE)
+def retry_music_job(job_id: str, request_key: str, expected_status: Literal['interrupted', 'failed'],
+                    expected_sequence: Annotated[int, Field(strict=True, ge=1, lt=2**31)]) -> AgentJobRetryResult:
+    """Výslovně zopakuje přerušenou či neúspěšnou úlohu; vyžaduje JOBS_WRITE a může spustit pracovníka."""
+    job_id = _id(job_id)
+    data = AgentJobRetry(request_key=request_key, expected_status=expected_status, expected_sequence=expected_sequence)
+    def read(response):
+        if response.status_code != 200: raise ToolError('Odpověď služby není platná.')
+        result = TypeAdapter(AgentJobRetryResult).validate_json(_bytes(response, 32768))
+        _id(result.job_id)
+        if result.parent_job_id != job_id or result.job_id == job_id or (not result.created and result.worker_started) or (result.worker_mode == 'external' and result.worker_started):
+            raise ToolError('Výsledek opakování neodpovídá požadavku.')
+        return result
+    return _request('JOBS_WRITE', f'/api/v1/jobs/{job_id}/retry', {}, read, method='POST', payload=data.model_dump())
 
 
 @mcp.tool(annotations=REMOVE)

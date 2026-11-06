@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from newsrs.backup_bundle import BackupError, create_backup, restore_backup
-from newsrs.job_queue import JobSpec
+from newsrs.job_queue import JobConflict, JobSpec
 from test_agent_audio_api import auth, client
 from test_job_queue import fixture_queue
 
@@ -213,3 +213,46 @@ def test_agent_job_migration_and_backup_provenance(tmp_path, monkeypatch):
         with pytest.raises(BackupError,match='Původ události'):create_backup(tmp_path,tmp_path/'invalid.zip')
         assert job_id
     finally:engine.dispose()
+
+
+def test_agent_retry_is_scoped_fenced_idempotent_and_preserves_input(tmp_path, monkeypatch):
+    _, engine, queue, ordinary, api, data, article = setup(tmp_path, monkeypatch)
+    try:
+        parent = api.post('/api/v1/jobs', headers=auth(WRITE), json=data).json()['job_id']
+        lease = queue.claim(); queue.fail(parent, lease.token, 'worker_error')
+        context = api.get(f'/api/v1/jobs/{parent}/control-context', headers=auth(READ)).json()
+        assert context['status'] == 'failed'
+        retry_spec = JobSpec(data['lyric_revision_id'], 'yue2', data['model'], 10, 42, style='test', steps=8, retry_of_job_id=parent)
+        with pytest.raises(JobConflict, match='Stav úlohy se změnil'):
+            queue.enqueue(str(uuid4()), retry_spec, agent=True, expected_parent=('failed', context['sequence'] - 1))
+        payload = {'request_key':str(uuid4()), 'expected_status':'failed', 'expected_sequence':context['sequence']}
+        endpoint = f'/api/v1/jobs/{parent}/retry'
+        assert api.post(endpoint, headers=auth(READ), json=payload).status_code == 403
+        assert api.post(endpoint, headers=auth(CANCEL), json=payload).status_code == 403
+        assert api.post(endpoint, headers=auth(WRITE), json={**payload,'expected_sequence':1}).status_code == 409
+        assert api.post(endpoint, headers=auth(WRITE), json={**payload,'expected_sequence':True}).status_code == 422
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: api.post(endpoint, headers=auth(WRITE), json=payload), range(2)))
+        assert all(r.status_code == 200 for r in responses)
+        assert sorted(r.json()['created'] for r in responses) == [False, True]
+        child = responses[0].json()['job_id']
+        assert all(r.json()['job_id'] == child for r in responses)
+        assert api.post(endpoint, headers=auth(WRITE), json={**payload,'request_key':str(uuid4())}).status_code == 409
+        jobs = {j['id']: j for j in api.get('/api/v1/jobs', headers=auth(READ)).json()}
+        assert len(jobs) == 2 and jobs[parent]['retry_job_id'] == child
+        assert jobs[child]['retry_of_job_id'] == parent and jobs[child]['queue_origin'] == 'agent'
+        original = ordinary.get(f'/api/v1/music/jobs/{parent}/input').json()
+        repeated = ordinary.get(f'/api/v1/music/jobs/{child}/input').json()
+        for key in ('lyric_revision_id','style','seed','duration_seconds','steps','model','prevent_early_end'):
+            assert repeated[key] == original[key]
+        # A newly failed job cannot be retried after its source is revoked.
+        queue.cancel(child)
+        second = api.post('/api/v1/jobs', headers=auth(WRITE), json={**data,'request_key':str(uuid4())}).json()['job_id']
+        lease = queue.claim(); queue.fail(second, lease.token, 'worker_error')
+        second_context = api.get(f'/api/v1/jobs/{second}/control-context', headers=auth(READ)).json()
+        assert ordinary.post(f"/api/v1/articles/{article['id']}/decision", json={'decision':'rejected'}).status_code == 200
+        rejected = api.post(f'/api/v1/jobs/{second}/retry', headers=auth(WRITE), json={
+            'request_key':str(uuid4()), 'expected_status':'failed', 'expected_sequence':second_context['sequence']})
+        assert rejected.status_code == 409
+    finally:
+        engine.dispose()

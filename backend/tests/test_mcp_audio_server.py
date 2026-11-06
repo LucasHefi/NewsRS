@@ -95,6 +95,8 @@ def test_agent_job_write_does_not_retry_or_leak(monkeypatch):
     assert len(calls)==1 and JOBS_WRITE_TOKEN not in str(error.value) and 'Soukromý styl' not in str(error.value)
     with pytest.raises(ToolError) as error: server.cancel_music_job(ID, 'queued', 1)
     assert len(calls)==2 and JOBS_CANCEL_TOKEN not in str(error.value)
+    with pytest.raises(ToolError) as error: server.retry_music_job(ID, str(uuid4()), 'failed', 2)
+    assert len(calls)==3 and JOBS_WRITE_TOKEN not in str(error.value)
 
 
 def test_agent_job_mcp_rejects_inconsistent_service_results(monkeypatch):
@@ -110,6 +112,7 @@ def test_agent_job_mcp_rejects_inconsistent_service_results(monkeypatch):
         ('cancel', {'job_id':ID,'status':'cancelled','sequence':1,'changed':True}),
         ('cancel', {'job_id':ID,'status':'cancel_requested','sequence':2,'changed':True}),
         ('cancel', {'job_id':ID,'status':'cancelled','sequence':2,'changed':False}),
+        ('retry', {'parent_job_id':str(uuid4()),'job_id':str(uuid4()),'status':'queued','created':True,'worker_started':False,'worker_mode':'external'}),
         ('context', {'job_id':str(uuid4()),'status':'queued','sequence':1}),
     ]
     for action, body in responses:
@@ -118,6 +121,7 @@ def test_agent_job_mcp_rejects_inconsistent_service_results(monkeypatch):
         with pytest.raises(ToolError):
             if action=='enqueue': server.enqueue_music_job(request)
             elif action=='cancel': server.cancel_music_job(ID,'queued',1)
+            elif action=='retry': server.retry_music_job(ID,str(uuid4()),'failed',2)
             else: server.get_job_control_context(ID)
 
 
@@ -298,6 +302,18 @@ uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), proxy_headers=False, a
                 assert (await mcp.call_tool('list_jobs', {'status':'queued'})).structured_content['items'] == []
                 assert [job['id'] for job in (await mcp.call_tool('list_jobs', {'status':'cancelled', 'lyric_document_id':lyric['id']})).structured_content['items']] == [job_id]
                 assert (await mcp.call_tool('cancel_music_job',cancel)).is_error
+                retry_parent_args={'request':{**args['request'],'request_key':str(uuid4())}}
+                retry_parent=(await mcp.call_tool('enqueue_music_job',retry_parent_args)).structured_content['job_id']
+                owned=queue.claim(); assert owned.job.id == retry_parent
+                queue.fail(retry_parent, owned.token, 'worker_error')
+                failed=(await mcp.call_tool('get_job_control_context',{'job_id':retry_parent})).structured_content
+                retry={'job_id':retry_parent,'request_key':str(uuid4()),'expected_status':'failed','expected_sequence':failed['sequence']}
+                attempt=await mcp.call_tool('retry_music_job',retry)
+                assert not attempt.is_error and attempt.structured_content['created']
+                again=await mcp.call_tool('retry_music_job',retry)
+                assert not again.is_error and not again.structured_content['created']
+                assert attempt.structured_content['job_id']==again.structured_content['job_id']
+                assert (await mcp.call_tool('retry_music_job',{**retry,'expected_sequence':1})).is_error
                 invalid=await mcp.call_tool('enqueue_music_job',{'request':{**args['request'],'seed':True,'style':'soukromý-test'}})
                 assert invalid.is_error and 'soukromý-test' not in str(invalid.content)
         asyncio.run(exercise())
@@ -359,7 +375,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
                 edit_tool = next(tool for tool in listed.tools if tool.name == 'update_stream_profile')
                 required = edit_tool.input_schema['$defs']['AgentUpdateDraft']['required']

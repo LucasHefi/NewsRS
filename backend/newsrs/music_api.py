@@ -330,7 +330,7 @@ def create_job(data: MusicRequest, session: Session = Depends(session_for_reques
     return _create_job(data, session)
 
 
-def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | None = None, *, agent: bool = False):
+def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | None = None, *, agent: bool = False, expected_parent: tuple[str, int] | None = None):
     mode = worker_mode()
     document = session.get(LyricDocument, data.lyric_document_id)
     lyric = session.get(LyricRevision, data.lyric_revision_id)
@@ -355,7 +355,8 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
         raise HTTPException(status_code=409, detail="Text nebo jeho zdroj již není aktuálně schválený.")
     try:
         with model_operation_lock(default_database_path().parent, exclusive=False):
-            job, created = _enqueue_verified_job(data, spec, agent=True) if agent else _enqueue_verified_job(data, spec)
+            job, created = (_enqueue_verified_job(data, spec, agent=True, expected_parent=expected_parent) if expected_parent is not None else
+                            _enqueue_verified_job(data, spec, agent=True) if agent else _enqueue_verified_job(data, spec))
     except LocalUIError as error:
         raise HTTPException(409, detail=str(error)) from None
     started = False
@@ -367,7 +368,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     return {"job_id": job.id, "status": job.status, "created": created, "worker_started": started, "worker_mode": mode}
 
 
-def _enqueue_verified_job(data: MusicRequest, spec: JobSpec, *, agent: bool = False):
+def _enqueue_verified_job(data: MusicRequest, spec: JobSpec, *, agent: bool = False, expected_parent: tuple[str, int] | None = None):
     if data.model == acestep_worker.MODEL_ID and external_acestep():
         root=acestep_catalog.configured_root()
         if (not root or not music_watch_ace.request(default_database_path().parent,'verify_current',root)
@@ -387,7 +388,8 @@ def _enqueue_verified_job(data: MusicRequest, spec: JobSpec, *, agent: bool = Fa
     try:
         queue = JobQueue(engine)
         try:
-            job, created = queue.enqueue(data.request_key, spec, agent=agent) if agent else queue.enqueue(data.request_key, spec)
+            job, created = (queue.enqueue(data.request_key, spec, agent=True, expected_parent=expected_parent) if expected_parent is not None else
+                            queue.enqueue(data.request_key, spec, agent=True) if agent else queue.enqueue(data.request_key, spec))
         except (JobConflict, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
     finally:
@@ -397,6 +399,10 @@ def _enqueue_verified_job(data: MusicRequest, spec: JobSpec, *, agent: bool = Fa
 
 @router.post("/jobs/{job_id}/retry")
 def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(session_for_request)):
+    return _retry_job(job_id, data, session)
+
+
+def _retry_job(job_id: str, data: RetryRequest, session: Session, *, agent: bool = False, expected_parent: tuple[str, int] | None = None):
     parent = session.get(GenerationJob, job_id)
     if parent is None:
         raise HTTPException(404, "Úloha nebyla nalezena.")
@@ -417,7 +423,7 @@ def retry_job(job_id: str, data: RetryRequest, session: Session = Depends(sessio
                                steps=parent.steps, seed=parent.seed, model=parent.model, prevent_early_end=parent.prevent_early_end)
     except ValidationError:
         raise HTTPException(409, "Původní zadání už není podporované.") from None
-    return _create_job(request, session, retry_of_job_id=parent.id)
+    return _create_job(request, session, retry_of_job_id=parent.id, agent=agent, expected_parent=expected_parent)
 
 
 @router.post("/worker/start")

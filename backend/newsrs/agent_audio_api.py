@@ -28,7 +28,7 @@ from newsrs.articles import ArticleView, DecisionFilter, list_articles
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext, read_context, decide as agent_decide
 from newsrs.lyrics import LyricView, LyricRevisionView, _view as lyric_view, _revision_view, list_lyrics as list_lyric_views
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate, create as agent_lyric_create, edit as agent_lyric_edit
-from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, create as agent_job_create, context as agent_job_context, cancel as agent_job_cancel
+from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, AgentJobRetry, AgentJobRetryResult, create as agent_job_create, context as agent_job_context, cancel as agent_job_cancel, retry as agent_job_retry
 from newsrs.agent_tracks import TrackListItem, TrackContext, TrackDecisionInput, TrackDecisionResult, context as agent_track_context, decide as agent_track_decide
 from newsrs.models import Feed, GenerationJob, LyricDocument, LyricRevision
 from newsrs.music_api import JobStatus, MusicJobView, MusicRequest, _view as job_view, list_jobs
@@ -330,6 +330,11 @@ def read_agent_job_context(job_id: str, session: Session = Depends(session_for_r
 @app.post('/api/v1/jobs/{job_id}/cancel', response_model=AgentJobCancellation, dependencies=[Depends(jobs_cancel_permission)])
 def cancel_agent_job(job_id: str, data: AgentJobCancel):
     return agent_job_cancel(_canonical_id(job_id), data)
+
+
+@app.post('/api/v1/jobs/{job_id}/retry', response_model=AgentJobRetryResult, dependencies=[Depends(jobs_write_permission)])
+def retry_agent_job(job_id: str, data: AgentJobRetry, session: Session = Depends(session_for_request)):
+    return agent_job_retry(_canonical_id(job_id), data, session)
 
 
 @app.get('/api/v1/tracks', response_model=list[TrackListItem], dependencies=[Depends(tracks_permission)])
