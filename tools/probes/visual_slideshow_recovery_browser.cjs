@@ -62,6 +62,11 @@ async function main() {
         body: JSON.stringify({ name, items: [{ asset_id: asset.id, duration_seconds: 600, fit: 'contain' }] }) })
     }
     const imageScene = await scene('Obrazek', image), videoScene = await scene('Video', video)
+    async function overlayScene(name, asset) {
+      return api('/api/v1/visual/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, items: [], overlays: [{ asset_id: asset.id, x_percent: 10, y_percent: 10, width_percent: 40, opacity_percent: 100 }] }) })
+    }
+    const overlayImageScene = await overlayScene('Obrazová vrstva', image), overlayVideoScene = await overlayScene('Video vrstva', video)
     const shortScene = await api('/api/v1/visual/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Stridani', items: [
       { asset_id: image.id, duration_seconds: 2, fit: 'contain' }, { asset_id: video.id, duration_seconds: 600, fit: 'contain' },
     ] }) })
@@ -72,9 +77,10 @@ async function main() {
       body: JSON.stringify({ scene_id: imageScene.id, allow_local_clients: true, allow_current: false }) })
     assert.equal(bridge.status, 'running'); assert(Number.isInteger(bridge.port) && bridge.port > 0)
     browser = await chromium.launch({ headless: true, executablePath: chromiumPath, args: ['--no-sandbox'] })
-    const imagePage = await browser.newPage(), videoPage = await browser.newPage(), hungPage = await browser.newPage(), shortPage = await browser.newPage(), bridgePage = await browser.newPage(), stalledVideoPage = await browser.newPage(), shortVideoPage = await browser.newPage()
+    const imagePage = await browser.newPage(), videoPage = await browser.newPage(), hungPage = await browser.newPage(), shortPage = await browser.newPage(), bridgePage = await browser.newPage(), stalledVideoPage = await browser.newPage(), shortVideoPage = await browser.newPage(), overlayImagePage = await browser.newPage(), overlayVideoPage = await browser.newPage(), overlayHealthyPage = await browser.newPage()
     let imageBlocked = true, videoBlocked = true, hungBlocked = true, bridgeBlocked = true, releaseHeld
     let imageRequests = 0, videoRequests = 0, hungRequests = 0, shortRequests = 0, bridgeRequests = 0, visualBundleRequests = 0, stalledVideoRequests = 0
+    let overlayImageRequests = 0, overlayVideoRequests = 0, healthyOverlayRequests = 0, releaseOverlayImage
     const bridgeStatuses = []
     bridgePage.on('response', response => { if (response.url().includes(`/api/v1/visual/assets/${image.id}/content?`)) bridgeStatuses.push(response.status()) })
     await imagePage.route(`**/api/v1/visual/assets/${image.id}/content?*`, route => {
@@ -84,6 +90,13 @@ async function main() {
       videoRequests++; return videoBlocked ? route.fulfill({ status: 404, body: 'missing' }) : route.continue()
     })
     await stalledVideoPage.route(`**/api/v1/visual/assets/${video.id}/content?*`, route => { stalledVideoRequests++; return route.continue() })
+    await overlayImagePage.route(`**/api/v1/visual/assets/${image.id}/content?*`, async route => {
+      overlayImageRequests++
+      if (overlayImageRequests === 1) { await new Promise(done => { releaseOverlayImage = done }); await route.abort().catch(() => {}) }
+      else await route.continue()
+    })
+    await overlayVideoPage.route(`**/api/v1/visual/assets/${video.id}/content?*`, route => { overlayVideoRequests++; return route.continue() })
+    await overlayHealthyPage.route(`**/api/v1/visual/assets/${video.id}/content?*`, route => { healthyOverlayRequests++; return route.continue() })
     await hungPage.route(`**/api/v1/visual/assets/${image.id}/content?*`, async route => {
       hungRequests++
       if (hungBlocked) { await new Promise(done => { releaseHeld = done }); try { await route.abort() } catch {} }
@@ -94,8 +107,33 @@ async function main() {
     await bridgePage.route('**/visual.js', route => { visualBundleRequests++; return route.continue() })
     const open = (page, value) => page.goto(origin + '/?newsrs_visual_scene=' + encodeURIComponent(value.id))
     await Promise.all([open(imagePage, imageScene), open(videoPage, videoScene), open(hungPage, imageScene), open(shortPage, shortScene), open(stalledVideoPage, videoScene), open(shortVideoPage, shortVideoScene),
-      bridgePage.goto(`http://127.0.0.1:${bridge.port}/?newsrs_visual_scene=${encodeURIComponent(imageScene.id)}`)])
+      bridgePage.goto(`http://127.0.0.1:${bridge.port}/?newsrs_visual_scene=${encodeURIComponent(imageScene.id)}`), open(overlayImagePage, overlayImageScene), open(overlayVideoPage, overlayVideoScene), open(overlayHealthyPage, overlayVideoScene)])
     const fallback = page => page.getByRole('status').filter({ hasText: 'Médium není k dispozici' })
+    const overlayFallback = page => page.getByRole('status').filter({ hasText: 'Obrazová vrstva není dostupná.' })
+    const overlayRecovery = (async () => {
+      for (const page of [overlayVideoPage, overlayHealthyPage]) await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }))
+      await overlayVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-image-layer video'); return v && !v.paused && v.currentTime > .1 }, null, { timeout: 10000 })
+      await overlayHealthyPage.waitForFunction(() => { const v = document.querySelector('.scene-image-layer video'); return v && !v.paused && v.currentTime > .1 }, null, { timeout: 10000 })
+      await overlayVideoPage.evaluate(() => {
+        const v = document.querySelector('.scene-image-layer video'), time = v.currentTime
+        window.__overlayVideo = v
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: () => time })
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      })
+      await overlayFallback(overlayImagePage).waitFor({ timeout: 22000 }); releaseOverlayImage()
+      await overlayVideoPage.waitForTimeout(16000)
+      assert.equal(await overlayFallback(overlayVideoPage).count(), 0)
+      await overlayVideoPage.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }))
+      await overlayFallback(overlayVideoPage).waitFor({ timeout: 22000 })
+      await Promise.all([
+        overlayImagePage.waitForFunction(() => { const img = document.querySelector('.scene-image-layer img'); return img && img.complete && img.naturalWidth > 0 }, null, { timeout: 40000 }),
+        overlayVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-image-layer video'); return v && v !== window.__overlayVideo && !v.paused && v.currentTime > .1 }, null, { timeout: 40000 }),
+      ])
+      assert(overlayImageRequests >= 2); assert.equal(overlayVideoRequests, 2)
+      assert.equal(await overlayFallback(overlayImagePage).count(), 0); assert.equal(await overlayFallback(overlayVideoPage).count(), 0)
+      assert.equal(healthyOverlayRequests, 1)
+      assert.equal(await overlayFallback(overlayHealthyPage).count(), 0)
+    })()
     const switchedVideo = (async () => {
       await shortVideoPage.waitForFunction(() => { const v = document.querySelector('.scene-output video'); return v && !v.paused && v.currentTime > .1 }, null, { timeout: 5000 })
       await shortVideoPage.evaluate(() => {
@@ -146,6 +184,7 @@ async function main() {
       loadedImage(imagePage),
       stableVideo,
       stalledVideo,
+      overlayRecovery,
       switchedVideo,
       loadedImage(hungPage),
       loadedImage(bridgePage),
@@ -183,6 +222,7 @@ async function main() {
     }
     console.log(JSON.stringify({ ok: true, synthetic_data: true, image_recovers_after_404: true, video_recovers_and_plays_after_404: true,
       stalled_image_times_out_and_recovers: true, healthy_video_not_restarted_after_31_seconds: true, stalled_video_recovers: true, hidden_video_not_false_failed: true, stale_video_watch_cancelled_on_slide_change: true, retry_cancelled_when_slide_changes: true,
+      stalled_overlay_image_and_video_recover: true, hidden_overlay_not_false_failed: true, healthy_overlay_not_restarted: true,
       image_recovers_through_visual_bridge: true, bridge_stalled_video_recovers: bridgeStalledVideoRecovers, visual_bridge_stopped: true, scene_duration_seconds: 600, imageRequests, videoRequests,
       hungRequests, shortRequests, bridgeRequests, bridgeStatuses, visualBundleRequests, browser_version: browser.version() }))
   } finally {
