@@ -73,6 +73,34 @@ def test_prompt_metadata_rejects_concurrent_stale_changes(tmp_path, monkeypatch)
     assert client.patch(path, json={'name': 'Obnovený', 'expected_name': current['name']}).status_code == 200
 
 
+def test_prompt_search_and_pagination_include_beyond_default_limit(tmp_path, monkeypatch):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.models import PromptRevision, PromptTemplate
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    database = tmp_path / 'newsrs.sqlite3'; upgrade_database(database)
+    engine = create_sqlite_engine(database)
+    with Session(engine) as session:
+        for i in range(205):
+            template = PromptTemplate(name=f'A {i:03}', enabled=True)
+            session.add(template); session.flush()
+            session.add(PromptRevision(template_id=template.id, sequence=1, instruction='Testovací pokyny'))
+        target = PromptTemplate(name='ŽLUŤOUČKÝ %_ test', enabled=True)
+        session.add(target); session.flush()
+        session.add(PromptRevision(template_id=target.id, sequence=1, instruction='Cílové pokyny'))
+        session.commit()
+    client = TestClient(app)
+    assert len(client.get('/api/v1/prompts').json()) == 200
+    response = client.get('/api/v1/prompts', params={'q': 'žluťoučký %_', 'limit': 51, 'offset': 0})
+    assert response.headers['cache-control'] == 'private, no-store'
+    assert [p['name'] for p in response.json()] == ['ŽLUŤOUČKÝ %_ test']
+    assert client.get('/api/v1/prompts', params={'q': 'žluťoučký XY'}).json() == []
+    last = client.get('/api/v1/prompts', params={'limit': 50, 'offset': 200}).json()
+    assert len(last) == 6 and last[-1]['name'] == 'ŽLUŤOUČKÝ %_ test'
+    assert client.get('/api/v1/prompts', params={'limit': 202}).status_code == 422
+    engine.dispose()
+
+
 def test_provider_contract_validates_limits_without_exposing_input_in_repr():
     source = SourceContext("rev", "Zdroj", "https://example.org", "Tajný titulek", None, None)
     prepared = prepare_input("Pokyn", source)

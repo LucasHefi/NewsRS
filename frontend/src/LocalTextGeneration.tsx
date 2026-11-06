@@ -30,7 +30,7 @@ function readLastKey(): string {
   try { return sessionStorage.getItem(storageKey) || '' } catch { return '' }
 }
 
-export function LocalTextGeneration({ articles, templates, handoff = null, onCreated, onDiscover, onSelection, articleLoading = false }: { articles: Article[]; templates: Template[]; handoff?: ArticleHandoff | null; onCreated: () => void; onDiscover: (article: Article) => void; onSelection: (items: Pick<Article, 'id' | 'current_revision_id'>[]) => void; articleLoading?: boolean }) {
+export function LocalTextGeneration({ articles, templates, promptScope, handoff = null, onCreated, onDiscover, onSelection, articleLoading = false }: { articles: Article[]; templates: Template[]; promptScope: string; handoff?: ArticleHandoff | null; onCreated: () => void; onDiscover: (article: Article) => void; onSelection: (items: Pick<Article, 'id' | 'current_revision_id'>[]) => void; articleLoading?: boolean }) {
   const [articleId, setArticleId] = useState('')
   const [additionalIds, setAdditionalIds] = useState<string[]>([])
   const [additionalRevisions, setAdditionalRevisions] = useState<Record<string, string>>({})
@@ -53,6 +53,8 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
   const handoffApplied = useRef(false)
   const [pinnedArticle, setPinnedArticle] = useState<ArticleHandoff | null>(null)
   const available = templates.filter(item => item.enabled)
+  useEffect(() => { setTemplateId('') }, [promptScope])
+  useEffect(() => { if (!articleLoading && templateId && !templates.some(item => item.enabled && item.id === templateId)) setTemplateId('') }, [articleLoading, templates, templateId])
   const selectedPlugin = pluginCatalog?.plugins.find(item => item.plugin_id === pluginId)
   const confirmationContext = JSON.stringify([provider, pluginId, selectedPlugin?.manifest_sha256, articleId,
     pinnedArticle?.revisionId, additionalIds.map(id => [id, additionalRevisions[id]]),
@@ -151,7 +153,7 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
       <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={chooseAdditional} disabled={busy || articleLoading} note={provider === 'plugin' ? 'Každá zpráva se spolu se souhrnem předá pluginu. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.' : 'Každá zpráva se spolu se souhrnem předá vybrané službě. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.'} />
       {changedPrimary && <p role="alert" className="error-message">Hlavní zpráva se změnila nebo není dostupná. Vyberte ji znovu.</p>}
       {changedAdditional && <p role="alert" className="error-message">Některá další zpráva se změnila nebo není dostupná. Odeberte ji a zvolte znovu.</p>}
-      <label htmlFor="local-gen-prompt">Prompt</label><select id="local-gen-prompt" required value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
+      <label htmlFor="local-gen-prompt">Prompt</label><select id="local-gen-prompt" required disabled={busy || articleLoading} value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
       <label htmlFor="local-gen-title">Název návrhu</label><input id="local-gen-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
       {provider === 'local' && <><label htmlFor="local-gen-endpoint">Adresa místní služby</label><input id="local-gen-endpoint" required maxLength={128} value={endpoint} onChange={event => setEndpoint(event.target.value)} /></>}
       <label htmlFor="local-gen-model">Název modelu ve službě</label><input id="local-gen-model" required maxLength={200} value={model} onChange={event => setModel(event.target.value)} />

@@ -2,9 +2,9 @@
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.article_revisions import latest_revision
@@ -106,8 +106,14 @@ def view(session: Session, template: PromptTemplate) -> PromptView:
 
 
 @router.get("", response_model=list[PromptView])
-def list_prompts(session: Session = Depends(session_for_request)):
-    templates = list(session.scalars(select(PromptTemplate).order_by(PromptTemplate.name, PromptTemplate.id).limit(200)))
+def list_prompts(response: Response, q: str = Query(default='', max_length=160),
+                 offset: int = Query(default=0, ge=0, le=100000),
+                 limit: int = Query(default=200, ge=1, le=201), session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    query = select(PromptTemplate)
+    if q.strip():
+        query = query.where(func.newsrs_casefold(PromptTemplate.name).contains(q.strip().casefold(), autoescape=True))
+    templates = list(session.scalars(query.order_by(PromptTemplate.name, PromptTemplate.id).offset(offset).limit(limit)))
     return [view(session, template) for template in templates]
 
 

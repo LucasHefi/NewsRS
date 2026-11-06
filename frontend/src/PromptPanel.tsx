@@ -43,6 +43,10 @@ function TemplateHistory({ template }: { template: Template }) {
 
 export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange, onPromptDirtyChange }: { handoff?: ArticleHandoff | null; onCreateMusic: (value: MusicHandoff) => void; onLyricDirtyChange: (dirty: boolean) => void; onPromptDirtyChange: (dirty: boolean) => void }) {
   const [templates, setTemplates] = useState<Template[]>([])
+  const [promptQuery, setPromptQuery] = useState('')
+  const [promptFilter, setPromptFilter] = useState('')
+  const [promptPage, setPromptPage] = useState(0)
+  const [hasMorePrompts, setHasMorePrompts] = useState(false)
   const [articles, setArticles] = useState<SelectedArticle[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -85,24 +89,25 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     setLoading(true)
     try {
       const [promptResponse, selectedResult] = await Promise.all([
-        apiRequest('/api/v1/prompts', { signal }),
+        apiRequest(`/api/v1/prompts?limit=51&offset=${promptPage * 50}&q=${encodeURIComponent(promptFilter)}`, { signal, cache: 'no-store' }),
         loadSelectedArticles(handoff, signal, [...(articleId && articleRevision ? [{ id: articleId, current_revision_id: articleRevision }] : []), ...generationSelection]),
       ])
       const prompts: Template[] = await promptResponse.json()
       const selected: SelectedArticle[] = selectedResult.articles
       if (!Array.isArray(prompts) || !Array.isArray(selected)) throw new Error('Odpověď serveru není platná.')
-      setTemplates(prompts); setArticles(selected); setError('')
+      setTemplates(prompts.slice(0, 50)); setHasMorePrompts(prompts.length > 50); setArticles(selected); setError('')
       setHandoffState(handoff ? selectedResult.preferredId ? 'ready' : 'changed' : 'none')
       setArticleId(current => selected.some(item => item.id === current) ? current : '')
     } catch (err) {
       if (!signal?.aborted) {
         if (handoff) setHandoffState('unavailable')
+        setTemplates([]); setHasMorePrompts(false)
         setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Data nelze načíst.')
       }
     } finally { if (!signal?.aborted) setLoading(false) }
   }
 
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [])
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [promptPage, promptFilter])
   useEffect(() => {
     if (handoff?.focusLyrics && handoffState === 'ready') document.getElementById('lyrics-list')?.focus()
   }, [handoff?.focusLyrics, handoffState])
@@ -191,8 +196,16 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     {handoffState === 'ready' && <p role="status">Vybraná zpráva byla ověřena. Zkontrolujte její výběr v požadovaném formuláři; před uložením se znění ověří znovu. <a className="source-text-link" href="#lyrics-list">Zobrazit texty k této zprávě</a></p>}
     {handoffState === 'changed' && <p role="alert" className="error-message">Zpráva se změnila nebo už není vybraná. Zkontrolujte ji ve Zprávách a poté vyberte aktuální znění.</p>}
     {handoffState === 'unavailable' && <p role="alert" className="error-message">Vybranou zprávu se nepodařilo ověřit. Obnovte data nebo zkuste akci znovu.</p>}
+    <section className="panel" aria-labelledby="prompt-search-title"><h2 id="prompt-search-title">Výběr promptů</h2>
+      <form className="feed-form" onSubmit={event => { event.preventDefault(); setPromptPage(0); setPromptFilter(promptQuery.trim()) }}>
+        <label htmlFor="prompt-search">Hledat podle názvu</label><input id="prompt-search" value={promptQuery} maxLength={160} disabled={busy || editing !== null || renaming !== null} onChange={event => setPromptQuery(event.target.value)} />
+        <button className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null}>Hledat</button>
+      </form>
+      <p>Výběr pro generování i seznam uložených promptů zobrazují stejnou stránku výsledků. Změnou stránky nebo hledání se dosavadní výběr promptu zruší.</p>
+      <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null || promptPage === 0} onClick={() => setPromptPage(value => value - 1)}>Předchozí prompty</button><span>Strana {promptPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null || !hasMorePrompts || promptPage >= 2000} onClick={() => setPromptPage(value => value + 1)}>Další prompty</button></div>
+    </section>
     <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} onDirtyChange={onLyricDirtyChange} />
-      <LocalTextGeneration articles={articles} templates={templates} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
+      <LocalTextGeneration articles={articles} templates={templates} promptScope={`${promptPage}:${promptFilter}`} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
     </div>
     <div className="sources-grid">
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>

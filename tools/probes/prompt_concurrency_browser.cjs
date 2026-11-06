@@ -39,7 +39,7 @@ async function main() {
     const saved = await (await fetch(origin + '/api/v1/prompts')).json()
     assert.equal(saved[0].name, 'Změna z druhého okna')
     await Promise.all([
-      page.waitForResponse(response => response.url().endsWith('/api/v1/prompts') && response.request().method() === 'GET'),
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/prompts' && response.request().method() === 'GET'),
       page.locator('section').filter({ has: page.getByRole('heading', { name: 'Náhled vstupu' }) }).getByRole('button', { name: 'Obnovit', exact: true }).click(),
     ])
     await field.waitFor()
@@ -52,7 +52,26 @@ async function main() {
       item.getByRole('button', { name: 'Uložit název' }).click(),
     ])
     assert.equal((await (await fetch(origin + '/api/v1/prompts')).json())[0].name, 'Rozepsaná změna')
-    console.log(JSON.stringify({ ok: true, stale_edit_rejected: true, draft_preserved_after_refresh: true, explicit_rebase_saved: true, data: 'synthetic' }))
+    for (let i = 0; i < 55; i++) {
+      const result = await fetch(origin + '/api/v1/prompts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `A ${String(i).padStart(2, '0')}`, instruction: 'Fiktivní pokyny' }) })
+      assert.equal(result.status, 201)
+    }
+    const extra = await fetch(origin + '/api/v1/prompts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Žlutý %_', instruction: 'Cílové pokyny' }) })
+    const target = await extra.json(); assert.equal(extra.status, 201)
+    const searchPanel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Výběr promptů' }) })
+    await searchPanel.getByLabel('Hledat podle názvu', { exact: true }).fill('žLUTÝ %_')
+    await searchPanel.getByRole('button', { name: 'Hledat', exact: true }).click()
+    const selector = page.getByLabel('Prompt', { exact: true })
+    await selector.locator(`option[value="${target.id}"]`).waitFor({ state: 'attached' })
+    await selector.selectOption(target.id)
+    await searchPanel.getByLabel('Hledat podle názvu', { exact: true }).fill('A ')
+    await searchPanel.getByRole('button', { name: 'Hledat', exact: true }).click()
+    await page.getByRole('button', { name: 'Další prompty' }).waitFor({ state: 'visible' })
+    await selector.locator(`option[value="${target.id}"]`).waitFor({ state: 'detached' })
+    assert.equal(await selector.inputValue(), '')
+    await page.getByRole('button', { name: 'Další prompty' }).click()
+    await page.locator('.article-list > li').getByText('A 54', { exact: true }).waitFor()
+    console.log(JSON.stringify({ ok: true, stale_edit_rejected: true, draft_preserved_after_refresh: true, explicit_rebase_saved: true, search_and_paging: true, selection_cleared: true, data: 'synthetic' }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
