@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Opt-in public RSS refresh check using a disposable database.
 
-Only three public news feeds are contacted. No article text is printed or
-retained after the temporary database is removed; no model or stream runs.
+By default three public news feeds are contacted; an explicit option adds the
+public CPython releases Atom feed. No article text is printed or retained
+after the temporary database is removed; no model or stream runs.
 """
 import argparse
 import json
@@ -25,6 +26,7 @@ SOURCES = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-public-rss', action='store_true')
+    parser.add_argument('--include-public-atom', action='store_true', help='Also verify the public CPython releases Atom feed.')
     args = parser.parse_args()
     if not args.run_public_rss:
         parser.error('Před skutečným načítáním veřejných zdrojů zadejte --run-public-rss.')
@@ -34,8 +36,19 @@ def main():
         try:
             upgrade_database(Path(directory) / 'newsrs.sqlite3')
             results = []
+            sources = SOURCES
+            atom_verified = False
+            if args.include_public_atom:
+                from defusedxml import ElementTree
+                from newsrs.rss_fetch import fetch_feed
+                atom_url = 'https://github.com/python/cpython/releases.atom'
+                atom = fetch_feed(atom_url)
+                if atom.status != 200 or ElementTree.fromstring(atom.body).tag != '{http://www.w3.org/2005/Atom}feed':
+                    raise RuntimeError('Public source is not an Atom feed.')
+                atom_verified = True
+                sources = (*SOURCES, ('cpython-atom', atom_url))
             with TestClient(app, client=('127.0.0.1', 12345)) as client:
-                for name, url in SOURCES:
+                for name, url in sources:
                     response = client.post('/api/v1/feeds', json={'title': name, 'url': url})
                     if response.status_code != 201:
                         raise RuntimeError(f'{name}: zdroj nelze založit ({response.status_code}).')
@@ -65,7 +78,7 @@ def main():
                                     'same_article_ids': {x['id'] for x in first_items} == {x['id'] for x in second_items},
                                     'selected_same_revision': same_revision,
                                     'selected_retained_when_unchanged': bool(same_revision and current['decision'] == 'selected' and not current['decision_stale'])})
-            print(json.dumps({'ok': True, 'sources': results, 'temporary_data_removed_after_exit': True}, ensure_ascii=False))
+            print(json.dumps({'ok': True, 'sources': results, 'atom_format_verified': atom_verified, 'temporary_data_removed_after_exit': True}, ensure_ascii=False))
         finally:
             if previous is None:
                 os.environ.pop('NEWSRS_DATA_DIR', None)
