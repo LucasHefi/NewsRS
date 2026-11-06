@@ -150,3 +150,7 @@ Rozhraní před potvrzením změny kontroluje strukturu playlistu, jeho verzi a 
 ### 6. 11. 2026 — neplatné položky nabídky skladeb
 
 Při načítání i průběžné obnově nabídky playlist kontroluje údaje každé vrácené skladby. Neplatný seznam zobrazí jako nedostupnou nabídku a ponechá existující playlist upravitelný; po platné odpovědi se nabídka obnoví. Prohlížečová zkouška na Linuxu s dočasnou knihovnou ověřila platný JSON obsahující neplatnou položku, upozornění, dostupnost odebrání a následné obnovení. Sestavení UI prošlo; balíčky, Windows a OBS se neověřovaly.
+
+### 6. 11. 2026 — odvolání zdrojové zprávy během přehrávání
+
+Prohlížeč zdrojové aplikace v dočasné databázi spustil ztlumený syntetický WAV a ověřil postup času. Po odvolání jeho zdrojové zprávy přehrávač při další kontrole zastavil audio, zobrazil vysvětlení a další požadavek na soubor vrátil 409; položka playlistu označila zdroj jako neaktuální. První dva pokusy skončily před samotnou změnou, protože sonda spustila přehrávání před načtením pravidel. Po doplnění čekání prošla. Kontrola nemusí být okamžitá a nejde o fyzický zvuk, OBS, skutečnou skladbu, Windows či veřejný stream. NEWSRS-022 a 023 zůstávají OPEN; sonda `tools/probes/playback_source_revocation_browser.cjs`.
