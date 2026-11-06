@@ -32,6 +32,7 @@ JOBS_TOKEN = 'f' * 43
 PLAYBACK_TOKEN = 'g' * 43
 SCENES_TOKEN = 'h' * 43
 SCENES_WRITE_TOKEN = 'i' * 43
+PROMPTS_TOKEN = 'r' * 43
 
 
 def client(peer='127.0.0.1'):
@@ -61,6 +62,29 @@ def unix_request(path, method, target, headers=None):
         return result.status, result.read(), dict(result.getheaders())
     finally:
         connection.close()
+
+
+def test_agent_prompt_read_has_separate_scope_and_paginated_history(tmp_path, monkeypatch):
+    _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_AGENT_PROMPTS_TOKEN', PROMPTS_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_NEWS_TOKEN', NEWS_TOKEN)
+    first = ordinary.post('/api/v1/prompts', json={'name':'Česká zpráva', 'instruction':'První znění'}).json()
+    ordinary.post('/api/v1/prompts', json={'name':'Jiný prompt', 'instruction':'Jiné znění'})
+    changed = ordinary.post(f"/api/v1/prompts/{first['id']}/revisions", json={
+        'expected_revision_id':first['current']['id'], 'instruction':'Nové znění'}).json()
+    api = client(); base = '/api/v1/prompts'; headers = auth(PROMPTS_TOKEN)
+    assert api.get(base).status_code == 401
+    assert api.get(base, headers=auth(NEWS_TOKEN)).status_code == 403
+    result = api.get(base, params={'q':'česká', 'limit':1}, headers=headers)
+    assert result.status_code == 200 and result.headers['cache-control'] == 'private, no-store'
+    assert [v['id'] for v in result.json()] == [first['id']]
+    assert api.get(base+'/'+first['id'], headers=headers).json()['current']['id'] == changed['current']['id']
+    path = base+'/'+first['id']+'/revisions'
+    assert api.get(path, params={'limit':1}, headers=headers).json()[0]['instruction'] == 'Nové znění'
+    assert api.get(path, params={'limit':1, 'offset':1}, headers=headers).json()[0]['instruction'] == 'První znění'
+    assert api.get(base+'/bad', headers=headers).status_code == 422
+    assert api.post(base, headers=headers, json={'name':'Zápis', 'instruction':'Ne'}).status_code == 405
+    engine.dispose()
 
 
 def test_scene_read_scope_is_separate_from_visual_bridge(tmp_path, monkeypatch):

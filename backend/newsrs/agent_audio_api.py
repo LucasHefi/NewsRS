@@ -24,13 +24,14 @@ from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from newsrs.feeds import FeedView, session_for_request
+from newsrs.prompts import PromptView, RevisionView, get_template, view as prompt_view, list_prompts as list_prompt_views
 from newsrs.articles import ArticleView, DecisionFilter, list_articles
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext, read_context, decide as agent_decide
 from newsrs.lyrics import LyricView, LyricRevisionView, _view as lyric_view, _revision_view, list_lyrics as list_lyric_views
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate, create as agent_lyric_create, edit as agent_lyric_edit
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, AgentJobRetry, AgentJobRetryResult, create as agent_job_create, context as agent_job_context, cancel as agent_job_cancel, retry as agent_job_retry
 from newsrs.agent_tracks import TrackListItem, TrackContext, TrackDecisionInput, TrackDecisionResult, context as agent_track_context, decide as agent_track_decide
-from newsrs.models import Feed, GenerationJob, LyricDocument, LyricRevision
+from newsrs.models import Feed, GenerationJob, LyricDocument, LyricRevision, PromptRevision
 from newsrs.music_api import JobStatus, MusicJobView, MusicRequest, _view as job_view, list_jobs
 from newsrs.tracks import stream_track, list_tracks as list_track_views
 from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, get_rules,
@@ -53,6 +54,7 @@ TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDI
           'tracks_write': 'NEWSRS_AGENT_TRACKS_WRITE_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
           'scenes': 'NEWSRS_AGENT_SCENES_TOKEN',
+          'prompts': 'NEWSRS_AGENT_PROMPTS_TOKEN',
           'scenes_write': 'NEWSRS_AGENT_SCENES_WRITE_TOKEN',
           'playback': 'NEWSRS_AGENT_PLAYBACK_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
@@ -132,6 +134,10 @@ def playback_permission(request: Request):
 
 def news_permission(request: Request):
     _authorized(request, 'news')
+
+
+def prompts_permission(request: Request):
+    _authorized(request, 'prompts')
 
 
 def news_write_permission(request: Request):
@@ -235,6 +241,28 @@ def _canonical_id(value: str):
     except (ValueError, TypeError, AttributeError):
         raise HTTPException(422, 'Neplatný identifikátor.') from None
     return value
+
+
+@app.get('/api/v1/prompts', response_model=list[PromptView], dependencies=[Depends(prompts_permission)])
+def read_prompts(response: Response, q: str = Query(default='', max_length=160),
+                 limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+                 session: Session = Depends(session_for_request)):
+    return list_prompt_views(response, q=q, offset=offset, limit=limit, session=session)
+
+
+@app.get('/api/v1/prompts/{prompt_id}', response_model=PromptView, dependencies=[Depends(prompts_permission)])
+def read_prompt(prompt_id: str, session: Session = Depends(session_for_request)):
+    return prompt_view(session, get_template(session, _canonical_id(prompt_id)))
+
+
+@app.get('/api/v1/prompts/{prompt_id}/revisions', response_model=list[RevisionView], dependencies=[Depends(prompts_permission)])
+def read_prompt_revisions(prompt_id: str, limit: int = Query(default=10, ge=1, le=25),
+                          offset: int = Query(default=0, ge=0, le=1000000),
+                          session: Session = Depends(session_for_request)):
+    prompt_id = _canonical_id(prompt_id)
+    get_template(session, prompt_id)
+    return list(session.scalars(select(PromptRevision).where(PromptRevision.template_id == prompt_id)
+                                .order_by(PromptRevision.sequence.desc()).offset(offset).limit(limit)))
 
 
 @app.get('/api/v1/feeds', response_model=list[FeedView], dependencies=[Depends(news_permission)])

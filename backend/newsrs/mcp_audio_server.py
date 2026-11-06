@@ -21,6 +21,7 @@ from newsrs.agent_audio_api import AgentUpdateDraft, LyricListItem
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext
 from newsrs.articles import ArticleView
 from newsrs.feeds import FeedView
+from newsrs.prompts import PromptView, RevisionView
 from newsrs.lyrics import LyricView, LyricRevisionView
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, AgentJobRetry, AgentJobRetryResult, CancelableStatus
@@ -95,6 +96,16 @@ class AudioChunk(TypedDict):
 
 class FeedPage(TypedDict):
     items: list[FeedView]
+    next_offset: int | None
+
+
+class PromptPage(TypedDict):
+    items: list[PromptView]
+    next_offset: int | None
+
+
+class PromptRevisionPage(TypedDict):
+    items: list[RevisionView]
     next_offset: int | None
 
 
@@ -363,6 +374,31 @@ def list_feeds(limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 25,
                offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0) -> FeedPage:
     """Seznam uložených RSS zdrojů; vyžaduje token NEWSRS_AGENT_NEWS_TOKEN."""
     return _page('NEWS', '/api/v1/feeds', FeedView, limit, offset)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def list_prompts(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
+                 offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0,
+                 query: Annotated[str, Field(max_length=160)] = '') -> PromptPage:
+    """Načte šablony promptů; vyžaduje samostatný token PROMPTS."""
+    return _page('PROMPTS', '/api/v1/prompts', PromptView, limit, offset, q=query)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_prompt(prompt_id: str) -> PromptView:
+    """Načte aktuální znění vybrané šablony promptu."""
+    prompt_id = _id(prompt_id)
+    result = _json_response('PROMPTS', f'/api/v1/prompts/{prompt_id}', TypeAdapter(PromptView))
+    if result.id != prompt_id:
+        raise ToolError('Odpověď služby neodpovídá vybrané šabloně.')
+    return result
+
+
+@mcp.tool(annotations=READ_ONLY)
+def list_prompt_revisions(prompt_id: str, limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
+                          offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0) -> PromptRevisionPage:
+    """Načte stránku historie šablony od nejnovějšího znění."""
+    return _page('PROMPTS', f'/api/v1/prompts/{_id(prompt_id)}/revisions', RevisionView, limit, offset)
 
 
 @mcp.tool(annotations=READ_ONLY)
