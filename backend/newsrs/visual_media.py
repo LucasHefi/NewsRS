@@ -676,12 +676,14 @@ def _update_scene(scene_id: str, data: SceneUpdate, session: Session, *, agent: 
 
 
 @router.get('/scenes/{scene_id}/history')
-def scene_history(scene_id: str, session: Session = Depends(session_for_request)):
+def scene_history(scene_id: str, session: Session = Depends(session_for_request),
+                  limit: int = Query(default=200, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000)):
     session.execute(text('BEGIN')); _scene(session, scene_id)
     rows = session.execute(text('''SELECT r.sequence,r.name,r.created_at,
         CASE WHEN a.scene_id IS NULL THEN 'unknown' ELSE 'agent' END AS origin
         FROM visual_scene_revisions r LEFT JOIN visual_scene_agent_revisions a ON a.scene_id=r.scene_id AND a.sequence=r.sequence
-        WHERE r.scene_id=:id ORDER BY r.sequence DESC LIMIT 200'''), {'id': scene_id}).mappings()
+        WHERE r.scene_id=:id ORDER BY r.sequence DESC LIMIT :limit OFFSET :offset'''),
+        {'id': scene_id, 'limit': limit, 'offset': offset}).mappings()
     return [dict(row) for row in rows]
 
 

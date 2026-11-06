@@ -105,7 +105,7 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
                     from newsrs.visual_media import scene_history
                     scene_engine=create_sqlite_engine(Path(directory)/'newsrs.sqlite3')
                     with Session(scene_engine) as session:
-                        if [row['origin'] for row in scene_history(scene_id,session)] != ['agent','agent']:raise RuntimeError('Scene provenance missing')
+                        if [row['origin'] for row in scene_history(scene_id,session,200,0)] != ['agent','agent']:raise RuntimeError('Scene provenance missing')
                     scene_engine.dispose()
                     with httpx.Client(transport=httpx.HTTPTransport(uds=path),base_url='http://127.0.0.1',trust_env=False) as scoped:
                         if scoped.get('/api/v1/scenes',headers={'Authorization':'Bearer '+scene_tokens[1]}).status_code != 403:raise RuntimeError('Scene scopes not separated')

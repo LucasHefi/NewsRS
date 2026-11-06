@@ -3,6 +3,7 @@ from pathlib import Path
 import base64
 import os
 import socket
+import sqlite3
 import sys
 
 root = Path(__file__).resolve().parents[2]
@@ -28,6 +29,13 @@ upgrade_database(data / 'newsrs.sqlite3')
 png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaPgAAAIkAYFvkeRkAAAAAElFTkSuQmCC')
 response = TestClient(app).post('/api/v1/visual/assets', content=png, headers={'X-NewsRS-Title': 'Testovaci-logo'})
 assert response.status_code == 201
+if os.environ.get('NEWSRS_TEST_SCENE_MANY') == '1':
+    original = TestClient(app).post('/api/v1/visual/scenes', json={'name':'Dlouhá historie',
+        'text_layers':[{'content':'Text první verze'}]}).json()
+    with sqlite3.connect(data / 'newsrs.sqlite3') as db:
+        db.executemany('INSERT INTO visual_scene_revisions(scene_id,sequence,name,created_at,transition) VALUES (?,?,?,?,?)',
+                       [(original['id'], number, 'Dlouhá historie', original['created_at'], 'cut') for number in range(2, 206)])
+        db.execute('UPDATE visual_scenes SET current_revision=205 WHERE id=?', (original['id'],))
 if os.environ.get('NEWSRS_TEST_SCENE_AGENT_ORIGIN') == '1':
     from uuid import uuid4
     from newsrs.agent_audio_api import app as agent_app

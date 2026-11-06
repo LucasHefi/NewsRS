@@ -35,6 +35,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [baseline, setBaseline] = useState('{"name":"","items":[],"overlays":[],"text_layers":[],"transition":"cut"}')
   const [selected, setSelected] = useState<Scene | null>(null)
   const [history, setHistory] = useState<History[] | null>(null)
+  const [historyPage, setHistoryPage] = useState(0)
   const [stagedHistory, setStagedHistory] = useState<number | null>(null)
   const [preview, setPreview] = useState(false)
   const [showCurrent, setShowCurrent] = useState(false)
@@ -186,10 +187,15 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     } catch { setError('Scénu se nepodařilo načíst. Zkuste kontrolu znovu; její nepřítomnost zatím nepotvrzuje, že se uložení nedokončí.') }
     finally { active.current = false; setBusy(false) }
   }
-  async function showHistory() {
+  async function showHistory(page = 0) {
     if (!selected || active.current) return
     active.current = true; setBusy(true); setError('')
-    try { const response = await apiRequest(`/api/v1/visual/scenes/${encodeURIComponent(selected.id)}/history`, { cache: 'no-store' }); setHistory(await response.json() as History[]) }
+    try {
+      const response = await apiRequest(`/api/v1/visual/scenes/${encodeURIComponent(selected.id)}/history?limit=26&offset=${page * 25}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+      const value: unknown = await response.json()
+      if (!Array.isArray(value) || value.length > 26 || !value.every(row => row && Number.isSafeInteger(row.sequence) && row.sequence > 0 && typeof row.name === 'string' && typeof row.created_at === 'string' && (row.origin === 'agent' || row.origin === 'unknown'))) throw new Error('Přehled historie není platný.')
+      setHistory(value as History[]); setHistoryPage(page)
+    }
     catch (err) { setError(err instanceof Error ? err.message : 'Historii nelze načíst.') }
     finally { active.current = false; setBusy(false) }
   }
@@ -271,7 +277,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
         <a href={`/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} target="_blank" rel="noopener noreferrer">Otevřít obrazový výstup</a>
       </div>}
       <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy || !!uncertain || invalidTextLayers}>Uložit scénu</button><button type="button" className="subtle-button enabled-button" disabled={busy || (!items.length && !overlays.length && !textLayers.length) || preview || items.some(item => !Number.isInteger(item.duration_seconds) || item.duration_seconds < 2 || item.duration_seconds > 600) || invalidOverlays || invalidTextLayers} onClick={() => setPreview(true)}>Spustit místní náhled</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie scény</button>}</div>
-      {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}{row.origin === 'agent' ? ' · agentní API' : ' · původ nezaznamenán'}{' '}<button type="button" disabled={busy || !!uncertain} onClick={() => void stageHistory(row.sequence)} aria-label={`Načíst verzi ${row.sequence} jako návrh`}>Načíst jako návrh</button></li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí. Načtení nemění uloženou scénu; uložením vznikne nová verze a změna se může projevit ve vysílání. Označení agentního API neurčuje konkrétní osobu ani klienta.</p></div>}
+      {history && <div><h3>Historie scény</h3><ul>{history.slice(0, 25).map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}{row.origin === 'agent' ? ' · agentní API' : ' · původ nezaznamenán'}{' '}<button type="button" disabled={busy || !!uncertain} onClick={() => void stageHistory(row.sequence)} aria-label={`Načíst verzi ${row.sequence} jako návrh`}>Načíst jako návrh</button></li>)}</ul><div className="article-pagination"><button type="button" disabled={busy || historyPage === 0} onClick={() => void showHistory(historyPage - 1)}>Novější verze</button><span>Strana {historyPage + 1}</span><button type="button" disabled={busy || history.length <= 25 || (historyPage + 1) * 25 > 1000000} onClick={() => void showHistory(historyPage + 1)}>Starší verze</button></div><p>Při souběžné změně scény se položky mohou mezi stránkami posunout. Načtení nemění uloženou scénu; uložením vznikne nová verze a změna se může projevit ve vysílání. Označení agentního API neurčuje konkrétní osobu ani klienta.</p></div>}
       {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény">{(items.length > 0 || (!overlays.length && !textLayers.length)) && <SceneSlideshow items={items} transition={transition} />}<SceneOverlays overlays={overlays} /><SceneTextLayers layers={textLayers} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
     </form>
     {selected && <><ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} onCreatedScene={setObsTarget} onCreatedAudio={(name, audioPort) => setObsAudio(name && audioPort ? { name, audioPort } : null)} /><ObsSceneControl key={`${selected.id}-scene-control`} target={obsTarget} /><ObsPlaylistSync key={`${selected.id}-audio-sync-${obsAudio?.name ?? 'none'}`} prefill={obsAudio} /></>}

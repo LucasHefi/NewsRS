@@ -80,6 +80,19 @@ def test_historical_scene_can_be_read_and_saved_as_new_revision(visual_client):
     assert client.put(url, json=payload).status_code == 409
 
 
+def test_scene_history_pages_reach_versions_older_than_200(visual_client, tmp_path):
+    scene = visual_client.post('/api/v1/visual/scenes', json={'name': 'První'}).json()
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.executemany('INSERT INTO visual_scene_revisions(scene_id,sequence,name,created_at,transition) VALUES (?,?,?,?,?)',
+                       [(scene['id'], number, f'Verze {number}', scene['created_at'], 'cut') for number in range(2, 206)])
+        db.execute('UPDATE visual_scenes SET current_revision=205 WHERE id=?', (scene['id'],))
+    url = '/api/v1/visual/scenes/' + scene['id'] + '/history'
+    assert len(visual_client.get(url).json()) == 200
+    assert [row['sequence'] for row in visual_client.get(url, params={'limit': 25, 'offset': 200}).json()] == [5, 4, 3, 2, 1]
+    assert visual_client.get(url, params={'limit': 201}).status_code == 422
+    assert visual_client.get(url, params={'offset': -1}).status_code == 422
+
+
 def test_windows_disk_worker_waits_for_active_write_after_repeated_cancellation():
     from newsrs.visual_media import _disk_work_wait
     started, release = threading.Event(), threading.Event()
