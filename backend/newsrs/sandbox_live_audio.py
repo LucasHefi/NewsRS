@@ -275,6 +275,16 @@ def stream_live(handler, initial, snapshot, audio, compatible, live_rules, statu
                     phase = 'starting'
                 if current is None:
                     candidates = [row for row in entries if row[0] not in consumed and row[0] not in deferred]
+                    if not candidates and skip_invalid:
+                        # A skipped entry that has not started may become
+                        # playable again after another track has finished.
+                        # Retry only those entries, never completed tracks.
+                        retryable = {row[0] for row in entries
+                                     if row[0] in deferred and row[0] not in consumed and playable(row)}
+                        if retryable:
+                            deferred.difference_update(retryable)
+                            save_checkpoint()
+                            candidates = [row for row in entries if row[0] in retryable]
                     if not candidates and entries and (repeat or (skip_invalid and not played_any)) and any(playable(row) for row in entries):
                         if repeat:
                             consumed.clear()

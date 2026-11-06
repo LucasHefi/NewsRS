@@ -488,6 +488,46 @@ def test_skip_invalid_starts_with_valid_tail_and_disabling_it_stops_stream(prepa
 
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
+def test_repaired_skipped_entry_plays_after_completed_track_without_repeat(prepared, tmp_path, pcm_encoder):
+    path, first_entry, _, first, client, env = prepared
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            lyric_id = session.get(GenerationJob, first).lyric_revision_id
+        second = constant_track(tmp_path, JobQueue(engine), lyric_id, 'valid-tail', 2)
+        assert client.post(f'/api/v1/tracks/{second}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':second,'expected_revision':1}).status_code == 201
+        assert client.post(f'/api/v1/tracks/{first}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':True,'expected_revision':0}).status_code == 200
+    finally:
+        engine.dispose()
+    process, port = start_hls(path, env, pcm_encoder)
+    connection = None
+    try:
+        connection, response = open_live(port)
+        assert response.status == 200
+        assert response.read(192000) == b'\2\0\2\0' * 48000
+        assert response.read(19200) == bytes(19200)
+        assert client.post(f'/api/v1/tracks/{first}/decisions', json={'decision':'approved','expected_sequence':2}).status_code == 201
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            chunk = response.read(400)
+            assert chunk != b'\2\0\2\0' * 100, 'completed track replayed'
+            if chunk == b'\1\0\1\0' * 100:
+                break
+        else:
+            pytest.fail('repaired skipped entry was not played')
+        status = json.loads(bridge_request(port, 'GET', '/live/status')[1])
+        assert status['skipped'] == 1 and status['last_skipped_entry_id'] == first_entry
+        # The restored fixture is only 100 frames and can already have ended
+        # by the time its status is queried.
+        assert response.read(19200) == bytes(19200)
+    finally:
+        if connection is not None: connection.close()
+        stop_process(process)
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix bridge is Linux-only')
 def test_skip_corrupt_file_plays_following_track_without_sending_bad_audio(prepared, tmp_path, pcm_encoder):
     path, _, _, first, client, env = prepared
     engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
