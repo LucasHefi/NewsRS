@@ -65,7 +65,7 @@ if manual:
                     and Path(json.loads(os.environ['NEWSRS_PROBE_PLUGIN_PATHS'])[0]).is_file())
     if not manual_removed:raise RuntimeError('Manual removal failed')
 isolation=None; isolation_detail=None
-crash_child_exited=None; completed_snapshots_removed=None; crash_snapshot_remains=None
+crash_child_exited=None; completed_snapshots_removed=None; crash_snapshot_remains=None; abandoned_snapshot_cleaned=None
 if expected==3:
     found=[item for item in lyrics if item['generation']['plugin_id']=='newsrs-isolation-check']
     isolation=found[0]['current']['body']=='isolation-ok' if found else False
@@ -91,6 +91,10 @@ with plugin_flatpak.snapshot(code) as (source,marker,digest), plugin_flatpak.sen
         crash_child_exited=bool(closed and os.read(parent.stdout.fileno(),1)==b'')
         crash_snapshot_remains=bool(list(data.glob('newsrs-text-plugin-*')))
         if not crash_child_exited:raise RuntimeError('Guarded child survived synthetic parent crash')
+        from newsrs import plugin_flatpak
+        with plugin_flatpak.snapshot(b'print("synthetic")') as (fresh, _, _):
+            abandoned_snapshot_cleaned=crash_snapshot_remains and list(data.glob('newsrs-text-plugin-*'))==[fresh.parent]
+        if not abandoned_snapshot_cleaned or list(data.glob('newsrs-text-plugin-*')):raise RuntimeError('Abandoned snapshot was not cleaned safely')
     finally:
         if parent.poll() is None:parent.kill();parent.wait(timeout=5)
         parent.stdout.close();parent.stderr.close()
@@ -100,7 +104,7 @@ print(json.dumps({'catalog_count':len(plugins['plugins']),'outcomes':outcomes,'d
                   'generation_count':generation_count,'isolation_plugin_passed':isolation,'isolation_detail':isolation_detail,
                   'manual_registration_and_removal':manual_removed,
                   'crash_child_exited':crash_child_exited,'completed_snapshots_removed':completed_snapshots_removed,
-                  'crash_snapshot_remains':crash_snapshot_remains,'runtime':plugins['runtime'],
+                  'crash_snapshot_remains':crash_snapshot_remains,'abandoned_snapshot_cleaned':abandoned_snapshot_cleaned,'runtime':plugins['runtime'],
                   'bwrap_present':Path('/usr/bin/bwrap').is_file(),'prlimit_present':Path('/usr/bin/prlimit').is_file()}))
 '''
 
@@ -175,7 +179,7 @@ def main():
             raise RuntimeError('Synthetic plugin generation failed: '+json.dumps(result))
         if args.manual_registry and (not result['manual_registration_and_removal'] or len(result['outcomes']) != 2 or any(item['status'] != 'completed' for item in result['outcomes']) or result['drafts'] != 2):
             raise RuntimeError('Manual plugin registry and generation failed: '+json.dumps(result))
-        if args.verify_isolation and not (result['crash_child_exited'] and result['completed_snapshots_removed'] and result['crash_snapshot_remains']):
+        if args.verify_isolation and not (result['crash_child_exited'] and result['completed_snapshots_removed'] and result['crash_snapshot_remains'] and result['abandoned_snapshot_cleaned']):
             raise RuntimeError('Synthetic lifecycle check failed: '+json.dumps(result))
         result.update(bundle_sha256=args.expected_sha256,synthetic_data=True,disposable_installation=True,
                       parent_network_unshared=not args.with_portal,private_session_bus=args.with_portal,no_devices=True,system_installation=False)

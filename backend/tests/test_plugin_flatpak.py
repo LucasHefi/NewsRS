@@ -26,6 +26,39 @@ def test_snapshot_is_private_bounded_and_cleaned(tmp_path, monkeypatch):
             with plugin_flatpak.snapshot(code): pass
 
 
+def test_crashed_snapshot_is_removed_without_touching_active_or_unrecognized(tmp_path, monkeypatch):
+    monkeypatch.setattr(vst3_flatpak,'snapshot_parent',lambda:tmp_path)
+    code = '''from pathlib import Path
+import os, sys
+from newsrs import plugin_flatpak, vst3_flatpak
+vst3_flatpak.snapshot_parent=lambda:Path(sys.argv[1])
+with plugin_flatpak.snapshot(b'crashed code') as (source, _, _):
+ print(source.parent, flush=True)
+ os._exit(0)
+'''
+    result = subprocess.run([sys.executable, '-c', code, str(tmp_path)], capture_output=True, text=True, check=True,
+                            env={**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1])}, timeout=10)
+    crashed = Path(result.stdout.strip())
+    assert crashed.is_dir()
+    unrelated = tmp_path / 'newsrs-text-plugin-unknown'; unrelated.mkdir(mode=0o700)
+    (unrelated / 'keep').write_text('untouched')
+    linked = tmp_path / 'newsrs-text-plugin-link'; linked.symlink_to(unrelated, target_is_directory=True)
+    with plugin_flatpak.snapshot(b'active') as (source, _, _):
+        assert not crashed.exists()
+        with plugin_flatpak.snapshot(b'concurrent'):
+            assert source.read_bytes() == b'active'
+        assert source.exists()
+    assert (unrelated / 'keep').read_text() == 'untouched'
+    assert linked.is_symlink()
+
+
+def test_snapshot_refuses_when_locking_is_unavailable(monkeypatch):
+    monkeypatch.setattr(plugin_flatpak, 'fcntl', None)
+    assert not plugin_flatpak.available()
+    with pytest.raises(OSError):
+        with plugin_flatpak.snapshot(b'code'): pass
+
+
 def test_command_uses_portal_and_negative_controls_never_execute_plugin(tmp_path, monkeypatch):
     monkeypatch.setattr(plugin_flatpak,'available',lambda:True)
     source=tmp_path/'plugin.py';source.write_text('synthetic')
@@ -73,7 +106,7 @@ def test_failed_negative_control_prevents_plugin_spawn(tmp_path,monkeypatch):
     request=ProviderRequest('demo-template',PreparedInput('synthetic','{}'),100,5)
     with pytest.raises(ProviderError) as error:asyncio.run(execute_provider(provider,request))
     assert error.value.category==ProviderFailure.CONFIGURATION
-    assert not list(tmp_path.iterdir())
+    assert {item.name for item in tmp_path.iterdir()} == {plugin_flatpak.COORDINATOR}
 
 
 def test_portal_preflight_requires_portal_inside_flatpak(monkeypatch):

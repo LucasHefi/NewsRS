@@ -11,12 +11,20 @@ import os
 from pathlib import Path
 import signal
 import socket
+import stat
 import tempfile
+
+try:
+    import fcntl
+except ImportError:  # Windows cannot run the Flatpak bridge.
+    fcntl = None
 
 from newsrs import vst3_flatpak
 
 MARKER = '.newsrs-text-plugin-private-marker'
 MAX_CODE = 1024 * 1024
+LOCK = '.newsrs-text-plugin-lock'
+COORDINATOR = '.newsrs-text-plugin-coordinator'
 PARENT_GUARD = vst3_flatpak.PARENT_GUARD
 GUARD = r'''
 import fcntl, hashlib, os, socket, sys
@@ -64,29 +72,98 @@ os.execv('/usr/bin/prlimit',['/usr/bin/prlimit','--as=536870912','--fsize=838860
 
 
 def available():
-    return (vst3_flatpak.available() and all(os.path.isfile(path) and os.access(path, os.X_OK)
+    return (fcntl is not None and vst3_flatpak.available() and all(os.path.isfile(path) and os.access(path, os.X_OK)
             for path in ('/usr/bin/flatpak-spawn', '/usr/bin/prlimit', '/usr/bin/python3')))
+
+
+def _lock_file(directory_fd, name):
+    fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory_fd)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+        os.close(fd)
+        raise OSError('Unsafe plugin snapshot lock')
+    return fd
+
+
+def _cleanup_abandoned(root_fd):
+    """Remove only complete, unlocked snapshots in the private data folder."""
+    for name in os.listdir(root_fd):
+        if not name.startswith('newsrs-text-plugin-') or '/' in name:
+            continue
+        directory = lock = None
+        try:
+            directory = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=root_fd)
+            info = os.fstat(directory)
+            if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                continue
+            # Never create a missing lock in an older or incomplete directory.
+            lock = os.open(LOCK, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+            lock_info = os.fstat(lock)
+            if not stat.S_ISREG(lock_info.st_mode) or lock_info.st_uid != os.getuid() or lock_info.st_mode & 0o077 or lock_info.st_nlink != 1:
+                continue
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if set(os.listdir(directory)) != {LOCK, MARKER, 'plugin.py'}:
+                continue
+            for item in (MARKER, 'plugin.py'):
+                info = os.stat(item, dir_fd=directory, follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                    break
+            else:
+                for item in (MARKER, 'plugin.py', LOCK):
+                    os.unlink(item, dir_fd=directory)
+                os.rmdir(name, dir_fd=root_fd)
+        except (OSError, ValueError):
+            # A concurrently changed or unrecognized directory is left alone.
+            continue
+        finally:
+            if lock is not None: os.close(lock)
+            if directory is not None: os.close(directory)
 
 
 @contextmanager
 def snapshot(code: bytes):
     if not isinstance(code, bytes) or not 0 < len(code) <= MAX_CODE:
         raise ValueError('invalid plugin source')
+    if fcntl is None:
+        raise OSError('Flatpak plugin locking unavailable')
     root = vst3_flatpak.snapshot_parent()
-    with tempfile.TemporaryDirectory(prefix='newsrs-text-plugin-', dir=root) as directory:
-        folder = Path(directory); source = folder / 'plugin.py'; marker = folder / MARKER
-        fd = os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        try:
-            view = memoryview(code)
-            while view:
-                n = os.write(fd, view)
-                if n <= 0: raise OSError('short plugin write')
-                view = view[n:]
-            os.fchmod(fd, 0o400)
-        finally:
-            os.close(fd)
-        marker.touch(mode=0o600, exist_ok=False)
-        yield source, marker, sha256(code).hexdigest()
+    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    coordinator = None
+    try:
+        coordinator = _lock_file(root_fd, COORDINATOR)
+        fcntl.flock(coordinator, fcntl.LOCK_EX)
+        _cleanup_abandoned(root_fd)
+        with tempfile.TemporaryDirectory(prefix='newsrs-text-plugin-', dir=root) as directory:
+            folder_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                lock = _lock_file(folder_fd, LOCK)
+            finally:
+                os.close(folder_fd)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                fcntl.flock(coordinator, fcntl.LOCK_UN)
+                yield from _write_snapshot(directory, code)
+            finally:
+                os.close(lock)
+    finally:
+        if coordinator is not None: os.close(coordinator)
+        os.close(root_fd)
+
+
+def _write_snapshot(directory, code):
+    folder = Path(directory); source = folder / 'plugin.py'; marker = folder / MARKER
+    fd = os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        view = memoryview(code)
+        while view:
+            n = os.write(fd, view)
+            if n <= 0: raise OSError('short plugin write')
+            view = view[n:]
+        os.fchmod(fd, 0o400)
+    finally:
+        os.close(fd)
+    marker.touch(mode=0o600, exist_ok=False)
+    yield source, marker, sha256(code).hexdigest()
 
 
 def command(source: Path, marker: Path, digest: str, port: int, *, control: str | None = None):

@@ -1,0 +1,42 @@
+{
+  "catalog_count": 3,
+  "outcomes": [
+    {
+      "plugin_id": "newsrs-text-template",
+      "http_status": 200,
+      "status": "completed",
+      "failure_code": null
+    },
+    {
+      "plugin_id": "newsrs-text-summary",
+      "http_status": 200,
+      "status": "completed",
+      "failure_code": null
+    },
+    {
+      "plugin_id": "newsrs-isolation-check",
+      "http_status": 200,
+      "status": "completed",
+      "failure_code": null
+    }
+  ],
+  "drafts": 3,
+  "generation_count": 3,
+  "isolation_plugin_passed": true,
+  "isolation_detail": "isolation-ok",
+  "manual_registration_and_removal": null,
+  "crash_child_exited": true,
+  "completed_snapshots_removed": true,
+  "crash_snapshot_remains": true,
+  "abandoned_snapshot_cleaned": true,
+  "runtime": "unchecked",
+  "bwrap_present": false,
+  "prlimit_present": true,
+  "bundle_sha256": "c5419a23fd9831fc8c0dbd7934189614bbfb0ec775760b887a3db4fc07dbc4aa",
+  "synthetic_data": true,
+  "disposable_installation": true,
+  "parent_network_unshared": false,
+  "private_session_bus": true,
+  "no_devices": true,
+  "system_installation": false
+}
