@@ -39,7 +39,7 @@ if os.environ.get('NEWSRS_TEST_SCENE_AGENT_ORIGIN') == '1':
                          json={'name':'Agentní test', 'items':[], 'overlays':[], 'text_layers':[], 'transition':'cut', 'confirmed':True})
     assert created.status_code == 201
     changed = TestClient(app).put('/api/v1/visual/scenes/' + scene_id, json={'name':'Agentní test', 'items':[],
-                                  'overlays':[], 'text_layers':[], 'transition':'cut', 'expected_revision':1})
+                                  'overlays':[], 'text_layers':[{'content':'Novější text'}], 'transition':'cut', 'expected_revision':1})
     assert changed.status_code == 200
 listener = socket.socket(); listener.bind(('127.0.0.1', 0)); listener.listen(128)
 origin = f'http://127.0.0.1:{listener.getsockname()[1]}'

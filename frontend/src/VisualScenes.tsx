@@ -35,6 +35,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [baseline, setBaseline] = useState('{"name":"","items":[],"overlays":[],"text_layers":[],"transition":"cut"}')
   const [selected, setSelected] = useState<Scene | null>(null)
   const [history, setHistory] = useState<History[] | null>(null)
+  const [stagedHistory, setStagedHistory] = useState<number | null>(null)
   const [preview, setPreview] = useState(false)
   const [showCurrent, setShowCurrent] = useState(false)
   const [obsAudio, setObsAudio] = useState<{ name: string; audioPort: number } | null>(null)
@@ -118,7 +119,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     const nextName = scene?.name ?? ''; const nextItems = scene?.items.map(item => ({ ...item })) ?? []; const nextOverlays = scene?.overlays.map(layer => ({ ...layer })) ?? []; const nextTextLayers = scene?.text_layers?.map(layer => ({ ...layer })) ?? []
     const nextTransition = scene?.transition ?? 'cut'
     setSelected(scene); setName(nextName); setItems(nextItems); setOverlays(nextOverlays); setTextLayers(nextTextLayers); setTransition(nextTransition); setBaseline(JSON.stringify({ name: nextName, items: payloadItems(nextItems), overlays: payloadOverlays(nextOverlays), text_layers: nextTextLayers, transition: nextTransition }))
-    setFile(null); setTitle(''); setFileKey(current => current + 1); setPreview(false); setHistory(null); setObsAudio(null); setObsTarget(null); setError(''); setMessage('')
+    setFile(null); setTitle(''); setFileKey(current => current + 1); setPreview(false); setHistory(null); setStagedHistory(null); setObsAudio(null); setObsTarget(null); setError(''); setMessage('')
     return true
   }
   function editItem(index: number, patch: Partial<Item>) { setPreview(false); setItems(current => current.map((item, position) => position === index ? { ...item, ...patch } : item)); setMessage('') }
@@ -150,6 +151,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (active.current || uncertain) return
+    if (stagedHistory !== null && !window.confirm('Uložit obsah starší verze jako novou verzi? Pokud se tato scéna právě používá, změna se může projevit ve vysílání.')) return
     active.current = true; setBusy(true); setError(''); setMessage('')
     let intendedId: string | null = selected?.id ?? null
     try {
@@ -165,7 +167,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       if (!isScene(value) || value.id !== intendedId || value.revision !== (selected ? selected.revision + 1 : 1)) throw new Error('unknown-save')
       const saved = value
       const savedTextLayers = saved.text_layers ?? []
-      setSelected(saved); setName(saved.name); setItems(saved.items); setOverlays(saved.overlays); setTextLayers(savedTextLayers); setTransition(saved.transition); setBaseline(JSON.stringify({ name: saved.name, items: payloadItems(saved.items), overlays: payloadOverlays(saved.overlays), text_layers: savedTextLayers, transition: saved.transition })); setHistory(null)
+      setSelected(saved); setName(saved.name); setItems(saved.items); setOverlays(saved.overlays); setTextLayers(savedTextLayers); setTransition(saved.transition); setBaseline(JSON.stringify({ name: saved.name, items: payloadItems(saved.items), overlays: payloadOverlays(saved.overlays), text_layers: savedTextLayers, transition: saved.transition })); setHistory(null); setStagedHistory(null)
       setMessage('Scéna je uložená v aplikaci. Do OBS se nic nezapsalo.')
       if (scenePage !== 0) setScenePage(0); else await load(assetPage, 0)
     } catch (err) { if (err instanceof Error && err.message === 'unknown-save' && intendedId) { setUncertain({ id: intendedId, name, creating: !selected }); setReview(null); setError('Výsledek uložení není známý. Před dalším uložením ověřte stav; vaše úpravy zůstaly zachovány.') } else setError(err instanceof Error ? err.message : 'Scénu nelze uložit.') }
@@ -189,6 +191,20 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     active.current = true; setBusy(true); setError('')
     try { const response = await apiRequest(`/api/v1/visual/scenes/${encodeURIComponent(selected.id)}/history`, { cache: 'no-store' }); setHistory(await response.json() as History[]) }
     catch (err) { setError(err instanceof Error ? err.message : 'Historii nelze načíst.') }
+    finally { active.current = false; setBusy(false) }
+  }
+  async function stageHistory(revision: number) {
+    if (!selected || active.current || uncertain || !Number.isSafeInteger(revision) || revision < 1) return
+    if (fingerprint !== baseline && !window.confirm('Nahradit rozepsané změny scény obsahem starší verze?')) return
+    active.current = true; setBusy(true); setError(''); setMessage('')
+    try {
+      const response = await apiRequest(`/api/v1/visual/scenes/${encodeURIComponent(selected.id)}/revisions/${revision}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+      const value: unknown = await response.json()
+      if (!isScene(value) || value.id !== selected.id || value.revision !== revision) throw new Error('Odpověď verze není platná.')
+      setName(value.name); setItems(value.items); setOverlays(value.overlays); setTextLayers(value.text_layers ?? []); setTransition(value.transition)
+      setPreview(false); setObsAudio(null); setObsTarget(null); setStagedHistory(revision)
+      setMessage(`Obsah verze ${revision} je načtený jako neuložený návrh. Uložení vytvoří novou verzi scény.`)
+    } catch (err) { setError(err instanceof Error ? err.message : 'Starší verzi nelze načíst.') }
     finally { active.current = false; setBusy(false) }
   }
 
@@ -255,7 +271,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
         <a href={`/?newsrs_visual_scene=${encodeURIComponent(selected.id)}${showCurrent ? '&now_playing=1' : ''}`} target="_blank" rel="noopener noreferrer">Otevřít obrazový výstup</a>
       </div>}
       <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy || !!uncertain || invalidTextLayers}>Uložit scénu</button><button type="button" className="subtle-button enabled-button" disabled={busy || (!items.length && !overlays.length && !textLayers.length) || preview || items.some(item => !Number.isInteger(item.duration_seconds) || item.duration_seconds < 2 || item.duration_seconds > 600) || invalidOverlays || invalidTextLayers} onClick={() => setPreview(true)}>Spustit místní náhled</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie scény</button>}</div>
-      {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}{row.origin === 'agent' ? ' · agentní API' : ' · původ nezaznamenán'}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí. Označení agentního API neurčuje konkrétní osobu ani klienta.</p></div>}
+      {history && <div><h3>Historie scény</h3><ul>{history.map(row => <li key={row.sequence}>Verze {row.sequence} · {row.name} · {new Date(row.created_at).toLocaleString('cs-CZ')}{row.origin === 'agent' ? ' · agentní API' : ' · původ nezaznamenán'}{' '}<button type="button" disabled={busy || !!uncertain} onClick={() => void stageHistory(row.sequence)} aria-label={`Načíst verzi ${row.sequence} jako návrh`}>Načíst jako návrh</button></li>)}</ul><p>Zobrazuje se nejvýše 200 posledních verzí. Načtení nemění uloženou scénu; uložením vznikne nová verze a změna se může projevit ve vysílání. Označení agentního API neurčuje konkrétní osobu ani klienta.</p></div>}
       {preview && <div><p role="status">Místní náhled. Video je ztlumené; scéna se nikam nevysílá.</p><div className="visual-preview" aria-label="Náhled scény">{(items.length > 0 || (!overlays.length && !textLayers.length)) && <SceneSlideshow items={items} transition={transition} />}<SceneOverlays overlays={overlays} /><SceneTextLayers layers={textLayers} /></div><button type="button" className="subtle-button enabled-button" onClick={() => setPreview(false)}>Ukončit náhled</button></div>}
     </form>
     {selected && <><ObsSceneCreate key={selected.id} sceneId={selected.id} showCurrent={showCurrent} onCreatedScene={setObsTarget} onCreatedAudio={(name, audioPort) => setObsAudio(name && audioPort ? { name, audioPort } : null)} /><ObsSceneControl key={`${selected.id}-scene-control`} target={obsTarget} /><ObsPlaylistSync key={`${selected.id}-audio-sync-${obsAudio?.name ?? 'none'}`} prefill={obsAudio} /></>}

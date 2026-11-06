@@ -14,7 +14,7 @@ from typing import Literal
 from urllib.parse import unquote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path as ApiPath, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
@@ -683,3 +683,21 @@ def scene_history(scene_id: str, session: Session = Depends(session_for_request)
         FROM visual_scene_revisions r LEFT JOIN visual_scene_agent_revisions a ON a.scene_id=r.scene_id AND a.sequence=r.sequence
         WHERE r.scene_id=:id ORDER BY r.sequence DESC LIMIT 200'''), {'id': scene_id}).mappings()
     return [dict(row) for row in rows]
+
+
+def _scene_revision_detail(session: Session, scene_id: str, revision: int):
+    scene = _scene(session, scene_id, revision)
+    provenance = session.execute(text('''SELECT r.created_at,
+        CASE WHEN a.scene_id IS NULL THEN 'unknown' ELSE 'agent' END AS origin
+        FROM visual_scene_revisions r LEFT JOIN visual_scene_agent_revisions a
+        ON a.scene_id=r.scene_id AND a.sequence=r.sequence WHERE r.scene_id=:id AND r.sequence=:revision'''),
+        {'id': scene_id, 'revision': revision}).mappings().one()
+    return {**scene, 'revision_created_at': provenance['created_at'], 'origin': provenance['origin']}
+
+
+@router.get('/scenes/{scene_id}/revisions/{revision}')
+def scene_revision(scene_id: str, response: Response, revision: int = ApiPath(ge=1, le=1000001),
+                   session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    session.execute(text('BEGIN'))
+    return _scene_revision_detail(session, scene_id, revision)

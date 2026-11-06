@@ -59,6 +59,27 @@ def test_scene_client_identifier_allows_precise_reconciliation_without_overwrite
     assert visual_client.post(url, params={'scene_id': 'neplatné'}, json={'name': 'Jiná'}).status_code == 422
 
 
+def test_historical_scene_can_be_read_and_saved_as_new_revision(visual_client):
+    client = visual_client
+    asset = upload(client).json()
+    scene = client.post('/api/v1/visual/scenes', json={'name': 'Původní', 'items': [{'asset_id': asset['id'], 'caption': 'Starší'}],
+        'overlays': [{'asset_id': asset['id']}], 'text_layers': [{'content': 'Původní text'}]}).json()
+    url = '/api/v1/visual/scenes/' + scene['id']
+    changed = client.put(url, json={'name': 'Novější', 'items': [], 'overlays': [], 'text_layers': [], 'transition': 'fade', 'expected_revision': 1})
+    assert changed.status_code == 200 and changed.json()['revision'] == 2
+    old = client.get(url + '/revisions/1')
+    assert old.status_code == 200 and old.headers['cache-control'] == 'private, no-store'
+    assert old.json()['items'][0]['caption'] == 'Starší' and old.json()['text_layers'][0]['content'] == 'Původní text'
+    assert client.get(url + '/revisions/3').status_code == 404
+    assert client.get(url + '/revisions/0').status_code == 422
+    payload = {'name': 'Původní', 'items': [{'asset_id': asset['id'], 'caption': 'Starší'}],
+               'overlays': [{'asset_id': asset['id']}], 'text_layers': [{'content': 'Původní text'}], 'transition': 'cut', 'expected_revision': 2}
+    restored = client.put(url, json=payload)
+    assert restored.status_code == 200 and restored.json()['revision'] == 3
+    assert client.get(url + '/revisions/2').json()['name'] == 'Novější'
+    assert client.put(url, json=payload).status_code == 409
+
+
 def test_windows_disk_worker_waits_for_active_write_after_repeated_cancellation():
     from newsrs.visual_media import _disk_work_wait
     started, release = threading.Event(), threading.Event()

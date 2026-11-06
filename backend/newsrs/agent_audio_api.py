@@ -37,7 +37,7 @@ from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, 
                              playlist_audio, _add_entry, _remove_entry, _reorder)
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
                                    heartbeat as heartbeat_playback, release as release_playback, current_report)
-from newsrs.visual_media import _scene, asset_content, list_scenes as list_visual_scenes, _create_scene, _update_scene, SceneInput, SceneUpdate
+from newsrs.visual_media import _scene, _scene_revision_detail, asset_content, list_scenes as list_visual_scenes, _create_scene, _update_scene, SceneInput, SceneUpdate
 from newsrs.agent_scenes import SceneView, SceneRevisionView, SceneRevisionDetail, AgentSceneCreate, AgentSceneUpdate
 from newsrs import agent_obs_video, stream_profiles
 
@@ -524,13 +524,7 @@ def read_scene_revision_for_agent(scene_id: str, revision: int = ApiPath(ge=1, l
                                   session: Session = Depends(session_for_request)):
     _canonical_id(scene_id)
     session.execute(text('BEGIN'))
-    scene = _scene(session, scene_id, revision)
-    provenance = session.execute(text('''SELECT r.created_at,
-        CASE WHEN a.scene_id IS NULL THEN 'unknown' ELSE 'agent' END AS origin
-        FROM visual_scene_revisions r LEFT JOIN visual_scene_agent_revisions a
-        ON a.scene_id=r.scene_id AND a.sequence=r.sequence WHERE r.scene_id=:id AND r.sequence=:revision'''),
-        {'id': scene_id, 'revision': revision}).mappings().one()
-    return {**scene, 'revision_created_at': provenance['created_at'], 'origin': provenance['origin']}
+    return _scene_revision_detail(session, scene_id, revision)
 
 
 @app.post('/api/v1/scenes/{scene_id}', status_code=201, response_model=SceneView, dependencies=[Depends(scenes_write_permission)])
