@@ -29,7 +29,8 @@ from newsrs.source_selection import AdditionalSource
 from newsrs.music_api import JobStatus, MusicJobView, MusicRequest
 from newsrs.stream_profiles import Draft
 from newsrs.obs_video_apply import Target, VideoState
-from newsrs.agent_scenes import SceneView
+from newsrs.agent_scenes import SceneView, AgentSceneCreate, AgentSceneUpdate
+from newsrs.visual_media import SceneInput, Item, Overlay
 
 CHUNK = 256 * 1024
 MAX_AUDIO = 512 * 1024**2
@@ -607,6 +608,36 @@ def get_scene(scene_id: str) -> SceneView:
     if result.id != identifier:
         raise ToolError('Odpověď scény neodpovídá požadavku.')
     return result
+
+
+def _scene_write(method: str, scene_id: str, data: AgentSceneCreate, expected_revision: int) -> SceneView:
+    identifier = _id(scene_id)
+    expected = SceneInput.model_validate(data.model_dump(exclude={'confirmed', 'expected_revision'}))
+    def read(response):
+        if response.status_code != (201 if method == 'POST' else 200):
+            raise ToolError('Odpověď změny scény není platná.')
+        result = TypeAdapter(SceneView).validate_json(_bytes(response, MAX_JSON))
+        actual = {'name': result.name, 'transition': result.transition,
+                  'items': [{key: getattr(item, key) for key in Item.model_fields} for item in result.items],
+                  'overlays': [{key: getattr(item, key) for key in Overlay.model_fields} for item in result.overlays],
+                  'text_layers': [layer.model_dump() for layer in result.text_layers]}
+        if result.id != identifier or result.revision != expected_revision or SceneInput.model_validate(actual) != expected:
+            raise ToolError('Odpověď změny scény neodpovídá požadavku.')
+        return result
+    return _request('SCENES_WRITE', '/api/v1/scenes/' + identifier, {}, read, method=method,
+                    payload=data.model_dump(mode='json'))
+
+
+@mcp.tool(annotations=WRITE)
+def create_scene(scene_id: str, scene: AgentSceneCreate) -> SceneView:
+    """Vytvoří scénu s předem zvoleným UUID. Vyžaduje SCENES_WRITE a potvrzení; nepřepíná OBS."""
+    return _scene_write('POST', scene_id, scene, 1)
+
+
+@mcp.tool(annotations=OBS_APPLY)
+def update_scene(scene_id: str, scene: AgentSceneUpdate) -> SceneView:
+    """Nahradí celou scénu při očekávané verzi. Změna se může projevit v právě běžícím vysílání."""
+    return _scene_write('PUT', scene_id, scene, scene.expected_revision + 1)
 
 
 @mcp.tool(annotations=READ_ONLY)

@@ -39,6 +39,7 @@ TRACKS_WRITE_TOKEN = 'v' * 43
 STREAM_TOKEN = 's' * 43
 STREAM_WRITE_TOKEN = 't' * 43
 SCENES_TOKEN = 'h' * 43
+SCENES_WRITE_TOKEN = 'i' * 43
 ID = '00000000-0000-0000-0000-000000000001'
 
 
@@ -68,6 +69,21 @@ def test_agent_news_write_never_retries_or_leaks_token(monkeypatch):
         server.decide_article(ID, 'selected', ID, 0)
     assert len(seen) == 1 and seen[0].url.host == '127.0.0.1'
     assert NEWS_WRITE_TOKEN not in str(error.value) and 'ověřte aktuální stav' in str(error.value)
+
+
+def test_scene_write_never_retries_or_leaks_content(monkeypatch):
+    monkeypatch.setenv('NEWSRS_AGENT_SCENES_WRITE_TOKEN', SCENES_WRITE_TOKEN)
+    real_client = httpx.Client; calls = []
+    def handler(request):
+        calls.append(request)
+        raise httpx.ReadTimeout('secret ' + SCENES_WRITE_TOKEN, request=request)
+    monkeypatch.setattr(server.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    scene = server.AgentSceneCreate.model_validate({'name': 'Soukromý název', 'items': [], 'overlays': [],
+        'text_layers': [], 'transition': 'cut', 'confirmed': True})
+    with pytest.raises(ToolError) as error:
+        server.create_scene(ID, scene)
+    assert len(calls) == 1 and calls[0].method == 'POST'
+    assert SCENES_WRITE_TOKEN not in str(error.value) and 'Soukromý název' not in str(error.value)
 
 
 def test_agent_lyric_write_does_not_retry_or_leak(monkeypatch):
@@ -353,7 +369,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
     scene = ordinary.post('/api/v1/visual/scenes', json={'name': 'MCP scéna', 'items': [{'asset_id': asset['id']}],
         'overlays': [{'asset_id': asset['id']}], 'text_layers': [{'content': 'Zkušební titulek'}]}).json()
     env = os.environ.copy(); env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN,
-        NEWSRS_AGENT_SCENES_TOKEN=SCENES_TOKEN,
+        NEWSRS_AGENT_SCENES_TOKEN=SCENES_TOKEN, NEWSRS_AGENT_SCENES_WRITE_TOKEN=SCENES_WRITE_TOKEN,
         NEWSRS_AGENT_NEWS_TOKEN=NEWS_TOKEN, NEWSRS_AGENT_LYRICS_TOKEN=LYRICS_TOKEN, NEWSRS_AGENT_JOBS_TOKEN=JOBS_TOKEN,
         NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN=WRITE_TOKEN, NEWSRS_AGENT_NEWS_WRITE_TOKEN=NEWS_WRITE_TOKEN, NEWSRS_AGENT_LYRICS_WRITE_TOKEN=LYRICS_WRITE_TOKEN, NEWSRS_AGENT_STREAM_SETTINGS_TOKEN=STREAM_TOKEN,
         NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN=STREAM_WRITE_TOKEN, NEWSRS_AGENT_TRACKS_TOKEN=TRACKS_TOKEN,
@@ -372,7 +388,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
 
         async def exercise():
             options = {'NEWSRS_AGENT_PLAYLIST_TOKEN': PLAYLIST_TOKEN, 'NEWSRS_AGENT_AUDIO_TOKEN': AUDIO_TOKEN,
-                       'NEWSRS_AGENT_SCENES_TOKEN': SCENES_TOKEN,
+                       'NEWSRS_AGENT_SCENES_TOKEN': SCENES_TOKEN, 'NEWSRS_AGENT_SCENES_WRITE_TOKEN': SCENES_WRITE_TOKEN,
                        'NEWSRS_AGENT_NEWS_TOKEN': NEWS_TOKEN, 'NEWSRS_AGENT_LYRICS_TOKEN': LYRICS_TOKEN, 'NEWSRS_AGENT_JOBS_TOKEN': JOBS_TOKEN,
                        'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN': WRITE_TOKEN, 'NEWSRS_AGENT_NEWS_WRITE_TOKEN': NEWS_WRITE_TOKEN, 'NEWSRS_AGENT_LYRICS_WRITE_TOKEN': LYRICS_WRITE_TOKEN, 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN': STREAM_TOKEN,
                        'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN': STREAM_WRITE_TOKEN,
@@ -382,9 +398,21 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_scenes', 'get_scene', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_scenes', 'get_scene', 'create_scene', 'update_scene', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
                 assert annotations['list_scenes'].read_only_hint and annotations['get_scene'].read_only_hint
+                assert annotations['update_scene'].destructive_hint
+                scene_tool = next(tool for tool in listed.tools if tool.name == 'update_scene')
+                assert {'name', 'items', 'overlays', 'text_layers', 'transition', 'confirmed', 'expected_revision'} <= set(scene_tool.input_schema['$defs']['AgentSceneUpdate']['required'])
+                write_id = str(uuid4())
+                scene_data = {'name': 'Agentní scéna', 'items': [], 'overlays': [], 'text_layers': [{'content': 'Test'}], 'transition': 'fade', 'confirmed': True}
+                new_scene = await mcp.call_tool('create_scene', {'scene_id': write_id, 'scene': scene_data})
+                assert not new_scene.is_error and new_scene.structured_content['id'] == write_id
+                change = {**scene_data, 'name': 'Změněná scéna', 'expected_revision': 1}
+                changed = await mcp.call_tool('update_scene', {'scene_id': write_id, 'scene': change})
+                assert not changed.is_error and changed.structured_content['revision'] == 2
+                assert (await mcp.call_tool('update_scene', {'scene_id': write_id, 'scene': change})).is_error
+                assert (await mcp.call_tool('create_scene', {'scene_id': str(uuid4()), 'scene': {'name': 'Neúplné', 'confirmed': True}})).is_error
                 scenes = await mcp.call_tool('list_scenes', {'query': 'MCP', 'limit': 1})
                 assert not scenes.is_error and scenes.structured_content['items'][0]['id'] == scene['id']
                 detail = await mcp.call_tool('get_scene', {'scene_id': scene['id']})
@@ -573,7 +601,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
         asyncio.run(exercise())
     finally:
         process.terminate(); stdout, stderr = process.communicate(timeout=10); engine.dispose()
-    assert all(token not in stdout + stderr for token in (PLAYLIST_TOKEN, AUDIO_TOKEN, NEWS_TOKEN, LYRICS_TOKEN, JOBS_TOKEN, WRITE_TOKEN, STREAM_TOKEN, STREAM_WRITE_TOKEN, TRACKS_TOKEN, TRACK_AUDIO_TOKEN, TRACKS_WRITE_TOKEN))
+    assert all(token not in stdout + stderr for token in (PLAYLIST_TOKEN, AUDIO_TOKEN, NEWS_TOKEN, LYRICS_TOKEN, JOBS_TOKEN, WRITE_TOKEN, STREAM_TOKEN, STREAM_WRITE_TOKEN, TRACKS_TOKEN, TRACK_AUDIO_TOKEN, TRACKS_WRITE_TOKEN, SCENES_TOKEN, SCENES_WRITE_TOKEN))
     assert 'test-private-key' not in stdout + stderr
     captured = capfd.readouterr()
     assert 'test-private-key' not in captured.out + captured.err

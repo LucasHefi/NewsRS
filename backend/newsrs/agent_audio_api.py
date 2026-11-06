@@ -37,8 +37,8 @@ from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, 
                              playlist_audio, _add_entry, _remove_entry, _reorder)
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
                                    heartbeat as heartbeat_playback, release as release_playback, current_report)
-from newsrs.visual_media import _scene, asset_content, list_scenes as list_visual_scenes
-from newsrs.agent_scenes import SceneView
+from newsrs.visual_media import _scene, asset_content, list_scenes as list_visual_scenes, create_scene, update_scene, SceneInput, SceneUpdate
+from newsrs.agent_scenes import SceneView, AgentSceneCreate, AgentSceneUpdate
 from newsrs import agent_obs_video, stream_profiles
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
@@ -53,6 +53,7 @@ TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDI
           'tracks_write': 'NEWSRS_AGENT_TRACKS_WRITE_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
           'scenes': 'NEWSRS_AGENT_SCENES_TOKEN',
+          'scenes_write': 'NEWSRS_AGENT_SCENES_WRITE_TOKEN',
           'playback': 'NEWSRS_AGENT_PLAYBACK_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
           'stream_settings_write': 'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN',
@@ -175,6 +176,10 @@ def visual_permission(request: Request):
 
 def scenes_permission(request: Request):
     _authorized(request, 'scenes')
+
+
+def scenes_write_permission(request: Request):
+    _authorized(request, 'scenes_write')
 
 
 def stream_settings_permission(request: Request):
@@ -496,6 +501,18 @@ def read_scene_for_agent(scene_id: str, session: Session = Depends(session_for_r
     _canonical_id(scene_id)
     session.execute(text('BEGIN'))
     return _scene(session, scene_id)
+
+
+@app.post('/api/v1/scenes/{scene_id}', status_code=201, response_model=SceneView, dependencies=[Depends(scenes_write_permission)])
+def create_scene_for_agent(scene_id: str, data: AgentSceneCreate, session: Session = Depends(session_for_request)):
+    _canonical_id(scene_id)
+    return create_scene(SceneInput.model_validate(data.model_dump(exclude={'confirmed'})), scene_id, session)
+
+
+@app.put('/api/v1/scenes/{scene_id}', response_model=SceneView, dependencies=[Depends(scenes_write_permission)])
+def update_scene_for_agent(scene_id: str, data: AgentSceneUpdate, session: Session = Depends(session_for_request)):
+    _canonical_id(scene_id)
+    return update_scene(scene_id, SceneUpdate.model_validate(data.model_dump(exclude={'confirmed'})), session)
 
 
 @app.get('/api/v1/visual/scenes/{scene_id}', dependencies=[Depends(visual_permission)])

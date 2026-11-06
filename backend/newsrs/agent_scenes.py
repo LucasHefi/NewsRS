@@ -1,8 +1,25 @@
 """Read-only, separately authorized views of saved visual scenes."""
 from uuid import UUID
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from newsrs.visual_media import Item, Overlay, SceneInput
+
+
+class AgentSceneCreate(SceneInput):
+    model_config = ConfigDict(json_schema_extra={'required': [*SceneInput.model_fields, 'confirmed']})
+    confirmed: bool
+
+    @model_validator(mode='before')
+    @classmethod
+    def complete_and_confirmed(cls, value):
+        if not isinstance(value, dict) or not set(SceneInput.model_fields).issubset(value) or value.get('confirmed') is not True:
+            raise ValueError('Je nutné předat úplnou scénu a potvrzení.')
+        return value
+
+
+class AgentSceneUpdate(AgentSceneCreate):
+    model_config = ConfigDict(json_schema_extra={'required': [*SceneInput.model_fields, 'confirmed', 'expected_revision']})
+    expected_revision: int = Field(ge=1, le=1000000)
 
 
 class SceneItemView(Item):

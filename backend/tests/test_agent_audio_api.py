@@ -31,6 +31,7 @@ LYRICS_TOKEN = 'e' * 43
 JOBS_TOKEN = 'f' * 43
 PLAYBACK_TOKEN = 'g' * 43
 SCENES_TOKEN = 'h' * 43
+SCENES_WRITE_TOKEN = 'i' * 43
 
 
 def client(peer='127.0.0.1'):
@@ -82,6 +83,30 @@ def test_scene_read_scope_is_separate_from_visual_bridge(tmp_path, monkeypatch):
     assert detail.json()['items'][0]['asset_id'] == asset['id'] and detail.json()['overlays'][0]['asset_id'] == asset['id']
     assert api.get('/api/v1/scenes/not-an-id', headers=auth(SCENES_TOKEN)).status_code == 422
     assert api.get('/api/v1/visual/scenes/' + first['id'], headers=auth(SCENES_TOKEN)).status_code == 503
+    engine.dispose()
+
+
+def test_scene_write_requires_separate_scope_full_document_and_revision(tmp_path, monkeypatch):
+    from uuid import uuid4
+    _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_AGENT_SCENES_TOKEN', SCENES_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_SCENES_WRITE_TOKEN', SCENES_WRITE_TOKEN)
+    api = client(); scene_id = str(uuid4()); url = '/api/v1/scenes/' + scene_id
+    data = {'name': 'Návrh', 'items': [], 'overlays': [], 'text_layers': [{'content': 'První'}], 'transition': 'cut', 'confirmed': True}
+    assert api.post(url, headers=auth(SCENES_TOKEN), json=data).status_code == 403
+    assert api.post(url, headers=auth(SCENES_WRITE_TOKEN), json={**data, 'confirmed': False}).status_code == 422
+    assert api.post(url, headers=auth(SCENES_WRITE_TOKEN), json={'name': 'Neúplné', 'confirmed': True}).status_code == 422
+    created = api.post(url, headers=auth(SCENES_WRITE_TOKEN), json=data)
+    assert created.status_code == 201 and created.json()['revision'] == 1
+    assert api.post(url, headers=auth(SCENES_WRITE_TOKEN), json=data).status_code == 409
+    updated = {**data, 'name': 'Aktualizace', 'expected_revision': 1}
+    assert api.put(url, headers=auth(SCENES_WRITE_TOKEN), json=updated).json()['revision'] == 2
+    assert api.put(url, headers=auth(SCENES_WRITE_TOKEN), json=updated).status_code == 409
+    assert api.get(url, headers=auth(SCENES_WRITE_TOKEN)).status_code == 403
+    missing = {**updated, 'expected_revision': 2, 'items': [{'asset_id': str(uuid4())}]}
+    assert api.put(url, headers=auth(SCENES_WRITE_TOKEN), json=missing).status_code == 409
+    assert api.get(url, headers=auth(SCENES_TOKEN)).json()['revision'] == 2
+    assert ordinary.get('/api/v1/visual/scenes/' + scene_id).json()['text_layers'][0]['content'] == 'První'
     engine.dispose()
 
 
