@@ -95,19 +95,37 @@ async function main() {
     const lyrics = await page.evaluate(async () => (await fetch('/api/v1/lyrics')).json())
     assert.equal(lyrics.length, 1); assert.equal(lyrics[0].generation.plugin_id, 'newsrs-text-template')
 
-    await other.route('**/api/v1/text-plugin-registry/remove', async route => { await route.fetch(); await route.abort('failed') })
+    await other.evaluate(() => { const original = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = ms => original([10000,15000,30000].includes(ms) ? 500 : ms) })
+    let removalRequests = 0
+    await other.route('**/api/v1/text-plugin-registry/remove', async route => { removalRequests++; await route.fetch(); await new Promise(resolve => setTimeout(resolve, 1200)); await route.abort('failed').catch(() => {}) })
     other.once('dialog', dialog => dialog.accept())
     await stale.getByRole('button', { name: 'Odebrat plugin newsrs-text-template' }).click()
+    await stale.getByText('Čekání na potvrzení změny vypršelo.', { exact: false }).waitFor()
     await stale.getByText('Změna mohla být uložena;', { exact: false }).waitFor()
     await other.unroute('**/api/v1/text-plugin-registry/remove')
     await stale.getByRole('button', { name: 'Obnovit seznam pluginů' }).click()
     await stale.getByText('Zatím nejsou ručně přidané žádné pluginy.').waitFor()
+    assert.equal(removalRequests,1)
     assert(existsSync(manifest)); assert(existsSync(join(plugins, 'text-template', 'provider.py')))
     const catalog = await other.evaluate(async () => (await fetch('/api/v1/lyric-generations/plugins')).json())
     assert.deepEqual(catalog.plugins, [])
+    const slowRead=async route=>{await route.fetch();await new Promise(resolve=>setTimeout(resolve,1200));await route.abort('failed').catch(()=>{})}
+    await other.route('**/api/v1/text-plugin-registry', slowRead)
+    await stale.getByRole('button',{name:'Obnovit seznam pluginů'}).click()
+    await stale.getByText('Načtení seznamu pluginů trvá příliš dlouho.',{exact:false}).waitFor()
+    await other.unroute('**/api/v1/text-plugin-registry',slowRead)
+    await stale.getByRole('button',{name:'Obnovit seznam pluginů'}).click()
+    await stale.getByText('Zatím nejsou ručně přidané žádné pluginy.').waitFor()
+    await stale.getByLabel('Úplná cesta k manifestu pluginu').fill(manifest)
+    await other.route('**/api/v1/text-plugin-registry/inspect',slowRead)
+    await stale.getByRole('button',{name:'Zkontrolovat plugin'}).click()
+    await stale.getByText('Kontrola pluginu trvá příliš dlouho.',{exact:false}).waitFor()
+    await other.unroute('**/api/v1/text-plugin-registry/inspect',slowRead)
+    await stale.getByRole('button',{name:'Zkontrolovat plugin'}).click()
+    await stale.getByText('Požadované oprávnění: vybrané zprávy a prompt.',{exact:false}).waitFor()
     console.log(JSON.stringify({ ok: true, synthetic_data: true, explicit_registration_consent: true, actual_isolated_generation: true,
-      origin_preserved: true, reload_persistence: true, stale_second_tab_rejected: true, removal_cancelled: true, lost_removal_response_rechecked: true,
-      confirmed_update: true, original_files_preserved: true, narrow_settings_no_overflow: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
+      origin_preserved: true, reload_persistence: true, stale_second_tab_rejected: true, removal_cancelled: true, delayed_removal_timeout_rechecked: true,
+      list_and_inspection_timeout_recovered:true, confirmed_update: true, original_files_preserved: true, narrow_settings_no_overflow: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

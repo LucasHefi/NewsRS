@@ -33,12 +33,13 @@ export function TextPlugins() {
   const load = useCallback(async (signal?: AbortSignal) => {
     const request = ++sequence.current
     try {
-      const response = await apiRequest('/api/v1/text-plugin-registry', { signal, cache: 'no-store' })
+      const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)
+      const response = await apiRequest('/api/v1/text-plugin-registry', { signal: requestSignal, cache: 'no-store' })
       const value: unknown = await response.json()
       if (!validRegistry(value)) throw new Error('Odpověď není platná.')
       if (!signal?.aborted && request === sequence.current) { setState(value); setError('') }
     } catch (err) {
-      if (!signal?.aborted && request === sequence.current) { setState(null); setError(err instanceof TypeError ? 'Spojení se nezdařilo.' : err instanceof Error ? err.message : 'Seznam pluginů nelze načíst.') }
+      if (!signal?.aborted && request === sequence.current) { setState(null); setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načtení seznamu pluginů trvá příliš dlouho. Zkuste je znovu.' : err instanceof TypeError ? 'Spojení se nezdařilo.' : err instanceof Error ? err.message : 'Seznam pluginů nelze načíst.') }
     }
   }, [])
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [load])
@@ -48,11 +49,11 @@ export function TextPlugins() {
     if (!state?.supported || active.current || !path.trim()) return
     active.current = true; setBusy(true); setError(''); setNotice(''); setPreview(null); setConfirmed(false)
     try {
-      const response = await apiRequest('/api/v1/text-plugin-registry/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) })
+      const response = await apiRequest('/api/v1/text-plugin-registry/inspect', { method: 'POST', signal: AbortSignal.timeout(30000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) })
       const value: unknown = await response.json()
       if (!validInspection(value)) throw new Error('Odpověď není platná.')
       setPreview(value)
-    } catch (err) { setError(err instanceof TypeError ? 'Spojení se nezdařilo.' : err instanceof Error ? err.message : 'Plugin nelze zkontrolovat.') }
+    } catch (err) { setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Kontrola pluginu trvá příliš dlouho. Zkuste ji znovu.' : err instanceof TypeError ? 'Spojení se nezdařilo.' : err instanceof Error ? err.message : 'Plugin nelze zkontrolovat.') }
     finally { active.current = false; setBusy(false) }
   }
 
@@ -66,7 +67,7 @@ export function TextPlugins() {
       manifest_sha256: preview.manifest_sha256, expected_revision: state.revision, confirmed: true } :
       { plugin_id: pluginId, expected_revision: state.revision, confirmed: true, ...(action === 'set-enabled' ? { enabled } : {}) }
     try {
-      const response = await apiRequest(`/api/v1/text-plugin-registry/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const response = await apiRequest(`/api/v1/text-plugin-registry/${action}`, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const value: unknown = await response.json()
       if (!validRegistry(value)) throw new Error('Odpověď není platná.')
       if (action === 'remove' ? value.plugins.some(item => item.plugin_id === pluginId) : action === 'set-enabled' ? !value.plugins.some(item => item.plugin_id === pluginId && item.enabled === enabled) :
@@ -76,7 +77,7 @@ export function TextPlugins() {
       setNotice(action === 'remove' ? 'Plugin byl odebrán ze seznamu.' : action === 'set-enabled' ? `Plugin byl ${enabled ? 'zapnut' : 'vypnut'}. Již zahájené generování může doběhnout.` : `Plugin byl ${action === 'add' ? 'přidán' : 'aktualizován'}. Před každým generováním bude potřeba souhlas s předáním podkladů.`)
     } catch (err) {
       setState(null); setPreview(null); setConfirmed(false)
-      setError(`${err instanceof TypeError ? 'Spojení se přerušilo.' : err instanceof Error ? err.message : 'Změnu nelze potvrdit.'} Změna mohla být uložena; před dalším pokusem obnovte seznam.`)
+      setError(`${err instanceof DOMException && err.name === 'TimeoutError' ? 'Čekání na potvrzení změny vypršelo.' : err instanceof TypeError ? 'Spojení se přerušilo.' : err instanceof Error ? err.message : 'Změnu nelze potvrdit.'} Změna mohla být uložena; před dalším pokusem obnovte seznam.`)
     } finally { active.current = false; setBusy(false) }
   }
 
