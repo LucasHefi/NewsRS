@@ -1,5 +1,6 @@
 import hashlib
 import os
+import stat
 from threading import Event
 
 import httpx
@@ -11,6 +12,42 @@ from newsrs.model_downloads import DownloadCancelled, DownloadError, download_on
 
 def item(data):
     return ModelFile('model.gguf', len(data), hashlib.sha256(data).hexdigest(), 'test')
+
+
+def test_model_publication_is_atomic_and_never_replaces_existing_file(tmp_path):
+    from newsrs.model_downloads import _publish_model
+    partial = tmp_path / 'model.gguf.part'; partial.write_bytes(b'new')
+    target = tmp_path / 'model.gguf'; target.write_bytes(b'existing')
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(DownloadError, match='nebyl přepsán'):
+            _publish_model(directory, partial.name, target.name)
+        assert target.read_bytes() == b'existing' and partial.read_bytes() == b'new'
+        target.unlink()
+        _publish_model(directory, partial.name, target.name)
+        assert target.read_bytes() == b'new' and not partial.exists()
+        assert target.stat().st_nlink == 1
+    finally:
+        os.close(directory)
+
+
+def test_directory_sync_failure_reports_published_model_and_allows_retry(tmp_path, monkeypatch):
+    data = b'complete model'
+    import newsrs.model_downloads as downloads
+    real_fsync = os.fsync
+    def fail_directory_sync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError('synthetic sync failure')
+        return real_fsync(fd)
+    monkeypatch.setattr(downloads.os, 'fsync', fail_directory_sync)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=data))) as client:
+        with pytest.raises(DownloadError, match='potvrzení zápisu selhalo'):
+            download_one(client, tmp_path, item(data), Event(), lambda *_: None)
+    assert (tmp_path / 'model.gguf').read_bytes() == data
+    assert not (tmp_path / 'model.gguf.part').exists()
+    monkeypatch.setattr(downloads.os, 'fsync', real_fsync)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail('unexpected network'))) as client:
+        download_one(client, tmp_path, item(data), Event(), lambda *_: None)
 
 
 def test_growing_existing_model_is_rejected_with_bounded_read(tmp_path, monkeypatch):

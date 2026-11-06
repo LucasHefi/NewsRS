@@ -1,5 +1,7 @@
 """Explicit, resumable downloads of a small pinned model manifest."""
 from hashlib import sha256
+import ctypes
+import errno
 import os
 from pathlib import Path
 import re
@@ -98,6 +100,24 @@ def _open_owned(dir_fd: int, name: str, flags: int) -> int:
         os.close(fd)
         raise DownloadError("Soubor modelu nemá bezpečná oprávnění.")
     return fd
+
+
+def _publish_model(directory: int, partial: str, destination: str) -> None:
+    """Publish in one filesystem operation without replacing an existing file."""
+    try:
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+        rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+    except (AttributeError, OSError):
+        raise DownloadError('Tento systém nepodporuje bezpečné uložení modelu.') from None
+    if rename(directory, os.fsencode(partial), directory, os.fsencode(destination), 1) != 0:
+        if ctypes.get_errno() in (errno.EEXIST, errno.ENOTEMPTY):
+            raise DownloadError('Cílový soubor již existuje; nebyl přepsán.')
+        raise DownloadError('Model nelze bezpečně zveřejnit; rozpracovaná část zůstala zachována.')
+    try:
+        os.fsync(directory)
+    except OSError:
+        raise DownloadError('Model byl uložen, ale potvrzení zápisu selhalo; před dalším pokusem zkontrolujte jeho stav.') from None
 
 
 def _transfer(client: httpx.Client, fd: int, file: ModelFile, offset: int, cancel: Event, report) -> None:
@@ -210,12 +230,7 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         current = os.stat(part_name, dir_fd=dir_fd, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):
             raise DownloadError("Rozpracovaný soubor se během kontroly změnil.")
-        try:
-            os.link(part_name, file.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
-        except FileExistsError:
-            raise DownloadError("Cílový soubor již existuje; nebyl přepsán.") from None
-        os.unlink(part_name, dir_fd=dir_fd)
-        os.fsync(dir_fd)
+        _publish_model(dir_fd, part_name, file.name)
     except (httpx.HTTPError, OSError):
         raise DownloadError("Stahování nebo zápis selhaly; rozpracovaný soubor zůstal zachován.") from None
     finally:
@@ -290,12 +305,7 @@ def import_one(directory: int, source_directory: Path, file: ModelFile, cancel: 
         current = os.stat(part_name, dir_fd=directory, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):
             raise DownloadError('Rozpracovaný soubor se během kontroly změnil.')
-        try:
-            os.link(part_name, file.name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
-        except FileExistsError:
-            raise DownloadError('Cílový soubor již existuje; nebyl přepsán.') from None
-        os.unlink(part_name, dir_fd=directory)
-        os.fsync(directory)
+        _publish_model(directory, part_name, file.name)
     except OSError:
         raise DownloadError('Místní model nelze přečíst nebo kopii uložit; rozpracovaný soubor zůstal zachován.') from None
     finally:
