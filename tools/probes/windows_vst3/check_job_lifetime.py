@@ -53,7 +53,8 @@ def owner(host, plugin, root, identifier):
             child = job.start_cooperative([sys.executable, '-I', '-u', '-c', WRAPPER,
                                            str(host), str(plugin), identifier, str(root / 'ready.json')],
                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            (root / 'wrapper.pid').write_text(str(child.pid), encoding='ascii')
+            (root / 'wrapper.pid.new').write_text(str(child.pid), encoding='ascii')
+            os.replace(root / 'wrapper.pid.new', root / 'wrapper.pid')
             while child.poll() is None:
                 time.sleep(.1)
             raise RuntimeError('VST3 wrapper stopped: ' + child.stderr.read().decode('utf-8', errors='replace')[-2000:])
@@ -94,7 +95,8 @@ def main():
                                            '--owner', str(root), identifier], stdin=subprocess.DEVNULL,
                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             deadline = time.monotonic() + 30
-            while time.monotonic() < deadline and supervisor.poll() is None and not (root / 'ready.json').exists():
+            while (time.monotonic() < deadline and supervisor.poll() is None
+                   and not ((root / 'ready.json').is_file() and (root / 'wrapper.pid').is_file())):
                 time.sleep(.05)
             if not (root / 'ready.json').is_file() or not (root / 'wrapper.pid').is_file():
                 detail = supervisor.stderr.read().decode('utf-8', errors='replace')[-2000:] if supervisor.poll() is not None else 'timed out'
