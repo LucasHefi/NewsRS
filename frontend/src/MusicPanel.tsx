@@ -100,6 +100,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   const [lastKey, setLastKey] = useState(lastRequest)
   const [jobsPage, setJobsPage] = useState(0)
   const [onlyWaiting, setOnlyWaiting] = useState(false)
+  const [onlyHandoffJobs, setOnlyHandoffJobs] = useState(Boolean(handoff))
   const [nextJob, setNextJob] = useState<Job | null>(null)
   const [nextUnknown, setNextUnknown] = useState(false)
   const [tracksPage, setTracksPage] = useState(0)
@@ -119,7 +120,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   const handoffApplied = useRef(false)
   const handoffDismissed = useRef(false)
   const pinnedLyric = useRef<MusicHandoff | null>(null)
-  const [handoffStatus, setHandoffStatus] = useState<'none' | 'loading' | 'ready' | 'changed' | 'unavailable'>(handoff && handoff.intent !== 'browse' ? 'loading' : 'none')
+  const [handoffStatus, setHandoffStatus] = useState<'none' | 'loading' | 'ready' | 'changed' | 'unavailable'>(handoff && !handoff.intent ? 'loading' : 'none')
   const pageSize = 20
 
   useEffect(() => {
@@ -139,7 +140,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
     if (!quiet) setLoading(true)
     try {
       const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000)
-      const requestedHandoff = handoff && handoff.intent !== 'browse' && !handoffDismissed.current ? handoff : null
+      const requestedHandoff = handoff && !handoff.intent && !handoffDismissed.current ? handoff : null
       const handoffRequest: Promise<Lyric | null> = requestedHandoff
         ? fetch('/api/v1/lyrics/' + encodeURIComponent(requestedHandoff.documentId), { signal: requestSignal, cache: 'no-store' }).then(async response => {
           if (response.status === 404) return null
@@ -161,6 +162,9 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       if (onlyHandoff && handoff) libraryParams.set('lyric_document_id', handoff.documentId)
       const lyricParams = new URLSearchParams({ limit: '101', offset: String(lyricsPage * 100), status: 'approved', sources_current: 'true' })
       if (lyricsQuery) lyricParams.set('q', lyricsQuery)
+      const jobParams = new URLSearchParams({ limit: String(pageSize + 1), offset: String(jobsPage * pageSize) })
+      if (onlyWaiting) jobParams.set('status', 'queued')
+      if (onlyHandoffJobs && handoff) jobParams.set('lyric_document_id', handoff.documentId)
       const [core, library, queue] = await Promise.allSettled([
         Promise.all([
           apiRequest(`/api/v1/lyrics?${lyricParams}`, { signal: requestSignal, cache: 'no-store' }).then(response => response.json() as Promise<Lyric[]>),
@@ -168,7 +172,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
           handoffRequest, nextRequest,
         ]),
         apiRequest('/api/v1/tracks?' + libraryParams, { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
-        apiRequest(`/api/v1/music/jobs?limit=${pageSize + 1}&offset=${jobsPage * pageSize}${onlyWaiting ? '&status=queued' : ''}`, { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
+        apiRequest(`/api/v1/music/jobs?${jobParams}`, { signal: requestSignal, cache: 'no-store' }).then(response => response.json()),
       ])
       if (signal?.aborted || sequence !== loadSequence.current) return
       if (library.status === 'fulfilled' && Array.isArray(library.value)) {
@@ -208,12 +212,13 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
         : invalidated && value === requestedHandoff?.documentId ? ''
         : visible.some(item => item.id === value && item.current.status === 'approved' && item.sources_current) ? value : '')
       if (!quiet) setError('')
-    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && handoff.intent !== 'browse' && !handoffDismissed.current) setHandoffStatus('unavailable') } }
+    } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && !handoff.intent && !handoffDismissed.current) setHandoffStatus('unavailable') } }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
-  }, [jobsPage, tracksPage, lyricsPage, lyricsQuery, handoff, onlyWaiting, trackQuery, trackStatus, trackSearchVersion, onlyHandoff])
+  }, [jobsPage, tracksPage, lyricsPage, lyricsQuery, handoff, onlyWaiting, onlyHandoffJobs, trackQuery, trackStatus, trackSearchVersion, onlyHandoff])
 
   useEffect(() => {
     if (handoff?.intent === 'browse') document.getElementById('track-library')?.focus()
+    if (handoff?.intent === 'jobs') document.getElementById('music-jobs')?.focus()
   }, [handoff?.documentId, handoff?.revisionId, handoff?.intent])
 
   useEffect(() => {
@@ -402,6 +407,12 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
     setTracks([]); setTrackLoadError(''); setLoading(true); setTracksPage(0); setOnlyHandoff(value)
   }
 
+  function filterJobs(field: 'waiting' | 'text', value: boolean) {
+    loadSequence.current++
+    setJobs([]); setJobsLoadError(''); setLoading(true); setJobsPage(0)
+    if (field === 'waiting') setOnlyWaiting(value); else setOnlyHandoffJobs(value)
+  }
+
   const approved = lyrics.filter(item => item.current.status === 'approved' && item.sources_current)
   const selectedModel = isAce ? runtime?.acestep : runtime?.variants?.find(item => item.model === model)
   const modelAcknowledged = isAce ? runtime?.acestep?.license_acknowledged : runtime?.license_acknowledged
@@ -440,7 +451,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
         {lastKey && <div><p>Identifikátor posledního pokusu: {lastKey}</p><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkLast()}>Zjistit stav posledního pokusu</button></div>}
       </form>
     </section>
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>Fronta generování</h2></div>{runtime?.worker_mode === 'local' && nextJob !== null && <button type="button" className="subtle-button enabled-button" disabled={busy || runtime.generation_available === false} onClick={() => void action('/api/v1/music/worker/start')}>Spustit čekající úlohu</button>}</div>
+    <section id="music-jobs" tabIndex={-1} className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>Fronta generování</h2></div>{runtime?.worker_mode === 'local' && nextJob !== null && <button type="button" className="subtle-button enabled-button" disabled={busy || runtime.generation_available === false} onClick={() => void action('/api/v1/music/worker/start')}>Spustit čekající úlohu</button>}</div>
       {runtime?.worker_mode === 'external' && nextJob && runtime.external_worker?.state === 'offline' && <p role="status" className="article-content">Při poslední kontrole externí dohled neběžel. Aby mohl zpracovat čekající úlohu, spusťte jej pro tuto datovou složku.</p>}
       {runtime?.worker_mode === 'external' && nextJob && (!runtime.external_worker || ['stale', 'unknown'].includes(runtime.external_worker.state)) && <p role="status" className="article-content">Stav externího dohledu nelze potvrdit. Ověřte, že je pro tuto datovou složku spuštěný; čekající úloha se zatím nemusí zpracovat.</p>}
       {runtime?.worker_mode === 'external' && nextJob && runtime.external_worker?.state === 'recent' && runtime.external_worker.phase === 'error' && <p role="status" className="article-content">Externí dohled při poslední kontrole hlásil problém. Zkontrolujte jej před očekávaným zpracováním čekající úlohy.</p>}
@@ -449,7 +460,8 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       {queueNotice && <p role="status" className="article-content">{queueNotice}</p>}{queueError && <p role="alert" className="article-content error-message">{queueError}</p>}
       {retryNotice && <p role="status" className="article-content">{retryNotice}</p>}{retryError && <p role="alert" className="article-content error-message">{retryError}</p>}
       <div className="article-content">{nextUnknown ? <p role="status">Nejbližší čekající hudební úlohu nelze ověřit.</p> : nextJob && <p>Další podporovaná čekající úloha při poslední kontrole: {nextJob.title} · {nextJob.model}. Pořadí se může změnit.</p>}
-      <label><input type="checkbox" checked={onlyWaiting} disabled={busy} onChange={event => { setJobsPage(0); setOnlyWaiting(event.target.checked) }} /> Zobrazit jen čekající úlohy</label></div>
+      {onlyHandoffJobs && <p>Údaj o další úloze a spuštění pracovníka se vztahují k celé frontě. Seznam níže zahrnuje všechna znění předaného textu.</p>}
+      <label><input type="checkbox" checked={onlyWaiting} disabled={busy || loading} onChange={event => filterJobs('waiting', event.target.checked)} /> Zobrazit jen čekající úlohy</label>{handoff && <label><input type="checkbox" checked={onlyHandoffJobs} disabled={busy || loading} onChange={event => filterJobs('text', event.target.checked)} /> Jen úlohy z předaného textu</label>}</div>
       <div className="article-content">{loading ? <p role="status">Načítání…</p> : jobsLoadError ? <p role="alert" className="error-message">{jobsLoadError}</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map(job => <li key={job.id}><div className="feed-row-title"><strong>{job.title}</strong><span className="tag">{jobLabels[job.status]}{job.queue_origin === 'agent' && ' · agentní API'}</span></div><p>{job.engine === 'vst3' ? <>Předem upravená kopie VST3{typeof job.actual_duration_seconds === 'number' && ` · ${durationLabel(job.actual_duration_seconds)} s`}</> : <>Požadováno {job.duration_seconds} s{typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && ` · Výsledná délka ${durationLabel(job.actual_duration_seconds)} s`} · {job.steps} kroků · {job.model}{job.prevent_early_end && ' · potlačení předčasného ukončení'}{(job.status === 'running' || job.status === 'cancel_requested') && ` · ${musicProgressLabel(job.progress_stage, job.progress, job.steps)}`}</>}</p>{job.engine !== 'vst3' && <JobInput job={job} />}{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.retry_of_job_id || job.retry_job_id) && <details><summary>Vazba mezi úlohami</summary><p>Tato úloha: {job.id}</p>{job.retry_of_job_id && <p>Opakuje úlohu: {job.retry_of_job_id}</p>}{job.retry_job_id && <p>Její opakování: {job.retry_job_id}</p>}</details>}{(job.status === 'interrupted' || job.status === 'failed') && !job.retry_job_id && <button type="button" className="subtle-button enabled-button" disabled={busy || !runtime || runtime.generation_available === false} aria-label={'Opakovat úlohu '+job.title} onClick={() => void retry(job)}>Opakovat úlohu</button>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action(`/api/v1/music/jobs/${encodeURIComponent(job.id)}/cancel`)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
     </section>
     <OrphanResults />
