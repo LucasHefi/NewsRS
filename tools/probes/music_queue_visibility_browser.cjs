@@ -24,6 +24,30 @@ async function main(){
   await page.route('**/api/v1/music/jobs/next',route=>failNext ? route.fulfill({status:503,json:{detail:'test unavailable'}}) : route.continue())
   await page.route('**/api/v1/music/worker/start',route=>{started++;return failStart ? route.abort() : route.fulfill({json:{started:true}})})
   await page.goto(config.origin);await page.getByRole('button',{name:'Generování',exact:true}).first().click()
+  if (process.argv.includes('--test-vst3-recovery-uncertain')) {
+   const recovery=page.locator('section').filter({has:page.getByRole('heading',{name:'Přerušená VST3 uložení'})})
+   const requestId='12345678-1234-1234-1234-123456789abc'
+   await page.route('**/api/v1/vst3/recovery?**',route=>route.fulfill({json:{items:[{request_id:requestId,title:'Testovací kopie',file_state:'candidate'}],offset:0,next_offset:null}}))
+   let calls=0, wrong=true
+   await page.route('**/api/v1/vst3/recovery/*/recover',route=>{calls++;return wrong ? route.fulfill({json:{request_id:requestId,state:'discarded'}}) : route.abort()})
+   page.on('dialog',dialog=>dialog.accept())
+   for (const attempt of [1,2]) {
+    await recovery.getByRole('button',{name:'Zkontrolovat VST3 uložení'}).click()
+    await recovery.getByRole('button',{name:'Obnovit jako návrh'}).click()
+    await recovery.getByText('Obnovte přehled a zkontrolujte stav.',{exact:false}).waitFor()
+    assert.equal(await recovery.getByRole('button',{name:'Obnovit jako návrh'}).count(),0)
+    assert.equal(await recovery.getByText('Rozpracované uložení bylo odstraněno.').count(),0)
+    assert.equal(calls,attempt); wrong=false
+   }
+   await page.route('**/api/v1/vst3/recovery/*/discard',route=>route.fulfill({json:{request_id:requestId,state:'saved',artifact_id:requestId}}))
+   await recovery.getByRole('button',{name:'Zkontrolovat VST3 uložení'}).click()
+   await recovery.getByRole('button',{name:'Odstranit rozpracované uložení'}).click()
+   await recovery.getByText('Obnovte přehled a zkontrolujte stav.',{exact:false}).waitFor()
+   assert.equal(await recovery.getByRole('button',{name:'Odstranit rozpracované uložení'}).count(),0)
+   assert.equal(await recovery.getByText('Kopie je v knihovně.',{exact:false}).count(),0)
+   console.log('VST3 recovery uncertain response checks passed')
+   return
+  }
   const newJob=page.locator('section').filter({has:page.getByRole('heading',{name:'Nová hudební úloha'})})
   const lyricSelect=newJob.getByLabel('Schválený text',{exact:true})
   await lyricSelect.locator('option').filter({hasText:'Píseň'}).waitFor({state:'attached'})

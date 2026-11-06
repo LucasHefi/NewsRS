@@ -39,13 +39,13 @@ export function Vst3Recovery({ onChanged }: { onChanged: () => void }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true }),
       })
       const value: unknown = await response.json()
-      if (!value || typeof value !== 'object' || !('state' in value) || !['saved','discarded'].includes(String(value.state)) ||
+      if (!value || typeof value !== 'object' || !('state' in value) || value.state !== (mode === 'recover' ? 'saved' : 'discarded') ||
           !('request_id' in value) || value.request_id !== item.request_id ||
           (value.state === 'saved' && (!('artifact_id' in value) || typeof value.artifact_id !== 'string' ||
             !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value.artifact_id)))) throw new Error('Výsledek nelze ověřit.')
       setMessage(value.state === 'saved' ? 'Kopie je v knihovně. Před použitím ověřte její stav a zvuk.' : 'Rozpracované uložení bylo odstraněno.')
       setPage(null); onChanged()
-    } catch (reason) { setError(reason instanceof Error ? `${reason.message} Obnovte přehled a zkontrolujte stav.` : 'Operaci nelze potvrdit.') }
+    } catch (reason) { setPage(null); setError(reason instanceof Error ? `${reason.message} Obnovte přehled a zkontrolujte stav.` : 'Operaci nelze potvrdit. Obnovte přehled a zkontrolujte stav.') }
     finally { setBusy(false) }
   }
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Přerušená VST3 uložení</h2></div><div className="article-content">
