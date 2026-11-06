@@ -27,6 +27,8 @@ from newsrs.vst3_parameters import normalize_parameters, encode_parameters, deco
 from newsrs.vst3_render import RenderError, render_wav
 from newsrs.vst3_chain import MAX_EFFECTS, approved_depth
 from newsrs.vst3_snapshot import stage_vst3
+from newsrs.vst3_live_pcm import Vst3LivePCM
+from newsrs.live_vst3_config import LiveVst3Config
 from newsrs import vst3_flatpak, vst3_snapshot_cleanup
 from newsrs.vst3_publication import (approved_source as _approved_source, stat_identity as _stat_identity,
     publication_lock, lock_is_busy, folder_fd, pending_row, candidate_state, publish, discard)
@@ -174,6 +176,29 @@ def parameters(data: ParameterScanInput, request: Request, response: Response):
         except Vst3Error as error:
             raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
         return {'class_id': data.class_id.upper(), 'snapshot_signature': data.snapshot_signature, 'parameters': values}
+    finally:
+        _scan_lock.release()
+
+
+@router.post('/live-check')
+def live_check(data: LiveVst3Config, request: Request, response: Response):
+    _local(request); response.headers['Cache-Control'] = 'no-store'
+    if not data.confirmed: raise HTTPException(422, 'Potvrďte zkoušku zvoleného efektu.')
+    if not _available(): raise HTTPException(409, 'Průběžná VST3 zkouška není na tomto systému dostupná.')
+    if not _scan_lock.acquire(blocking=False): raise HTTPException(409, 'Jiný efekt se právě načítá.')
+    try:
+        try:
+            with stage_vst3(data.host_path, data.plugin_path) as snapshot:
+                if not hmac.compare_digest(snapshot['signature'], data.snapshot_signature):
+                    raise HTTPException(409, 'Hostitel nebo balík efektu se změnil; načtěte seznam znovu.')
+                with Vst3LivePCM(snapshot['host'], snapshot['plugin'], data.class_id,
+                                 parameters=[item.model_dump() for item in data.parameters]) as effect:
+                    output = effect.process(bytes(512 * 4))
+                    if len(output) != 512 * 4: raise Vst3Error('Efekt vrátil neúplný zvukový blok.')
+                    latency = effect.latency_frames
+        except Vst3Error as error:
+            raise HTTPException(409, f'Průběžná zkouška selhala: {error}', headers={'Cache-Control': 'no-store'}) from None
+        return {'checked': True, 'frames': 512, 'sample_rate': 48000, 'latency_frames': latency}
     finally:
         _scan_lock.release()
 

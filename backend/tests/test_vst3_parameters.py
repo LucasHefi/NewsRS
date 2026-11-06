@@ -137,3 +137,31 @@ def test_downgrade_and_backup_do_not_discard_or_accept_invalid_provenance(prepar
         db.execute("UPDATE vst3_derivations SET parameters_json='invalid'")
     with pytest.raises(backup_bundle.BackupError, match='Parametry VST3'):
         backup_bundle.create_backup(tmp_path, tmp_path / 'invalid.zip')
+
+
+def test_live_check_uses_confirmed_snapshot_and_one_silent_block(prepared, monkeypatch):
+    local, _, _, data, *_ = prepared
+    calls = []
+    class Effect:
+        latency_frames = 7
+        def __init__(self, host, plugin, class_id, *, parameters):
+            calls.append((class_id, parameters))
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def process(self, block):
+            assert block == bytes(512 * 4)
+            return block
+    monkeypatch.setattr(vst3_api, 'Vst3LivePCM', Effect)
+    request = {key: data[key] for key in ('host_path', 'plugin_path', 'confirmed', 'class_id', 'snapshot_signature')}
+    request.update(parameters=[{'id': 42, 'value': .5}], on_failure='stop')
+    assert local.post('/api/v1/vst3/live-check', json={**request, 'confirmed': False}).status_code == 422
+    assert local.post('/api/v1/vst3/live-check', json={**request, 'snapshot_signature': 'b'*64}).status_code == 409
+    assert local.post('/api/v1/vst3/live-check', json=request, headers={'Origin': 'https://evil.invalid'}).status_code == 403
+    assert not calls
+    response = local.post('/api/v1/vst3/live-check', json=request)
+    assert response.status_code == 200
+    assert response.json() == {'checked': True, 'frames': 512, 'sample_rate': 48000, 'latency_frames': 7}
+    assert calls == [(request['class_id'], [{'id': 42, 'value': .5}])]
+    def fail(*args, **kwargs): raise vst3_api.Vst3Error('Testovací nekompatibilní hostitel.')
+    monkeypatch.setattr(vst3_api, 'Vst3LivePCM', fail)
+    assert 'nekompatibilní hostitel' in local.post('/api/v1/vst3/live-check', json=request).json()['detail']

@@ -34,6 +34,7 @@ async function main() {
     const effectSession = 'b'.repeat(32)
     await page.route('**/api/v1/vst3/**', async route => {
       const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/live-check')) return route.fulfill({ json:{ checked:true, frames:512, sample_rate:48000, latency_frames:7 } })
       if (path.endsWith('/scan')) { if (slowScan) { markSlowScanStarted(); await new Promise(resolve => setTimeout(resolve, 2500)) } return route.fulfill({ json:{ classes:[{ class_id:identifier, name:'Testovací efekt', vendor:'Test', version:'1' }], snapshot_signature:signature, compatibility_verified:false } }).catch(() => {}) }
       if (path.endsWith('/parameters')) {
         if (parameterFailure === 'slow') { await new Promise(resolve => setTimeout(resolve, 3000)); return route.fulfill({ json:{} }).catch(() => {}) }
@@ -112,6 +113,11 @@ async function main() {
     assert.equal(startPayload, undefined)
     parameterFailure = false
     await panel.getByRole('button', { name:'Načíst parametry' }).click()
+    await panel.locator('#live-vst3-param-3').fill('0.25')
+    await panel.getByRole('button', { name:'Vyzkoušet průběžný efekt' }).click()
+    await panel.getByText('Zkouška jednoho tichého bloku prošla.', { exact:false }).waitFor()
+    await panel.locator('#live-vst3-param-3').fill('0.3')
+    assert.equal(await panel.getByText('Zkouška jednoho tichého bloku prošla.', { exact:false }).count(), 0)
     await panel.locator('#live-vst3-param-3').fill('0.25')
     await start.click()
     assert.deepEqual(startPayload.live_vst3, { host_path:'/tmp/host', plugin_path:'/tmp/effect.vst3', class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, value:0.25 }], on_failure:'dry', confirmed:true })

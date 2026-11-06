@@ -19,13 +19,14 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   const [onFailure, setOnFailure] = useState<'stop' | 'dry'>('stop')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [liveCheck, setLiveCheck] = useState<{ key: string; message: string; ok: boolean } | null>(null)
   const activeRequest = useRef<AbortController | null>(null)
+  const changes = (parameters ?? []).filter(item => item.editable && values[item.id] !== item.current).map(item => ({ id: item.id, value: values[item.id] }))
+  const checkKey = JSON.stringify([host, plugin, selected, signature, changes])
 
   useEffect(() => () => { activeRequest.current?.abort(); activeRequest.current = null; onBusyChange(false) }, [onBusyChange])
 
   useEffect(() => {
-    const changes = (parameters ?? []).filter(item => item.editable && values[item.id] !== item.current)
-      .map(item => ({ id: item.id, value: values[item.id] }))
     const config = enabled && !busy && !error && selected && signature && changes.length <= 128
       ? { host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, parameters: changes, on_failure: onFailure, confirmed: true as const }
       : null
@@ -77,6 +78,23 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
     finally { if (activeRequest.current === controller) { activeRequest.current = null; setBusy(false); onBusyChange(false) } }
   }
 
+  async function checkLive() {
+    if (busy || error || !selected || !signature || changes.length > 128) return
+    const key = checkKey
+    setLiveCheck(null); onBusyChange(true); setBusy(true)
+    const controller = new AbortController(); activeRequest.current = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)])
+    try {
+      const response = await apiRequest('/api/v1/vst3/live-check', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, parameters: changes, on_failure: onFailure, confirmed: true }), signal })
+      const value: unknown = await response.json(); signal.throwIfAborted()
+      if (!value || typeof value !== 'object' || !('checked' in value) || value.checked !== true || !('frames' in value) || value.frames !== 512 || !('sample_rate' in value) || value.sample_rate !== 48000 || !('latency_frames' in value) || !Number.isSafeInteger(value.latency_frames) || (value.latency_frames as number) < 0 || (value.latency_frames as number) > 480000) throw new Error('Výsledek zkoušky není platný.')
+      setLiveCheck({ key, ok: true, message: `Zkouška jednoho tichého bloku prošla. Efekt hlásí zpoždění ${value.latency_frames} vzorků.` })
+    } catch (reason) {
+      if (!controller.signal.aborted) setLiveCheck({ key, ok: false, message: reason instanceof DOMException && reason.name === 'TimeoutError' ? 'Zkouška trvala příliš dlouho.' : reason instanceof Error ? reason.message : 'Zkouška se nezdařila.' })
+    } finally { if (activeRequest.current === controller) { activeRequest.current = null; setBusy(false); onBusyChange(false) } }
+  }
+
   return <div>
     <label><input type="checkbox" checked={enabled} disabled={disabled || busy} onChange={event => { setEnabled(event.target.checked); onChange({ enabled: event.target.checked, config: null }) }} /> Použít VST3 efekt v průběžném toku</label>
     {enabled && <div>
@@ -97,6 +115,8 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
         <label htmlFor={'live-vst3-param-' + item.id}>{item.title} · {Math.round((values[item.id] ?? item.current) * 1000) / 10} %</label>
         <input id={'live-vst3-param-' + item.id} type="range" min={0} max={1} step={item.steps ? 1 / item.steps : 0.001} value={values[item.id] ?? item.current} disabled={disabled || busy} onChange={event => setValues(current => ({ ...current, [item.id]: Number(event.target.value) }))} />
       </div>)}{parameters.every(item => !item.editable) && <p>Efekt neposkytl upravitelné parametry.</p>}</div>}
+      {selected && <><button type="button" className="subtle-button enabled-button" disabled={disabled || busy || !!error || changes.length > 128} onClick={() => void checkLive()}>Vyzkoušet průběžný efekt</button><p>Zkouška zpracuje krátké ticho bez připojení k OBS. Nenahrazuje poslech ani delší provoz.</p></>}
+      {liveCheck && liveCheck.key === checkKey && <p role={liveCheck.ok ? 'status' : 'alert'} className={liveCheck.ok ? undefined : 'error-message'}>{liveCheck.message}</p>}
       {(parameters ?? []).filter(item => item.editable && values[item.id] !== item.current).length > 128 && <p role="alert">Změňte nejvýše 128 parametrů.</p>}
       {busy && <p role="status">Načítám efekt…</p>}{error && <p role="alert" className="error-message">{error} Před spuštěním toku načtěte údaje znovu.</p>}
     </div>}
