@@ -131,7 +131,7 @@ def app_control_experiment(experiment):
     return experiment
 
 
-def controlled_child(command, experiment, root, origin):
+def controlled_child(command, experiment, root, origin, browser_path=None):
     """Forward one test OBS socket and control it through the running Flatpak."""
     if not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{1,5}', origin): raise ValueError('Invalid test application origin')
     class Forward(socketserver.BaseRequestHandler):
@@ -171,19 +171,44 @@ def controlled_child(command, experiment, root, origin):
                 thread=threading.Thread(target=forwarder.serve_forever,daemon=True);thread.start()
                 try:
                     credentials={'port':forwarder.server_address[1], 'password':data['password']}
-                    with httpx.Client(base_url=origin,headers={'Origin':origin},timeout=30,trust_env=False) as client:
-                        def control(action):
-                            preview=client.post('/api/v1/obs/stream-control/preview',json={**credentials,'action':action})
-                            if preview.status_code!=200 or not preview.json().get('ticket'):
-                                raise RuntimeError('NewsRS stream preview failed: '+str(preview.status_code))
-                            if action=='start' and preview.json().get('destination_checked') is not True:
-                                raise RuntimeError('NewsRS did not check the destination')
-                            response=client.post('/api/v1/obs/stream-control/execute',json={**credentials,'action':action,
-                                'ticket':preview.json()['ticket'],'confirmed':True})
-                            if response.status_code!=200 or response.json().get('outcome')!='observed' or response.json().get('status',{}).get('active')!=(action=='start'):
-                                raise RuntimeError('NewsRS stream action was not observed: '+str(response.status_code))
-                        control('start'); (root/'start.done').touch()
-                        wait_file('ready-stop'); control('stop'); (root/'stop.done').touch()
+                    if browser_path:
+                        if not Path(browser_path).is_absolute() or not Path(browser_path).is_file():
+                            raise ValueError('Invalid test browser')
+                        with tempfile.TemporaryFile(mode='w+t') as browser_errors:
+                            browser=subprocess.Popen(['node',str(Path(__file__).with_name('flatpak_obs_stream_control_browser.cjs'))],
+                                stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=browser_errors,text=True,bufsize=1,start_new_session=True)
+                            try:
+                                browser.stdin.write(json.dumps({'origin':origin,**credentials,'chromium':str(browser_path)})+'\n');browser.stdin.flush()
+                                def phase(expected):
+                                    if not select.select([browser.stdout],[],[],60)[0] or browser.stdout.readline().strip()!=expected:
+                                        browser_errors.seek(0);raise RuntimeError('Browser control failed: '+browser_errors.read()[-500:])
+                                phase('started');(root/'start.done').touch()
+                                wait_file('ready-stop');browser.stdin.write('stop\n');browser.stdin.flush()
+                                phase('stopped');(root/'stop.done').touch()
+                                if browser.wait(timeout=20)!=0:raise RuntimeError('Browser control did not exit cleanly')
+                            finally:
+                                if browser.poll() is None:
+                                    try:os.killpg(browser.pid,signal.SIGTERM)
+                                    except ProcessLookupError:pass
+                                    try:browser.wait(timeout=10)
+                                    except subprocess.TimeoutExpired:
+                                        try:os.killpg(browser.pid,signal.SIGKILL)
+                                        except ProcessLookupError:pass
+                                        browser.wait(timeout=5)
+                    else:
+                        with httpx.Client(base_url=origin,headers={'Origin':origin},timeout=30,trust_env=False) as client:
+                            def control(action):
+                                preview=client.post('/api/v1/obs/stream-control/preview',json={**credentials,'action':action})
+                                if preview.status_code!=200 or not preview.json().get('ticket'):
+                                    raise RuntimeError('NewsRS stream preview failed: '+str(preview.status_code))
+                                if action=='start' and preview.json().get('destination_checked') is not True:
+                                    raise RuntimeError('NewsRS did not check the destination')
+                                response=client.post('/api/v1/obs/stream-control/execute',json={**credentials,'action':action,
+                                    'ticket':preview.json()['ticket'],'confirmed':True})
+                                if response.status_code!=200 or response.json().get('outcome')!='observed' or response.json().get('status',{}).get('active')!=(action=='start'):
+                                    raise RuntimeError('NewsRS stream action was not observed: '+str(response.status_code))
+                            control('start'); (root/'start.done').touch()
+                            wait_file('ready-stop'); control('stop'); (root/'stop.done').touch()
                     child.wait(timeout=90)
                 finally:
                     forwarder.shutdown(); thread.join(timeout=5)
@@ -200,7 +225,7 @@ def controlled_child(command, experiment, root, origin):
                     child.wait(timeout=5)
 
 
-def run_obs(port, segment, artifact, *, local_stream=False, control_origin=None):
+def run_obs(port, segment, artifact, *, local_stream=False, control_origin=None, browser_path=None):
     """Expose only a manifest and its one segment to a disposable OBS process."""
     if type(port) is not int or not 1 <= port <= 65535 or not valid_segment(segment):
         raise ValueError('Invalid bridge address or segment')
@@ -229,6 +254,8 @@ def run_obs(port, segment, artifact, *, local_stream=False, control_origin=None)
         if not local_stream or not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{1,5}', control_origin):
             raise ValueError('Invalid application control configuration')
         experiment = app_control_experiment(experiment)
+    elif browser_path:
+        raise ValueError('Browser control requires a test application')
     counts = {'manifest': 0, 'segment': 0}
     with tempfile.TemporaryDirectory(prefix='newsrs-obs-relay-') as temp:
         root = Path(temp); root.chmod(0o700)
@@ -266,7 +293,7 @@ def run_obs(port, segment, artifact, *, local_stream=False, control_origin=None)
                            '--guard-port', str(port)]
                 if control_origin:
                     command.extend(['--control-dir',str(root)])
-                    child=controlled_child(command,experiment,root,control_origin)
+                    child=controlled_child(command,experiment,root,control_origin,browser_path)
                 else:
                     child = subprocess.run(command, input=experiment, text=True, stdout=subprocess.PIPE,
                                            stderr=subprocess.PIPE, timeout=150)
@@ -285,7 +312,7 @@ def run_obs(port, segment, artifact, *, local_stream=False, control_origin=None)
                     or not counts['manifest'] or not counts['segment']):
                 raise RuntimeError('Isolated OBS evidence incomplete')
             return {'private_network': True, 'narrow_unix_relay': True, 'manifest_requests': counts['manifest'],
-                    'segment_requests': counts['segment'], 'obs': obs}
+                    'segment_requests': counts['segment'], 'browser_controlled':bool(browser_path), 'obs': obs}
 
 
 def inner(path, segment, parent_net, guard_port, control_dir=None):
