@@ -270,3 +270,9 @@ V dočasně instalovaném Flatpaku `.9` prošla jedna 12sekundová syntetická s
 ### 6. 11. 2026 — přeskočení neschválené skladby v OBS
 
 V dočasně instalovaném Flatpaku `.10` byla před připojením OBS první ze dvou syntetických skladeb zamítnuta a zapnuto přeskočení neplatných položek. Průběžný most při záznamu odděleného OBS hlásil přeskočení první položky a odesílání druhé; očekávané stereo frekvence druhé se našly ve 13 půlsekundových oknech. Stream byl vypnutý a OBS řádně skončilo. Tento scénář neodvolává zdrojovou zprávu ani schválení až během přehrávání a neprokazuje absolutní nepřítomnost krátkých nežádoucích vzorků. Nešlo o skutečnou skladbu, běžný OBS profil, Windows 11, dlouhodobý provoz či veřejné vysílání. [Evidence](evidence/2026-11-06-flatpak-10-obs-skip.json); NEWSRS-023 a 024 zůstávají OPEN.
+
+### Odvolání zdrojové zprávy za přehrávání (6. 11. 2026)
+
+Další izolovaný běh téhož Flatpaku `.10` se šesti sekundami syntetického sterea počkal na běžící průběžný tok, po dvou sekundách znovu potvrdil tutéž přehrávanou položku a zamítl její zdrojovou zprávu. Ověření playlistu poté hlásilo `not_ready` a nový požadavek na HLS segment vrátil 409. V záznamu skutečného odděleného OBS byl před dokončením odvolání nalezen stereo tón; od nejbližšího půlsekundového okna alespoň dvě sekundy po dokončení odvolání až do konce analyzovaného záznamu byl pod prahem měření. Odvolání se dokončilo přibližně 2,31 s po začátku záznamu, záznam měl přibližně 8,85 s dekódovaného audia. [Strojová evidence](evidence/2026-11-06-flatpak-10-obs-source-revoke.json).
+
+Jde o jeden umělý lokální scénář bez opakování a se soukromým profilem OBS. Pozdější ticho nedokazuje okamžité přerušení: část již předaného nebo načteného zvuku doběhla. Časové porovnání používá společné monotónní hodiny a půlsekundová okna, nikoli přesné zarovnání jednotlivých vzorků. Neověřuje běžné spuštění, fyzické audio, Windows ani skutečné vysílání. NEWSRS-023 a 024 zůstávají OPEN.
