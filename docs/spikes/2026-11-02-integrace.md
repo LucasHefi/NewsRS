@@ -769,4 +769,12 @@ Následný [běh 42147374377](https://github.com/LucasHefi/NewsRS/actions/runs/4
 
 Příprava Windows VST3 pracovní kopie nyní před vytvořením souborů ověřuje volné místo cílového úložiště pro součet souborů a rezervu 64 MiB; při nedostatku či chybě zjištění skončí. [Windows Server běh 42147841430](https://github.com/LucasHefi/NewsRS/actions/runs/42147841430) simuloval obě situace a ověřil, že cíl zůstal prázdný; poté prošla i příprava skutečného DISTRHO balíku. Osm souvisejících místních testů prošlo.
 
+### 6. 11. 2026 — syntetická zkouška Windows AppContainer
+
+[Běh 42149089017](https://github.com/LucasHefi/NewsRS/actions/runs/42149089017) na dočasném Windows Serveru 2025 spustil jednoduchý testovací program v AppContaineru bez přidaných oprávnění. Rodičovský proces úspěšně přečetl zkušební soubor, zapsal do pracovní složky a připojil se k místnímu serveru. Omezený proces přečetl svůj program, nepřečetl oddělený soukromý soubor, nezapsal do pracovní složky a nenavázal spojení s místním serverem během dvou sekund. Testovací profil byl následně odstraněn. Dvousekundový limit není důkazem, že by se spojení nikdy nenavázalo.
+
+První [běh 42148524190](https://github.com/LucasHefi/NewsRS/actions/runs/42148524190) odhalil časovou chybu v existujícím testu životního cyklu; po opravě čekání na úplné značky tato kontrola ve dvou dalších bězích prošla. [Běh 42148732652](https://github.com/LucasHefi/NewsRS/actions/runs/42148732652) nedokončil samotnou sondu v limitu; následující verze omezila dobu čekání na síť.
+
+Jde pouze o syntetický program a jednotlivé kontrolované přístupy. Nebyl spuštěn VST hostitel ani plugin, neověřily se další cesty, schopnosti, procesy, bezpečnostní hranice proti útočníkovi, Windows 11 ani OBS. Sonda je volitelná a určená výhradně pro jednorázový hostovaný test; běžné Windows rozhraní ji nepoužívá. NEWSRS-006 a 030 zůstávají otevřené.
+
 Skutečný plný disk, kvóty, změna místa po kontrole ani výpadek při zápisu se netestovaly. Při pozdější chybě stále může zůstat neúplná složka a obecný bezpečný úklid není hotov. Nejde o uživatelsky dostupnou funkci; NEWSRS-006 a 030 OPEN.
