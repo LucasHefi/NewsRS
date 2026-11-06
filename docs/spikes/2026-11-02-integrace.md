@@ -812,3 +812,9 @@ Místní neinstalované prototypy Flatpak a DEB `20261106.3` ze zdrojové revize
 Stejný Flatpak `20261106.3` prošel také dvěma oddělenými minutovými záznamy syntetického opakovaného sterea v izolovaném OBS 33.0.1. První úplný výstup byl při převzetí zkrácen, přesné počty z něj proto nejsou zaznamenány. Ve druhém běhu vyhovělo všech 108 půlsekundových úseků mezi 6. a 60. sekundou; čítač záznamu postupoval, most nehlásil přeskočení, izolace prošla, odvolané schválení další požadavek odmítlo, OBS i posluchač skončily a veřejné vysílání zůstalo vypnuté. [Souhrn naměřených výsledků](evidence/2026-11-06-flatpak-obs-current-2.json).
 
 Půlsekundová kontrola nevylučuje kratší výpadky. Test nepoužil současné GPU generování, skutečnou skladbu, fyzický zvuk, běžný profil OBS, platformní účty ani dlouhodobý provoz; NEWSRS-005 a 024 zůstávají otevřené.
+
+### 6. 11. 2026 — současný Flatpak při souběhu GPU a OBS
+
+Flatpak `20261106.3` ze zdrojové revize `a6d9a45` použil jednu dočasnou databázi. Aplikační testovací klient zařadil fiktivní 45sekundovou úlohu ACE-Step samostatnému hostitelskému dohledu; současně průběžný most předával starší 45sekundovou testovací ukázku do lokálního záznamu izolovaného OBS. Nová úloha vytvořila nenulový stereo WAV 48 kHz s 2 160 000 snímky a log zachytil výpočetní fázi CUDA. V intervalu záznamu bylo zachyceno 59 vzorků GPU paměti vlastního procesu s maximem 3 644 850 176 B. Obálka záznamu starší ukázky dosáhla korelace 0,9599 na překryvu 45 s; nesouvisející kontrola měla 0,0496. Kontroly izolace, ukončení a neaktivního veřejného streamu prošly. [Souhrnná evidence](evidence/2026-11-06-flatpak-obs-gpu-current-2.json).
+
+GPU vzorky nedokazují nepřetržitý výpočet nebo přesnou špičku. Zaznamenávala se dřívější, nikoli právě vznikající skladba; nešlo o poslech, desktopový prohlížeč, běžný OBS profil, fyzické audio, veřejné vysílání, Windows 11 nebo dlouhodobý provoz. NEWSRS-005 a 024 zůstávají otevřené.
