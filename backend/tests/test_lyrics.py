@@ -92,18 +92,34 @@ def test_current_sources_filter_before_pagination_preserves_revocation(tmp_path,
         assert approved.status_code == 200
         return lyric['id']
     current_ids = {create('Použitelný text jedna'), create('Použitelný text dva')}
-    stale_ids = {create(f'Zastaralý text {index}', True) for index in range(5)}
+    stale_ids = {create(f'Zastaralý text {index}', True) for index in range(50)}
     assert client.post(f"/api/v1/articles/{extra['id']}/decision", json={'decision': 'rejected'}).status_code == 200
     assert client.post(f"/api/v1/articles/{extra['id']}/decision", json={'decision': 'selected'}).status_code == 200
-    assert len(client.get('/api/v1/lyrics', params={'status': 'approved'}).json()) == 7
+    assert len(client.get('/api/v1/lyrics', params={'status': 'approved'}).json()) == 52
     params = {'status': 'approved', 'sources_current': 'true', 'limit': 1}
-    page1 = client.get('/api/v1/lyrics', params=params).json()
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+    statements = []
+    def record(_conn, _cursor, statement, _params, _context, _many):
+        statements.append(statement.lower())
+    event.listen(Engine, 'before_cursor_execute', record)
+    try:
+        page1 = client.get('/api/v1/lyrics', params=params).json()
+    finally:
+        event.remove(Engine, 'before_cursor_execute', record)
+    decision_queries = sum('from article_decisions' in statement for statement in statements)
+    assert decision_queries < 20, f'{decision_queries} decision queries for repeated sources'
     page2 = client.get('/api/v1/lyrics', params={**params, 'offset': 1}).json()
     assert {page1[0]['id'], page2[0]['id']} == current_ids
     assert not ({item['id'] for item in page1 + page2} & stale_ids)
     assert client.get('/api/v1/lyrics', params={**params, 'offset': 2}).json() == []
     assert client.get('/api/v1/lyrics', params={**params, 'q': 'Zastaralý'}).json() == []
     assert all(item['sources_current'] for item in page1 + page2)
+    refreshed_id = create('Po novém výběru', True)
+    assert [item['id'] for item in client.get('/api/v1/lyrics', params={**params, 'q': 'Po novém výběru'}).json()] == [refreshed_id]
+    assert client.get('/api/v1/lyrics', params={**params, 'q': 'Zastaralý'}).json() == []
+    combined = client.get('/api/v1/lyrics', params={**params, 'limit': 10}).json()
+    assert {item['id'] for item in combined} == current_ids | {refreshed_id}
     assert client.post(f"/api/v1/articles/{primary['id']}/decision", json={'decision': 'rejected'}).status_code == 200
     assert client.get('/api/v1/lyrics', params=params).json() == []
     assert client.post(f"/api/v1/articles/{primary['id']}/decision", json={'decision': 'selected'}).status_code == 200

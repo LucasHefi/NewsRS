@@ -241,14 +241,28 @@ def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
         # pagination, in this read transaction. Keep scanning until the requested
         # page is filled rather than hiding older usable texts behind stale ones.
         documents = []
+        source_checks: dict[tuple[str, str | None], bool] = {}
+        def confirmed(revision_id: str, decision_id: str | None) -> bool:
+            key = (revision_id, decision_id)
+            if key not in source_checks:
+                source_checks[key] = _source_is_confirmed(session, session.get(ArticleRevision, revision_id), decision_id)
+            return source_checks[key]
+
         scanned = matched = 0
         while len(documents) < limit:
             batch = list(session.scalars(query.offset(scanned).limit(100)))
             if not batch:
                 break
             scanned += len(batch)
+            extras_by_document: dict[str, list[LyricDocumentSource]] = {document.id: [] for document in batch}
+            for item in session.scalars(select(LyricDocumentSource).where(
+                    LyricDocumentSource.document_id.in_(extras_by_document))):
+                extras_by_document[item.document_id].append(item)
             for document in batch:
-                if not _document_sources_confirmed(session, document):
+                if not confirmed(document.article_revision_id, document.selection_decision_id):
+                    continue
+                if not all(confirmed(item.article_revision_id, item.selection_decision_id)
+                           for item in extras_by_document[document.id]):
                     continue
                 if matched >= offset:
                     documents.append(document)
