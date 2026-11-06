@@ -19,7 +19,7 @@ def main():
     from newsrs.main import app
     from newsrs.migrate import upgrade_database
     from newsrs.model_catalog import ModelFile
-    from newsrs.model_downloads import manager
+    from newsrs.model_downloads import DownloadError, manager
     from newsrs.windows_files import create_private_directory, hold_directory
     import newsrs.windows_model_manager as module
 
@@ -70,7 +70,8 @@ def main():
                 if not other.status()['external']:
                     raise RuntimeError('Other manager did not observe the lock')
                 try: other.start()
-                except Exception: pass
+                except DownloadError as error:
+                    if 'jiné instanci' not in str(error): raise
                 else: raise RuntimeError('Concurrent manager was accepted')
                 if client.post('/api/v1/models/download/cancel').status_code != 200:
                     raise RuntimeError('Cancellation was not accepted')
