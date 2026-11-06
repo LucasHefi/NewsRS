@@ -607,6 +607,9 @@ def test_tracks_playback_ranges_and_integrity(tmp_path, monkeypatch):
     url = f"/api/v1/tracks/{job.id}/audio"
     whole = client.get(url)
     assert whole.status_code == 200 and whole.content == raw and whole.headers["accept-ranges"] == "bytes"
+    download = client.get(f'/api/v1/tracks/{job.id}/download')
+    assert download.status_code == 200 and download.content == raw
+    assert download.headers['content-disposition'] == f'attachment; filename="newsrs-{job.id}.wav"'
     part = client.get(url, headers={"Range": "bytes=1-9"})
     assert part.status_code == 206 and part.content == raw[1:10]
     assert part.headers["content-range"] == f"bytes 1-9/{len(raw)}"
@@ -616,6 +619,7 @@ def test_tracks_playback_ranges_and_integrity(tmp_path, monkeypatch):
     assert client.head(url).status_code == 200 and client.head(url).headers["content-length"] == str(len(raw))
     audio.write_bytes(raw[:-1] + b"\x02")
     assert client.get(url).status_code == 409
+    assert client.get(f'/api/v1/tracks/{job.id}/download').status_code == 409
     audio.unlink(); audio.symlink_to(tmp_path / "newsrs.sqlite3")
     assert client.get(url).status_code == 409
     audio.unlink()

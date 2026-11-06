@@ -6,9 +6,10 @@ from pathlib import Path
 import re
 import stat
 import sys
+import tempfile
 from uuid import UUID
 from typing import Literal
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
@@ -25,6 +26,8 @@ from newsrs.models import ArticleRevision, GenerationJob, GenerationJobEvent, Ly
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
 _verified_files: OrderedDict[tuple, None] = OrderedDict()
 _verified_lock = Lock()
+_download_slots = BoundedSemaphore(2)
+_MAX_DOWNLOAD = 512 * 1024 * 1024
 
 
 class DecisionInput(BaseModel):
@@ -186,6 +189,60 @@ class FdResponse(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             os.close(self._fd)
+
+
+class DownloadResponse(FdResponse):
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            _download_slots.release()
+
+
+def _snapshot_artifact(artifact: MusicArtifact) -> int:
+    """Copy and hash the bytes that will be sent, independently of the source."""
+    if not 0 < artifact.size_bytes <= _MAX_DOWNLOAD:
+        raise HTTPException(409, 'Velikost skladby není podporována.')
+    source = _open_artifact(artifact)
+    try:
+        digest = sha256()
+        remaining = artifact.size_bytes
+        os.lseek(source, 0, os.SEEK_SET)
+        with tempfile.TemporaryFile(mode='w+b') as copy:
+            while remaining:
+                block = os.read(source, min(1024 * 1024, remaining))
+                if not block:
+                    raise HTTPException(409, 'Soubor se během přípravy změnil.')
+                copy.write(block); digest.update(block); remaining -= len(block)
+            if os.read(source, 1) or digest.hexdigest() != artifact.sha256:
+                raise HTTPException(409, 'Soubor se během přípravy změnil.')
+            copy.flush()
+            return os.dup(copy.fileno())
+    except OSError:
+        raise HTTPException(409, 'Kopii skladby nelze připravit. Zkontrolujte dostupné místo.') from None
+    finally:
+        os.close(source)
+
+
+@router.get('/{artifact_id}/download')
+def download_track(artifact_id: str, session: Session = Depends(session_for_request)):
+    if not _download_slots.acquire(blocking=False):
+        raise HTTPException(429, 'Již probíhá příprava nebo stahování dvou skladeb.')
+    output_fd = None
+    transferred = False
+    try:
+        artifact, _ = _track(session, artifact_id)
+        output_fd = _snapshot_artifact(artifact)
+        headers = {'Content-Length': str(artifact.size_bytes), 'Cache-Control': 'private, no-store',
+                   'Content-Disposition': f'attachment; filename="newsrs-{artifact_id}.wav"',
+                   'X-Content-Type-Options': 'nosniff', 'ETag': f'"{artifact.sha256}"'}
+        response = DownloadResponse(output_fd, 0, artifact.size_bytes, status_code=200, headers=headers)
+        transferred = True
+        return response
+    finally:
+        if not transferred:
+            if output_fd is not None: os.close(output_fd)
+            _download_slots.release()
 
 
 @router.get("")
