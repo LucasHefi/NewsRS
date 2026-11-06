@@ -1,5 +1,6 @@
 """Ownership checks for the opt-in synthetic concurrency probe."""
 import importlib.util
+import math
 from pathlib import Path
 import sys
 import subprocess
@@ -12,6 +13,9 @@ try:
     spec=importlib.util.spec_from_file_location('obs_flatpak_acestep_concurrency',PROBES/'obs_flatpak_acestep_concurrency.py')
     probe=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)
+    obs_spec=importlib.util.spec_from_file_location('obs_nvenc_isolation',PROBES/'obs_nvenc_isolation.py')
+    obs_probe=importlib.util.module_from_spec(obs_spec)
+    obs_spec.loader.exec_module(obs_probe)
 finally:
     sys.path.remove(str(PROBES))
 
@@ -57,3 +61,21 @@ def test_obs_rejects_untrusted_ready_directory_before_launch(tmp_path):
                              '--ready-directory', str(tmp_path)], capture_output=True, text=True, timeout=10)
     assert result.returncode != 0 and 'Ready directory must be' in result.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+def test_audio_windows_detect_silence_wrong_tone_and_incomplete_recording():
+    namespace={}
+    exec(obs_probe.WINDOW_ANALYSIS,namespace)
+    measure=namespace['measure_tone_windows']
+    rate=48000
+    samples=[0.2*math.sin(2*math.pi*440*i/rate) for i in range(4*rate)]
+    samples[int(2.5*rate):int(2.55*rate)]=[0.0]*(rate//20)
+    samples[3*rate:3*rate+rate//20]=[0.2*math.sin(2*math.pi*660*i/rate) for i in range(rate//20)]
+    result=measure(samples,rate,4)
+    assert result['windows']==40 and result['covers_requested_interval']
+    assert result['quiet_windows']==1 and result['tone_ratio_below_10']==2
+    assert result['nonfinite_windows']==0
+    samples[2*rate]=float('nan')
+    assert measure(samples,rate,4)['nonfinite_windows']==1
+    incomplete=measure(samples[:3*rate],rate,4)
+    assert incomplete['windows']==20 and not incomplete['covers_requested_interval']

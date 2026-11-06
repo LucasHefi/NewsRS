@@ -21,6 +21,36 @@ from obs_runtime_isolation import CHECK, EXPECTED, location
 ROOT = Path(__file__).resolve().parents[2]
 NVIDIA_RUNTIME = 'org.freedesktop.Platform.GL.nvidia-595-99-02/x86_64/1.4'
 DEVICES = ('nvidia0', 'nvidiactl', 'nvidia-uvm')
+WINDOW_ANALYSIS = r'''
+def measure_tone_windows(samples, rate, end_seconds):
+ import math
+ window=rate//20
+ start=2*rate
+ requested_end=end_seconds*rate
+ stop=min(len(samples),requested_end)
+ cos440=[math.cos(2*math.pi*440*i/rate) for i in range(window)]
+ sin440=[math.sin(2*math.pi*440*i/rate) for i in range(window)]
+ cos660=[math.cos(2*math.pi*660*i/rate) for i in range(window)]
+ sin660=[math.sin(2*math.pi*660*i/rate) for i in range(window)]
+ count=quiet=wrong=invalid=0
+ minimum_rms=minimum_ratio=None
+ for begin in range(start,stop-window+1,window):
+  chunk=samples[begin:begin+window]
+  if any(not math.isfinite(value) for value in chunk):invalid+=1;count+=1;continue
+  rms=math.sqrt(sum(value*value for value in chunk)/window)
+  def magnitude(cosine,sine):
+   return math.hypot(sum(value*phase for value,phase in zip(chunk,cosine)),
+                     sum(value*phase for value,phase in zip(chunk,sine)))/window
+  ratio=magnitude(cos440,sin440)/max(magnitude(cos660,sin660),1e-9)
+  quiet+=rms<.02;wrong+=ratio<10;count+=1
+  minimum_rms=rms if minimum_rms is None else min(minimum_rms,rms)
+  minimum_ratio=ratio if minimum_ratio is None else min(minimum_ratio,ratio)
+ return {'window_ms':50,'start_seconds':2,'requested_end_seconds':end_seconds,
+         'covers_requested_interval':len(samples)>=requested_end,'windows':count,
+         'quiet_windows':quiet,'tone_ratio_below_10':wrong,'nonfinite_windows':invalid,
+         'minimum_rms':round(minimum_rms,6) if minimum_rms is not None else None,
+         'minimum_tone_ratio':round(minimum_ratio,2) if minimum_ratio is not None else None}
+'''
 GUEST = r'''
 import asyncio, base64, hashlib, json, math, os, secrets, signal, socket, stat, struct, subprocess, sys, time, wave
 from array import array
@@ -168,6 +198,7 @@ async def observe():
   if len(decoded)<4*48000*3 or len(decoded)>4*48000*(DURATION+12) or len(decoded)%4:raise RuntimeError('Unexpected audio length')
   samples=array('f');samples.frombytes(decoded)
   if sys.byteorder!='little':samples.byteswap()
+  windows=measure_tone_windows(samples,48000,DURATION)
   samples=samples[48000:96000]
   rms=math.sqrt(sum(x*x for x in samples)/len(samples))
   def magnitude(hz):
@@ -184,7 +215,7 @@ async def observe():
    counters[key]=b-a if type(a)==int and type(b)==int and 0<=a<=b else None
   return {'obs_version':version['obsVersion'],'recording_active':True,'recording_stopped':True,
           'audio':{'codec':streams[0]['codec_name'],'samples':len(decoded)//4,'sample_rate':48000,
-                   'rms':round(rms,6),'tone_to_control_ratio':round(ratio,2)},
+                   'rms':round(rms,6),'tone_to_control_ratio':round(ratio,2),'window_analysis':windows},
           'stream_active':False,'video':media,'recording_bytes':path.stat().st_size,
           'video_settings':video,'scene':SCENE,'motion_frame_changes':motion_changes,'obs_frame_counter_deltas':counters,
           'active_initial_monotonic':first_time,'active_later_monotonic':last_time}
@@ -294,7 +325,7 @@ def main():
                         '--setenv','LD_LIBRARY_PATH','/app/lib:/mesa/lib:/nvidia/lib:/usr/lib/x86_64-linux-gnu',
                         '--setenv','LIBGL_DRIVERS_PATH','/mesa/lib/dri','--setenv','LIBGL_ALWAYS_SOFTWARE','1',
                         '--setenv','__GLX_VENDOR_LIBRARY_NAME','mesa','--setenv','TEST_PORT',str(port),
-                        '--setenv','LANG','C.UTF-8','/usr/bin/python3','-I','-S','-c',CHECK+'\nEXPECTED='+repr(EXPECTED)+f'\nWIDTH={width}\nHEIGHT={height}\nFPS={fps}\nDURATION={args.observe_seconds}\nSCENE={args.scene!r}\nREADY_SIGNAL={ready_dir is not None}\n'+GUEST]
+                        '--setenv','LANG','C.UTF-8','/usr/bin/python3','-I','-S','-c',CHECK+'\nEXPECTED='+repr(EXPECTED)+f'\nWIDTH={width}\nHEIGHT={height}\nFPS={fps}\nDURATION={args.observe_seconds}\nSCENE={args.scene!r}\nREADY_SIGNAL={ready_dir is not None}\n'+WINDOW_ANALYSIS+GUEST]
                 trial=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                                      text=True,timeout=max(95,args.observe_seconds+65),check=False,close_fds=True)
                 lines=trial.stdout.splitlines()
