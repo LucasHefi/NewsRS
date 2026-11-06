@@ -52,6 +52,27 @@ async function main() {
     await panel.getByRole('button', { name: 'Uložit scénu' }).click()
     await panel.getByText('Scéna je uložená v aplikaci.', { exact: false }).waitFor()
     const scene = (await (await fetch(origin + '/api/v1/visual/scenes')).json())[0]
+    const asset = (await (await fetch(origin + '/api/v1/visual/assets')).json())[0]
+    const delayedScene = await (await fetch(origin + '/api/v1/visual/scenes', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name:'Pomalý obrázek',items:[
+      {asset_id:asset.id,duration_seconds:2,caption:'První'}, {asset_id:asset.id,duration_seconds:2,caption:'Druhý'},
+    ]}) })).json()
+    const delayedPage = await browser.newPage()
+    let imageRequests = 0
+    await delayedPage.route(`**/api/v1/visual/assets/${asset.id}/content?*`, async route => {
+      imageRequests++
+      if (imageRequests === 1) await new Promise(resolve => setTimeout(resolve, 3000))
+      await route.continue().catch(() => {})
+    })
+    await delayedPage.goto(origin + '/?newsrs_visual_scene=' + encodeURIComponent(delayedScene.id))
+    await delayedPage.getByText('První', {exact:true}).waitFor()
+    await delayedPage.waitForTimeout(2400)
+    assert.equal(await delayedPage.getByText('První', {exact:true}).count(), 1)
+    assert.equal(imageRequests, 1)
+    await delayedPage.waitForFunction(() => { const image = document.querySelector('.scene-slide img'); return image && image.complete && image.naturalWidth > 0 })
+    await delayedPage.waitForTimeout(1000)
+    assert.equal(await delayedPage.getByText('První', {exact:true}).count(), 1)
+    await delayedPage.getByText('Druhý', {exact:true}).waitFor({timeout:5000})
+    await delayedPage.close()
     assert.equal(scene.text_layers.length, 2)
     assert.equal(scene.text_layers[0].content, dangerous)
     assert.equal(scene.text_layers[1].background, 'none')

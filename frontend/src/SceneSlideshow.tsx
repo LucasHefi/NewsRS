@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type SceneItem = { asset_id: string; title: string; media_type: string; duration_seconds: number; fit: 'contain' | 'cover'; caption: string }
 export type SceneTransition = 'cut' | 'fade'
 
-function Frame({ item, cycle, output, transition }: { item: SceneItem; cycle: number; output: boolean; transition: SceneTransition }) {
+function Frame({ item, cycle, output, transition, onSettled }: { item: SceneItem; cycle: number; output: boolean; transition: SceneTransition; onSettled: () => void }) {
   const [failed, setFailed] = useState(false)
   const [ready, setReady] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -21,6 +21,7 @@ function Frame({ item, cycle, output, transition }: { item: SceneItem; cycle: nu
     const timer = window.setTimeout(() => setFailed(true), 15000)
     return () => window.clearTimeout(timer)
   }, [ready, failed, attempt])
+  useEffect(() => { if (ready || failed) onSettled() }, [ready, failed, onSettled])
   useEffect(() => {
     const element = video.current
     if (!ready || failed || !item.media_type.startsWith('video/') || !element) return
@@ -63,12 +64,16 @@ function Frame({ item, cycle, output, transition }: { item: SceneItem; cycle: nu
 /** Shared preview/output timing. Fade means fade in from dark, not a crossfade. */
 export function SceneSlideshow({ items, transition, output = false }: { items: SceneItem[]; transition: SceneTransition; output?: boolean }) {
   const [cycle, setCycle] = useState(0)
+  const [settled, setSettled] = useState<string | null>(null)
   const item = items.length ? items[cycle % items.length] : undefined
+  const frameKey = item ? `${cycle}-${item.asset_id}-${item.media_type}` : null
+  const duration = item?.duration_seconds
+  const onSettled = useCallback(() => setSettled(frameKey), [frameKey])
   useEffect(() => {
-    if (!item) return
-    const timer = window.setTimeout(() => setCycle(current => current + 1), item.duration_seconds * 1000)
+    if (duration === undefined || settled !== frameKey) return
+    const timer = window.setTimeout(() => setCycle(current => current + 1), duration * 1000)
     return () => window.clearTimeout(timer)
-  }, [cycle, item])
+  }, [cycle, duration, frameKey, settled])
   if (!item) return <div className={output ? 'scene-output-fallback' : 'visual-fallback'} role="status">Scéna neobsahuje žádné médium.</div>
-  return <Frame key={`${cycle}-${item.asset_id}-${item.media_type}`} item={item} cycle={cycle} output={output} transition={transition} />
+  return <Frame key={frameKey} item={item} cycle={cycle} output={output} transition={transition} onSettled={onSettled} />
 }
