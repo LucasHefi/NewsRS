@@ -424,6 +424,8 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 assert {tool.name for tool in listed.tools} == {'list_prompts', 'get_prompt', 'list_prompt_revisions', 'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_scenes', 'get_scene', 'list_scene_revisions', 'get_scene_revision', 'create_scene', 'update_scene', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 prompts = await mcp.call_tool('list_prompts', {'query':'MCP', 'limit':1})
                 assert not prompts.is_error and prompts.structured_content['items'][0]['id'] == prompt['id']
+                only_paused = await mcp.call_tool('list_prompts', {'query':'MCP', 'enabled':False})
+                assert not only_paused.is_error and only_paused.structured_content['items'] == []
                 detail = await mcp.call_tool('get_prompt', {'prompt_id':prompt['id']})
                 assert not detail.is_error and detail.structured_content['current']['instruction'] == 'Upravené'
                 old = await mcp.call_tool('list_prompt_revisions', {'prompt_id':prompt['id'], 'limit':1, 'offset':1})

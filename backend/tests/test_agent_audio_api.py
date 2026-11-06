@@ -78,6 +78,9 @@ def test_agent_prompt_read_has_separate_scope_and_paginated_history(tmp_path, mo
     result = api.get(base, params={'q':'česká', 'limit':1}, headers=headers)
     assert result.status_code == 200 and result.headers['cache-control'] == 'private, no-store'
     assert [v['id'] for v in result.json()] == [first['id']]
+    ordinary.patch('/api/v1/prompts/'+first['id'], json={'enabled':False})
+    assert api.get(base, params={'enabled':'false'}, headers=headers).json()[0]['id'] == first['id']
+    assert api.get(base, params={'enabled':'true','q':'Česká'}, headers=headers).json() == []
     assert api.get(base+'/'+first['id'], headers=headers).json()['current']['id'] == changed['current']['id']
     path = base+'/'+first['id']+'/revisions'
     assert api.get(path, params={'limit':1}, headers=headers).json()[0]['instruction'] == 'Nové znění'

@@ -101,6 +101,22 @@ def test_prompt_search_and_pagination_include_beyond_default_limit(tmp_path, mon
     engine.dispose()
 
 
+def test_prompt_enabled_filter_applies_before_pagination_and_combines_with_search(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    created = [client.post('/api/v1/prompts', json={'name':name, 'instruction':'Pokyn'}).json()
+               for name in ('A první', 'B druhý', 'C třetí')]
+    for entry in created[:2]:
+        assert client.patch('/api/v1/prompts/'+entry['id'], json={'enabled':False}).status_code == 200
+    active = client.get('/api/v1/prompts', params={'enabled':'true', 'limit':1}).json()
+    assert [row['id'] for row in active] == [created[2]['id']]
+    paused = client.get('/api/v1/prompts', params={'enabled':'false', 'limit':1, 'offset':1}).json()
+    assert [row['id'] for row in paused] == [created[1]['id']]
+    assert client.get('/api/v1/prompts', params={'enabled':'false','q':'TŘETÍ'}).json() == []
+    assert client.get('/api/v1/prompts', params={'enabled':'invalid'}).status_code == 422
+
+
 def test_provider_contract_validates_limits_without_exposing_input_in_repr():
     source = SourceContext("rev", "Zdroj", "https://example.org", "Tajný titulek", None, None)
     prepared = prepare_input("Pokyn", source)

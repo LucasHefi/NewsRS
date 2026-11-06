@@ -45,6 +45,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
   const [templates, setTemplates] = useState<Template[]>([])
   const [promptQuery, setPromptQuery] = useState('')
   const [promptFilter, setPromptFilter] = useState('')
+  const [promptEnabled, setPromptEnabled] = useState<'all' | 'active' | 'paused'>('all')
   const [promptPage, setPromptPage] = useState(0)
   const [hasMorePrompts, setHasMorePrompts] = useState(false)
   const [articles, setArticles] = useState<SelectedArticle[]>([])
@@ -97,7 +98,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     setLoading(true)
     try {
       const [promptResponse, selectedResult] = await Promise.all([
-        apiRequest(`/api/v1/prompts?limit=51&offset=${promptPage * 50}&q=${encodeURIComponent(promptFilter)}`, { signal, cache: 'no-store' }),
+        apiRequest(`/api/v1/prompts?limit=51&offset=${promptPage * 50}&q=${encodeURIComponent(promptFilter)}${promptEnabled === 'all' ? '' : `&enabled=${promptEnabled === 'active'}`}`, { signal, cache: 'no-store' }),
         loadSelectedArticles(handoff, signal, [...(articleId && articleRevision ? [{ id: articleId, current_revision_id: articleRevision }] : []), ...generationSelection]),
       ])
       const prompts: Template[] = await promptResponse.json()
@@ -115,7 +116,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     } finally { if (!signal?.aborted) setLoading(false) }
   }
 
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [promptPage, promptFilter])
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [promptPage, promptFilter, promptEnabled])
   useEffect(() => {
     if (handoff?.focusLyrics && handoffState === 'ready') document.getElementById('lyrics-list')?.focus()
   }, [handoff?.focusLyrics, handoffState])
@@ -207,13 +208,14 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     <section className="panel" aria-labelledby="prompt-search-title"><h2 id="prompt-search-title">Výběr promptů</h2>
       <form className="feed-form" onSubmit={event => { event.preventDefault(); setPromptPage(0); setPromptFilter(promptQuery.trim()) }}>
         <label htmlFor="prompt-search">Hledat podle názvu</label><input id="prompt-search" value={promptQuery} maxLength={160} disabled={busy || editing !== null || renaming !== null} onChange={event => setPromptQuery(event.target.value)} />
+        <label htmlFor="prompt-enabled">Stav promptu</label><select id="prompt-enabled" value={promptEnabled} disabled={busy || loading || editing !== null || renaming !== null} onChange={event => { setPromptPage(0); setPromptEnabled(event.target.value as 'all' | 'active' | 'paused') }}><option value="all">Všechny</option><option value="active">Aktivní</option><option value="paused">Pozastavené</option></select>
         <button className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null}>Hledat</button>
       </form>
       <p>Výběr pro generování i seznam uložených promptů zobrazují stejnou stránku výsledků. Změnou stránky nebo hledání se dosavadní výběr promptu zruší.</p>
       <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null || promptPage === 0} onClick={() => setPromptPage(value => value - 1)}>Předchozí prompty</button><span>Strana {promptPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null || !hasMorePrompts || promptPage >= 2000} onClick={() => setPromptPage(value => value + 1)}>Další prompty</button></div>
     </section>
     <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} onDirtyChange={onLyricDirtyChange} />
-      <LocalTextGeneration articles={articles} templates={templates} promptScope={`${promptPage}:${promptFilter}`} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
+      <LocalTextGeneration articles={articles} templates={templates} promptScope={`${promptPage}:${promptFilter}:${promptEnabled}`} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
     </div>
     <div className="sources-grid">
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>
@@ -237,7 +239,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
       </section>
     </div>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Uložené prompty</h2></div></div>
-      <div className="article-content">{error && <p role="alert" className="error-message">{error}</p>}{loading ? <p role="status">Načítání promptů…</p> : visibleTemplates.length === 0 ? <p>Zatím nemáte uložený žádný prompt.</p> : <ul className="article-list">{visibleTemplates.map(template => <li key={template.id}>
+      <div className="article-content">{error && <p role="alert" className="error-message">{error}</p>}{loading ? <p role="status">Načítání promptů…</p> : visibleTemplates.length === 0 ? <p>{promptFilter || promptEnabled !== 'all' || promptPage > 0 ? 'Žádný prompt neodpovídá zadanému výběru.' : 'Zatím nemáte uložený žádný prompt.'}</p> : <ul className="article-list">{visibleTemplates.map(template => <li key={template.id}>
         {!templates.some(item => item.id === template.id) && <p role="status">Upravovaný prompt není v načtené stránce. Zobrazené údaje jsou poslední známé; rozepsanou změnu můžete uložit s původní kontrolou verze nebo zrušit.</p>}
         {renaming === template.id ? <form className="edit-feed" onSubmit={event => void rename(event, template)}><label htmlFor={`prompt-name-${template.id}`}>Název promptu</label><input id={`prompt-name-${template.id}`} value={editName} maxLength={160} required onChange={event => setEditName(event.target.value)} />{templates.some(item => item.id === template.id) && template.name !== renameBaseline && <p role="status">Aktuálně uložený název je „{template.name}“. <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => { setRenameBaseline(template.name); setError('') }}>Použít aktuální název jako základ změny</button></p>}<div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit název</button><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => setRenaming(null)}>Zrušit</button></div></form> : <div className="feed-row-title"><strong>{template.name}</strong><span className="tag">{template.enabled ? 'Zapnutý' : 'Pozastavený'} · verze {template.current.sequence}</span></div>}
         {editing === template.id ? <form className="edit-feed prompt-edit" onSubmit={event => void saveRevision(event, template)}><label htmlFor={`prompt-edit-${template.id}`}>Pokyny</label><textarea id={`prompt-edit-${template.id}`} rows={7} maxLength={12000} required value={editInstruction} onChange={event => setEditInstruction(event.target.value)} /><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit novou verzi</button><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => setEditing(null)}>Zrušit</button></div></form> : <><p className="prompt-instruction">{template.current.instruction}</p><div className="feed-actions">

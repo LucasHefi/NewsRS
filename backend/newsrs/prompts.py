@@ -108,11 +108,14 @@ def view(session: Session, template: PromptTemplate) -> PromptView:
 @router.get("", response_model=list[PromptView])
 def list_prompts(response: Response, q: str = Query(default='', max_length=160),
                  offset: int = Query(default=0, ge=0, le=100000),
-                 limit: int = Query(default=200, ge=1, le=201), session: Session = Depends(session_for_request)):
+                 limit: int = Query(default=200, ge=1, le=201), enabled: bool | None = None,
+                 session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'private, no-store'
     query = select(PromptTemplate)
     if q.strip():
         query = query.where(func.newsrs_casefold(PromptTemplate.name).contains(q.strip().casefold(), autoescape=True))
+    if enabled is not None:
+        query = query.where(PromptTemplate.enabled.is_(enabled))
     templates = list(session.scalars(query.order_by(PromptTemplate.name, PromptTemplate.id).offset(offset).limit(limit)))
     return [view(session, template) for template in templates]
 

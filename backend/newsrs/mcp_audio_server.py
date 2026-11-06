@@ -379,9 +379,10 @@ def list_feeds(limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 25,
 @mcp.tool(annotations=READ_ONLY)
 def list_prompts(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
                  offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0,
-                 query: Annotated[str, Field(max_length=160)] = '') -> PromptPage:
-    """Načte šablony promptů; vyžaduje samostatný token PROMPTS."""
-    return _page('PROMPTS', '/api/v1/prompts', PromptView, limit, offset, q=query)
+                 query: Annotated[str, Field(max_length=160)] = '',
+                 enabled: Annotated[bool, Field(strict=True)] | None = None) -> PromptPage:
+    """Načte šablony promptů; volitelně filtruje aktivní stav. Vyžaduje token PROMPTS."""
+    return _page('PROMPTS', '/api/v1/prompts', PromptView, limit, offset, q=query, enabled=enabled)
 
 
 @mcp.tool(annotations=READ_ONLY)

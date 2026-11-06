@@ -250,8 +250,9 @@ def _canonical_id(value: str):
 @app.get('/api/v1/prompts', response_model=list[PromptView], dependencies=[Depends(prompts_permission)])
 def read_prompts(response: Response, q: str = Query(default='', max_length=160),
                  limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+                 enabled: bool | None = None,
                  session: Session = Depends(session_for_request)):
-    return list_prompt_views(response, q=q, offset=offset, limit=limit, session=session)
+    return list_prompt_views(response, q=q, offset=offset, limit=limit, enabled=enabled, session=session)
 
 
 @app.get('/api/v1/prompts/{prompt_id}', response_model=PromptView, dependencies=[Depends(prompts_permission)])
