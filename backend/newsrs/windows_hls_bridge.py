@@ -19,7 +19,8 @@ _PIPE = re.compile(r'\\\\\.\\pipe\\newsrs-audio-[0-9a-f]{32}\Z', re.ASCII)
 
 
 def validate_config(value):
-    if not isinstance(value, dict) or set(value) != {'pipe', 'server_handle', 'audio', 'playlist', 'playback', 'ffmpeg'}:
+    required = {'pipe', 'server_handle', 'audio', 'playlist', 'playback', 'ffmpeg'}
+    if not isinstance(value, dict) or set(value) not in (required, required | {'effect'}):
         raise ValueError('Invalid bridge configuration')
     if (not isinstance(value['pipe'], str) or not _PIPE.fullmatch(value['pipe'])
             or type(value['server_handle']) is not int or value['server_handle'] <= 0
@@ -32,6 +33,32 @@ def validate_config(value):
     if not ffmpeg.is_absolute() or not ffmpeg.is_file():
         raise ValueError('Invalid encoder')
     return ffmpeg
+
+
+def build_internal_effect(value):
+    """Build an explicitly provisioned test effect; this is not a sandbox."""
+    from newsrs.windows_live_vst3 import WindowsLiveEffect
+    from newsrs.windows_yue_inputs import ExpectedInput
+    from newsrs.vst3_parameters import normalize_parameters
+    fields = {'host', 'plugin', 'host_size', 'plugin_size', 'host_sha256', 'plugin_sha256',
+              'class_id', 'bundle', 'parameters', 'on_failure'}
+    if not isinstance(value, dict) or set(value) != fields or value['on_failure'] not in ('stop', 'dry'):
+        raise ValueError('Invalid internal effect configuration')
+    for name in ('host', 'plugin'):
+        path, size, digest = value[name], value[name+'_size'], value[name+'_sha256']
+        if (not isinstance(path, str) or len(path) > 4096 or not Path(path).is_absolute()
+                or '..' in Path(path).parts or type(size) is not int or not 0 < size <= 16 * 1024**3
+                or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)):
+            raise ValueError('Invalid internal effect file')
+    if (not isinstance(value['class_id'], str) or not re.fullmatch(r'[0-9A-Fa-f]{32}', value['class_id'])
+            or (value['bundle'] is not None and (not isinstance(value['bundle'], str)
+                or len(value['bundle']) > 4096 or not Path(value['bundle']).is_absolute()))):
+        raise ValueError('Invalid internal effect identity')
+    parameters = normalize_parameters(value['parameters'])
+    host = ExpectedInput(Path(value['host']), value['host_size'], value['host_sha256'])
+    plugin = ExpectedInput(Path(value['plugin']), value['plugin_size'], value['plugin_sha256'])
+    return WindowsLiveEffect(host, plugin, value['class_id'], parameters=parameters,
+                             plugin_bundle=Path(value['bundle']) if value['bundle'] else None)
 
 
 def main():
@@ -58,6 +85,10 @@ def main():
         from sandbox_hls_bridge import HlsServer
         server = HlsServer(0, None, config['audio'], config['playlist'], ffmpeg,
                            playback_token=config['playback'])
+        if 'effect' in config:
+            server.effect_client = build_internal_effect(config['effect'])
+            server.effect_on_failure = config['effect']['on_failure']
+            server.live_effect_status = {'state':'ready', 'latency_frames':None, 'clipped_samples':0}
         server.pipe_client = client
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()

@@ -305,7 +305,7 @@ def client():
             pipe.Close()
 
 
-def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None):
+def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None, vst=None):
     """Run the reusable bridge child in a Windows job with the real pipe."""
     import queue
     server = WindowsAudioPipeServer()
@@ -329,6 +329,10 @@ def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env, close_fds=True, startupinfo=startup)
             config = {'pipe':server.name, 'server_handle':int(owner), 'audio':audio, 'playlist':playlist,
                       'playback':playback, 'ffmpeg':str(Path(os.environ['RUNNER_TEMP']) / 'newsrs-pipe-ffmpeg.exe')}
+            if vst is not None:
+                config['effect'] = {key:value for key, value in vst.items() if key != 'latency'}
+                config['effect']['parameters'] = vst.get('parameters') or []
+                config['effect']['on_failure'] = 'stop'
             process.stdin.write(json.dumps(config).encode() + b'\n'); process.stdin.flush()
         finally:
             owner.Close()
@@ -364,6 +368,13 @@ def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None):
                 marker_temp.write_text(json.dumps({'bridge':process.pid, 'encoder':children.pop()}), encoding='utf-8')
                 os.replace(marker_temp, crash_marker)
                 while True: time.sleep(1)
+        if vst is not None:
+            process.stdin.write(b'{"op":"effect"}\n'); process.stdin.flush()
+            reply = queue.Queue(maxsize=1)
+            threading.Thread(target=lambda: reply.put(process.stdout.readline(1025)), daemon=True).start()
+            state = json.loads(reply.get(timeout=15))
+            if state.get('state') != 'active' or state.get('latency_frames') != vst['latency']:
+                raise RuntimeError('Supervised VST3 effect is not active')
         connection.close(); connection = None
         ffmpeg = Path(config['ffmpeg'])
         decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-f', 'mpegts', '-i', 'pipe:0',
@@ -378,7 +389,8 @@ def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None):
             raise RuntimeError('Supervised output did not contain the two tracks in order')
         process.stdin.write(b'stop\n'); process.stdin.flush()
         if process.wait(timeout=20) != 0: raise RuntimeError('Supervised bridge failed to stop')
-        print(json.dumps({'cooperative_job_bridge_two_tracks':True}), flush=True)
+        print(json.dumps({'cooperative_job_bridge_two_tracks':True,
+                          'supervised_bridge_vst3_active':vst is not None}), flush=True)
     finally:
         if connection is not None: connection.close()
         if job is not None: job.close()
@@ -548,7 +560,7 @@ def main(crash_marker=None, vst_paths=None, fault_paths=None):
             if process is not None and process.poll() is None:
                 process.kill(); process.wait(timeout=10)
             if job is not None: job.close()
-        verify_supervised_bridge(app, audio, playlist, playback, crash_marker)
+        verify_supervised_bridge(app, audio, playlist, playback, crash_marker, vst)
 
 
 if __name__ == '__main__':
