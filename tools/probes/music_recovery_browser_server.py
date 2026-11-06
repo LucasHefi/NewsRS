@@ -1,5 +1,6 @@
 """Disposable local application and synthetic locked queue worker for browser recovery."""
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import socket
 import sys
@@ -16,11 +17,17 @@ sys.path[:0] = [str(root / 'backend'), str(root / 'backend/tests')]
 from pytest import MonkeyPatch
 from test_job_queue import fixture_queue, child_claim_with_worker_lock
 from newsrs.local_ui import mount_web
+from newsrs.job_queue import JobSpec
 from newsrs.main import app
 import uvicorn
 
 patch = MonkeyPatch()
 database, engine, queue, spec, *_ = fixture_queue(data, patch)
+spec = JobSpec(spec.lyric_revision_id, 'yue2', 'yue2-3b-q8_0', 10, 42, style='Synthetic recovery test', steps=8)
+patch.setenv('NEWSRS_MUSIC_WORKER_MODE', 'external')
+patch.setattr('newsrs.music_api.license_for_model', lambda *args: True)
+patch.setattr('newsrs.music_api.model_operation_lock', lambda *args, **kwargs: nullcontext())
+patch.setattr('newsrs.music_api._enqueue_verified_job', lambda data, spec: queue.enqueue(data.request_key, spec))
 job, _ = queue.enqueue('browser-recovery-fixture', spec)
 ctx = get_context('fork')
 parent, child = ctx.Pipe()

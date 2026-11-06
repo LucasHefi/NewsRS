@@ -31,7 +31,19 @@ async function main() {
     assert.equal(await panel.getByRole('button',{name:'Opakovat úlohu Píseň'}).count(),1)
     const jobs = await (await page.request.get(config.origin+'/api/v1/music/jobs')).json()
     assert.equal(jobs.length,1); assert.equal(jobs[0].status,'interrupted'); assert.equal(jobs[0].retry_job_id,null)
-    console.log(JSON.stringify({ok:true, real_app_recovery:true, synthetic_locked_worker_terminated:true, browser_running_to_interrupted:true, retry_offered_not_automatic:true, no_model_started:true}))
+    const original = await (await page.request.get(config.origin+`/api/v1/music/jobs/${config.job_id}/input`)).json()
+    let writes = 0
+    await page.route('**/api/v1/music/jobs/*/retry', route => { writes++; return route.continue() })
+    await panel.getByRole('button',{name:'Opakovat úlohu Píseň'}).click()
+    await panel.getByText('Opakování je ve frontě; ověřte, že externí hudební proces běží.',{exact:true}).waitFor()
+    const updated = await (await page.request.get(config.origin+'/api/v1/music/jobs')).json()
+    assert.equal(writes,1); assert.equal(updated.length,2)
+    const old = updated.find(job => job.id === config.job_id), retry = updated.find(job => job.retry_of_job_id === config.job_id)
+    assert.equal(old.status,'interrupted'); assert.equal(old.retry_job_id,retry.id); assert.equal(retry.status,'queued')
+    const retried = await (await page.request.get(config.origin+`/api/v1/music/jobs/${retry.id}/input`)).json()
+    for (const field of ['lyric_revision_id','lyric_title','lyric_body','style','seed','duration_seconds','steps','model','prevent_early_end']) assert.deepEqual(retried[field],original[field],field)
+    assert.equal(await panel.getByRole('button',{name:'Opakovat úlohu Píseň'}).count(),0)
+    console.log(JSON.stringify({ok:true, real_app_recovery:true, synthetic_locked_worker_terminated:true, browser_running_to_interrupted:true, retry_offered_not_automatic:true, explicit_retry_one_write:true, original_input_preserved:true, model_checks_simulated:true, no_model_started:true}))
   } finally {
     if (browser) await browser.close()
     try { writeFileSync(join(dir,'terminate-synthetic-worker'),'stop',{flag:'wx'}) } catch {}
