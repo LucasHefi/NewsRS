@@ -914,3 +914,9 @@ Prohlížečová zkouška zdrojové verze použila skutečnou knihovnu a synteti
 ### 6. 11. 2026 — VST2 v OBS s Flatpakem `.8`
 
 Dočasný Flatpak `20261106.8` ze zdrojové revize `05ecdfa` předával syntetické stereo do odděleného OBS 33.0.1 s LSP Compressor Stereo VST2. API filtr vypnulo, zapnulo a vypnulo; mediány tónu vlevo 12 287,94 → 8 780,74 → 12 282,36, vpravo 12 286,62 → 8 782,78 → 12 286,77. Kontrolní záznam s trvale vypnutým filtrem měl mediány obou kanálů 12 275,99–12 287,27. Izolace, načtení efektu a čisté ukončení prošly; veřejný stream zůstal vypnutý. [Evidence](evidence/2026-11-06-current8-flatpak-obs-vst2.json). Krátké syntetické záznamy jednoho efektu nedokazují kvalitu poslechu, přesnou latenci, všechny výpadky, fyzické audio, běžný profil OBS, GPU generování, Windows 11 ani skutečný stream. Úkoly zůstávají otevřené.
+
+### 6. 11. 2026 — VST3 ve Flatpaku `.8` a odděleném OBS
+
+Dočasný Flatpak `20261106.8` ze zdrojové revize `05ecdfa` se známým LSP Compressor Stereo VST3 prošel prohlížečovým ovládáním, uložením a opětovným načtením nastavení, náhledem, uložením syntetického výsledku jako návrhu a dvoustupňovým řetězcem. Samostatný adaptér zpracoval 48 000 stereo snímků; efekt změnil signál, hlásil nulovou latenci a při testovacím nastavení zaznamenal 306 oříznutých vzorků.
+
+Další běh předával syntetické stereo přes průběžný most do záznamu izolovaného OBS 33.0.1. Při vyřazení a návratu efektu byly mediány tónu vlevo/vpravo 1 291,27/1 289,97 → 4 090,18/4 081,86 → 1 289,97/1 289,96. Pořadí kontrolovaných půlsekundových oken odpovídalo očekávání, izolace a čisté ukončení prošly a veřejný stream zůstal vypnutý. [Evidence](evidence/2026-11-06-current8-flatpak-vst3.json). Krátké syntetické zkoušky jednoho efektu nedokazují poslechovou kvalitu, přesnou latenci, všechny výpadky, skutečné audio, běžný OBS profil, Windows 11 ani veřejný stream. Úkoly zůstávají otevřené.
