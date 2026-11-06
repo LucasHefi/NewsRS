@@ -59,6 +59,16 @@ async function main(){
   assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).backups.length,2)
   if(!external){
    const fs=require('node:fs')
+   const localRestore=panel.getByRole('button',{name:`Obnovit místní zálohu ${config.good.slice(0,8)}`})
+   page.once('dialog',dialog=>dialog.dismiss());await localRestore.click()
+   assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores.length,0)
+   page.once('dialog',dialog=>dialog.accept());await localRestore.click()
+   await panel.getByText('Obnova do nové složky je dokončena.').waitFor({timeout:30000})
+   const restored=(await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores
+   assert.equal(restored.length,1)
+   const names=fs.readdirSync(join(dir,'music-artifacts'));assert.equal(names.length,1)
+   assert.deepEqual(fs.readFileSync(join(restored[0].directory,'music-artifacts',names[0])),fs.readFileSync(join(dir,'music-artifacts',names[0])))
+   assert.equal(fs.existsSync(join(dir,'backup-incoming')),false)
    for(let n=1;n<=201;n++){
     const id=`00000000-0000-4000-8000-${n.toString(16).padStart(12,'0')}`
     const path=join(dir,'backups',id+'.zip');fs.writeFileSync(path,'syntetický archiv',{mode:0o600});fs.utimesSync(path,100000+n,100000+n)
@@ -89,7 +99,7 @@ async function main(){
    await panel.locator('code').filter({hasText:'00000000-0000-4000-8000-0000000000cb'}).waitFor()
 
   }
-  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,restored_folders_pagination:!external,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,verification_did_not_publish_restore:true,local_restore_from_saved_archive:!external,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,restored_folders_pagination:!external,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

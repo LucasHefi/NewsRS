@@ -444,6 +444,53 @@ async def _finish_thread_before_cancel(function, *args):
     return result
 
 
+def _restore_local_backup(identifier: str):
+    """Restore an already stored private archive without a second upload copy."""
+    directory = _directory('backups')
+    restores = _directory('restores')
+    target_id = str(uuid4())
+    archive = directory / f'{identifier}.zip'
+    if sys.platform == 'win32':
+        from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+        with hold_directory_tree(Path(directory.anchor), directory), hold_directory_tree(Path(restores.anchor), restores):
+            require_private_directory_acl(directory); require_private_directory_acl(restores)
+            fd = open_existing_regular_file(archive)
+            try:
+                # The read handle prevents replacement or writes while restore_backup
+                # opens the same path with its own verified Windows handle.
+                result = restore_backup(archive, restores / target_id)
+            finally:
+                os.close(fd)
+    else:
+        parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(f'{identifier}.zip', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+                    raise BackupError('Zálohu nelze bezpečně otevřít.')
+                result = restore_backup(archive, restores / target_id, source_fd=fd)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(parent)
+    return {'restore_id': target_id, 'directory': str(restores / target_id), **result}
+
+
+@router.post('/{backup_id}/restore-local')
+async def restore_local_backup(backup_id: str):
+    if not _id(backup_id):
+        raise HTTPException(404, 'Záloha nebyla nalezena.')
+    try:
+        return await _finish_thread_before_cancel(_restore_local_backup, backup_id)
+    except FileNotFoundError:
+        raise HTTPException(404, 'Záloha nebyla nalezena.') from None
+    except BackupError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(409, 'Zálohu nelze bezpečně otevřít nebo obnovit.') from None
+
+
 @router.post('/restore')
 async def restore_upload(request: Request):
     length = request.headers.get('content-length')

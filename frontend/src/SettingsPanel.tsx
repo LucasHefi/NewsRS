@@ -334,13 +334,13 @@ export function SettingsPanel() {
     event.preventDefault()
     if (!file || active.current || pollError) return
     if (file.size > maxUpload) { setError('Pro obnovu v rozhraní zvolte soubor do 100 GiB.'); return }
-    active.current = true; sequence.current++; setBusy(true); setError(''); setMessage(''); setRestored(null)
+    active.current = true; sequence.current++; setBusy(true); setError(''); setMessage('Probíhá nahrávání a obnova zálohy do nové složky…'); setRestored(null)
     try {
       const response = await apiRequest('/api/v1/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file })
       const result: unknown = await response.json()
       if (!result || typeof result !== 'object' || !('directory' in result) || typeof result.directory !== 'string') throw new Error('Odpověď serveru není platná.')
       setRestored(result as RestoreResult); setMessage('Obnova do nové složky je dokončena.'); await load(undefined, true)
-    } catch (err) { setPollError(true); setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnova mohla pokračovat; před opakováním zkontrolujte složku restores.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.') }
+    } catch (err) { setMessage(''); setPollError(true); setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnova mohla pokračovat; před opakováním zkontrolujte složku restores.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.') }
     finally { active.current = false; setBusy(false) }
   }
   async function verify(id: string) {
@@ -349,6 +349,19 @@ export function SettingsPanel() {
     try { await apiRequest(`/api/v1/backups/${encodeURIComponent(id)}/verify`,{method:'POST',signal:AbortSignal.timeout(10000)});await load(undefined,true) }
     catch (err) { setPollError(true);setError(err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError') ? 'Spojení se přerušilo nebo vypršel čas; kontrola mohla začít. Obnovte seznam.' : err instanceof Error ? err.message : 'Kontrolu zálohy nelze spustit.') }
     finally {active.current=false;setBusy(false)}
+  }
+  async function restoreLocal(id: string) {
+    if (active.current || pollError) return
+    if (!window.confirm('Obnovit tuto místní zálohu do nové složky? Současná data zůstanou zachována.')) return
+    active.current = true; sequence.current++; setBusy(true); setError(''); setMessage('Probíhá obnova místní zálohy do nové složky…'); setRestored(null)
+    try {
+      const response = await apiRequest(`/api/v1/backups/${encodeURIComponent(id)}/restore-local`, { method: 'POST' })
+      const result: unknown = await response.json()
+      if (!result || typeof result !== 'object' || !('directory' in result) || typeof result.directory !== 'string') throw new Error('Odpověď serveru není platná.')
+      setRestored(result as RestoreResult); setMessage('Obnova do nové složky je dokončena.'); await load(undefined, true)
+    } catch (err) {
+      setMessage(''); setPollError(true); setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnova mohla pokračovat; před opakováním zkontrolujte složku restores.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.')
+    } finally { active.current = false; setBusy(false) }
   }
   return <>
     <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Spravujte přístup ke službám a zálohy dat.</p></div>
@@ -369,7 +382,7 @@ export function SettingsPanel() {
         {data?.verification?.running && <p role="status">Probíhá kontrola zálohy {data.verification.backup_id?.slice(0,8)}…</p>}
         {!data?.verification?.running && data?.verification?.state==='complete' && <p role="status">Zkušební obnova zálohy {data.verification.backup_id?.slice(0,8)} byla úspěšná. Výsledek platí pro soubor v době kontroly.</p>}
         {!data?.verification?.running && data?.verification?.state==='failed' && <p role="alert" className="error-message">Kontrola zálohy {data.verification.backup_id?.slice(0,8)} se nezdařila: {data.verification.error || 'Zálohu nelze ověřit.'}</p>}
-        {data.backup_offset !== backupOffset ? <p role="status">{pollError ? 'Stránku záloh se nepodařilo načíst.' : 'Načítání stránky záloh…'}</p> : !data.backups.length ? <p>{backupOffset ? 'Na této stránce nejsou žádné zálohy.' : 'Zatím nejsou žádné zálohy.'}</p> : <ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> {data.verification_available && <button type="button" disabled={busy || pollError || Boolean(data.verification?.running)} onClick={() => void verify(item.id)} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button>}</li>)}</ul>}
+        {data.backup_offset !== backupOffset ? <p role="status">{pollError ? 'Stránku záloh se nepodařilo načíst.' : 'Načítání stránky záloh…'}</p> : !data.backups.length ? <p>{backupOffset ? 'Na této stránce nejsou žádné zálohy.' : 'Zatím nejsou žádné zálohy.'}</p> : <ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> {data.verification_available && <button type="button" disabled={busy || pollError || Boolean(data.verification?.running)} onClick={() => void verify(item.id)} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button>} {data.restore_available && <button type="button" disabled={busy || pollError} onClick={() => void restoreLocal(item.id)} aria-label={`Obnovit místní zálohu ${item.id.slice(0,8)}`}>Obnovit do nové složky</button>}</li>)}</ul>}
         <div><p>Strana {Math.floor(backupOffset / 200) + 1}; při přidání či odebrání záloh se pořadí mezi stránkami může změnit.</p>
           <button type="button" disabled={busy || loading || backupOffset === 0} onClick={() => setBackupOffset(Math.max(0, backupOffset - 200))}>Novější zálohy</button>{' '}
           <button type="button" disabled={busy || loading || pollError || data.backup_offset !== backupOffset || data.next_backup_offset === null} onClick={() => { if (data.next_backup_offset !== null) setBackupOffset(data.next_backup_offset) }}>Starší zálohy</button></div>

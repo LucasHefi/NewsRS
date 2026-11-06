@@ -17,6 +17,8 @@ def main():
     from newsrs.main import app
     from newsrs.migrate import upgrade_database
     from newsrs.windows_files import create_private_directory, hold_directory
+    from newsrs.backup_api import _directory
+    from newsrs.backup_bundle import create_backup
     from newsrs.dataset_selection import configure_launcher
 
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
@@ -52,11 +54,21 @@ def main():
             selected = client.post('/api/v1/backups/selection', json={'target': ids[0], 'expected_revision': state['revision']})
             assert selected.status_code == 200, selected.text
             assert selected.json()['next'] == 'restores/' + ids[0]
+            archive_id = str(UUID(int=500))
+            archive = _directory('backups') / (archive_id + '.zip')
+            create_backup(root, archive)
+            original = archive.read_bytes()
+            direct = client.post(f'/api/v1/backups/{archive_id}/restore-local')
+            assert direct.status_code == 200, direct.text
+            recovered = Path(direct.json()['directory'])
+            assert recovered.parent == restores and (recovered / 'newsrs.sqlite3').is_file()
+            assert archive.read_bytes() == original and not (root / 'backup-incoming').exists()
         configure_launcher()
         assert Path(os.environ['NEWSRS_DATA_DIR']).resolve() == (restores / ids[0]).resolve()
         assert (root / 'newsrs.sqlite3').is_file()
     print(json.dumps({'windows_restored_pages': True, 'private_synthetic_data': True,
                       'older_valid_dataset_selected': True, 'launcher_reloaded_selection': True,
+                      'local_backup_restored_without_upload': True,
                       'actual_application_restart': False}), flush=True)
 
 

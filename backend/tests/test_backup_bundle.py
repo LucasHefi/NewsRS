@@ -177,6 +177,35 @@ def test_local_backup_api_download_and_isolated_restore(tmp_path, monkeypatch):
     assert not list((tmp_path / 'backup-incoming').iterdir())
 
 
+def test_restore_local_archive_without_upload_copy(tmp_path, monkeypatch):
+    from newsrs import backup_api
+    from newsrs.backup_bundle import create_backup
+    from uuid import uuid4
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    artifact = make_track(tmp_path, queue, spec, 'local-restore')
+    backups = tmp_path / 'backups'; backups.mkdir(mode=0o700)
+    identifier = str(uuid4()); archive = backups / f'{identifier}.zip'
+    create_backup(tmp_path, archive)
+    before = archive.read_bytes()
+    monkeypatch.setattr(backup_api, 'MAX_UPLOAD', 1)
+    assert client.post('/api/v1/backups/restore', content=before, headers={'Content-Type':'application/zip'}).status_code == 413
+    restored = client.post(f'/api/v1/backups/{identifier}/restore-local')
+    assert restored.status_code == 200 and restored.json()['artifacts'] == 1
+    directory = Path(restored.json()['directory'])
+    assert directory.parent == tmp_path / 'restores'
+    assert (directory / 'music-artifacts' / f'{artifact}.wav').read_bytes() == (tmp_path / 'music-artifacts' / f'{artifact}.wav').read_bytes()
+    assert archive.read_bytes() == before and client.get('/api/v1/tracks').json()[0]['id'] == artifact
+    assert not (tmp_path / 'backup-incoming').exists()
+    assert client.post('/api/v1/backups/not-an-id/restore-local').status_code == 404
+    assert client.post(f'/api/v1/backups/{uuid4()}/restore-local').status_code == 404
+    link = backups / f'{uuid4()}.zip'; link.symlink_to(archive)
+    assert client.post(f'/api/v1/backups/{link.stem}/restore-local').status_code == 409
+    bad = backups / f'{uuid4()}.zip'; bad.write_bytes(b'not a backup'); bad.chmod(0o600)
+    assert client.post(f'/api/v1/backups/{bad.stem}/restore-local').status_code == 409
+    assert len(client.get('/api/v1/backups').json()['restores']) == 1
+    engine.dispose()
+
+
 def test_backup_list_pages_include_older_safe_files(tmp_path, monkeypatch):
     from uuid import UUID
     _, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
