@@ -70,13 +70,28 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       checking = true
       const request = sequence.current
       try {
-        const response = await apiRequest('/api/v1/playlist', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), cache: 'no-store' })
-        const data = await response.json() as Playlist
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+        const query = new URLSearchParams({ limit:'101', offset:String(tracksPage * 100), playlist_eligible:'true' })
+        if (appliedQuery) query.set('q', appliedQuery)
+        const [list, library] = await Promise.allSettled([
+          apiRequest('/api/v1/playlist', { signal, cache:'no-store' }).then(response => response.json()),
+          apiRequest(`/api/v1/tracks?${query}`, { signal, cache:'no-store' }).then(response => response.json()),
+        ])
+        if (list.status === 'rejected') throw list.reason
+        const data = list.value as Playlist
         if (!data || !Array.isArray(data.entries) || !Number.isInteger(data.revision)) throw new Error('Invalid playlist')
         if (controller.signal.aborted || request !== sequence.current || inFlight.current || !playlistRef.current) return
         if (data.revision < playlistRef.current.revision) { setRefreshError(true); return }
         setPlaylist(data)
-        setSelected(previous => data.entries.some(item => item.artifact_id === previous) ? '' : previous)
+        if (library.status === 'fulfilled' && Array.isArray(library.value)) {
+          const page: Track[] = library.value.slice(0, 100)
+          const included = new Set(data.entries.map(item => item.artifact_id))
+          setSelected(previous => page.some(item => item.id === previous && item.status === 'approved' && item.file_present && item.source_current && item.lyric_current && !included.has(item.id)) ? previous : '')
+          setTracks(page); setHasMoreTracks(library.value.length > 100); setTracksError('')
+        } else {
+          setTracks([]); setHasMoreTracks(false); setSelected('')
+          setTracksError('Nabídku skladeb se nepodařilo načíst. Existující playlist můžete upravovat; nabídku zkuste obnovit.')
+        }
         setRefreshError(false)
       } catch {
         if (!controller.signal.aborted && request === sequence.current && !inFlight.current) setRefreshError(true)
@@ -86,7 +101,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
     const onVisibility = () => { if (!document.hidden) void checkPlaylist() }
     document.addEventListener('visibilitychange', onVisibility)
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility) }
-  }, [])
+  }, [tracksPage, appliedQuery])
 
   async function change(path: string, method: 'POST' | 'PUT', payload: object, message: string) {
     if (inFlight.current || !playlist) return
