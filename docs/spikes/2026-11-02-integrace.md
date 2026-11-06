@@ -720,3 +720,9 @@ Soukromé řízení Windows mostu přijímá také požadavek na přímou větev
 [Běh 42142563988](https://github.com/LucasHefi/NewsRS/actions/runs/42142563988) na Windows Serveru 2025 v celém interním dohledu zvlášť se syntetickým efektem a DISTRHO 3 Band EQ ověřil odmítnutí zastaralé relace, přijetí přepnutí na přímou větev a zpět i následně hlášené dokončení obou přechodů. Dekódovaný přenos obsahoval očekávané syntetické stereo skladby. Samostatný [běh 42142567098](https://github.com/LucasHefi/NewsRS/actions/runs/42142567098) ověřil běžný most bez efektu a odmítnutí neexistující relace. Místně prošlo 41 testů, dva byly přeskočeny.
 
 Zkouška nesrovnávala úseky zvuku před přepnutím, během něho a po něm, neměřila latenci ani neprokazuje bezvýpadkovost. OBS, uživatelské spuštění efektu, poslech, Windows 11 a živé vysílání zůstávají neověřené; NEWSRS-006 a 030 OPEN.
+
+### 6. 11. 2026 — měření zvuku při přepnutí Windows VST3
+
+[Běh 42143363372](https://github.com/LucasHefi/NewsRS/actions/runs/42143363372) na dočasném Windows Serveru 2025 doplnil zkoušku přepnutí v interním dohlíženém mostu o syntetický VST3 efekt se známým čtyřnásobným zeslabením a zpožděním 513 snímků. V dekódovaném AAC měřil sílu očekávaných tónů v jednosekundových úsecích začínajících v 1., 4. a 9. sekundě. Poměr prvního a třetího úseku ke střednímu byl v obou kanálech 0,331 a 0,331; zároveň se kontrolovalo přijetí přímé větve a návratu účinku, odmítnutí zastaralé relace a pořadí dvou syntetických skladeb. Časová okna nejsou synchronizovaným měřením přesného okamžiku přepnutí a naměřený poměr není přesnou charakteristikou samotného efektu či kodeku.
+
+Jde o jeden syntetický běh, nikoli poslech, důkaz bezvýpadkovosti nebo ověření všech krátkých výpadků. Nepoužil uživatelské zapnutí, skutečnou hudbu, OBS, Windows 11 ani veřejné vysílání. NEWSRS-006 a 030 zůstávají otevřené.
