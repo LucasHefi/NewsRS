@@ -71,15 +71,19 @@ def _signature(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _digest(fd: int, cancel: Event) -> str:
+def _digest(fd: int, cancel: Event, expected_size: int) -> str:
     digest = sha256()
     os.lseek(fd, 0, os.SEEK_SET)
-    while True:
+    remaining = expected_size + 1
+    while remaining:
         if cancel.is_set():
             raise DownloadCancelled()
-        data = os.read(fd, BUFFER)
+        data = os.read(fd, min(BUFFER, remaining))
         if not data:
             break
+        remaining -= len(data)
+        if remaining == 0:
+            raise DownloadError("Soubor modelu je větší než očekávaný.")
         digest.update(data)
     return digest.hexdigest()
 
@@ -191,7 +195,7 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         if fd is not None:
             before = os.fstat(fd)
             report(file.name, 'verifying', before.st_size)
-            if before.st_size != file.size or _digest(fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(fd)):
+            if before.st_size != file.size or _digest(fd, cancel, file.size) != file.sha256 or _signature(before) != _signature(os.fstat(fd)):
                 raise DownloadError("Existující soubor modelu nesouhlasí; nebyl přepsán.")
             return
         fd = _open_owned(dir_fd, part_name, os.O_RDWR | os.O_CREAT)
@@ -201,7 +205,7 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         _transfer_with_retry(client, fd, file, cancel, report)
         report(file.name, 'verifying', file.size)
         before = os.fstat(fd)
-        if before.st_size != file.size or _digest(fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(fd)):
+        if before.st_size != file.size or _digest(fd, cancel, file.size) != file.sha256 or _signature(before) != _signature(os.fstat(fd)):
             raise DownloadError("Kontrolní součet staženého souboru nesouhlasí.")
         current = os.stat(part_name, dir_fd=dir_fd, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):
@@ -239,7 +243,7 @@ def import_one(directory: int, source_directory: Path, file: ModelFile, cancel: 
         if target_fd is not None:
             before = os.fstat(target_fd)
             report(file.name, 'verifying', before.st_size)
-            if before.st_size != file.size or _digest(target_fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(target_fd)):
+            if before.st_size != file.size or _digest(target_fd, cancel, file.size) != file.sha256 or _signature(before) != _signature(os.fstat(target_fd)):
                 raise DownloadError('Existující soubor modelu nesouhlasí; nebyl přepsán.')
             return
 
@@ -281,7 +285,7 @@ def import_one(directory: int, source_directory: Path, file: ModelFile, cancel: 
             raise DownloadError('Místní model se změnil nebo nesouhlasí jeho kontrolní součet.')
         report(file.name, 'verifying', position)
         before = os.fstat(target_fd)
-        if before.st_size != file.size or _digest(target_fd, cancel) != file.sha256 or _signature(before) != _signature(os.fstat(target_fd)):
+        if before.st_size != file.size or _digest(target_fd, cancel, file.size) != file.sha256 or _signature(before) != _signature(os.fstat(target_fd)):
             raise DownloadError('Kontrolní součet kopie modelu nesouhlasí.')
         current = os.stat(part_name, dir_fd=directory, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (before.st_dev, before.st_ino):

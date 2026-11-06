@@ -13,6 +13,27 @@ def item(data):
     return ModelFile('model.gguf', len(data), hashlib.sha256(data).hexdigest(), 'test')
 
 
+def test_growing_existing_model_is_rejected_with_bounded_read(tmp_path, monkeypatch):
+    data = b'abcdefgh'
+    path = tmp_path / 'model.gguf'
+    path.write_bytes(data); path.chmod(0o600)
+    real_read = os.read
+    reads = []
+    monkeypatch.setattr('newsrs.model_downloads.BUFFER', 4)
+    def growing_read(fd, size):
+        result = real_read(fd, size)
+        reads.append(size)
+        with path.open('ab') as output:
+            output.write(b'x' * 4)
+        return result
+    monkeypatch.setattr('newsrs.model_downloads.os.read', growing_read)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: pytest.fail('Unexpected network access'))) as client:
+        with pytest.raises(DownloadError):
+            download_one(client, tmp_path, item(data), Event(), lambda *args: None)
+    assert reads == [4, 4, 1]
+    assert not (tmp_path / 'model.gguf.part').exists()
+
+
 def test_resume_follows_allowed_redirect_and_verifies(tmp_path):
     data = b'0123456789' * 100
     spec = item(data)
