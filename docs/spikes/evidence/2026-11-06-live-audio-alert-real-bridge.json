@@ -1,0 +1,27 @@
+{
+  "application_source_revision": "95ed3c8",
+  "probe": "tools/probes/live_audio_alert_browser.cjs",
+  "environment": "source application, disposable local data, headless Chromium and freedesktop Flatpak runtime FFmpeg",
+  "empty_playlist": {
+    "real_local_bridge": true,
+    "listener_received_bytes": 8272,
+    "bridge_reported_waiting": true,
+    "browser_waiting_alert_shown": true,
+    "stopped_alert_cleared": true
+  },
+  "rejected_and_reapproved_synthetic_track": {
+    "real_local_bridge": true,
+    "listener_received_bytes": 18988,
+    "bridge_reported_waiting_invalid": true,
+    "browser_waiting_alert_shown": true,
+    "reapproved_track_reported_sending": true,
+    "browser_skipped_alert_shown": true,
+    "stopped_alert_cleared": true
+  },
+  "synthetic_silence": true,
+  "obs_used": false,
+  "physical_audio_used": false,
+  "notification_delivery_tested": false,
+  "installed_package_tested": false,
+  "windows_tested": false
+}
