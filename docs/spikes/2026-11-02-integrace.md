@@ -764,3 +764,9 @@ Interní soupis nyní umí z držených zdrojových souborů připravit hostitel
 Soukromá práva neizolují plugin od procesů stejného uživatele a ověření není důkazem původu ani kontroly všech externích závislostí. Kopie není zapojena do běžného Windows rozhraní; Windows 11, OBS a bezpečná izolace nedůvěryhodného pluginu zůstávají otevřené. NEWSRS-006 a 030 OPEN.
 
 Následný [běh 42147374377](https://github.com/LucasHefi/NewsRS/actions/runs/42147374377) zopakoval ověření po oddělení soupisu předaného volajícímu od interních údajů pro kopírování. Test záměrně pozměnil vrácenou cestu a ověřil, že vytvořená kopie přesto odpovídá původnímu soupisu. Omezení předchozí zkoušky trvají.
+
+#### Volné místo před vytvořením kopie
+
+Příprava Windows VST3 pracovní kopie nyní před vytvořením souborů ověřuje volné místo cílového úložiště pro součet souborů a rezervu 64 MiB; při nedostatku či chybě zjištění skončí. [Windows Server běh 42147841430](https://github.com/LucasHefi/NewsRS/actions/runs/42147841430) simuloval obě situace a ověřil, že cíl zůstal prázdný; poté prošla i příprava skutečného DISTRHO balíku. Osm souvisejících místních testů prošlo.
+
+Skutečný plný disk, kvóty, změna místa po kontrole ani výpadek při zápisu se netestovaly. Při pozdější chybě stále může zůstat neúplná složka a obecný bezpečný úklid není hotov. Nejde o uživatelsky dostupnou funkci; NEWSRS-006 a 030 OPEN.
