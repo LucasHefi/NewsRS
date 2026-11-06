@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from newsrs.alert_history import timestamp
+from newsrs.alert_history import MAX_CLOCK_SKEW, timestamp
 from newsrs.db import create_sqlite_engine, default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.obs_status import get_broker_snapshot
@@ -50,17 +50,24 @@ def _event(session, state, stamp):
 
 
 def _record(session, revision, state, stamp, success):
-    """Fence stale requests against both settings changes and newer samples."""
+    """Fence stale requests and recover after a large backward clock change."""
     session.execute(text('BEGIN IMMEDIATE'))
     old = _row(session)
+    current = now()
+    observed = datetime.fromisoformat(timestamp(stamp).replace('Z', '+00:00'))
+    previous = (datetime.fromisoformat(timestamp(old['last_attempt_at']).replace('Z', '+00:00'))
+                if old and old['last_attempt_at'] is not None else None)
+    recovery = (previous is not None and previous > current + MAX_CLOCK_SKEW
+                and current - MAX_CLOCK_SKEW <= observed <= current + MAX_CLOCK_SKEW)
     if (old is None or not old['enabled'] or old['revision'] != revision
-            or (old['last_attempt_at'] is not None and old['last_attempt_at'] >= stamp)):
+            or observed > current + MAX_CLOCK_SKEW
+            or (previous is not None and previous >= observed and not recovery)):
         session.rollback(); return False
     if old['state'] != state:
         _event(session, state, stamp)
     session.execute(text('''UPDATE obs_alert_monitor SET state=:state,last_attempt_at=:stamp,
-        last_success_at=CASE WHEN :success THEN :stamp ELSE last_success_at END WHERE id=1'''),
-        {'state':state,'stamp':stamp,'success':success})
+        last_success_at=CASE WHEN :success THEN :stamp WHEN :recovery THEN NULL ELSE last_success_at END WHERE id=1'''),
+        {'state':state,'stamp':stamp,'success':success,'recovery':recovery})
     session.commit(); return True
 
 

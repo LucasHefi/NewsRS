@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from newsrs import obs_alert_history as monitor
@@ -62,3 +62,35 @@ def test_stale_broker_result_does_not_claim_health(tmp_path, monkeypatch):
     monkeypatch.setattr(monitor,'get_broker_snapshot',stale)
     assert monitor.Observer().observe()
     result=api.get(url).json();assert result['state']=='unavailable' and result['last_success_at'] is None
+
+
+def test_clock_rollback_clears_future_success_and_rejects_delayed_result(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path)); upgrade_database(tmp_path/'newsrs.sqlite3')
+    original = datetime.now(timezone.utc).replace(microsecond=0)
+    clock = [original]
+    monkeypatch.setattr(monitor, 'now', lambda: clock[0])
+    api = TestClient(app); url = '/api/v1/obs-alert-history'
+    assert api.put(url+'/settings', json={'enabled':True,'expected_revision':0}).status_code == 200
+    async def active():
+        return {'checked_at':clock[0].isoformat(), 'active':True, 'reconnecting':False}
+    monkeypatch.setattr(monitor, 'get_broker_snapshot', active)
+    observer = monitor.Observer(); assert observer.observe()
+    assert api.get(url).json()['state'] == 'active'
+    clock[0] -= timedelta(hours=1)
+    async def unavailable(): raise RuntimeError('not available')
+    monkeypatch.setattr(monitor, 'get_broker_snapshot', unavailable)
+    assert observer.observe()
+    response = api.get(url)
+    assert response.status_code == 200
+    assert response.json()['state'] == 'unavailable' and response.json()['last_success_at'] is None
+    engine = create_sqlite_engine(tmp_path/'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            assert not monitor._record(session, 1, 'active', monitor._stamp(original + timedelta(seconds=1)), True)
+    finally:
+        engine.dispose()
+    clock[0] += timedelta(seconds=1)
+    monkeypatch.setattr(monitor, 'get_broker_snapshot', active)
+    assert observer.observe()
+    result = api.get(url).json()
+    assert result['state'] == 'active' and result['last_success_at'] == monitor._stamp(clock[0])
