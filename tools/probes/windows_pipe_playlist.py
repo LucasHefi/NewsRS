@@ -399,12 +399,12 @@ def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None, 
         if listener is not None: listener.join(timeout=5)
 
 
-def verify_full_supervisor(data_dir, vst):
+def verify_full_supervisor(data_dir, vst, *, failure_policy=None):
     """Exercise the real Windows supervisor with an explicitly trusted fixture."""
     import queue
-    effect = {key:value for key, value in vst.items() if key != 'latency'}
+    effect = {key:value for key, value in vst.items() if key not in ('latency', 'kind')}
     effect['parameters'] = vst.get('parameters') or []
-    effect['on_failure'] = 'stop'
+    effect['on_failure'] = failure_policy or 'stop'
     ffmpeg = Path(os.environ['RUNNER_TEMP']) / 'newsrs-pipe-ffmpeg.exe'
     bootstrap = ("import json,site,sys; site.addsitedir(sys.argv.pop(1)); sys.path.insert(0,sys.argv.pop(1)); "
                  "from newsrs.windows_hls_supervisor import run; "
@@ -430,13 +430,23 @@ def verify_full_supervisor(data_dir, vst):
         captured = bytearray(); deadline = time.monotonic() + 14
         while time.monotonic() < deadline:
             block = response.read1(16384)
-            if not block: raise RuntimeError('Full supervisor audio ended early')
+            if not block:
+                if failure_policy == 'stop': break
+                raise RuntimeError('Full supervisor audio ended early')
             captured.extend(block)
+        if failure_policy == 'stop' and block:
+            raise RuntimeError('Failed effect did not stop supervised audio')
         process.stdin.write(b'{"op":"effect"}\n'); process.stdin.flush()
         state = read_reply()
-        if state.get('state') != 'active' or state.get('latency_frames') != vst['latency']:
-            raise RuntimeError('Full supervisor did not report the active effect')
+        expected_state = {'stop':'failed', 'dry':'fallback'}.get(failure_policy, 'active')
+        if state.get('state') != expected_state or state.get('latency_frames') != vst['latency']:
+            raise RuntimeError('Full supervisor did not report the expected effect state')
         connection.close(); connection = None
+        if failure_policy == 'stop':
+            process.stdin.write(b'stop\n'); process.stdin.flush()
+            if process.wait(timeout=20) != 0: raise RuntimeError('Full supervisor did not stop cleanly')
+            print(json.dumps({'full_supervisor_failure':vst['kind'], 'policy':'stop', 'effect_state':'failed'}), flush=True)
+            return
         decoded = subprocess.run([str(ffmpeg), '-v','error','-f','mpegts','-i','pipe:0',
             '-f','s16le','-ac','2','-ar','48000','pipe:1'], input=captured,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
@@ -450,7 +460,11 @@ def verify_full_supervisor(data_dir, vst):
                 raise RuntimeError('Full supervisor stereo did not contain both tracks in order')
         process.stdin.write(b'stop\n'); process.stdin.flush()
         if process.wait(timeout=20) != 0: raise RuntimeError('Full supervisor did not stop cleanly')
-        print(json.dumps({'full_windows_supervisor_vst3_active':True, 'two_stereo_tracks':True}), flush=True)
+        if failure_policy == 'dry':
+            print(json.dumps({'full_supervisor_failure':vst['kind'], 'policy':'dry',
+                              'effect_state':'fallback', 'two_stereo_tracks':True}), flush=True)
+        else:
+            print(json.dumps({'full_windows_supervisor_vst3_active':True, 'two_stereo_tracks':True}), flush=True)
     finally:
         if connection is not None: connection.close()
         if process.poll() is None:
@@ -622,6 +636,9 @@ def main(crash_marker=None, vst_paths=None, fault_paths=None):
         verify_supervised_bridge(app, audio, playlist, playback, crash_marker, vst)
         if vst is not None and crash_marker is None:
             verify_full_supervisor(data, vst)
+            for fault in faults:
+                for policy in ('stop', 'dry'):
+                    verify_full_supervisor(data, fault, failure_policy=policy)
 
 
 if __name__ == '__main__':
