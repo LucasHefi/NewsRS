@@ -270,6 +270,7 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     assert client.get('/api/v1/access-events').status_code == 401
     assert client.get('/api/v1/alert-thresholds').status_code == 401
     assert client.get('/api/v1/alert-history').status_code == 401
+    assert client.get('/api/v1/live-alert-history').status_code == 401
     assert client.get('/api/v1/backups/verification').status_code == 401
     assert client.get('/api/v1/backups/verification/leftovers').status_code == 401
     assert client.post('/api/v1/backups/verification/leftovers/remove',json={'name':'.newsrs-verify-12345678','token':'a'*32,'revision':'b'*64,'confirmed':True}).status_code == 401
@@ -304,10 +305,13 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     response = client.get('/api/v1/health', headers=headers)
     assert response.headers['cache-control'] == 'no-store'
     assert client.get('/auth/status', headers=headers).json() == {'enabled':True}
+    history = client.get('/api/v1/live-alert-history', headers=headers)
+    assert history.status_code == 200 and 'no-store' in history.headers['cache-control']
     assert client.get('/api/v1/feeds', headers={**headers,'Host':'127.0.0.1:18765'}).status_code == 403
     assert client.post('/api/v1/feeds', headers={**headers,'Origin':'https://evil.example'}, json={'title':'x','url':'https://example.org'}).status_code == 403
     result = client.post('/auth/logout', headers={**headers,'Origin':'http://newsrs.localhost:18765'})
     assert result.status_code == 200 and result.json() == {'logged_out':True, 'recorded':True}
+    assert client.get('/api/v1/live-alert-history', headers=headers).status_code == 401
     assert client.get('/auth/status', headers=headers).status_code == 401
 
 
