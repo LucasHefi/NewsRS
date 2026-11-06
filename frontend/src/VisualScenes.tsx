@@ -21,6 +21,8 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const [assetPage, setAssetPage] = useState(0)
   const [scenes, setScenes] = useState<Scene[]>([])
   const [scenePage, setScenePage] = useState(0)
+  const [sceneSearchInput, setSceneSearchInput] = useState('')
+  const [sceneSearch, setSceneSearch] = useState('')
   const [assetId, setAssetId] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
@@ -63,15 +65,15 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
     try {
       const [assetsResponse, scenesResponse] = await Promise.all([
         apiRequest(`/api/v1/visual/assets?limit=100&offset=${assetOffset * 100}`, { signal, cache: 'no-store' }),
-        apiRequest(`/api/v1/visual/scenes?limit=100&offset=${sceneOffset * 100}`, { signal, cache: 'no-store' }),
+        apiRequest(`/api/v1/visual/scenes?limit=100&offset=${sceneOffset * 100}&q=${encodeURIComponent(sceneSearch)}`, { signal, cache: 'no-store' }),
       ])
       const [loadedAssets, loadedScenes]: [unknown, unknown] = await Promise.all([assetsResponse.json(), scenesResponse.json()])
       if (!Array.isArray(loadedAssets) || !Array.isArray(loadedScenes)) throw new Error('Seznam médií nebo scén není platný.')
       if (!signal?.aborted && sequence === requestNumber.current) { setAssets(loadedAssets as Asset[]); setScenes(loadedScenes as Scene[]); setError('') }
     } catch (err) { if (!signal?.aborted && sequence === requestNumber.current) setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Data nelze načíst.') }
     finally { if (!signal?.aborted && sequence === requestNumber.current) setLoading(false) }
-  }, [])
-  useEffect(() => { const controller = new AbortController(); setLoading(true); void load(assetPage, scenePage, controller.signal); return () => controller.abort() }, [assetPage, scenePage, load])
+  }, [sceneSearch])
+  useEffect(() => { const controller = new AbortController(); setLoading(true); setAssets([]); setScenes([]); void load(assetPage, scenePage, controller.signal); return () => controller.abort() }, [assetPage, scenePage, load])
   useEffect(() => {
     const controller = new AbortController()
     void apiRequest('/api/v1/visual/capabilities', { signal: controller.signal, cache: 'no-store' })
@@ -175,7 +177,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       const result = uncertain.id ? [data] : data
       if (!Array.isArray(result) || !result.every(isScene) || (uncertain.id && (result.length !== 1 || result[0].id !== uncertain.id))) throw new Error('Odpověď není platná.')
       setReview(result)
-      if (!uncertain.id) { setScenes(result); setScenePage(0) }
+      if (!uncertain.id) { setSceneSearchInput(''); setSceneSearch(''); setScenes(result); setScenePage(0) }
       else setScenes(current => current.map(scene => scene.id === uncertain.id ? result[0] : scene))
     } catch { setError('Stav se nepodařilo ověřit. Zkuste kontrolu znovu.') }
     finally { active.current = false; setBusy(false) }
@@ -201,6 +203,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
       <button type="submit" className="subtle-button enabled-button" disabled={!file || !title.trim() || busy || mediaAvailable !== true}>Importovat médium</button>
     </form>
     <div className="article-content"><h3>Uložené scény</h3><button type="button" className="subtle-button enabled-button" disabled={busy || !!uncertain} onClick={() => switchScene(null)}>Nová scéna</button>
+      <form onSubmit={event => { event.preventDefault(); setScenePage(0); setSceneSearch(sceneSearchInput.trim()) }}><label htmlFor="visual-scene-search">Hledat v názvu scény (rozlišuje velká písmena a diakritiku)</label><input id="visual-scene-search" maxLength={200} value={sceneSearchInput} disabled={busy} onChange={event => setSceneSearchInput(event.target.value)} /><button type="submit" disabled={busy}>Hledat</button></form>
       {loading ? <p>Načítání…</p> : !scenes.length ? <p>Na této stránce nejsou uložené scény.</p> : <ul className="article-list">{scenes.map(scene => <li key={scene.id}><strong>{scene.name}</strong> · verze {scene.revision} · médií {scene.items.length} <button type="button" className="subtle-button enabled-button" disabled={busy || !!uncertain} onClick={() => switchScene(scene)}>Načíst scénu</button></li>)}</ul>}
       <div className="feed-actions"><button type="button" disabled={busy || loading || scenePage === 0} onClick={() => setScenePage(page => page - 1)}>Předchozí scény</button><span>Strana {scenePage + 1}</span><button type="button" disabled={busy || loading || scenes.length < 100} onClick={() => setScenePage(page => page + 1)}>Další scény</button></div>
     </div>

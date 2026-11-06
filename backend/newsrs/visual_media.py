@@ -612,9 +612,14 @@ def _record_scene(session: Session, scene_id: str, version: int, data: SceneInpu
 
 @router.get('/scenes')
 def list_scenes(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
+                q: str = Query(default='', max_length=200),
                 session: Session = Depends(session_for_request)):
     session.execute(text('BEGIN'))
-    ids = session.execute(text('SELECT id FROM visual_scenes ORDER BY updated_at DESC,id LIMIT :limit OFFSET :offset'), {'limit': limit, 'offset': offset}).scalars().all()
+    ids = session.execute(text('''SELECT s.id FROM visual_scenes s
+        JOIN visual_scene_revisions r ON r.scene_id=s.id AND r.sequence=s.current_revision
+        WHERE instr(r.name, :query) > 0
+        ORDER BY s.updated_at DESC,s.id LIMIT :limit OFFSET :offset'''),
+        {'limit': limit, 'offset': offset, 'query': q}).scalars().all()
     return [_scene(session, scene_id) for scene_id in ids]
 
 

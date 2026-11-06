@@ -34,6 +34,20 @@ def upload(client, data=PNG, title='Testovaci%20obrazek'):
     return client.post('/api/v1/visual/assets', content=data, headers={'Content-Type': 'application/octet-stream', 'X-NewsRS-Title': title})
 
 
+def test_scene_search_uses_current_name_and_paginates_literal_matches(visual_client):
+    client = visual_client
+    first = client.post('/api/v1/visual/scenes', json={'name': 'Živé zprávy 100%', 'items': []}).json()
+    second = client.post('/api/v1/visual/scenes', json={'name': 'Živé zprávy večer', 'items': []}).json()
+    assert len(client.get('/api/v1/visual/scenes').json()) == 2
+    assert {x['id'] for x in client.get('/api/v1/visual/scenes', params={'q': 'Živé'}).json()} == {first['id'], second['id']}
+    assert [x['id'] for x in client.get('/api/v1/visual/scenes', params={'q': '%'}).json()] == [first['id']]
+    assert client.get('/api/v1/visual/scenes', params={'q': 'živé'}).json() == []
+    assert len(client.get('/api/v1/visual/scenes', params={'q': 'Živé', 'limit': 1, 'offset': 1}).json()) == 1
+    assert client.put('/api/v1/visual/scenes/' + first['id'], json={'name': 'Jiná', 'items': [], 'expected_revision': 1}).status_code == 200
+    assert [x['id'] for x in client.get('/api/v1/visual/scenes', params={'q': 'Živé'}).json()] == [second['id']]
+    assert client.get('/api/v1/visual/scenes', params={'q': 'x' * 201}).status_code == 422
+
+
 def test_windows_disk_worker_waits_for_active_write_after_repeated_cancellation():
     from newsrs.visual_media import _disk_work_wait
     started, release = threading.Event(), threading.Event()

@@ -2,6 +2,8 @@
 
 Stav NEWSRS-025: **částečně hotovo, úkol zůstává otevřený**. V části Stream lze importovat místní PNG, JPEG, WebP, MP4 a WebM do 1 GiB, média seřadit v návrhu, nastavit délku 2–600 sekund, přizpůsobení obrazu a popisek jednotlivého média. Scény mají ukládané verze; při souběžné úpravě se odmítá zastaralá verze. Ve scéně lze položky přesouvat a odebrat; nepoužívaný soubor lze po potvrzení odstranit i z knihovny.
 
+Doplněno hledání ve stránkovaném seznamu scén podle části aktuálního názvu; hledání rozlišuje velikost písmen a diakritiku. Při změně stránky či hledání se starý seznam vyprázdní i pro případ chyby načítání. Backendové testy ověřily stránkování, přejmenování a doslovné hledání včetně znaku `%`; sestavení rozhraní prošlo. Nejedná se o nové ověření OBS nebo vysílání.
+
 Náhled probíhá pouze v prohlížeči a video je ztlumené. Scéna umožňuje střih nebo rozjasnění z tmavé. Při chybě načtení se zobrazí náhradní obrazovka. Předání scény do OBS je experimentální; jednotlivé izolované zkoušky jsou popsané níže. Od 3. 11. lze přidat také obrazové, video a samostatné textové vrstvy. Další přechody, synchronizace s hudbou a plné ověření výsledného vysílání chybí.
 
 ## Odstranění nepoužívaného média — 3. 11. 2026
