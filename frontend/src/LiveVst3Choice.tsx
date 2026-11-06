@@ -23,11 +23,11 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   useEffect(() => {
     const changes = (parameters ?? []).filter(item => item.editable && values[item.id] !== item.current)
       .map(item => ({ id: item.id, value: values[item.id] }))
-    const config = enabled && !busy && selected && signature && changes.length <= 128
+    const config = enabled && !busy && !error && selected && signature && changes.length <= 128
       ? { host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, parameters: changes, on_failure: onFailure, confirmed: true as const }
       : null
     onChange({ enabled, config })
-  }, [enabled, busy, host, plugin, selected, signature, parameters, values, onFailure, onChange])
+  }, [enabled, busy, error, host, plugin, selected, signature, parameters, values, onFailure, onChange])
 
   function clear() { onChange({ enabled, config: null }); setEffects([]); setSignature(''); setSelected(''); setParameters(null); setValues({}); setError('') }
   async function scan() {
@@ -89,7 +89,7 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
         <input id={'live-vst3-param-' + item.id} type="range" min={0} max={1} step={item.steps ? 1 / item.steps : 0.001} value={values[item.id] ?? item.current} disabled={disabled || busy} onChange={event => setValues(current => ({ ...current, [item.id]: Number(event.target.value) }))} />
       </div>)}{parameters.every(item => !item.editable) && <p>Efekt neposkytl upravitelné parametry.</p>}</div>}
       {(parameters ?? []).filter(item => item.editable && values[item.id] !== item.current).length > 128 && <p role="alert">Změňte nejvýše 128 parametrů.</p>}
-      {busy && <p role="status">Načítám efekt…</p>}{error && <p role="alert" className="error-message">{error}</p>}
+      {busy && <p role="status">Načítám efekt…</p>}{error && <p role="alert" className="error-message">{error} Před spuštěním toku načtěte údaje znovu.</p>}
     </div>}
   </div>
 }

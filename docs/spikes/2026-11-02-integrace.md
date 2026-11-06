@@ -907,6 +907,8 @@ Tento jednotlivý řízený scénář nepokrývá pád běžného pluginu, přes
 
 **Zobrazení poruchy ve Streamu:** Ovládání účinku se nyní zobrazí pouze při současně dostupném aktivním stavu efektu a jeho ovládání. Při `fallback`, `failed`, obnově nebo neznámém stavu tak samostatně opožděná odpověď ovládání nemůže ponechat viditelný starý údaj či tlačítko přepnutí; samotný příkaz také znovu ověřuje aktivní stav. Stav `failed` se hlásí jako upozornění. Popis zapnutí nebo vyřazení účinku již netvrdí, že je zvuk slyšitelný; údaje zůstávají periodickými vzorky a mohou mít zpoždění.
 
+**Chyba při načítání parametrů:** Pokud opětovné načtení VST3 parametrů selže, rozhraní nedovolí spustit most s výchozími hodnotami místo dříve upravených. Požaduje nové úspěšné načtení; výchozí hodnoty lze nadále použít, pokud uživatel parametry vůbec nenačítal. Prohlížeč se simulovaným efektem ověřil úpravu hodnoty, chybu při opakovaném načtení, zablokování spuštění a opětovné nastavení po zotavení; navazující scénář ovládání mostu a sestavení prošly. Nešlo o skutečný plugin, OBS, Windows ani nový balík. NEWSRS-030 zůstává OPEN.
+
 Prohlížečová sonda simulovala záložní režim a následně selhání toku, přičemž ovládací endpoint záměrně vracel starou aktivní relaci; ověřila upozornění a nepřítomnost starého tlačítka i popisu. Prošla také dříve zahrnutá kontrola zapnutí, přepínání, opožděné odpovědi a zastavení; sestavení UI prošlo. Zde se simulovaly odpovědi efektu a mostu, nejde o opakování pádu v OBS ani test systémového doručení upozornění, balíku nebo Windows. NEWSRS-024 a 030 zůstávají OPEN.
 ### 6. 11. 2026 — nová skladba v aktuálním Flatpaku a OBS
 

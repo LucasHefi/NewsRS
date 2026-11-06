@@ -28,12 +28,12 @@ async function main() {
       AbortSignal.timeout = ms => timeout(ms === 45000 ? 1000 : ms)
     })
     const identifier = '0123456789ABCDEF0123456789ABCDEF', signature = 'a'.repeat(64)
-    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, failed = false, staleControl = false, stopCalls = 0
+    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, failed = false, staleControl = false, stopCalls = 0, parameterFailure = false
     const effectSession = 'b'.repeat(32)
     await page.route('**/api/v1/vst3/**', route => {
       const path = new URL(route.request().url()).pathname
       if (path.endsWith('/scan')) return route.fulfill({ json:{ classes:[{ class_id:identifier, name:'Testovací efekt', vendor:'Test', version:'1' }], snapshot_signature:signature, compatibility_verified:false } })
-      if (path.endsWith('/parameters')) return route.fulfill({ json:{ class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, title:'Hlasitost', unit:'', steps:0, editable:true, current:0.5 }] } })
+      if (path.endsWith('/parameters')) return parameterFailure ? route.fulfill({ status:503, json:{ detail:'Testovací výpadek parametrů.' } }) : route.fulfill({ json:{ class_id:identifier, snapshot_signature:signature, parameters:[{ id:3, title:'Hlasitost', unit:'', steps:0, editable:true, current:0.5 }] } })
       return route.continue()
     })
     await page.route('**/api/v1/obs/hls-bridge**', async route => {
@@ -83,6 +83,14 @@ async function main() {
     await panel.getByLabel('Úplná cesta k VST3 balíku').fill('/tmp/effect.vst3')
     await panel.getByRole('button', { name:'Načíst vybraný efekt' }).click()
     await panel.getByLabel('Třída efektu').selectOption(identifier)
+    await panel.getByRole('button', { name:'Načíst parametry' }).click()
+    await panel.locator('#live-vst3-param-3').fill('0.25')
+    parameterFailure = true
+    await panel.getByRole('button', { name:'Načíst parametry' }).click()
+    await panel.getByRole('alert').filter({ hasText:'Před spuštěním toku načtěte údaje znovu.' }).waitFor()
+    assert.equal(await start.isDisabled(), true)
+    assert.equal(startPayload, undefined)
+    parameterFailure = false
     await panel.getByRole('button', { name:'Načíst parametry' }).click()
     await panel.locator('#live-vst3-param-3').fill('0.25')
     await start.click()
