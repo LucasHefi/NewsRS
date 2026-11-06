@@ -111,10 +111,21 @@ def main():
                 if remove(original).status_code != 409 or not (directory/first.name).exists():
                     raise RuntimeError('Changed file was removed')
                 new_token = token()
+                outside = data/'outside-model.gguf'; outside.write_bytes(b'outside')
+                (directory/first.name).unlink()
+                os.link(outside, directory/first.name)
+                if token() is not None or remove(new_token).status_code != 409 or outside.read_bytes() != b'outside':
+                    raise RuntimeError('Hard-linked model was accepted')
+                (directory/first.name).unlink()
+                (directory/first.name).write_bytes(b'changed')
+                other = directory/'other-variant.gguf'; other.write_bytes(b'other')
+                track = data/'finished-track.wav'; track.write_bytes(b'track')
+                new_token = token()
                 response = remove(new_token)
                 if (response.status_code != 200 or response.json()['removed_bytes'] != 7
-                        or (directory/first.name).exists() or (directory/second.name).read_bytes() != payload):
-                    raise RuntimeError('Removal did not preserve the shared VAE')
+                        or (directory/first.name).exists() or (directory/second.name).read_bytes() != payload
+                        or other.read_bytes() != b'other' or track.read_bytes() != b'track'):
+                    raise RuntimeError('Removal did not preserve other files')
                 print(json.dumps({'consent_required':True, 'progress_observed':True,
                                   'other_manager_excluded':True, 'cancel_kept_partial':True,
                                   'resumed_two_files_verified':True, 'safe_removal_verified':True}), flush=True)
