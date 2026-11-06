@@ -458,7 +458,17 @@ async def restore_upload(request: Request):
                 await asyncio.to_thread(output.write, block)
             await asyncio.to_thread(output.flush)
             await asyncio.to_thread(os.fsync, output.fileno())
-        result = await asyncio.to_thread(restore_backup, partial, restores / identifier)
+        operation = asyncio.create_task(asyncio.to_thread(restore_backup, partial, restores / identifier))
+        cancelled = False
+        while True:
+            try:
+                result = await asyncio.shield(operation)
+                break
+            except asyncio.CancelledError:
+                # Repeated cancellation must not remove the worker's input.
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError
         return {'restore_id': identifier, 'directory': str(restores / identifier), **result}
     except BackupError as error:
         raise HTTPException(409, str(error)) from None
