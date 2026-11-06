@@ -30,6 +30,7 @@ NEWS_TOKEN = 'd' * 43
 LYRICS_TOKEN = 'e' * 43
 JOBS_TOKEN = 'f' * 43
 PLAYBACK_TOKEN = 'g' * 43
+SCENES_TOKEN = 'h' * 43
 
 
 def client(peer='127.0.0.1'):
@@ -59,6 +60,29 @@ def unix_request(path, method, target, headers=None):
         return result.status, result.read(), dict(result.getheaders())
     finally:
         connection.close()
+
+
+def test_scene_read_scope_is_separate_from_visual_bridge(tmp_path, monkeypatch):
+    from test_visual_media import upload
+    _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_AGENT_SCENES_TOKEN', SCENES_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_NEWS_TOKEN', NEWS_TOKEN)
+    asset = upload(ordinary).json()
+    first = ordinary.post('/api/v1/visual/scenes', json={'name': 'Zprávy', 'items': [{'asset_id': asset['id']}],
+        'overlays': [{'asset_id': asset['id']}], 'text_layers': [{'content': 'Titulek'}]}).json()
+    ordinary.post('/api/v1/visual/scenes', json={'name': 'Hudba'})
+    api = client()
+    assert api.get('/api/v1/scenes').status_code == 401
+    assert api.get('/api/v1/scenes', headers=auth(NEWS_TOKEN)).status_code == 403
+    filtered = api.get('/api/v1/scenes', params={'q': 'Zprávy', 'limit': 1}, headers=auth(SCENES_TOKEN))
+    assert filtered.status_code == 200 and filtered.headers['cache-control'] == 'private, no-store'
+    assert [item['id'] for item in filtered.json()] == [first['id']]
+    detail = api.get('/api/v1/scenes/' + first['id'], headers=auth(SCENES_TOKEN))
+    assert detail.status_code == 200 and detail.json()['text_layers'][0]['content'] == 'Titulek'
+    assert detail.json()['items'][0]['asset_id'] == asset['id'] and detail.json()['overlays'][0]['asset_id'] == asset['id']
+    assert api.get('/api/v1/scenes/not-an-id', headers=auth(SCENES_TOKEN)).status_code == 422
+    assert api.get('/api/v1/visual/scenes/' + first['id'], headers=auth(SCENES_TOKEN)).status_code == 503
+    engine.dispose()
 
 
 def test_agent_playback_scope_is_separate_and_coordinates_players(tmp_path, monkeypatch):

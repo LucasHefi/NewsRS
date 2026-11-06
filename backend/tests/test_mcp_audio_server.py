@@ -38,6 +38,7 @@ TRACK_AUDIO_TOKEN = 'm' * 43
 TRACKS_WRITE_TOKEN = 'v' * 43
 STREAM_TOKEN = 's' * 43
 STREAM_WRITE_TOKEN = 't' * 43
+SCENES_TOKEN = 'h' * 43
 ID = '00000000-0000-0000-0000-000000000001'
 
 
@@ -324,6 +325,7 @@ uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), proxy_headers=False, a
 
 def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch, capfd):
     from test_playlist import make_track
+    from test_visual_media import upload
     from sqlalchemy.orm import Session
     from newsrs.models import Article
     from newsrs.article_revisions import ensure_current_revision
@@ -347,7 +349,11 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
     entry = ordinary.post('/api/v1/playlist/entries', json={'artifact_id': job.id, 'expected_revision': 0}).json()['entries'][0]['id']
     with socket.socket() as reservation:
         reservation.bind(('127.0.0.1', 0)); port = reservation.getsockname()[1]
+    asset = upload(ordinary).json()
+    scene = ordinary.post('/api/v1/visual/scenes', json={'name': 'MCP scéna', 'items': [{'asset_id': asset['id']}],
+        'overlays': [{'asset_id': asset['id']}], 'text_layers': [{'content': 'Zkušební titulek'}]}).json()
     env = os.environ.copy(); env.update(NEWSRS_AGENT_PLAYLIST_TOKEN=PLAYLIST_TOKEN, NEWSRS_AGENT_AUDIO_TOKEN=AUDIO_TOKEN,
+        NEWSRS_AGENT_SCENES_TOKEN=SCENES_TOKEN,
         NEWSRS_AGENT_NEWS_TOKEN=NEWS_TOKEN, NEWSRS_AGENT_LYRICS_TOKEN=LYRICS_TOKEN, NEWSRS_AGENT_JOBS_TOKEN=JOBS_TOKEN,
         NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN=WRITE_TOKEN, NEWSRS_AGENT_NEWS_WRITE_TOKEN=NEWS_WRITE_TOKEN, NEWSRS_AGENT_LYRICS_WRITE_TOKEN=LYRICS_WRITE_TOKEN, NEWSRS_AGENT_STREAM_SETTINGS_TOKEN=STREAM_TOKEN,
         NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN=STREAM_WRITE_TOKEN, NEWSRS_AGENT_TRACKS_TOKEN=TRACKS_TOKEN,
@@ -366,6 +372,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
 
         async def exercise():
             options = {'NEWSRS_AGENT_PLAYLIST_TOKEN': PLAYLIST_TOKEN, 'NEWSRS_AGENT_AUDIO_TOKEN': AUDIO_TOKEN,
+                       'NEWSRS_AGENT_SCENES_TOKEN': SCENES_TOKEN,
                        'NEWSRS_AGENT_NEWS_TOKEN': NEWS_TOKEN, 'NEWSRS_AGENT_LYRICS_TOKEN': LYRICS_TOKEN, 'NEWSRS_AGENT_JOBS_TOKEN': JOBS_TOKEN,
                        'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN': WRITE_TOKEN, 'NEWSRS_AGENT_NEWS_WRITE_TOKEN': NEWS_WRITE_TOKEN, 'NEWSRS_AGENT_LYRICS_WRITE_TOKEN': LYRICS_WRITE_TOKEN, 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN': STREAM_TOKEN,
                        'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN': STREAM_WRITE_TOKEN,
@@ -375,8 +382,16 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'retry_music_job', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_scenes', 'get_scene', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
+                assert annotations['list_scenes'].read_only_hint and annotations['get_scene'].read_only_hint
+                scenes = await mcp.call_tool('list_scenes', {'query': 'MCP', 'limit': 1})
+                assert not scenes.is_error and scenes.structured_content['items'][0]['id'] == scene['id']
+                detail = await mcp.call_tool('get_scene', {'scene_id': scene['id']})
+                assert not detail.is_error and detail.structured_content['text_layers'][0]['content'] == 'Zkušební titulek'
+                assert detail.structured_content['items'][0]['asset_id'] == asset['id']
+                assert detail.structured_content['overlays'][0]['asset_id'] == asset['id']
+                assert (await mcp.call_tool('get_scene', {'scene_id': '../bad'})).is_error
                 edit_tool = next(tool for tool in listed.tools if tool.name == 'update_stream_profile')
                 required = edit_tool.input_schema['$defs']['AgentUpdateDraft']['required']
                 assert {'name', 'platform', 'video_kbps', 'measured_at', 'expected_revision'} <= set(required)

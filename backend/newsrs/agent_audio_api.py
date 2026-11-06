@@ -37,7 +37,8 @@ from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, 
                              playlist_audio, _add_entry, _remove_entry, _reorder)
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
                                    heartbeat as heartbeat_playback, release as release_playback, current_report)
-from newsrs.visual_media import _scene, asset_content
+from newsrs.visual_media import _scene, asset_content, list_scenes as list_visual_scenes
+from newsrs.agent_scenes import SceneView
 from newsrs import agent_obs_video, stream_profiles
 
 app = FastAPI(title='NewsRS local agent audio', docs_url=None, redoc_url=None, openapi_url=None)
@@ -51,6 +52,7 @@ TOKENS = {'playlist': 'NEWSRS_AGENT_PLAYLIST_TOKEN', 'audio': 'NEWSRS_AGENT_AUDI
           'tracks': 'NEWSRS_AGENT_TRACKS_TOKEN', 'track_audio': 'NEWSRS_AGENT_TRACK_AUDIO_TOKEN',
           'tracks_write': 'NEWSRS_AGENT_TRACKS_WRITE_TOKEN',
           'playlist_write': 'NEWSRS_AGENT_PLAYLIST_WRITE_TOKEN', 'visual': 'NEWSRS_AGENT_VISUAL_TOKEN',
+          'scenes': 'NEWSRS_AGENT_SCENES_TOKEN',
           'playback': 'NEWSRS_AGENT_PLAYBACK_TOKEN',
           'stream_settings': 'NEWSRS_AGENT_STREAM_SETTINGS_TOKEN',
           'stream_settings_write': 'NEWSRS_AGENT_STREAM_SETTINGS_WRITE_TOKEN',
@@ -169,6 +171,10 @@ def tracks_write_permission(request: Request):
 
 def visual_permission(request: Request):
     _authorized(request, 'visual')
+
+
+def scenes_permission(request: Request):
+    _authorized(request, 'scenes')
 
 
 def stream_settings_permission(request: Request):
@@ -477,6 +483,19 @@ def agent_reorder(data: Reorder, session: Session = Depends(session_for_request)
 @app.api_route('/api/v1/playlist/entries/{entry_id}/audio', methods=['GET', 'HEAD'], dependencies=[Depends(audio_permission)])
 def read_audio(entry_id: str, request: Request, session: Session = Depends(session_for_request)):
     return playlist_audio(entry_id, request, session)
+
+
+@app.get('/api/v1/scenes', response_model=list[SceneView], dependencies=[Depends(scenes_permission)])
+def read_scenes(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+                q: str = Query(default='', max_length=200), session: Session = Depends(session_for_request)):
+    return list_visual_scenes(limit=limit, offset=offset, q=q, session=session)
+
+
+@app.get('/api/v1/scenes/{scene_id}', response_model=SceneView, dependencies=[Depends(scenes_permission)])
+def read_scene_for_agent(scene_id: str, session: Session = Depends(session_for_request)):
+    _canonical_id(scene_id)
+    session.execute(text('BEGIN'))
+    return _scene(session, scene_id)
 
 
 @app.get('/api/v1/visual/scenes/{scene_id}', dependencies=[Depends(visual_permission)])
