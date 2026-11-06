@@ -2,7 +2,7 @@
 // Disposable desktop restarts, browser state and recovery; no user's data are opened.
 const { chromium } = require('playwright')
 const { spawn, spawnSync } = require('node:child_process')
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync, utimesSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const assert = require('node:assert/strict')
@@ -179,6 +179,31 @@ async function main() {
     url = await start(); await visit(page, url); panel = await openSettings(page)
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.original_feed_count)
 
+    // Put the valid restored dataset behind 200 newer placeholder folders.
+    // Only the real restored dataset is selected; placeholders are never opened.
+    for (let n = 1; n <= 200; n++) {
+      const id = `10000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+      const folder = join(data, 'restores', id)
+      mkdirSync(folder, { mode: 0o700 })
+      writeFileSync(join(folder, 'newsrs.sqlite3'), 'synthetic placeholder', { mode: 0o600 })
+      utimesSync(folder, 2000000000 + n, 2000000000 + n)
+    }
+    await panel.getByRole('button', { name: 'Obnovit seznam' }).click()
+    await page.waitForFunction(() => !Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Starší obnovené složky')?.disabled)
+    await panel.getByRole('button', { name: 'Starší obnovené složky' }).click()
+    await panel.getByText('Strana 2', { exact: true }).waitFor()
+    await panel.locator('code').filter({ hasText: fixture.restore_id }).waitFor()
+    await choose(page, panel, 'Použít při dalším spuštění')
+    await panel.getByText('Výběr je připraven pro další spuštění.').waitFor()
+    await stop(); url = await start(); await visit(page, url); panel = await openSettings(page)
+    assert.equal(await panel.locator('p').filter({ hasText: 'Složka právě používaných dat:' }).locator('code').textContent(), active)
+    assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.restored_feed_count)
+    await choose(page, panel, 'Při dalším spuštění použít původní data')
+    await stop(); url = await start(); await visit(page, url); panel = await openSettings(page)
+    await panel.getByRole('button', { name: 'Starší obnovené složky' }).click()
+    await panel.getByText('Strana 2', { exact: true }).waitFor()
+    await panel.locator('code').filter({ hasText: fixture.restore_id }).waitFor()
+
     // Simulate a missing restored DB after scheduling; the fake dialog chooses
     // the explicitly offered recovery to original data, never touching real files.
     await choose(page, panel, 'Použít při dalším spuštění')
@@ -189,7 +214,7 @@ async function main() {
     assert.equal((await (await page.request.get(url + '/api/v1/feeds')).json()).length, fixture.original_feed_count)
     const final = await (await page.request.get(url + '/api/v1/backups/selection')).json()
     assert.equal(final.active, ''); assert.equal(final.next, '')
-    console.log(JSON.stringify({ ok: true, disposable_data: true, launcher_restarts: true, old_data_preserved: true,
+    console.log(JSON.stringify({ ok: true, disposable_data: true, launcher_restarts: true, old_data_preserved: true, older_restored_dataset_selected_and_restarted: true,
       cancellation_unchanged: true, pending_change_cancelled: true, lost_response_rechecked: true, multiple_windows_fenced: true, common_lock: true, explicit_recovery_to_original: true,
       active_directory_displayed: true, running_dataset_handoff: true, stale_record_rejected: true, host_worker_uses_active_dataset: true, watcher_survives_desktop_close: true,
       narrow_settings_no_overflow: true, network_change_retries: networkChangeRetries, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT,
