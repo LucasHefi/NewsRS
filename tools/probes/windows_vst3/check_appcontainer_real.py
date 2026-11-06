@@ -43,6 +43,18 @@ def main():
     control = invoke(host, bundle, '--realtime=' + identifier, payload)
     if control.returncode or control.stdout[:8] != b'NRSV3\x04\x00\x00':
         raise RuntimeError('Unrestricted third-party realtime-mode control failed')
+    position = 12
+    output = []
+    for _ in range(frames // 512):
+        if struct.unpack_from('<I', control.stdout, position)[0] != 512:
+            raise RuntimeError('Unexpected realtime block length')
+        position += 4
+        output.extend(struct.unpack_from('<1024f', control.stdout, position))
+        position += 4096
+    if (position != len(control.stdout) or not all(math.isfinite(value) and abs(value) < 4 for value in output)
+            or any(math.sqrt(sum(value * value for value in output[channel::2]) / frames) <= 0.001
+                   for channel in range(2))):
+        raise RuntimeError('Unexpected or silent realtime stereo output')
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'backend'))
     from newsrs.windows_files import create_private_directory, hold_directory
     with tempfile.TemporaryDirectory(prefix='newsrs-appcontainer-real-', dir=runner) as temporary:
