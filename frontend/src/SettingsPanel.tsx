@@ -41,7 +41,7 @@ function AccessHistory() {
     try {
       const params = new URLSearchParams({limit:'30'})
       if (before !== null) params.set('before', String(before))
-      const response = await apiRequest(`/api/v1/access-events?${params}`, {cache:'no-store', signal:controller.signal})
+      const response = await apiRequest(`/api/v1/access-events?${params}`, {cache:'no-store', signal:AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])})
       const page: unknown = await response.json()
       if (!validAccessPage(page)) throw new Error('Odpověď serveru není platná.')
       if (!controller.signal.aborted && serial === sequence.current) {
@@ -49,7 +49,7 @@ function AccessHistory() {
         setCursor(page.next_before)
       }
     } catch (err) {
-      if (!controller.signal.aborted && serial === sequence.current) setError(err instanceof Error ? err.message : 'Historii přístupů nelze načíst.')
+      if (!controller.signal.aborted && serial === sequence.current) setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načtení historie přístupů trvalo příliš dlouho.' : err instanceof Error ? err.message : 'Historii přístupů nelze načíst.')
     } finally {
       if (!controller.signal.aborted && serial === sequence.current) { setLoading(false); request.current = null }
     }
@@ -104,33 +104,38 @@ function SessionList() {
     } catch { setSessions(null); setError('Ukončení nelze potvrdit. Před dalším pokusem načtěte seznam znovu.') }
     finally { inFlight.current = false; setBusy(false) }
   }
-  return <div><h3>Aktivní přihlášení</h3><p>Seznam platí pouze pro tuto běžící instanci. Označení relace neprokazuje osobu ani zařízení; časy jsou orientační. Již zahájené operace mohou doběhnout.</p>
+  return <div><h3>Aktivní přihlášení</h3><p>Seznam platí pouze pro tuto běžící instanci. Označení relace neprokazuje osobu ani zařízení; časy jsou orientační. Poslední požadavek může být také automatická kontrola otevřené aplikace, nikoli činnost člověka. Již zahájené operace mohou doběhnout.</p>
     <button type="button" disabled={busy} onClick={() => void load()}>Načíst aktivní přihlášení</button>
     {error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {sessions && <ul>{sessions.map(session => <li key={session.id}>Relace {session.id.slice(0,12)} · {session.current ? 'toto přihlášení' : `přihlášeno přibližně ${Math.floor(session.age_seconds / 60)} min · nečinnost ${Math.floor(session.idle_seconds / 60)} min`}
+    {sessions && <ul>{sessions.map(session => <li key={session.id}>Relace {session.id.slice(0,12)} · {session.current ? 'toto přihlášení' : `přihlášeno přibližně ${Math.floor(session.age_seconds / 60)} min · poslední požadavek před ${Math.floor(session.idle_seconds / 60)} min`}
       {!session.current && (confirm === session.id ? <> <button type="button" disabled={busy} onClick={() => void revoke(session.id)}>Potvrdit ukončení relace {session.id.slice(0,12)}</button> <button type="button" disabled={busy} onClick={() => setConfirm(null)}>Zrušit</button></> : <> <button type="button" disabled={busy} onClick={() => setConfirm(session.id)}>Ukončit relaci {session.id.slice(0,12)}</button></>)}</li>)}</ul>}
   </div>
 }
 
 function LocalSession() {
-  const [enabled, setEnabled] = useState(false)
+  const [status, setStatus] = useState<'loading' | 'enabled' | 'disabled' | 'error'>('loading')
+  const [statusRevision, setStatusRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [signedOut, setSignedOut] = useState(false)
   const [error, setError] = useState('')
   const [confirmAll, setConfirmAll] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
-    fetch('/auth/status', { cache: 'no-store', signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
-      .then(value => { if (value?.enabled === true) setEnabled(true) })
-      .catch(() => {})
+    setStatus('loading')
+    fetch('/auth/status', { cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) })
+      .then(response => { if (!response.ok) throw new Error('unavailable'); return response.json() })
+      .then((value: unknown) => {
+        if (!value || typeof value !== 'object' || !('enabled' in value) || typeof value.enabled !== 'boolean') throw new Error('invalid')
+        if (!controller.signal.aborted) setStatus(value.enabled ? 'enabled' : 'disabled')
+      })
+      .catch(() => { if (!controller.signal.aborted) setStatus('error') })
     return () => controller.abort()
-  }, [])
+  }, [statusRevision])
   async function logout(all = false) {
     if (busy) return
     setBusy(true); setError('')
     try {
-      const response = await fetch(all ? '/auth/logout-all' : '/auth/logout', { method:'POST' })
+      const response = await fetch(all ? '/auth/logout-all' : '/auth/logout', { method:'POST', signal:AbortSignal.timeout(10000) })
       const result: unknown = await response.json().catch(() => null)
       if (response.status === 503 && result && typeof result === 'object' && 'logged_out' in result && result.logged_out === true && 'recorded' in result && result.recorded === false) {
         setSignedOut(true)
@@ -145,7 +150,9 @@ function LocalSession() {
       setBusy(false)
     }
   }
-  return enabled ? <section className="panel articles-panel"><div className="panel-heading"><h2>Přihlášení</h2></div>
+  if (status === 'loading') return <section className="panel articles-panel"><h2>Přihlášení</h2><p role="status">Ověřuji stav přihlášení…</p></section>
+  if (status === 'error') return <section className="panel articles-panel"><h2>Přihlášení</h2><p role="alert" className="error-message">Stav přihlášení nelze ověřit.</p><button type="button" onClick={() => setStatusRevision(value => value + 1)}>Znovu ověřit přihlášení</button></section>
+  return status === 'enabled' ? <section className="panel articles-panel"><div className="panel-heading"><h2>Přihlášení</h2></div>
     <p>Přístup k této instanci je chráněn heslem. Po odhlášení bude nutné přihlásit se znovu.</p>
     {signedOut ? <p><a href="/auth/login">Přejít k přihlášení</a></p> : <><SessionList /><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>{' '}
       {confirmAll ? <><p>Ukončí se všechna současná přihlášení včetně tohoto. Heslo zůstane platné a lze se jím přihlásit znovu. Již spuštěné operace se mohou dokončit.</p><button type="button" disabled={busy} onClick={() => void logout(true)}>Potvrdit odhlášení všech</button>{' '}<button type="button" disabled={busy} onClick={() => setConfirmAll(false)}>Zrušit</button></> : <button type="button" disabled={busy} onClick={() => setConfirmAll(true)}>Odhlásit všechna přihlášení</button>}</>}
