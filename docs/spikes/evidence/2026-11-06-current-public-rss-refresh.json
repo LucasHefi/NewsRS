@@ -1,0 +1,41 @@
+{
+  "source_revision": "da4a989",
+  "probe": "tools/probes/rss_public_refresh.py",
+  "ok": true,
+  "sources": [
+    {
+      "source": "ct24",
+      "first_count": 30,
+      "second_count": 30,
+      "second_added": 0,
+      "same_article_ids": true,
+      "selected_same_revision": true,
+      "selected_retained_when_unchanged": true
+    },
+    {
+      "source": "ct-brno",
+      "first_count": 30,
+      "second_count": 30,
+      "second_added": 0,
+      "same_article_ids": true,
+      "selected_same_revision": true,
+      "selected_retained_when_unchanged": true
+    },
+    {
+      "source": "irozhlas",
+      "first_count": 20,
+      "second_count": 20,
+      "second_added": 0,
+      "not_modified": true,
+      "same_article_ids": true,
+      "selected_same_revision": true,
+      "selected_retained_when_unchanged": true
+    }
+  ],
+  "temporary_data_removed_after_exit": true,
+  "limits": [
+    "API test, not a browser or installed package",
+    "No article content retained",
+    "No Atom fixture, model, GPU, OBS, Windows, stream or long-running scheduling"
+  ]
+}
