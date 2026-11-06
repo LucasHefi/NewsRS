@@ -32,6 +32,7 @@ from newsrs.stream_profiles import Draft
 from newsrs.obs_video_apply import Target, VideoState
 from newsrs.agent_scenes import SceneView, SceneRevisionView, SceneRevisionDetail, AgentSceneCreate, AgentSceneUpdate
 from newsrs.visual_media import SceneInput, Item, Overlay
+from newsrs.mcp_scope_policy import allowed_scopes, tool_allowed
 
 CHUNK = 256 * 1024
 MAX_AUDIO = 512 * 1024**2
@@ -42,8 +43,21 @@ TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z', re.ASCII)
 CONTENT_RANGE = re.compile(r'bytes (\d+)-(\d+)/(\d+)\Z', re.ASCII)
 
 class SafeMCPServer(MCPServer):
+    async def list_tools(self):
+        try:
+            scopes = allowed_scopes()
+        except ValueError:
+            raise ToolError('Nastavení oprávnění místního MCP není platné.') from None
+        return [tool for tool in await super().list_tools() if tool_allowed(tool.name, scopes)]
+
     async def call_tool(self, name, arguments, context=None):
         try:
+            try:
+                scopes = allowed_scopes()
+            except ValueError:
+                raise ToolError('Nastavení oprávnění místního MCP není platné.') from None
+            if not tool_allowed(name, scopes):
+                raise ToolError('Nástroj není v tomto místním MCP povolen.')
             return await super().call_tool(name, arguments, context)
         except ToolError as error:
             if isinstance(error.__cause__, ValidationError):

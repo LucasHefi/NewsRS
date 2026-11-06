@@ -153,6 +153,8 @@ Místní agent může také s oddělenými oprávněními číst nebo po potvrze
 
 Pro čtení uložených promptů a jejich verzí slouží oddělený `NEWSRS_AGENT_PROMPTS_TOKEN`. Musí být nastaven u místní agentní služby i MCP klienta a umožňuje číst i samotné instrukce; neumožňuje je měnit ani spouštět generování. [Postup a omezení](docs/spikes/2026-11-02-mcp-audio.md).
 
+Pro konkrétní místní MCP proces lze volitelně nastavit například `NEWSRS_MCP_ALLOWED_SCOPES=NEWS,PROMPTS`. Proces pak nabídne a přijme jen nástroje pro tato oprávnění; prázdná hodnota zakáže všechny, chybná konfigurace se odmítne. Pokud proměnná není nastavena, nabídka zůstává úplná. Povolení v seznamu nenahrazuje odpovídající token místního agentního API; druhý proces či přímý přístup k API tím nejsou omezeny. Nejde o vzdálené OAuth ani ověření totožnosti agenta. [Rozsah a názvy oprávnění](docs/spikes/2026-11-02-mcp-audio.md).
+
 Linuxový Flatpak pro uložení klíčů komunikuje se systémovou službou Secret Service. Toto oprávnění není omezeno jednotlivými položkami NewsRS; přístup k odemčeným tajemstvím závisí na nastavení služby. [Zkouška a omezení](docs/spikes/2026-11-02-cloud-texty.md).
 
 Samostatné volitelné oprávnění `NEWSRS_AGENT_JOBS_WRITE_TOKEN` umožňuje zařadit schválený text do hudební fronty; zařazení může spustit generování a spotřebovat prostředky počítače. Nenahrazuje schválení textu ani potvrzení podmínek modelu. S jiným oprávněním `NEWSRS_AGENT_JOBS_CANCEL_TOKEN` lze zrušit konkrétní stav úlohy; při změně jejího stavu nebo historie se požadavek odmítne. Načtení aktuálního stavu vyžaduje čtecí `NEWSRS_AGENT_JOBS_TOKEN`. [Podmínky a podrobnosti](docs/spikes/2026-11-02-mcp-audio.md).

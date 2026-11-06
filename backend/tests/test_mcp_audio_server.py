@@ -312,10 +312,12 @@ uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), proxy_headers=False, a
         else: raise AssertionError('Test service did not start')
         options = {'NEWSRS_AGENT_JOBS_TOKEN': JOBS_TOKEN, 'NEWSRS_AGENT_JOBS_WRITE_TOKEN': JOBS_WRITE_TOKEN,
                    'NEWSRS_AGENT_JOBS_CANCEL_TOKEN': JOBS_CANCEL_TOKEN, 'NEWSRS_AGENT_AUDIO_PORT': str(port), 'PYTHONPATH': str(backend_dir)}
+        options['NEWSRS_MCP_ALLOWED_SCOPES'] = 'JOBS,JOBS_WRITE,JOBS_CANCEL'
         params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
         async def exercise():
             async with Client(params) as mcp:
                 tools = {t.name:t for t in (await mcp.list_tools()).tools}
+                assert 'list_feeds' not in tools and 'playlist_remove' not in tools
                 assert tools['get_job_control_context'].annotations.read_only_hint is True
                 assert tools['enqueue_music_job'].annotations.read_only_hint is False
                 assert tools['cancel_music_job'].annotations.destructive_hint is True
