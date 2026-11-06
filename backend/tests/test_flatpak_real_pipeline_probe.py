@@ -23,11 +23,18 @@ def arguments(path):
             '--ollama-install', str(path), '--ollama-models', str(path), '--text-model', 'test']
 
 
-@pytest.mark.parametrize('extra', [[], ['--test-running-flatpak-hls']])
+@pytest.mark.parametrize('extra', [[], ['--test-running-flatpak-hls'], ['--test-direct-isolated-obs']])
 def test_explicit_opt_in_precedes_file_or_process_access(probe, monkeypatch, tmp_path, extra):
     monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing') + extra)
     monkeypatch.setattr(probe, 'checked', lambda *_: pytest.fail('Unexpected package access'))
     monkeypatch.setattr(probe.subprocess, 'Popen', lambda *_a, **_k: pytest.fail('Unexpected process'))
+    with pytest.raises(SystemExit) as error: probe.main()
+    assert error.value.code == 2 and list(tmp_path.iterdir()) == []
+
+
+def test_direct_obs_requires_running_bridge_before_file_access(probe, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing') + ['--run-public-rss-gpu', '--test-direct-isolated-obs'])
+    monkeypatch.setattr(probe, 'checked', lambda *_: pytest.fail('Unexpected package access'))
     with pytest.raises(SystemExit) as error: probe.main()
     assert error.value.code == 2 and list(tmp_path.iterdir()) == []
 

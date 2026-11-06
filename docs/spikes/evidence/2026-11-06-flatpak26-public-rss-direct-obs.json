@@ -1,0 +1,141 @@
+{
+  "package_source_revision": "96f125e",
+  "probe_sources_sha256": {
+    "tools/probes/flatpak_real_pipeline.py": "79bb2ff32c2f31530abb0fd32d1a4738c35bc6f01040629072929f99d220d5bf",
+    "tools/probes/flatpak_real_pipeline_browser.cjs": "d2a8d89e954854fe2a59119025f76c7a7fa7790fa224a47ed01240b2f035143f",
+    "tools/probes/flatpak_acestep_browser.py": "5e85afcab8abf55f4c3828ef9118280832bfa1f279df6dc0ce52a1e10595cb29",
+    "tools/probes/isolated_obs_hls_relay.py": "87c801afa0df83cf9696951e39a4057bacfa15fba4bd4b86bac6c86734c7badd",
+    "tools/probes/flatpak_obs_hls_smoke.py": "644e975a3c88011889c1c0e8c86ac65439dbfca7e3972d0dc5be06b5fc2e0c2c",
+    "tools/probes/obs_runtime_isolation.py": "1cbcc70e7584ce403b14b4041400d1750a6dd6a6940ffe0646fb605fdaa348df"
+  },
+  "result": {
+    "ok": true,
+    "bundle_sha256": "0a0ecb4d0fb1dc3e857721c206013f7feae57b8a330c0ed4499b1fe26045c868",
+    "deb_sha256": "10074ee55f9310a9285804a9735e93600107d2132a42cdea477d56693aed58ca",
+    "flatpak_normal_launcher": true,
+    "disposable_installation": true,
+    "test_dialogs_and_browser_open_simulated": true,
+    "host_companion_from_deb": true,
+    "gpu_samples": 70,
+    "gpu_memory_max_mib": 3111,
+    "flatpak_and_companion_stopped": true,
+    "local_text_service_stopped": true,
+    "browser": {
+      "ok": true,
+      "public_rss_retrieved": true,
+      "rss_feed_url": "https://www.irozhlas.cz/rss/irozhlas",
+      "actual_local_text_model": "qwen2.5:7b-instruct",
+      "article_selected": true,
+      "source_and_prompt_revisions_matched": true,
+      "lyric_approved_in_test": true,
+      "track_approved_in_test": true,
+      "artifact_matches_playlist": true,
+      "job_id": "0ac9660e-7cc8-4db4-96f9-b3802da951d7",
+      "playlist_entry_id": "1d7f1896-09c9-4eb1-a591-bb8d148df3ec",
+      "article_id": "4dbf993b-28e3-4b54-82b1-decd4aa99daf",
+      "playlist_audio_played_muted": true,
+      "actual_duration_seconds": 9.998666666666667,
+      "obs_started": false,
+      "external_stream": false,
+      "license_acknowledgment_in_disposable_data_only": true
+    },
+    "isolated_obs": null,
+    "running_flatpak_hls": {
+      "packaged_flatpak_hls": true,
+      "runtime_ffmpeg": "flatpak_runtime",
+      "source_audio_sha256": "f87147c2c939677ce5539e196eff3c721ace5a2350b203ad5469d255ed954813",
+      "segment_sha256": "289ea7cf855477c67ef30fa2eef602be0b3e8267fd705f3a87320737758e1a5f",
+      "segment_bytes": 307004,
+      "independent_encoding_matches": true,
+      "revoked_manifest_status": 409,
+      "revoked_segment_status": 409,
+      "direct_isolated_obs": {
+        "private_network": true,
+        "narrow_unix_relay": true,
+        "manifest_requests": 1,
+        "segment_requests": 1,
+        "obs": {
+          "alternate_profile_visible": false,
+          "app_exists": true,
+          "application_writable": false,
+          "backend_exists": true,
+          "backend_writable": false,
+          "display": ":87",
+          "document_portal_visible": false,
+          "env_leak": false,
+          "etc_writable": false,
+          "extra_fds": [],
+          "flatpak_profile_visible": false,
+          "graphics_device_visible": false,
+          "home_is_disposable": true,
+          "home_writable": true,
+          "host_test_listener_reachable": true,
+          "mesa_exists": true,
+          "mesa_writable": false,
+          "normal_profile_visible": false,
+          "obs_smoke": {
+            "browser_acceleration_log": [
+              "info: Browser Hardware Acceleration: false"
+            ],
+            "browser_source_available": true,
+            "client_ok": true,
+            "ffmpeg_source_available": true,
+            "input_count": 0,
+            "integration": {
+              "audio_test_ok": true,
+              "decoded_frames": 424960,
+              "generated_audio_similarity": {
+                "capture_offset_seconds": 1.5,
+                "correlation": 0.9527,
+                "matched": true,
+                "overlap_seconds": 7.35
+              },
+              "ok": true,
+              "recording_end_monotonic": 88586.04465958,
+              "recording_inactive_confirmed": true,
+              "recording_start_monotonic": 88578.036495071,
+              "recording_stopped": true,
+              "stream_inactive": true,
+              "time_namespace": 4026531834,
+              "unrelated_control_similarity": {
+                "capture_offset_seconds": 4.75,
+                "correlation": 0.2279,
+                "matched": false,
+                "overlap_seconds": 4.1
+              }
+            },
+            "integration_exit_code": 0,
+            "launched": true,
+            "obs_exit_code": 0,
+            "obs_version": "33.0.1",
+            "output_active": false,
+            "scene_count": 1,
+            "socket_ready": true,
+            "vlc_source_available": false,
+            "vst_filters": [
+              "vst_filter"
+            ],
+            "websocket_version": "5.7.6"
+          },
+          "packages_exist": true,
+          "packages_writable": false,
+          "pass": true,
+          "pipewire_visible": false,
+          "private_display_responded": true,
+          "private_network_verified": true,
+          "runtime_writable": false,
+          "session_bus_visible": false,
+          "system_bus_visible": false,
+          "test_leak_visible": false,
+          "uid": 0,
+          "user_home_visible": false,
+          "visual_exists": true,
+          "visual_writable": false,
+          "x_entries": [
+            "X87"
+          ]
+        }
+      }
+    }
+  }
+}

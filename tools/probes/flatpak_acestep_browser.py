@@ -73,7 +73,7 @@ def test_generated_audio_in_isolated_obs(data,client,result):
         return test_isolated_obs(root,reference,entry['artifact_id'],entry['id'],digest)
 
 
-def test_generated_audio_in_flatpak_hls(data,client,result,origin,article_id,base,env):
+def test_generated_audio_in_flatpak_hls(data,client,result,origin,article_id,base,env,obs_callback=None):
     """Exercise the packaged bridge with this probe's approved GPU-generated WAV."""
     if not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{1,5}',origin):raise RuntimeError('Unexpected test UI origin')
     entry=approved_playlist_entry(data,client,result)
@@ -103,6 +103,7 @@ sys.stdout.buffer.write(result.stdout)
             segment=http.get(bridge+segments[0])
             if segment.status_code!=200 or not reference or segment.content!=reference:
                 raise RuntimeError('HLS audio differs from independent Flatpak runtime encoding')
+            obs = obs_callback(port, segments[0], artifact) if obs_callback else None
             revoke=http.post(origin+'/api/v1/articles/'+article_id+'/decision',json={'decision':'rejected'})
             if revoke.status_code!=200:raise RuntimeError('Synthetic source rejection failed')
             manifest_after=http.get(bridge+'/hls/index.m3u8');segment_after=http.get(bridge+segments[0])
@@ -111,7 +112,8 @@ sys.stdout.buffer.write(result.stdout)
             return {'packaged_flatpak_hls':True,'runtime_ffmpeg':'flatpak_runtime',
                     'source_audio_sha256':digest,'segment_sha256':hashlib.sha256(reference).hexdigest(),
                     'segment_bytes':len(reference),'independent_encoding_matches':True,
-                    'revoked_manifest_status':manifest_after.status_code,'revoked_segment_status':segment_after.status_code}
+                    'revoked_manifest_status':manifest_after.status_code,'revoked_segment_status':segment_after.status_code,
+                    'direct_isolated_obs':obs}
         finally:
             stopped=http.post(origin+'/api/v1/obs/hls-bridge/stop')
             if stopped.status_code!=200 or stopped.json().get('status')!='stopped':
