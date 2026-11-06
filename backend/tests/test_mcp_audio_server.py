@@ -359,7 +359,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
             params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'], env=options, cwd=backend_dir)
             async with Client(params) as mcp:
                 listed = await mcp.list_tools()
-                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'cancel_music_job', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
+                assert {tool.name for tool in listed.tools} == {'playlist_list', 'playlist_add', 'playlist_remove', 'playlist_reorder', 'audio_read_chunk', 'list_feeds', 'list_articles', 'get_article_decision_context', 'decide_article', 'list_lyrics', 'get_lyric', 'list_lyric_revisions', 'create_lyric_draft', 'edit_lyric_draft', 'list_jobs', 'get_job', 'enqueue_music_job', 'get_job_control_context', 'cancel_music_job', 'list_tracks', 'get_track_decision_context', 'decide_track', 'track_audio_read_chunk', 'list_stream_capabilities', 'list_stream_profiles', 'get_stream_profile', 'validate_stream_profile', 'create_stream_profile', 'update_stream_profile', 'preview_stream_profile_apply', 'apply_stream_profile'}
                 annotations = {tool.name: tool.annotations for tool in listed.tools}
                 edit_tool = next(tool for tool in listed.tools if tool.name == 'update_stream_profile')
                 required = edit_tool.input_schema['$defs']['AgentUpdateDraft']['required']
@@ -428,6 +428,11 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 jobs = await mcp.call_tool('list_jobs', {})
                 assert not jobs.is_error and job.id in [item['id'] for item in jobs.structured_content['items']]
                 assert (await mcp.call_tool('get_job', {'job_id': job.id})).structured_content['id'] == job.id
+                track_page = await mcp.call_tool('list_tracks', {'status':'draft', 'limit':1})
+                assert not track_page.is_error and track_page.structured_content['items'][0]['id'] == draft_track
+                assert track_page.structured_content['next_offset'] == 1
+                assert (await mcp.call_tool('list_tracks', {'lyric_document_id':'invalid'})).is_error
+                assert (await mcp.call_tool('list_tracks', {'limit':26})).is_error
                 track_context = await mcp.call_tool('get_track_decision_context', {'artifact_id':draft_track})
                 assert not track_context.is_error and track_context.structured_content['status']=='draft'
                 reviewed = await mcp.call_tool('track_audio_read_chunk', {'artifact_id':draft_track})

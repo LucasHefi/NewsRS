@@ -24,7 +24,7 @@ from newsrs.feeds import FeedView
 from newsrs.lyrics import LyricView, LyricRevisionView
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, CancelableStatus
-from newsrs.agent_tracks import TrackContext, TrackDecisionInput, TrackDecisionResult, Decision as TrackDecision
+from newsrs.agent_tracks import TrackListItem, TrackContext, TrackDecisionInput, TrackDecisionResult, Decision as TrackDecision
 from newsrs.source_selection import AdditionalSource
 from newsrs.music_api import JobStatus, MusicJobView, MusicRequest
 from newsrs.stream_profiles import Draft
@@ -113,6 +113,11 @@ class LyricRevisionPage(TypedDict):
 
 class JobPage(TypedDict):
     items: list[MusicJobView]
+    next_offset: int | None
+
+
+class TrackPage(TypedDict):
+    items: list[TrackListItem]
     next_offset: int | None
 
 
@@ -519,6 +524,19 @@ def cancel_music_job(job_id: str, expected_status: CancelableStatus,
         return result
     return _request('JOBS_CANCEL', f'/api/v1/jobs/{job_id}/cancel', {}, read,
                     method='POST', payload=data.model_dump())
+
+
+@mcp.tool(annotations=READ_ONLY)
+def list_tracks(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
+                offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0,
+                status: TrackDecision | None = None,
+                query: Annotated[str | None, Field(max_length=200)] = None,
+                lyric_document_id: str | None = None) -> TrackPage:
+    """Vyhledá skladby k posouzení; vyžaduje čtecí oprávnění TRACKS. Stav souboru není kontrola obsahu."""
+    if lyric_document_id is not None:
+        _id(lyric_document_id)
+    return _page('TRACKS', '/api/v1/tracks', TrackListItem, limit, offset,
+                 status=status, q=query, lyric_document_id=lyric_document_id)
 
 
 @mcp.tool(annotations=READ_ONLY)

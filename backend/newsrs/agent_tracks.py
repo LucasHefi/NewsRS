@@ -13,6 +13,22 @@ from newsrs.tracks import DecisionInput, _decide_track, _latest_decision, _track
 Decision = Literal['approved', 'rejected', 'draft']
 
 
+class TrackListItem(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    id: str
+    title: str
+    model: str
+    status: Decision
+    decision_sequence: int = Field(ge=0)
+    duration_seconds: float = Field(ge=0)
+    created_at: str
+    source_title: str
+    article_title: str
+    file_present: bool
+    source_current: bool
+    lyric_current: bool
+
+
 class TrackContext(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     artifact_id: str

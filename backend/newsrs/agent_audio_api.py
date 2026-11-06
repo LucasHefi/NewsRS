@@ -29,10 +29,10 @@ from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, Artic
 from newsrs.lyrics import LyricView, LyricRevisionView, _view as lyric_view, _revision_view, list_lyrics as list_lyric_views
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate, create as agent_lyric_create, edit as agent_lyric_edit
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, create as agent_job_create, context as agent_job_context, cancel as agent_job_cancel
-from newsrs.agent_tracks import TrackContext, TrackDecisionInput, TrackDecisionResult, context as agent_track_context, decide as agent_track_decide
+from newsrs.agent_tracks import TrackListItem, TrackContext, TrackDecisionInput, TrackDecisionResult, context as agent_track_context, decide as agent_track_decide
 from newsrs.models import Feed, GenerationJob, LyricDocument, LyricRevision
 from newsrs.music_api import JobStatus, MusicJobView, MusicRequest, _view as job_view, list_jobs
-from newsrs.tracks import stream_track
+from newsrs.tracks import stream_track, list_tracks as list_track_views
 from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, get_rules,
                              playlist_audio, _add_entry, _remove_entry, _reorder)
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
@@ -330,6 +330,23 @@ def read_agent_job_context(job_id: str, session: Session = Depends(session_for_r
 @app.post('/api/v1/jobs/{job_id}/cancel', response_model=AgentJobCancellation, dependencies=[Depends(jobs_cancel_permission)])
 def cancel_agent_job(job_id: str, data: AgentJobCancel):
     return agent_job_cancel(_canonical_id(job_id), data)
+
+
+@app.get('/api/v1/tracks', response_model=list[TrackListItem], dependencies=[Depends(tracks_permission)])
+def read_agent_tracks(response: Response, limit: int = Query(default=10, ge=1, le=25),
+                      offset: int = Query(default=0, ge=0, le=1000000),
+                      q: str | None = Query(default=None, max_length=200),
+                      status: Literal['draft', 'approved', 'rejected'] | None = None,
+                      lyric_document_id: str | None = Query(default=None, max_length=36),
+                      session: Session = Depends(session_for_request)):
+    if lyric_document_id is not None:
+        _canonical_id(lyric_document_id)
+    rows = list_track_views(response, limit=limit, offset=offset, q=q, status=status,
+                            playlist_eligible=False, artifact_id=None,
+                            lyric_document_id=lyric_document_id, session=session)
+    # Expose only review metadata, not effect settings, filesystem paths or audio.
+    fields = TrackListItem.model_fields
+    return [{key: row[key].isoformat() if key == 'created_at' else row[key] for key in fields} for row in rows]
 
 
 @app.get('/api/v1/tracks/{artifact_id}/decision-context', response_model=TrackContext, dependencies=[Depends(tracks_permission)])

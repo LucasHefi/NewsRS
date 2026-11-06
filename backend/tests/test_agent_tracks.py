@@ -26,6 +26,31 @@ def setup(tmp_path, monkeypatch):
     return path, engine, queue, ordinary, client(), track, feed, article
 
 
+def test_agent_track_list_scope_filters_and_pagination(tmp_path, monkeypatch):
+    path, engine, queue, spec, ordinary, feed, article, xml, lyric = fixture_queue(tmp_path, monkeypatch)
+    draft = make_track(tmp_path, queue, spec, 'older-draft')
+    approved = make_track(tmp_path, queue, spec, 'newer-approved')
+    monkeypatch.setenv('NEWSRS_AGENT_TRACKS_TOKEN', READ)
+    monkeypatch.setenv('NEWSRS_AGENT_TRACK_AUDIO_TOKEN', AUDIO)
+    api = client()
+    try:
+        assert ordinary.post(f'/api/v1/tracks/{approved}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert api.get('/api/v1/tracks').status_code == 401
+        assert api.get('/api/v1/tracks', headers=auth(AUDIO)).status_code == 403
+        response = api.get('/api/v1/tracks', headers=auth(READ), params={'status':'approved','limit':1})
+        assert response.status_code == 200 and response.headers['cache-control'] == 'private, no-store'
+        item = response.json()[0]
+        assert item['id'] == approved and item['status'] == 'approved' and item['decision_sequence'] == 1
+        assert item['file_present'] and item['source_current'] and item['lyric_current']
+        assert 'vst3_chain' not in item and 'sha256' not in item
+        assert api.get('/api/v1/tracks', headers=auth(READ), params={'status':'draft','limit':1}).json()[0]['id'] == draft
+        assert api.get('/api/v1/tracks', headers=auth(READ), params={'q':item['title'].upper(),'status':'approved'}).json()[0]['id'] == approved
+        assert api.get('/api/v1/tracks', headers=auth(READ), params={'offset':2}).json() == []
+        assert api.get('/api/v1/tracks', headers=auth(READ), params={'lyric_document_id':'bad'}).status_code == 422
+    finally:
+        engine.dispose()
+
+
 def test_track_agent_scope_audio_review_and_approval(tmp_path, monkeypatch):
     path, engine, queue, ordinary, api, track, feed, article = setup(tmp_path, monkeypatch)
     url=f'/api/v1/tracks/{track}'
