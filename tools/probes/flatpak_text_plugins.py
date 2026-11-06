@@ -21,7 +21,7 @@ from newsrs.migrate import upgrade_database
 from newsrs.rss_fetch import FeedResponse
 
 RUNNER=r'''
-import json,os,select,sqlite3,subprocess,sys
+import hashlib,json,os,select,sqlite3,subprocess,sys
 from pathlib import Path
 from uuid import uuid4
 from fastapi.testclient import TestClient
@@ -38,6 +38,26 @@ if manual:
             'version':item['version'],'manifest_sha256':item['manifest_sha256'],'expected_revision':revision,'confirmed':True})
         if r.status_code!=200:raise RuntimeError('Manual registration failed')
         revision=r.json()['revision']
+updated=None
+if os.environ.get('NEWSRS_PROBE_UPDATE')=='1':
+    path=Path(json.loads(os.environ['NEWSRS_PROBE_PLUGIN_PATHS'])[0])
+    manifest=json.loads(path.read_text()); provider=path.parent / manifest['entrypoint']
+    source=provider.read_text(); old='Ukázkový návrh podle titulku: '; new='Aktualizovaný návrh podle titulku: '
+    if source.count(old)!=1:raise RuntimeError('Unexpected test plugin source')
+    provider.write_text(source.replace(old,new));manifest['entrypoint_sha256']=hashlib.sha256(provider.read_bytes()).hexdigest()
+    manifest['version']='2.0.0';path.write_text(json.dumps(manifest))
+    r=client.post('/api/v1/text-plugin-registry/inspect',json={'path':str(path)})
+    if r.status_code!=200:raise RuntimeError('Updated plugin inspection failed')
+    item=r.json(); payload={'path':str(path),'plugin_id':item['plugin_id'],'version':item['version'],
+        'manifest_sha256':item['manifest_sha256'],'expected_revision':revision,'confirmed':True}
+    if client.post('/api/v1/text-plugin-registry/update',json={**payload,'confirmed':False}).status_code!=422:
+        raise RuntimeError('Unconfirmed update was not rejected')
+    if client.post('/api/v1/text-plugin-registry/update',json={**payload,'expected_revision':None}).status_code!=409:
+        raise RuntimeError('Stale update was not rejected')
+    r=client.post('/api/v1/text-plugin-registry/update',json=payload)
+    if r.status_code!=200:raise RuntimeError('Confirmed update failed')
+    revision=r.json()['revision']
+    updated=True
 plugins=client.get('/api/v1/lyric-generations/plugins').json()
 articles=client.get('/api/v1/articles').json();prompts=client.get('/api/v1/prompts').json()
 expected=3 if os.environ.get('NEWSRS_PROBE_ISOLATION')=='1' else 2
@@ -56,6 +76,10 @@ for item,model in zip(plugins['plugins'],['demo-template','demo-summary','demo-i
         outcomes.append({'plugin_id':item['plugin_id'],'http_status':409,'status':'rejected','failure_code':'runtime_unavailable'})
     else:raise RuntimeError('Unexpected HTTP status '+str(response.status_code))
 lyrics=client.get('/api/v1/lyrics').json()
+if updated:
+    matches=[lyric for lyric in lyrics if lyric['generation']['plugin_id']=='newsrs-text-template']
+    if len(matches)!=1 or matches[0]['generation']['plugin_version']!='2.0.0' or not matches[0]['current']['body'].startswith('Aktualizovaný návrh podle titulku: '):
+        raise RuntimeError('Updated plugin output or provenance did not match')
 manual_removed=None
 if manual:
     item=plugins['plugins'][0]
@@ -102,7 +126,7 @@ with sqlite3.connect(Path(os.environ['NEWSRS_DATA_DIR'])/'newsrs.sqlite3') as db
     generation_count=db.execute('SELECT count(*) FROM lyric_generations').fetchone()[0]
 print(json.dumps({'catalog_count':len(plugins['plugins']),'outcomes':outcomes,'drafts':len(lyrics),
                   'generation_count':generation_count,'isolation_plugin_passed':isolation,'isolation_detail':isolation_detail,
-                  'manual_registration_and_removal':manual_removed,
+                  'manual_registration_and_removal':manual_removed,'confirmed_update_and_new_code_used':updated,
                   'crash_child_exited':crash_child_exited,'completed_snapshots_removed':completed_snapshots_removed,
                   'crash_snapshot_remains':crash_snapshot_remains,'abandoned_snapshot_cleaned':abandoned_snapshot_cleaned,'runtime':plugins['runtime'],
                   'bwrap_present':Path('/usr/bin/bwrap').is_file(),'prlimit_present':Path('/usr/bin/prlimit').is_file()}))
@@ -114,11 +138,13 @@ def main():
     parser.add_argument('--with-portal',action='store_true',help='Use a private session bus for the Flatpak portal.')
     parser.add_argument('--verify-isolation',action='store_true',help='Run an extra synthetic filesystem/network isolation plugin.')
     parser.add_argument('--manual-registry',action='store_true',help='Register and revoke fixture plugins through the local API.')
+    parser.add_argument('--verify-update',action='store_true',help='Update a temporary plugin and check its changed output.')
     parser.add_argument('--expected-registry-sha256',help='Expected packaged registry implementation hash, required for manual registry.')
     args=parser.parse_args()
     if not args.run_synthetic_local:parser.error('Use --run-synthetic-local')
     if args.verify_isolation and not args.with_portal:parser.error('Isolation probe requires --with-portal')
     if args.manual_registry and (not args.with_portal or not args.expected_registry_sha256):parser.error('Manual registry requires a private portal and an expected registry hash')
+    if args.verify_update and not args.manual_registry:parser.error('Update test requires --manual-registry')
     if args.manual_registry and args.verify_isolation:parser.error('Run the separate isolation and manual-registry probes independently')
     bundle=args.bundle.resolve(strict=True)
     if hashlib.sha256(bundle.read_bytes()).hexdigest()!=args.expected_sha256:parser.error('Bundle hash mismatch')
@@ -166,6 +192,8 @@ def main():
                  f'--filesystem={root}:rw',f'--env=NEWSRS_DATA_DIR={data}',
                  *([f'--env=NEWSRS_PROBE_PLUGIN_PATHS={manifests}','--env=NEWSRS_PROBE_MANUAL_REGISTRY=1'] if args.manual_registry else [f'--env=NEWSRS_TEXT_PLUGIN_MANIFESTS={manifests}']),
                  '--env=PYTHONPATH=/app/lib/newsrs/python','--command=python3','io.github.LucasHefi.NewsRS','-c',RUNNER]
+        if args.verify_update:
+            command[command.index('--command=python3'):command.index('--command=python3')] = ['--env=NEWSRS_PROBE_UPDATE=1']
         if args.verify_isolation:
             command[command.index('--command=python3'):command.index('--command=python3')] = ['--env=NEWSRS_PROBE_ISOLATION=1','--env=NEWSRS_PROBE_PRIVATE_VALUE=synthetic-private']
         if args.with_portal:
@@ -179,6 +207,8 @@ def main():
             raise RuntimeError('Synthetic plugin generation failed: '+json.dumps(result))
         if args.manual_registry and (not result['manual_registration_and_removal'] or len(result['outcomes']) != 2 or any(item['status'] != 'completed' for item in result['outcomes']) or result['drafts'] != 2):
             raise RuntimeError('Manual plugin registry and generation failed: '+json.dumps(result))
+        if args.verify_update and result['confirmed_update_and_new_code_used'] is not True:
+            raise RuntimeError('Updated plugin was not verified')
         if args.verify_isolation and not (result['crash_child_exited'] and result['completed_snapshots_removed'] and result['crash_snapshot_remains'] and result['abandoned_snapshot_cleaned']):
             raise RuntimeError('Synthetic lifecycle check failed: '+json.dumps(result))
         result.update(bundle_sha256=args.expected_sha256,synthetic_data=True,disposable_installation=True,

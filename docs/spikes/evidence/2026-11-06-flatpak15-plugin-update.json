@@ -1,0 +1,41 @@
+{
+  "flatpak_source_revision": "ff68662",
+  "probe_note": "Temporary manifest and provider were both changed; confirmed update, new output and stored provenance were checked.",
+  "result": {
+    "catalog_count": 2,
+    "outcomes": [
+      {
+        "plugin_id": "newsrs-text-template",
+        "http_status": 200,
+        "status": "completed",
+        "failure_code": null
+      },
+      {
+        "plugin_id": "newsrs-text-summary",
+        "http_status": 200,
+        "status": "completed",
+        "failure_code": null
+      }
+    ],
+    "drafts": 2,
+    "generation_count": 2,
+    "isolation_plugin_passed": null,
+    "isolation_detail": null,
+    "manual_registration_and_removal": true,
+    "confirmed_update_and_new_code_used": true,
+    "crash_child_exited": null,
+    "completed_snapshots_removed": null,
+    "crash_snapshot_remains": null,
+    "abandoned_snapshot_cleaned": null,
+    "runtime": "unchecked",
+    "bwrap_present": false,
+    "prlimit_present": true,
+    "bundle_sha256": "bf205c5cc0030b74245ea126e42cbd90d9c8a6da37267d48b037b62d24d1e991",
+    "synthetic_data": true,
+    "disposable_installation": true,
+    "parent_network_unshared": false,
+    "private_session_bus": true,
+    "no_devices": true,
+    "system_installation": false
+  }
+}
