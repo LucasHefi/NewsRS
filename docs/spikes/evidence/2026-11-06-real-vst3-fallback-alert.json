@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "real_local_bridge": true,
+  "controlled_effect_failure": true,
+  "fallback_status": true,
+  "alert_shown": true,
+  "background_history_recorded": true,
+  "stopped_alert_cleared": true,
+  "listener_received_bytes": 111296,
+  "synthetic_silence": true,
+  "obs_used": false,
+  "physical_audio_used": false,
+  "source_revision": "c60fa86",
+  "host_sha256": "149eb7688613a7c81f8121cc2940758dc206d119673e322b2811d82494d4df5c",
+  "plugin_sha256": "5b353df57e9d9d43f20440ccbda12588acd9d80cb5d0a38ad43d614771feaccf",
+  "fixture_source_sha256": "6ee6d919a459c55cdcc86d577bef59ca0bdbbb166b28ebd8a15d3e0def08d994",
+  "fixture_failure_after_blocks": 80,
+  "probe_sha256": "cba5edc83fb7c9196e6ebc2ce8333a0ac19e08bb240fd05a86ead43b6734462c"
+}
