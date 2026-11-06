@@ -1,0 +1,16 @@
+{
+  "run_url": "https://github.com/LucasHefi/NewsRS/actions/runs/42204117186",
+  "commit": "3f7cd91aeb2cc44eb673f89c4f8907a359248039",
+  "platform": "GitHub-hosted Windows Server 2025",
+  "conclusion": "success",
+  "windows_prompt_beyond_200_found": true,
+  "unicode_and_literal_search": true,
+  "browser_prompt_selection_cleared_on_search": true,
+  "synthetic_prompts": 206,
+  "public_rss_loaded": true,
+  "browser_article_selected": true,
+  "article_count": 20,
+  "windows_11_tested": false,
+  "installer_tested": false,
+  "actual_ai_generation_tested": false
+}
