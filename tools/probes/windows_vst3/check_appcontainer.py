@@ -66,7 +66,9 @@ def main():
         secret = private/'synthetic-secret'; secret.write_bytes(b'synthetic-only')
         audio_input = private/'audio-input'; audio_input.write_bytes(payload)
         with closing(socket.socket()) as listener:
-            listener.bind(('127.0.0.1', 0)); listener.listen(4)
+            # Each unrestricted parent performs one successful connection;
+            # leave room for all five controls without filling the backlog.
+            listener.bind(('127.0.0.1', 0)); listener.listen(16)
             for selected_plugin, mode, input_path, output in [
                     (plugin_copy, '--list', 'NUL', private/'host-output'),
                     (plugin_copy, identifier, str(audio_input), private/'audio-output'),
