@@ -46,6 +46,19 @@ def child_claim_and_wait(database, connection):
     connection.recv()
 
 
+def child_claim_with_worker_lock(database, connection):
+    import fcntl
+    import os
+    fd = os.open(database.parent / '.music-worker.lock', os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        lease = JobQueue(create_sqlite_engine(database)).claim(lease_seconds=5)
+        connection.send(lease.job.id)
+        connection.recv()
+    finally:
+        os.close(fd)
+
+
 def child_publish_then_wait(database, source, artifacts, connection, commit_first):
     from newsrs.music_supervisor import _publish
     engine = create_sqlite_engine(database)
@@ -187,6 +200,39 @@ def test_crashed_process_is_interrupted_without_automatic_reexecution(tmp_path, 
         events = list(session.scalars(select(GenerationJobEvent).where(GenerationJobEvent.job_id == job.id)
                                       .order_by(GenerationJobEvent.sequence)))
         assert [event.event for event in events] == ["queued", "started", "interrupted"]
+
+
+@pytest.mark.skipif(__import__('sys').platform != 'linux', reason='Linux music recovery loop and worker lock')
+def test_actual_worker_loss_is_reported_by_running_app_without_retry(tmp_path, monkeypatch):
+    import time
+    database, engine, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
+    job, _ = queue.enqueue('real-time-worker-loss', spec)
+    ctx = get_context('spawn')
+    parent, child = ctx.Pipe()
+    process = ctx.Process(target=child_claim_with_worker_lock, args=(database, child))
+    try:
+        process.start(); child.close()
+        assert parent.poll(15) and parent.recv() == job.id
+        with TestClient(app) as client:
+            before = client.get('/api/v1/music/jobs').json()
+            assert next(item for item in before if item['id'] == job.id)['status'] == 'running'
+            process.terminate(); process.join(10)
+            assert not process.is_alive()
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                after = client.get('/api/v1/music/jobs').json()
+                state = next(item for item in after if item['id'] == job.id)
+                if state['status'] == 'interrupted':
+                    break
+                time.sleep(.2)
+            assert state['status'] == 'interrupted'
+            assert state['retry_job_id'] is None
+            assert queue.claim() is None
+    finally:
+        if process.is_alive():
+            process.terminate(); process.join(10)
+        parent.close()
+        engine.dispose()
 
 
 def test_expired_cancellation_is_not_reported_as_confirmed(tmp_path, monkeypatch):
