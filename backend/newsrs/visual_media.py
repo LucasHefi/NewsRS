@@ -625,6 +625,10 @@ def list_scenes(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
 
 @router.post('/scenes', status_code=201)
 def create_scene(data: SceneInput, scene_id: str | None = Query(default=None), session: Session = Depends(session_for_request)):
+    return _create_scene(data, scene_id, session)
+
+
+def _create_scene(data: SceneInput, scene_id: str | None, session: Session, *, agent: bool = False):
     if scene_id is not None and not _canonical(scene_id):
         raise HTTPException(422, 'Neplatný identifikátor scény.')
     session.execute(text('BEGIN IMMEDIATE'))
@@ -633,6 +637,8 @@ def create_scene(data: SceneInput, scene_id: str | None = Query(default=None), s
         raise HTTPException(409, 'Identifikátor scény je již použitý.')
     session.execute(text('INSERT INTO visual_scenes (id,current_revision,created_at,updated_at) VALUES (:id,1,:now,:now)'), {'id': scene_id, 'now': now})
     _record_scene(session, scene_id, 1, data, now)
+    if agent:
+        session.execute(text('INSERT INTO visual_scene_agent_revisions (scene_id,sequence) VALUES (:id,1)'), {'id': scene_id})
     result = _scene(session, scene_id); session.commit(); return result
 
 
@@ -645,6 +651,10 @@ def read_scene(scene_id: str, response: Response, session: Session = Depends(ses
 
 @router.put('/scenes/{scene_id}')
 def update_scene(scene_id: str, data: SceneUpdate, session: Session = Depends(session_for_request)):
+    return _update_scene(scene_id, data, session)
+
+
+def _update_scene(scene_id: str, data: SceneUpdate, session: Session, *, agent: bool = False):
     session.execute(text('BEGIN IMMEDIATE'))
     previous = _scene(session, scene_id)
     if previous['revision'] != data.expected_revision:
@@ -658,6 +668,8 @@ def update_scene(scene_id: str, data: SceneUpdate, session: Session = Depends(se
         data = data.model_copy(update={'text_layers': [TextLayer.model_validate(layer) for layer in previous['text_layers']]})
     version = data.expected_revision + 1; now = _now()
     _record_scene(session, scene_id, version, data, now)
+    if agent:
+        session.execute(text('INSERT INTO visual_scene_agent_revisions (scene_id,sequence) VALUES (:id,:version)'), {'id': scene_id, 'version': version})
     session.execute(text('UPDATE visual_scenes SET current_revision=:version,updated_at=:now WHERE id=:id'), {'id': scene_id, 'version': version, 'now': now})
     result = _scene(session, scene_id); session.commit(); return result
 
@@ -665,6 +677,8 @@ def update_scene(scene_id: str, data: SceneUpdate, session: Session = Depends(se
 @router.get('/scenes/{scene_id}/history')
 def scene_history(scene_id: str, session: Session = Depends(session_for_request)):
     session.execute(text('BEGIN')); _scene(session, scene_id)
-    rows = session.execute(text('''SELECT sequence,name,created_at FROM visual_scene_revisions
-        WHERE scene_id=:id ORDER BY sequence DESC LIMIT 200'''), {'id': scene_id}).mappings()
+    rows = session.execute(text('''SELECT r.sequence,r.name,r.created_at,
+        CASE WHEN a.scene_id IS NULL THEN 'unknown' ELSE 'agent' END AS origin
+        FROM visual_scene_revisions r LEFT JOIN visual_scene_agent_revisions a ON a.scene_id=r.scene_id AND a.sequence=r.sequence
+        WHERE r.scene_id=:id ORDER BY r.sequence DESC LIMIT 200'''), {'id': scene_id}).mappings()
     return [dict(row) for row in rows]

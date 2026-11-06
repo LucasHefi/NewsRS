@@ -88,6 +88,8 @@ def test_scene_read_scope_is_separate_from_visual_bridge(tmp_path, monkeypatch):
 
 def test_scene_write_requires_separate_scope_full_document_and_revision(tmp_path, monkeypatch):
     from uuid import uuid4
+    import sqlite3
+    from newsrs import backup_bundle
     _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
     monkeypatch.setenv('NEWSRS_AGENT_SCENES_TOKEN', SCENES_TOKEN)
     monkeypatch.setenv('NEWSRS_AGENT_SCENES_WRITE_TOKEN', SCENES_WRITE_TOKEN)
@@ -107,6 +109,62 @@ def test_scene_write_requires_separate_scope_full_document_and_revision(tmp_path
     assert api.put(url, headers=auth(SCENES_WRITE_TOKEN), json=missing).status_code == 409
     assert api.get(url, headers=auth(SCENES_TOKEN)).json()['revision'] == 2
     assert ordinary.get('/api/v1/visual/scenes/' + scene_id).json()['text_layers'][0]['content'] == 'První'
+    ordinary_change = {'name': 'Místní změna', 'items': [], 'overlays': [], 'text_layers': [], 'transition': 'cut', 'expected_revision': 2}
+    assert ordinary.put('/api/v1/visual/scenes/' + scene_id, json=ordinary_change).status_code == 200
+    assert [item['origin'] for item in ordinary.get('/api/v1/visual/scenes/' + scene_id + '/history').json()] == ['unknown', 'agent', 'agent']
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute('DELETE FROM visual_scene_agent_revisions')
+    archive = tmp_path / 'agent-scenes.zip'
+    backup_bundle.create_backup(tmp_path, archive)
+    restored = tmp_path / 'restored-scenes'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert [item['origin'] for item in ordinary.get('/api/v1/visual/scenes/' + scene_id + '/history').json()] == ['unknown', 'agent', 'agent']
+    engine.dispose()
+
+
+def test_old_backup_migrates_scene_history_without_inventing_origin(tmp_path, monkeypatch):
+    import sqlite3
+    from newsrs import backup_bundle
+    _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    scene = ordinary.post('/api/v1/visual/scenes', json={'name': 'Starší scéna'}).json()
+    engine.dispose()
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.execute('DROP TABLE visual_scene_agent_revisions')
+        db.execute("UPDATE alembic_version SET version_num='0048_obs_alert_history'")
+    archive = tmp_path / 'old-scene.zip'
+    current = backup_bundle.SCHEMA
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', '0048_obs_alert_history')
+    backup_bundle.create_backup(tmp_path, archive)
+    monkeypatch.setattr(backup_bundle, 'SCHEMA', current)
+    restored = tmp_path / 'old-scene-restored'
+    backup_bundle.restore_backup(archive, restored)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+    assert ordinary.get('/api/v1/visual/scenes/' + scene['id'] + '/history').json()[0]['origin'] == 'unknown'
+    with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (current,)
+        assert db.execute('SELECT COUNT(*) FROM visual_scene_agent_revisions').fetchone() == (0,)
+
+
+def test_failed_origin_record_rolls_back_scene_change(tmp_path, monkeypatch):
+    import sqlite3
+    from sqlalchemy.exc import IntegrityError
+    from uuid import uuid4
+    _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_AGENT_SCENES_WRITE_TOKEN', SCENES_WRITE_TOKEN)
+    scene_id = str(uuid4())
+    existing = ordinary.post('/api/v1/visual/scenes', json={'name': 'Původní'}).json()
+    with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.execute("CREATE TRIGGER refuse_test_origin BEFORE INSERT ON visual_scene_agent_revisions BEGIN SELECT RAISE(ABORT, 'test'); END")
+    data = {'name': 'Agent', 'items': [], 'overlays': [], 'text_layers': [], 'transition': 'cut', 'confirmed': True}
+    with pytest.raises(IntegrityError):
+        client().post('/api/v1/scenes/' + scene_id, headers=auth(SCENES_WRITE_TOKEN), json=data)
+    with pytest.raises(IntegrityError):
+        client().put('/api/v1/scenes/' + existing['id'], headers=auth(SCENES_WRITE_TOKEN), json={**data, 'expected_revision': 1})
+    assert ordinary.get('/api/v1/visual/scenes/' + scene_id).status_code == 404
+    current = ordinary.get('/api/v1/visual/scenes/' + existing['id']).json()
+    assert (current['name'], current['revision']) == ('Původní', 1)
     engine.dispose()
 
 

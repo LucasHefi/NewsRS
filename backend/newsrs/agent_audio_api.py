@@ -37,7 +37,7 @@ from newsrs.playlist import (AddEntry, ExpectedRevision, Reorder, get_playlist, 
                              playlist_audio, _add_entry, _remove_entry, _reorder)
 from newsrs.playback_lease import (LeaseRequest, PlaybackReport, acquire as acquire_playback,
                                    heartbeat as heartbeat_playback, release as release_playback, current_report)
-from newsrs.visual_media import _scene, asset_content, list_scenes as list_visual_scenes, create_scene, update_scene, SceneInput, SceneUpdate
+from newsrs.visual_media import _scene, asset_content, list_scenes as list_visual_scenes, _create_scene, _update_scene, SceneInput, SceneUpdate
 from newsrs.agent_scenes import SceneView, AgentSceneCreate, AgentSceneUpdate
 from newsrs import agent_obs_video, stream_profiles
 
@@ -506,13 +506,13 @@ def read_scene_for_agent(scene_id: str, session: Session = Depends(session_for_r
 @app.post('/api/v1/scenes/{scene_id}', status_code=201, response_model=SceneView, dependencies=[Depends(scenes_write_permission)])
 def create_scene_for_agent(scene_id: str, data: AgentSceneCreate, session: Session = Depends(session_for_request)):
     _canonical_id(scene_id)
-    return create_scene(SceneInput.model_validate(data.model_dump(exclude={'confirmed'})), scene_id, session)
+    return _create_scene(SceneInput.model_validate(data.model_dump(exclude={'confirmed'})), scene_id, session, agent=True)
 
 
 @app.put('/api/v1/scenes/{scene_id}', response_model=SceneView, dependencies=[Depends(scenes_write_permission)])
 def update_scene_for_agent(scene_id: str, data: AgentSceneUpdate, session: Session = Depends(session_for_request)):
     _canonical_id(scene_id)
-    return update_scene(scene_id, SceneUpdate.model_validate(data.model_dump(exclude={'confirmed'})), session)
+    return _update_scene(scene_id, SceneUpdate.model_validate(data.model_dump(exclude={'confirmed'})), session, agent=True)
 
 
 @app.get('/api/v1/visual/scenes/{scene_id}', dependencies=[Depends(visual_permission)])

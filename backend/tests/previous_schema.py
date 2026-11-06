@@ -2,6 +2,7 @@
 
 
 def remove_alert_history_schema(database):
+    database.execute('DROP TABLE visual_scene_agent_revisions')
     database.execute('DROP TABLE obs_alert_events')
     database.execute('DROP TABLE obs_alert_monitor')
     database.execute('DROP TABLE track_agent_decisions')

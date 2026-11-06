@@ -28,6 +28,19 @@ upgrade_database(data / 'newsrs.sqlite3')
 png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaPgAAAIkAYFvkeRkAAAAAElFTkSuQmCC')
 response = TestClient(app).post('/api/v1/visual/assets', content=png, headers={'X-NewsRS-Title': 'Testovaci-logo'})
 assert response.status_code == 201
+if os.environ.get('NEWSRS_TEST_SCENE_AGENT_ORIGIN') == '1':
+    from uuid import uuid4
+    from newsrs.agent_audio_api import app as agent_app
+    token = 'x' * 43
+    os.environ['NEWSRS_AGENT_SCENES_WRITE_TOKEN'] = token
+    scene_id = str(uuid4())
+    agent = TestClient(agent_app, base_url='http://127.0.0.1', client=('127.0.0.1', 1234))
+    created = agent.post('/api/v1/scenes/' + scene_id, headers={'Authorization': 'Bearer ' + token},
+                         json={'name':'Agentní test', 'items':[], 'overlays':[], 'text_layers':[], 'transition':'cut', 'confirmed':True})
+    assert created.status_code == 201
+    changed = TestClient(app).put('/api/v1/visual/scenes/' + scene_id, json={'name':'Agentní test', 'items':[],
+                                  'overlays':[], 'text_layers':[], 'transition':'cut', 'expected_revision':1})
+    assert changed.status_code == 200
 listener = socket.socket(); listener.bind(('127.0.0.1', 0)); listener.listen(128)
 origin = f'http://127.0.0.1:{listener.getsockname()[1]}'
 app.state.desktop_origin = origin; mount_web(app, web)

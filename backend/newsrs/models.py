@@ -699,6 +699,13 @@ class VisualSceneRevision(Base):
     transition: Mapped[str] = mapped_column(String(8), CheckConstraint("transition IN ('cut', 'fade')"), nullable=False, server_default=text("'cut'"))
 
 
+class VisualSceneAgentRevision(Base):
+    __tablename__ = 'visual_scene_agent_revisions'
+    __table_args__ = (ForeignKeyConstraint(['scene_id', 'sequence'], ['visual_scene_revisions.scene_id', 'visual_scene_revisions.sequence'], ondelete='RESTRICT'),)
+    scene_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
 class VisualSceneItem(Base):
     __tablename__ = 'visual_scene_items'
     __table_args__ = (ForeignKeyConstraint(['scene_id', 'sequence'], ['visual_scene_revisions.scene_id', 'visual_scene_revisions.sequence'], ondelete='RESTRICT'),)
