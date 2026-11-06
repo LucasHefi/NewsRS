@@ -109,6 +109,19 @@ def test_nonlocal_and_unconfirmed_requests_cannot_remove(prepared):
     assert target.exists()
 
 
+def test_reset_requires_local_confirmed_request(prepared):
+    client, _, target, vae, _, partial, *_ = prepared
+    remote = TestClient(app, client=('192.0.2.7', 1234))
+    body = {'confirm': True, 'model': MODEL}
+    assert remote.post('/api/v1/models/download/reset', json=body).status_code == 403
+    assert client.post('/api/v1/models/download/reset', json={**body, 'confirm': False}).status_code == 422
+    assert partial.exists()
+    response = client.post('/api/v1/models/download/reset', json=body)
+    assert response.status_code == 200 and response.json()['removed_bytes'] == 7
+    assert response.headers['cache-control'] == 'no-store'
+    assert not partial.exists() and target.exists() and vae.exists()
+
+
 def test_inflight_submission_and_removal_are_serialized(prepared, monkeypatch):
     client, _, target, _, _, _, queue, spec, lyric = prepared
     token = identity(client); entered = Event(); release = Event()
