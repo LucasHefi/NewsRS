@@ -52,6 +52,26 @@ def cookie(response):
     return c[_COOKIE].value
 
 
+def test_new_access_file_takes_effect_on_new_instance_and_invalidates_old_session(protected, configured):
+    client, original = protected
+    old_token = cookie(login(client))
+    new_password = 'nove-synteticke-heslo-2026-xyz'
+    replacement = configured.parent / 'access-next.json'
+    create_access_file(replacement, new_password)
+    # Creating a new file alone does not change the running instance.
+    assert client.get('/auth/status', headers={'Cookie': f'{_COOKIE}={old_token}'}).status_code == 200
+    assert login(client, new_password).status_code == 401
+    # Restart constructs a new control; it does not carry over sessions.
+    app.state.access_control = AccessControl(*load_access_file(replacement), database=original.database)
+    assert client.get('/auth/status', headers={'Cookie': f'{_COOKIE}={old_token}'}).status_code == 401
+    assert login(client, PASSWORD).status_code == 401
+    response = login(client, new_password)
+    assert response.status_code == 303
+    new_token = cookie(response)
+    assert client.get('/auth/status', headers={'Cookie': f'{_COOKIE}={new_token}'}).status_code == 200
+    assert configured.exists() and replacement.exists()
+
+
 def test_list_and_revoke_another_session(protected):
     client, control = protected
     first, second = cookie(login(client)), cookie(login(client))
