@@ -10,7 +10,9 @@ if len(sys.argv) != 3 or sys.argv[1] != '--disposable-test-data': raise SystemEx
 data = Path(sys.argv[2])
 if not data.is_absolute() or not data.is_dir() or any(data.iterdir()): raise SystemExit('Empty directory required')
 os.environ['NEWSRS_DATA_DIR'] = str(data)
-sys.path.insert(0, str(root / 'backend'))
+backend = Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT', root / 'backend')).resolve(strict=True)
+web = Path(os.environ.get('NEWSRS_TEST_WEB_ROOT', root / 'frontend/dist')).resolve(strict=True)
+sys.path.insert(0, str(backend))
 import httpx
 from newsrs import model_catalog, model_downloads, models_api
 from newsrs.local_ui import mount_web
@@ -40,6 +42,6 @@ def synthetic_download(_client, directory_fd, spec, cancel, report):
 model_downloads.download_one = synthetic_download
 listener = socket.socket(); listener.bind(('127.0.0.1',0)); listener.listen(128)
 origin = f'http://127.0.0.1:{listener.getsockname()[1]}'
-app.state.desktop_origin = origin; mount_web(app, root / 'frontend/dist')
+app.state.desktop_origin = origin; mount_web(app, web)
 print(origin, flush=True)
 uvicorn.Server(uvicorn.Config(app, log_level='warning', proxy_headers=False, access_log=False)).run(sockets=[listener])

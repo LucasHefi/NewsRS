@@ -1,0 +1,35 @@
+{
+  "source_revision": "0d9c139",
+  "deb_sha256": "7f2205ab8954dc8a082b5ad8ccd510912e831c4bcd2eb7035a76936cc47588eb",
+  "probes_sha256": {
+    "tools/probes/model_partial_recovery_browser.cjs": "abb2a85e7c570c469fb2b5c68e235c3665f6f17f4ac8109ac042279e03207295",
+    "tools/probes/model_partial_recovery_server.py": "06720d60bcc80abe728b87bcd195419ef7c802a16731a3382b67452ae3663eeb"
+  },
+  "source": {
+    "ok": true,
+    "invalid_catalog_refused_and_actions_blocked": true,
+    "actual_manager_and_ui": true,
+    "synthetic_manifest_and_http": true,
+    "corrupt_partial_preserved": true,
+    "explicit_reset_required": true,
+    "vae_preserved": true,
+    "redownload_verified": true,
+    "legacy_link_recovered": true,
+    "packaged_backend_and_ui": false,
+    "no_real_model_or_user_consent": true
+  },
+  "deb": {
+    "ok": true,
+    "invalid_catalog_refused_and_actions_blocked": true,
+    "actual_manager_and_ui": true,
+    "synthetic_manifest_and_http": true,
+    "corrupt_partial_preserved": true,
+    "explicit_reset_required": true,
+    "vae_preserved": true,
+    "redownload_verified": true,
+    "legacy_link_recovered": true,
+    "packaged_backend_and_ui": true,
+    "no_real_model_or_user_consent": true
+  },
+  "system_installation": false
+}
