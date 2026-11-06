@@ -50,7 +50,7 @@ def main():
     from newsrs.windows_files import create_private_directory, hold_directory
     from newsrs.windows_yue_inputs import ExpectedInput
     from newsrs.windows_bridge_lock import MusicWorkerBusyError, hold_music_worker_lock
-    from newsrs.windows_yue_supervisor import run_one
+    from newsrs.windows_yue_supervisor import _remove_completed_request, run_one
     from newsrs.windows_yue_process import _LAUNCHER, _inheritable_copy
     from synthetic_restore_fixture import populate
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-supervisor-', dir=runner) as temporary:
@@ -80,6 +80,14 @@ def main():
             result = run_one(queue, expected, data, model='model', timeout_seconds=30)
             if result.status != 'succeeded' or result.job_id != success.id or queue.get(success.id).status != 'succeeded':
                 raise RuntimeError('Synthetic job did not succeed')
+            success_dir = Path(result.staging)
+            if not result.request_removed or (success_dir/'request.json').exists() or not (success_dir/'song.wav').is_file():
+                raise RuntimeError('Successful job did not remove only its request')
+            request_path = success_dir/'request.json'; request_path.write_bytes(b'synthetic')
+            other_link = success_dir/'extra-link'; os.link(request_path, other_link)
+            if _remove_completed_request(data, success_dir) or request_path.read_bytes() != b'synthetic' or other_link.read_bytes() != b'synthetic':
+                raise RuntimeError('Unexpectedly removed hard-linked request')
+            other_link.unlink(); request_path.unlink()
             from fastapi.testclient import TestClient
             from newsrs.main import app
             with TestClient(app) as client:
@@ -239,7 +247,8 @@ def main():
                               'lock_released_after_cancel':True, 'engine_retains_lock_after_owner_and_launcher_exit':True,
                               'lock_released_after_engine_exit':True, 'worker_crash_engine_stopped':True,
                               'worker_crash_job_interrupted_after_expiry':True, 'app_api_survived_worker_crash':True,
-                              'staging_retained':True}), flush=True)
+                              'staging_retained':True, 'successful_request_removed':True,
+                              'hardlinked_request_retained':True}), flush=True)
         finally:
             engine.dispose()
 

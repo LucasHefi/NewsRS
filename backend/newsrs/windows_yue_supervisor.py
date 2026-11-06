@@ -21,6 +21,7 @@ class Outcome:
     status: str
     job_id: str | None
     staging: str | None = None
+    request_removed: bool = False
 
 
 class _Cancelled(Exception): pass
@@ -35,6 +36,22 @@ def _ensure_private(parent: Path, name: str) -> Path:
         except FileExistsError: pass
         with hold_directory(target): require_private_directory_acl(target)
     return target
+
+
+def _remove_completed_request(root: Path, staging: Path) -> bool:
+    """Remove only a verified request file after confirmed publication."""
+    from newsrs.windows_files import (delete_open_file_on_close, hold_directory_tree,
+                                      open_existing_regular_file, require_private_directory_acl)
+    import os
+    try:
+        with hold_directory_tree(root, staging):
+            require_private_directory_acl(staging)
+            fd = open_existing_regular_file(staging / 'request.json', for_delete=True)
+            try: delete_open_file_on_close(fd)
+            finally: os.close(fd)
+        return True
+    except OSError:
+        return False
 
 
 def run_one(queue, expected, data_dir: Path, *, model: str, device='CPU', timeout_seconds=600):
@@ -101,7 +118,7 @@ def _run_locked(queue, expected, root, *, model, device, timeout_seconds, lock_h
             return Outcome(queue.fail(job.id, lease.token, 'worker_error').status, job.id, str(staging))
         if queue.heartbeat(job.id, lease.token): raise _Cancelled()
         publish_staged(queue, job.id, lease.token, staging, artifacts)
-        return Outcome('succeeded', job.id, str(staging))
+        return Outcome('succeeded', job.id, str(staging), _remove_completed_request(root, staging))
     except ProcessExitUnconfirmed:
         return Outcome('unknown', job.id, str(staging))
     except _HeartbeatFailed:
