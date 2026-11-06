@@ -202,17 +202,24 @@ def change(operation, data):
             state = _read_at(parent)
             if state['revision'] != data.expected_revision:
                 raise RegistryError('Seznam pluginů mezitím změnilo jiné okno. Obnovte jej.')
-            if operation == 'add':
+            if operation in ('add', 'update'):
                 manifest, digest, _ = inspect(data.path)
                 if (manifest.plugin_id, manifest.version, digest) != (data.plugin_id, data.version, data.manifest_sha256):
                     raise RegistryError('Plugin se změnil. Zkontrolujte jej a potvrďte znovu.')
-                environment = _environment_plugins()
-                if len(environment) + len(state['plugins']) >= MAX_ITEMS:
-                    raise RegistryError('Je dosažen limit osmi pluginů.')
-                if manifest.plugin_id in [m.plugin_id for m, _, _ in environment] + [item['plugin_id'] for item in state['plugins']]:
-                    raise RegistryError('Plugin se stejnou identitou je již v seznamu.')
-                state['plugins'].append({'path': data.path, 'plugin_id': manifest.plugin_id,
-                                         'version': manifest.version, 'manifest_sha256': digest})
+                entry = {'path': data.path, 'plugin_id': manifest.plugin_id,
+                         'version': manifest.version, 'manifest_sha256': digest}
+                if operation == 'add':
+                    environment = _environment_plugins()
+                    if len(environment) + len(state['plugins']) >= MAX_ITEMS:
+                        raise RegistryError('Je dosažen limit osmi pluginů.')
+                    if manifest.plugin_id in [m.plugin_id for m, _, _ in environment] + [item['plugin_id'] for item in state['plugins']]:
+                        raise RegistryError('Plugin se stejnou identitou je již v seznamu.')
+                    state['plugins'].append(entry)
+                else:
+                    index = next((i for i, item in enumerate(state['plugins']) if item['plugin_id'] == manifest.plugin_id), None)
+                    if index is None:
+                        raise RegistryError('Plugin již v seznamu není. Obnovte seznam.')
+                    state['plugins'][index] = entry
             else:
                 before = len(state['plugins'])
                 state['plugins'] = [item for item in state['plugins'] if item['plugin_id'] != data.plugin_id]
@@ -293,6 +300,16 @@ def add(data: AddInput, response: Response):
     response.headers['Cache-Control'] = 'private, no-store'
     try:
         change('add', data)
+        return registry(response)
+    except RegistryError as error:
+        raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
+
+
+@router.post('/update')
+def update(data: AddInput, response: Response):
+    response.headers['Cache-Control'] = 'private, no-store'
+    try:
+        change('update', data)
         return registry(response)
     except RegistryError as error:
         raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None

@@ -101,3 +101,9 @@ Flatpakový host při vytváření další kopie odstraní úplné opuštěné k
 Testy zahrnuly skutečné ukončení pomocného procesu, odstranění jeho kopie při následujícím spuštění, současnou aktivní kopii a neznámou složku i symbolický odkaz. Prošlo 28 souvisejících testů hostitele a registru; první širší pokus bez potřebné cesty k modulu skončil chybou testovacího prostředí, opakování se správnou cestou prošlo. V dočasné instalaci Flatpaku s vlastní session bus dva ukázkové textové pluginy a syntetická kontrola izolace vytvořily návrhy. Po řízeném pádu rodiče skončil jeho hlídaný potomek, kopie zůstala a další vytvoření kopie ji odstranilo. [Evidence](evidence/2026-11-06-flatpak-plugin-crash-cleanup.json), balíček SHA-256 `c5419a23fd9831fc8c0dbd7934189614bbfb0ec775760b887a3db4fc07dbc4aa`.
 
 Nejde o automatický úklid starých či neúplných kopií, audit izolace, záruku ukončení všech potomků, dlouhodobý provoz, systémovou instalaci ani ověření Windows. NEWSRS-037 zůstává otevřený.
+
+## 6. 11. 2026 — potvrzení aktualizace pluginu
+
+Registrovaný textový plugin lze nově aktualizovat po kontrole manifestu a kódu a výslovném potvrzení; aplikace zobrazí dosud registrovanou verzi a otisk i novou verzi a otisky. Nový manifest musí mít stejnou identitu jako existující položka, před zápisem se kontroluje shoda prohlédnutých údajů a verze registru. Registrace se nahradí jako jediná změna; již běžící generování může použít původní verzi. Po nejasné odpovědi se požaduje obnovení seznamu. Při registraci ani aktualizaci se soubory nekopírují ani nespouštějí.
+
+Prošlo 17 testů registru a hostitele, sestavení rozhraní a prohlížečová zkouška se syntetickou kopií pluginu: potvrzení nové verze následovalo izolované generování. Zkouška nezahrnovala balíčky, Windows ani bezpečnostní audit; NEWSRS-037 zůstává otevřený.

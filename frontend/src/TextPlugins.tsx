@@ -56,21 +56,23 @@ export function TextPlugins() {
     finally { active.current = false; setBusy(false) }
   }
 
-  async function mutate(action: 'add' | 'remove', pluginId?: string) {
+  async function mutate(action: 'add' | 'update' | 'remove', pluginId?: string) {
     if (!state?.supported || active.current) return
-    if (action === 'add' && (!preview || !confirmed)) return
+    if (action !== 'remove' && (!preview || !confirmed)) return
     if (action === 'remove' && (!pluginId || !window.confirm('Odebrat plugin ze seznamu? Již zahájené generování může doběhnout a soubory pluginu zůstanou na disku.'))) return
     active.current = true; sequence.current++; setBusy(true); setError(''); setNotice('')
-    const body = action === 'add' && preview ? { path, plugin_id: preview.plugin_id, version: preview.version,
+    const body = action !== 'remove' && preview ? { path, plugin_id: preview.plugin_id, version: preview.version,
       manifest_sha256: preview.manifest_sha256, expected_revision: state.revision, confirmed: true } :
       { plugin_id: pluginId, expected_revision: state.revision, confirmed: true }
     try {
       const response = await apiRequest(`/api/v1/text-plugin-registry/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const value: unknown = await response.json()
       if (!validRegistry(value)) throw new Error('Odpověď není platná.')
+      if (action === 'remove' ? value.plugins.some(item => item.plugin_id === pluginId) :
+        !value.plugins.some(item => item.plugin_id === preview?.plugin_id && item.path === path && item.version === preview?.version && item.manifest_sha256 === preview?.manifest_sha256)) throw new Error('Odpověď nepotvrzuje požadovanou změnu.')
       setState(value); setPreview(null); setConfirmed(false)
-      if (action === 'add') setPath('')
-      setNotice(action === 'add' ? 'Plugin byl přidán. Před každým generováním bude potřeba souhlas s předáním podkladů.' : 'Plugin byl odebrán ze seznamu.')
+      if (action !== 'remove') setPath('')
+      setNotice(action === 'remove' ? 'Plugin byl odebrán ze seznamu.' : `Plugin byl ${action === 'add' ? 'přidán' : 'aktualizován'}. Před každým generováním bude potřeba souhlas s předáním podkladů.`)
     } catch (err) {
       setState(null); setPreview(null); setConfirmed(false)
       setError(`${err instanceof TypeError ? 'Spojení se přerušilo.' : err instanceof Error ? err.message : 'Změnu nelze potvrdit.'} Změna mohla být uložena; před dalším pokusem obnovte seznam.`)
@@ -91,9 +93,10 @@ export function TextPlugins() {
         <input id="plugin-manifest-path" value={path} autoComplete="off" disabled={busy} maxLength={4096} onChange={event => { setPath(event.target.value); setPreview(null); setConfirmed(false) }} />
         <button type="submit" className="subtle-button enabled-button" disabled={busy || !path.trim()}>Zkontrolovat plugin</button></form>
       {preview && <div><p>Plugin <strong>{preview.plugin_id}</strong> · verze {preview.version}. Požadované oprávnění: vybrané zprávy a prompt.</p>
+        {state.plugins.filter(item => item.plugin_id === preview.plugin_id).map(item => <p key={item.plugin_id}>Dosud registrovaná verze: {item.version}, otisk manifestu: <code className="dataset-path">{item.manifest_sha256}</code>. Potvrzením nahradíte její registraci; již zahájené generování může doběhnout s původní verzí.</p>)}
         <p>Otisk manifestu: <code className="dataset-path">{preview.manifest_sha256}</code><br />Otisk kódu: <code className="dataset-path">{preview.entrypoint_sha256}</code></p>
         <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} /> Důvěřuji tomuto pluginu a rozumím požadovanému přístupu.</label>{' '}
-        <button type="button" className="subtle-button enabled-button" disabled={busy || !confirmed} onClick={() => void mutate('add')}>Přidat plugin</button></div>}
+        <button type="button" className="subtle-button enabled-button" disabled={busy || !confirmed} onClick={() => void mutate(state.plugins.some(item => item.plugin_id === preview.plugin_id) ? 'update' : 'add')}>{state.plugins.some(item => item.plugin_id === preview.plugin_id) ? 'Potvrdit změnu pluginu' : 'Přidat plugin'}</button></div>}
     </>}
   </section>
 }

@@ -87,6 +87,33 @@ def test_changed_between_inspection_and_registration_is_refused(setup_generation
     assert not (tmp_path / plugin_registry.REGISTRY).exists()
 
 
+def test_update_replaces_only_confirmed_identity_and_revision(setup_generation, tmp_path, monkeypatch):
+    client, _, *_ = setup_generation
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST', raising=False)
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS', raising=False)
+    manifest = copy_plugin(tmp_path)
+    old = preview(client, manifest)
+    before = add(client, manifest, old).json()
+    value = json.loads(manifest.read_text())
+    value['version'] = '2.0.0'
+    manifest.write_text(json.dumps(value))
+    assert not client.get('/api/v1/text-plugin-registry').json()['plugins'][0]['available']
+    new = preview(client, manifest)
+    request = {'path': str(manifest), 'plugin_id': new['plugin_id'], 'version': new['version'],
+               'manifest_sha256': new['manifest_sha256'], 'expected_revision': before['revision'], 'confirmed': True}
+    url = '/api/v1/text-plugin-registry/update'
+    assert client.post(url, json={**request, 'confirmed': False}).status_code == 422
+    assert client.post(url, json={**request, 'expected_revision': str(uuid4())}).status_code == 409
+    assert client.post(url, json={**request, 'manifest_sha256': old['manifest_sha256']}).status_code == 409
+    assert client.get('/api/v1/text-plugin-registry').json()['plugins'][0]['manifest_sha256'] == old['manifest_sha256']
+    updated = client.post(url, json=request)
+    assert updated.status_code == 200 and updated.json()['revision'] != before['revision']
+    assert updated.json()['plugins'][0]['manifest_sha256'] == new['manifest_sha256']
+    assert updated.json()['plugins'][0]['available']
+    assert client.post(url, json=request).status_code == 409
+    assert client.get('/api/v1/lyric-generations/plugins').json()['plugins'][0]['version'] == '2.0.0'
+
+
 def test_inspection_and_registration_never_start_the_plugin(setup_generation, tmp_path, monkeypatch):
     client, _, *_ = setup_generation
     monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST', raising=False)

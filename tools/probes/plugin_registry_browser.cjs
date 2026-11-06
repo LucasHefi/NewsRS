@@ -2,7 +2,7 @@
 // Exercise registration, generation and revocation with disposable data only.
 const { chromium } = require('playwright')
 const { spawn } = require('node:child_process')
-const { mkdtempSync, rmSync, mkdirSync, cpSync, existsSync } = require('node:fs')
+const { mkdtempSync, rmSync, mkdirSync, cpSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const assert = require('node:assert/strict')
@@ -54,6 +54,18 @@ async function main() {
     other.once('dialog', dialog => dialog.dismiss())
     await stale.getByRole('button', { name: 'Odebrat plugin newsrs-text-template' }).click()
     assert.equal((await other.evaluate(async () => (await fetch('/api/v1/text-plugin-registry')).json())).plugins.length, 1)
+    const revised = JSON.parse(readFileSync(manifest, 'utf8')); revised.version = '2.0.0'
+    writeFileSync(manifest, JSON.stringify(revised))
+    await panel.getByLabel('Úplná cesta k manifestu pluginu').fill(manifest)
+    await panel.getByRole('button', { name: 'Zkontrolovat plugin' }).click()
+    await panel.getByText('Dosud registrovaná verze:', { exact: false }).waitFor()
+    assert(await panel.getByRole('button', { name: 'Potvrdit změnu pluginu' }).isDisabled())
+    await panel.getByLabel('Důvěřuji tomuto pluginu a rozumím požadovanému přístupu.').check()
+    await panel.getByRole('button', { name: 'Potvrdit změnu pluginu' }).click()
+    await panel.getByText('Plugin byl aktualizován.', { exact: false }).waitFor()
+    assert.equal((await page.evaluate(async () => (await fetch('/api/v1/text-plugin-registry')).json())).plugins[0].version, '2.0.0')
+    await stale.getByRole('button', { name: 'Obnovit seznam pluginů' }).click()
+    await stale.getByText('Soubory odpovídají registraci', { exact: false }).waitFor()
 
     await page.reload(); await page.getByRole('button', { name: 'Texty', exact: true }).first().click()
     const generation = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Navrhnout text pomocí AI' }) })
@@ -86,7 +98,7 @@ async function main() {
     assert.deepEqual(catalog.plugins, [])
     console.log(JSON.stringify({ ok: true, synthetic_data: true, explicit_registration_consent: true, actual_isolated_generation: true,
       origin_preserved: true, reload_persistence: true, stale_second_tab_rejected: true, removal_cancelled: true, lost_removal_response_rechecked: true,
-      original_files_preserved: true, narrow_settings_no_overflow: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
+      confirmed_update: true, original_files_preserved: true, narrow_settings_no_overflow: true, packaged_backend_and_ui: !!process.env.NEWSRS_TEST_BACKEND_ROOT }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
