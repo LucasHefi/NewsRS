@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiRequest } from './api'
 
-type Entry = { path: string; plugin_id: string; version: string; manifest_sha256: string; available: boolean }
+type Entry = { path: string; plugin_id: string; version: string; manifest_sha256: string; available: boolean; enabled: boolean }
 type Registry = { supported: boolean; revision: string | null; plugins: Entry[] }
 type Inspection = { plugin_id: string; version: string; manifest_sha256: string; entrypoint_sha256: string; permissions: string[] }
 
@@ -10,7 +10,7 @@ function validRegistry(value: unknown): value is Registry {
   const state = value as Registry
   return typeof state.supported === 'boolean' && (state.revision === null || typeof state.revision === 'string') &&
     Array.isArray(state.plugins) && state.plugins.length <= 8 && state.plugins.every(item => item && typeof item.path === 'string' &&
-      typeof item.plugin_id === 'string' && typeof item.version === 'string' && /^[a-f0-9]{64}$/.test(item.manifest_sha256) && typeof item.available === 'boolean')
+      typeof item.plugin_id === 'string' && typeof item.version === 'string' && /^[a-f0-9]{64}$/.test(item.manifest_sha256) && typeof item.available === 'boolean' && typeof item.enabled === 'boolean')
 }
 
 function validInspection(value: unknown): value is Inspection {
@@ -56,23 +56,24 @@ export function TextPlugins() {
     finally { active.current = false; setBusy(false) }
   }
 
-  async function mutate(action: 'add' | 'update' | 'remove', pluginId?: string) {
+  async function mutate(action: 'add' | 'update' | 'remove' | 'set-enabled', pluginId?: string, enabled?: boolean) {
     if (!state?.supported || active.current) return
-    if (action !== 'remove' && (!preview || !confirmed)) return
+    if ((action === 'add' || action === 'update') && (!preview || !confirmed)) return
     if (action === 'remove' && (!pluginId || !window.confirm('Odebrat plugin ze seznamu? Již zahájené generování může doběhnout a soubory pluginu zůstanou na disku.'))) return
+    if (action === 'set-enabled' && (!pluginId || typeof enabled !== 'boolean' || !window.confirm(enabled ? 'Znovu povolit tento plugin pro nová generování?' : 'Vypnout plugin pro nová generování? Již zahájené generování může doběhnout.'))) return
     active.current = true; sequence.current++; setBusy(true); setError(''); setNotice('')
-    const body = action !== 'remove' && preview ? { path, plugin_id: preview.plugin_id, version: preview.version,
+    const body = (action === 'add' || action === 'update') && preview ? { path, plugin_id: preview.plugin_id, version: preview.version,
       manifest_sha256: preview.manifest_sha256, expected_revision: state.revision, confirmed: true } :
-      { plugin_id: pluginId, expected_revision: state.revision, confirmed: true }
+      { plugin_id: pluginId, expected_revision: state.revision, confirmed: true, ...(action === 'set-enabled' ? { enabled } : {}) }
     try {
       const response = await apiRequest(`/api/v1/text-plugin-registry/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const value: unknown = await response.json()
       if (!validRegistry(value)) throw new Error('Odpověď není platná.')
-      if (action === 'remove' ? value.plugins.some(item => item.plugin_id === pluginId) :
+      if (action === 'remove' ? value.plugins.some(item => item.plugin_id === pluginId) : action === 'set-enabled' ? !value.plugins.some(item => item.plugin_id === pluginId && item.enabled === enabled) :
         !value.plugins.some(item => item.plugin_id === preview?.plugin_id && item.path === path && item.version === preview?.version && item.manifest_sha256 === preview?.manifest_sha256)) throw new Error('Odpověď nepotvrzuje požadovanou změnu.')
       setState(value); setPreview(null); setConfirmed(false)
-      if (action !== 'remove') setPath('')
-      setNotice(action === 'remove' ? 'Plugin byl odebrán ze seznamu.' : `Plugin byl ${action === 'add' ? 'přidán' : 'aktualizován'}. Před každým generováním bude potřeba souhlas s předáním podkladů.`)
+      if (action === 'add' || action === 'update') setPath('')
+      setNotice(action === 'remove' ? 'Plugin byl odebrán ze seznamu.' : action === 'set-enabled' ? `Plugin byl ${enabled ? 'zapnut' : 'vypnut'}. Již zahájené generování může doběhnout.` : `Plugin byl ${action === 'add' ? 'přidán' : 'aktualizován'}. Před každým generováním bude potřeba souhlas s předáním podkladů.`)
     } catch (err) {
       setState(null); setPreview(null); setConfirmed(false)
       setError(`${err instanceof TypeError ? 'Spojení se přerušilo.' : err instanceof Error ? err.message : 'Změnu nelze potvrdit.'} Změna mohla být uložena; před dalším pokusem obnovte seznam.`)
@@ -87,8 +88,8 @@ export function TextPlugins() {
     {!state && !error && <p role="status">Načítání pluginů…</p>}
     {state && !state.supported && <p>Správa místních pluginů je zatím dostupná pouze na Linuxu.</p>}
     {state?.supported && <>
-      {state.plugins.length ? <ul>{state.plugins.map(item => <li key={item.plugin_id}><strong>{item.plugin_id}</strong> · verze {item.version} · {item.available ? 'Soubory odpovídají registraci' : 'Soubory chybí nebo se změnily; plugin je nedostupný'}<br />
-        <code className="dataset-path">{item.path}</code>{' '}<button type="button" className="subtle-button enabled-button" disabled={busy} aria-label={`Odebrat plugin ${item.plugin_id}`} onClick={() => void mutate('remove', item.plugin_id)}>Odebrat</button></li>)}</ul> : <p>Zatím nejsou ručně přidané žádné pluginy.</p>}
+      {state.plugins.length ? <ul>{state.plugins.map(item => <li key={item.plugin_id}><strong>{item.plugin_id}</strong> · verze {item.version} · {item.enabled ? 'Zapnutý' : 'Vypnutý'} · {item.available ? 'Soubory odpovídají registraci' : 'Soubory chybí nebo se změnily; plugin je nedostupný'}<br />
+        <code className="dataset-path">{item.path}</code>{' '}<button type="button" className="subtle-button enabled-button" disabled={busy || (!item.enabled && !item.available)} aria-label={`${item.enabled ? 'Vypnout' : 'Zapnout'} plugin ${item.plugin_id}`} onClick={() => void mutate('set-enabled', item.plugin_id, !item.enabled)}>{item.enabled ? 'Vypnout' : 'Zapnout'}</button>{' '}<button type="button" className="subtle-button enabled-button" disabled={busy} aria-label={`Odebrat plugin ${item.plugin_id}`} onClick={() => void mutate('remove', item.plugin_id)}>Odebrat</button></li>)}</ul> : <p>Zatím nejsou ručně přidané žádné pluginy.</p>}
       <form className="feed-form" onSubmit={event => void inspect(event)}><label htmlFor="plugin-manifest-path">Úplná cesta k manifestu pluginu</label>
         <input id="plugin-manifest-path" value={path} autoComplete="off" disabled={busy} maxLength={4096} onChange={event => { setPath(event.target.value); setPreview(null); setConfirmed(false) }} />
         <button type="submit" className="subtle-button enabled-button" disabled={busy || !path.trim()}>Zkontrolovat plugin</button></form>

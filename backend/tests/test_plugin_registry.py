@@ -36,6 +36,57 @@ def remove(client, info, revision):
         'expected_revision': revision, 'confirmed': True})
 
 
+def test_disable_and_reenable_plugin_preserves_pin_and_rejects_changed_files(setup_generation, tmp_path, monkeypatch):
+    client, payload, *_ = setup_generation
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST', raising=False)
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS', raising=False)
+    manifest = copy_plugin(tmp_path)
+    info = preview(client, manifest)
+    before = add(client, manifest, info).json()
+    assert before['plugins'][0]['enabled'] is True  # old registry records default to enabled
+    url = '/api/v1/text-plugin-registry/set-enabled'
+    request = {'plugin_id': info['plugin_id'], 'enabled': False, 'confirmed': True, 'expected_revision': before['revision']}
+    assert client.post(url, json={**request, 'confirmed': False}).status_code == 422
+    disabled = client.post(url, json=request)
+    assert disabled.status_code == 200 and not disabled.json()['plugins'][0]['enabled']
+    assert client.post(url, json=request).status_code == 409
+    assert client.get('/api/v1/lyric-generations/plugins').json()['plugins'] == []
+    data = {key: item for key, item in payload.items() if key != 'endpoint'}
+    data.update(model='demo-template', plugin_id=info['plugin_id'], plugin_version=info['version'],
+                manifest_sha256=info['manifest_sha256'], confirm_plugin=True)
+    assert client.post('/api/v1/lyric-generations/plugin', json=data).status_code == 409
+    current = disabled.json()['revision']
+    code = manifest.parent / 'provider.py'
+    original = code.read_bytes()
+    code.write_text('raise SystemExit(1)')
+    enable = {**request, 'enabled': True, 'expected_revision': current}
+    assert client.post(url, json=enable).status_code == 409
+    assert not client.get('/api/v1/text-plugin-registry').json()['plugins'][0]['enabled']
+    code.write_bytes(original)
+    result = client.post(url, json=enable)
+    assert result.status_code == 200 and result.json()['plugins'][0]['enabled']
+    assert client.get('/api/v1/lyric-generations/plugins').json()['plugins'][0]['plugin_id'] == info['plugin_id']
+
+
+def test_updating_disabled_plugin_does_not_enable_it(setup_generation, tmp_path, monkeypatch):
+    client, _, *_ = setup_generation
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST', raising=False)
+    monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS', raising=False)
+    manifest = copy_plugin(tmp_path)
+    old = preview(client, manifest)
+    added = add(client, manifest, old).json()
+    disabled = client.post('/api/v1/text-plugin-registry/set-enabled', json={'plugin_id': old['plugin_id'],
+        'enabled': False, 'expected_revision': added['revision'], 'confirmed': True}).json()
+    value = json.loads(manifest.read_text()); value['version'] = '2.0.0'; manifest.write_text(json.dumps(value))
+    new = preview(client, manifest)
+    response = client.post('/api/v1/text-plugin-registry/update', json={'path': str(manifest),
+        'plugin_id': new['plugin_id'], 'version': new['version'], 'manifest_sha256': new['manifest_sha256'],
+        'expected_revision': disabled['revision'], 'confirmed': True})
+    assert response.status_code == 200 and not response.json()['plugins'][0]['enabled']
+    assert response.json()['plugins'][0]['available']
+    assert client.get('/api/v1/lyric-generations/plugins').json()['plugins'] == []
+
+
 def test_registration_requires_confirmation_and_pins_files(setup_generation, tmp_path, monkeypatch, isolated_runtime):
     client, payload, database, article, _ = setup_generation
     monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST', raising=False)

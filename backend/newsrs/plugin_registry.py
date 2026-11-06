@@ -110,7 +110,8 @@ def _read_at(parent):
                 raise ValueError
             ids = set()
             for item in value['plugins']:
-                if (not isinstance(item, dict) or set(item) != {'path', 'plugin_id', 'version', 'manifest_sha256'}
+                if (not isinstance(item, dict) or set(item) not in ({'path', 'plugin_id', 'version', 'manifest_sha256'}, {'path', 'plugin_id', 'version', 'manifest_sha256', 'enabled'})
+                        or ('enabled' in item and type(item['enabled']) is not bool)
                         or not _valid_path(item['path']) or not isinstance(item['plugin_id'], str)
                         or not isinstance(item['version'], str) or not isinstance(item['manifest_sha256'], str)
                         or not SHA256.fullmatch(item['manifest_sha256'])):
@@ -188,7 +189,8 @@ def managed_plugins(state=None):
             manifest, digest, provider = inspect(item['path'])
             if (manifest.plugin_id, manifest.version, digest) != (item['plugin_id'], item['version'], item['manifest_sha256']):
                 raise RegistryError('changed')
-            valid.append((manifest, digest, provider))
+            if item.get('enabled', True):
+                valid.append((manifest, digest, provider))
         except RegistryError:
             invalid.append(item['plugin_id'])
     return valid, invalid
@@ -219,12 +221,24 @@ def change(operation, data):
                     index = next((i for i, item in enumerate(state['plugins']) if item['plugin_id'] == manifest.plugin_id), None)
                     if index is None:
                         raise RegistryError('Plugin již v seznamu není. Obnovte seznam.')
+                    entry['enabled'] = state['plugins'][index].get('enabled', True)
                     state['plugins'][index] = entry
-            else:
+            elif operation == 'set_enabled':
+                entry = next((item for item in state['plugins'] if item['plugin_id'] == data.plugin_id), None)
+                if entry is None:
+                    raise RegistryError('Plugin již v seznamu není. Obnovte seznam.')
+                if data.enabled:
+                    manifest, digest, _ = inspect(entry['path'])
+                    if (manifest.plugin_id, manifest.version, digest) != (entry['plugin_id'], entry['version'], entry['manifest_sha256']):
+                        raise RegistryError('Plugin se změnil. Nejprve zkontrolujte a potvrďte jeho aktualizaci.')
+                entry['enabled'] = data.enabled
+            elif operation == 'remove':
                 before = len(state['plugins'])
                 state['plugins'] = [item for item in state['plugins'] if item['plugin_id'] != data.plugin_id]
                 if len(state['plugins']) == before:
                     raise RegistryError('Plugin již v seznamu není. Obnovte seznam.')
+            else:
+                raise RegistryError('Neznámá změna seznamu pluginů.')
             state['revision'] = str(uuid4())
             _write(root, state)
         return state
@@ -268,6 +282,10 @@ class RemoveInput(BaseModel):
     _confirmed = field_validator('confirmed')(AddInput.must_confirm.__func__)
 
 
+class EnableInput(RemoveInput):
+    enabled: bool
+
+
 def _info(manifest, digest):
     return {'plugin_id': manifest.plugin_id, 'version': manifest.version, 'manifest_sha256': digest,
             'entrypoint_sha256': manifest.entrypoint_sha256, 'permissions': manifest.permissions}
@@ -280,7 +298,7 @@ def registry(response: Response):
         state = read_registry()
         _, invalid = managed_plugins(state)
         return {'supported': sys.platform.startswith('linux'), 'revision': state['revision'],
-                'plugins': [{**item, 'available': item['plugin_id'] not in invalid} for item in state['plugins']]}
+                'plugins': [{**item, 'enabled': item.get('enabled', True), 'available': item['plugin_id'] not in invalid} for item in state['plugins']]}
     except RegistryError as error:
         raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
 
@@ -320,6 +338,16 @@ def remove(data: RemoveInput, response: Response):
     response.headers['Cache-Control'] = 'private, no-store'
     try:
         change('remove', data)
+        return registry(response)
+    except RegistryError as error:
+        raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
+
+
+@router.post('/set-enabled')
+def set_enabled(data: EnableInput, response: Response):
+    response.headers['Cache-Control'] = 'private, no-store'
+    try:
+        change('set_enabled', data)
         return registry(response)
     except RegistryError as error:
         raise HTTPException(409, str(error), headers={'Cache-Control': 'no-store'}) from None
