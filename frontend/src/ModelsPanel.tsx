@@ -13,12 +13,35 @@ function bytes(size: number | null) { return size === null ? 'není známo' : `$
 function isCatalog(data: unknown): data is Catalog {
   if (!data || typeof data !== 'object') return false
   const value = data as Catalog
-  return Array.isArray(value.sources) && value.sources.length === 2 &&
-    value.sources[0]?.id === 'local_studio' && value.sources[1]?.id === 'managed' &&
-    value.sources.every(source => Array.isArray(source.files) && source.files.length === 2 && source.files.every(file => typeof file.expected_size_bytes === 'number')) &&
-    Array.isArray(value.alternatives) && Array.isArray(value.variants) && value.variants.length === 3 && value.variants.every(v => typeof v.model === 'string' && typeof v.name === 'string' && typeof v.variant === 'string' && typeof v.sha256 === 'string' && typeof v.expected_size_bytes === 'number' && Array.isArray(v.sources) && v.sources.length === 2 && v.sources.every((s, i) => s.id === value.sources[i].id && typeof s.detected === 'boolean' && (s.removal_identity === null || (typeof s.removal_identity === 'string' && /^[a-f0-9]{64}$/.test(s.removal_identity))))) && typeof value.download === 'object' && value.download !== null &&
-    ['absent', 'present', 'unsafe', 'unsupported'].includes(value.managed_engine_state) && (value.download_supported === undefined || typeof value.download_supported === 'boolean') && (value.removal_supported === undefined || typeof value.removal_supported === 'boolean') && typeof value.license_acknowledged === 'boolean' && typeof value.preference_revision === 'number' &&
-    Number.isSafeInteger(value.disk_reserve_bytes) && value.disk_reserve_bytes >= 0
+  const count = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0
+  const optionalCount = (n: unknown) => n === null || count(n)
+  const text = (n: unknown) => typeof n === 'string' && n.length > 0
+  const digest = (n: unknown) => typeof n === 'string' && /^[a-f0-9]{64}$/.test(n)
+  const file = (f: Pick<ModelFile, 'present' | 'size_bytes' | 'partial_bytes' | 'expected_size_bytes' | 'integrity'>) => !!f && typeof f === 'object' && typeof f.present === 'boolean' &&
+    optionalCount(f.size_bytes) && optionalCount(f.partial_bytes) && count(f.expected_size_bytes) &&
+    f.expected_size_bytes > 0 && f.integrity === 'not_checked'
+  const models = ['yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k']
+  const download = value.download
+  return [value.repository, value.publisher, value.revision, value.model_url, value.upstream_url, value.license_id, value.license_url, value.engine_url, value.engine_revision].every(text) &&
+    ['local_studio', 'managed'].includes(value.selected_source) && count(value.preference_revision) &&
+    optionalCount(value.disk_free_bytes) && count(value.disk_reserve_bytes) && typeof value.license_acknowledged === 'boolean' &&
+    ['absent', 'present', 'unsafe', 'unsupported'].includes(value.managed_engine_state) &&
+    (value.download_supported === undefined || typeof value.download_supported === 'boolean') &&
+    (value.removal_supported === undefined || typeof value.removal_supported === 'boolean') &&
+    Array.isArray(value.sources) && value.sources.length === 2 && value.sources.every((source, i) =>
+      !!source && source.id === (i === 0 ? 'local_studio' : 'managed') && typeof source.detected === 'boolean' &&
+      Array.isArray(source.files) && source.files.length === 2 && source.files.every(f => file(f) && text(f.name) && text(f.variant) && digest(f.sha256))) &&
+    Array.isArray(value.variants) && value.variants.length === models.length &&
+    new Set(value.variants.map(v => v?.model)).size === models.length && value.variants.every(v =>
+      !!v && models.includes(v.model) && text(v.name) && text(v.variant) && digest(v.sha256) && count(v.expected_size_bytes) && v.expected_size_bytes > 0 &&
+      Array.isArray(v.sources) && v.sources.length === 2 && v.sources.every((source, i) => !!source && source.id === value.sources[i].id &&
+        typeof source.detected === 'boolean' && file(source) && (source.removal_identity === null || digest(source.removal_identity)))) &&
+    Array.isArray(value.alternatives) && value.alternatives.every(v => !!v && text(v.name) && text(v.variant) && count(v.size_bytes) && typeof v.available === 'boolean') &&
+    !!download && typeof download === 'object' && ['idle', 'starting', 'downloading', 'copying', 'retrying', 'verifying', 'complete', 'cancelled', 'failed', 'external', 'unknown'].includes(download.state) &&
+    typeof download.running === 'boolean' && typeof download.external === 'boolean' && count(download.bytes) &&
+    (download.file === null || text(download.file)) && (download.error === null || typeof download.error === 'string') &&
+    (download.operation === null || download.operation === 'download' || download.operation === 'import') &&
+    (download.model === null || models.includes(download.model))
 }
 
 function remainingBytes(files: ModelFile[]): number | null {
