@@ -71,6 +71,7 @@ def main():
                     (plugin_copy, '--list', 'NUL', private/'host-output'),
                     (plugin_copy, identifier, str(audio_input), private/'audio-output'),
                     (realtime_copy, realtime_mode, str(audio_input), private/'realtime-output')]:
+                print('appcontainer control:', mode, flush=True)
                 result = subprocess.run([str(executable), str(executable), str(app), str(secret), str(listener.getsockname()[1]),
                                          str(host_copy), str(selected_plugin), str(output), mode, input_path],
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
@@ -79,6 +80,7 @@ def main():
                 if json.loads(result.stdout) != {'appcontainer_file_network_negative_controls':True, 'profile_removed':True}:
                     raise RuntimeError('Unexpected AppContainer probe result')
             for fault, selected in [('crash', crash_copy), ('stall', stall_copy)]:
+                print('appcontainer fault:', fault, flush=True)
                 result = exercise(executable, app, secret, listener.getsockname()[1], host_copy, selected,
                                   private/(fault + '-stream'), realtime_mode, payload, expected_realtime, fault=fault)
                 if result != {'fault':fault, 'completed_blocks':1, 'tracked_host_terminated':True, 'profile_removed':True}:

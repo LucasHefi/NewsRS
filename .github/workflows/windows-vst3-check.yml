@@ -76,6 +76,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Probe disposable AppContainer permissions
         if: ${{ inputs.appcontainer }}
+        timeout-minutes: 2
         shell: pwsh
         run: |
           & "$env:RUNNER_TEMP/newsrs-vst-python/Scripts/python.exe" tools/probes/windows_vst3/check_appcontainer.py "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_appcontainer_probe.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_host.exe" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_realtime_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_crash_fixture.dll" "$env:RUNNER_TEMP/newsrs-vst3-build/Release/newsrs_vst3_stall_fixture.dll"

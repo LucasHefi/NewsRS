@@ -116,15 +116,18 @@ def exercise(executable: Path, folder: Path, secret: Path, port: int, host: Path
                     raise OSError(ctypes.get_last_error(), 'Synthetic pipe write failed')
             await_output(12)
             if fault:
+                print('fault probe: host header received', flush=True)
                 from newsrs.windows_vst3_process import _open_job_process
                 try: host_pid = pid_results.get(timeout=10)
                 except queue.Empty: raise RuntimeError('Confined host identity was not reported') from None
                 if not isinstance(host_pid, int) or host_pid <= 0:
                     raise RuntimeError('Invalid confined host identity')
                 tracked_kernel, tracked_handle = _open_job_process(job, host_pid)
+                print('fault probe: host tracked', flush=True)
                 tracked_kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
                 tracked_kernel.TerminateProcess.restype = wintypes.BOOL
                 send(chunks[0]); await_output(12 + 4 + 512 * 8)
+                print('fault probe: first block received', flush=True)
                 send(chunks[1])
                 if fault == 'stall':
                     if tracked_kernel.WaitForSingleObject(tracked_handle, 1000) != 0x102:
@@ -143,7 +146,9 @@ def exercise(executable: Path, folder: Path, secret: Path, port: int, host: Path
                         raise ctypes.WinError(ctypes.get_last_error())
                 if tracked_kernel.WaitForSingleObject(tracked_handle, 5000) != 0:
                     raise RuntimeError('Confined host termination was not confirmed')
+                print('fault probe: host terminated', flush=True)
                 stdout, stderr = child.communicate(timeout=15)
+                print('fault probe: wrapper exited', flush=True)
                 expected_exit = b'host_exit:71' if fault == 'crash' else b'host_exit:1'
                 if child.returncode != 8 or stdout or expected_exit not in stderr or b'profile_removed' not in stderr:
                     raise RuntimeError('Confined failure or cleanup was not confirmed: ' + stderr.decode(errors='replace')[-500:])
