@@ -801,6 +801,11 @@ return document.body.textContent.includes(message) && !!button && button.disable
 const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === arguments[0] && !x.disabled);
 if (!button) return false; button.click(); return true;
 """, 'args': [label]})
+                def click_uploaded_restore():
+                    return browser.run('POST', '/execute/sync', {'script': """
+const button = document.querySelector('#restore-file')?.closest('form')?.querySelector('button[type="submit"]');
+if (!button || button.disabled) return false; button.click(); return true;
+""", 'args': []})
                 wait_for(lambda: click_text('Importovat médium'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return document.body.textContent.includes('Médium je uložené v knihovně.')", 'args': []}))
@@ -875,7 +880,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                         raise RuntimeError('Downloaded backup did not contain the saved feed')
                 upload = root/'downloaded-backup.zip'; upload.write_bytes(archive_bytes)
                 browser.fill('#restore-file', str(upload))
-                wait_for(lambda: click_text('Obnovit do nové složky'))
+                wait_for(click_uploaded_restore)
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return document.body.textContent.includes('Obnova do nové složky je dokončena.')", 'args': []}), timeout=60)
                 state = json.loads(request(BASE+'/api/v1/backups')[1])
@@ -887,7 +892,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if list((data/'backup-incoming').iterdir()): raise RuntimeError('Uploaded archive was not cleaned up')
                 damaged = root/'damaged-backup.zip'; damaged.write_bytes(b'not a zip')
                 browser.fill('#restore-file', str(damaged))
-                wait_for(lambda: click_text('Obnovit do nové složky'))
+                wait_for(click_uploaded_restore)
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return !![...document.querySelectorAll('[role=alert]')].find(x => x.textContent.trim() === 'Zálohu nelze bezpečně obnovit.')", 'args': []}), timeout=30)
                 if list((data/'backup-incoming').iterdir()): raise RuntimeError('Invalid uploaded archive was not cleaned up')
@@ -984,7 +989,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 audio_archive = request(BASE+'/api/v1/backups/'+audio_backup['backups'][0]['id']+'/download')[1]
                 audio_upload = root/'audio-backup.zip'; audio_upload.write_bytes(audio_archive)
                 browser.fill('#restore-file', str(audio_upload))
-                wait_for(lambda: click_text('Obnovit do nové složky'))
+                wait_for(click_uploaded_restore)
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return document.body.textContent.includes('Obnova do nové složky je dokončena.')", 'args': []}), timeout=60)
                 audio_restores = json.loads(request(BASE+'/api/v1/backups')[1])['restores']
