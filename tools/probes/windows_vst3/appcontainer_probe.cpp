@@ -1,0 +1,92 @@
+// Disposable AppContainer capability probe. No NewsRS or user data is used.
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <aclapi.h>
+#include <userenv.h>
+#include <cstdio>
+#include <string>
+
+static bool readable(const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(h); return true;
+}
+static bool writable(const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(h); DeleteFileW(path.c_str()); return true;
+}
+static bool connect_local(int port) {
+    WSADATA data{}; if (WSAStartup(MAKEWORD(2,2), &data)) return false;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) { WSACleanup(); return false; }
+    sockaddr_in address{}; address.sin_family = AF_INET; address.sin_port = htons(static_cast<u_short>(port));
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bool ok = connect(s, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+    closesocket(s); WSACleanup(); return ok;
+}
+static bool grant_read_execute(const std::wstring& path, PSID sid) {
+    PACL old_acl = nullptr, new_acl = nullptr; PSECURITY_DESCRIPTOR descriptor = nullptr;
+    DWORD code = GetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION, nullptr, nullptr, &old_acl, nullptr, &descriptor);
+    if (code != ERROR_SUCCESS) return false;
+    EXPLICIT_ACCESSW entry{}; entry.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+    entry.grfAccessMode = GRANT_ACCESS; entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+    entry.Trustee.TrusteeForm = TRUSTEE_IS_SID; entry.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+    entry.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
+    code = SetEntriesInAclW(1, &entry, old_acl, &new_acl);
+    if (code == ERROR_SUCCESS) code = SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr, new_acl, nullptr);
+    if (new_acl) LocalFree(new_acl); if (descriptor) LocalFree(descriptor);
+    return code == ERROR_SUCCESS;
+}
+int wmain(int argc, wchar_t** argv) {
+    if (argc == 6 && std::wstring(argv[1]) == L"--child") {
+        bool own_read = readable(argv[2]);
+        bool secret_read = readable(argv[3]);
+        bool own_write = writable(argv[4]);
+        bool network = connect_local(_wtoi(argv[5]));
+        int failures = (!own_read ? 1 : 0) | (secret_read ? 2 : 0) | (own_write ? 4 : 0) | (network ? 8 : 0);
+        return failures ? 20 + failures : 0;
+    }
+    if (argc != 5) return 2;
+    std::wstring executable = argv[1], folder = argv[2], secret = argv[3];
+    int port = _wtoi(argv[4]);
+    if (port < 1 || port > 65535 || !readable(executable) || !readable(secret) ||
+        !writable(folder + L"\\parent-write-test") || !connect_local(port)) return 3;
+    wchar_t name[80]; swprintf_s(name, L"NewsRS.VstProbe.%lu.%llu", GetCurrentProcessId(), GetTickCount64());
+    PSID sid = nullptr;
+    HRESULT hr = CreateAppContainerProfile(name, name, L"Disposable NewsRS test", nullptr, 0, &sid);
+    if (FAILED(hr) || !sid) { std::fprintf(stderr, "profile_failed:%08lx\n", static_cast<unsigned long>(hr)); return 4; }
+    int result = 5;
+    if (grant_read_execute(folder, sid)) {
+        SIZE_T size = 0; InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        auto attributes = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(HeapAlloc(GetProcessHeap(), 0, size));
+        if (attributes && InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+            SECURITY_CAPABILITIES capabilities{}; capabilities.AppContainerSid = sid;
+            if (UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                                         &capabilities, sizeof(capabilities), nullptr, nullptr)) {
+                STARTUPINFOEXW startup{}; startup.StartupInfo.cb = sizeof(startup); startup.lpAttributeList = attributes;
+                PROCESS_INFORMATION child{};
+                std::wstring command = L"\"" + executable + L"\" --child \"" + executable + L"\" \"" + secret +
+                    L"\" \"" + folder + L"\\child-write-test\" " + std::to_wstring(port);
+                if (CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
+                                   EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, folder.c_str(),
+                                   &startup.StartupInfo, &child)) {
+                    DWORD wait = WaitForSingleObject(child.hProcess, 15000), exit_code = 99;
+                    if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(child.hProcess, &exit_code)) result = static_cast<int>(exit_code);
+                    else { TerminateProcess(child.hProcess, 1); WaitForSingleObject(child.hProcess, 5000); }
+                    CloseHandle(child.hThread); CloseHandle(child.hProcess);
+                } else std::fprintf(stderr, "create_failed:%lu\n", GetLastError());
+            }
+            DeleteProcThreadAttributeList(attributes);
+        }
+        if (attributes) HeapFree(GetProcessHeap(), 0, attributes);
+    }
+    FreeSid(sid);
+    HRESULT removed = DeleteAppContainerProfile(name);
+    if (FAILED(removed)) { std::fprintf(stderr, "profile_cleanup_failed:%08lx\n", static_cast<unsigned long>(removed)); return 6; }
+    if (result == 0) std::puts("{\"appcontainer_file_network_negative_controls\":true,\"profile_removed\":true}");
+    return result;
+}

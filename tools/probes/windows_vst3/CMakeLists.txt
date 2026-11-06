@@ -47,6 +47,10 @@ target_link_libraries(newsrs_vst3_gain_fixture PRIVATE ole32 uuid)
 add_executable(newsrs_vst3_scan_fault_host "${CMAKE_CURRENT_LIST_DIR}/scan_fault_host.cpp")
 target_compile_definitions(newsrs_vst3_scan_fault_host PRIVATE _CRT_SECURE_NO_WARNINGS)
 
+add_executable(newsrs_vst3_appcontainer_probe "${CMAKE_CURRENT_LIST_DIR}/appcontainer_probe.cpp")
+target_compile_definitions(newsrs_vst3_appcontainer_probe PRIVATE _WIN32_WINNT=0x0A00)
+target_link_libraries(newsrs_vst3_appcontainer_probe PRIVATE userenv advapi32 ws2_32)
+
 foreach(fault IN ITEMS crash stall)
   add_library(newsrs_vst3_${fault}_fixture SHARED
     "${ROOT}/backend/tests/fixtures/vst3_delay_fixture.cpp" ${SDK_COMMON})
