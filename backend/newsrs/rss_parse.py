@@ -89,11 +89,8 @@ class _FeedText(HTMLParser):
             self.parts.append(value)
 
 
-def _summary(entry, atom: bool) -> str | None:
+def _summary_node(node, atom: bool) -> str | None:
     if atom:
-        node = _first(entry, 'summary')
-        if node is None:
-            node = _first(entry, 'content')
         if node is None or node.get('src') is not None:
             return None
         kind = node.get('type', 'text').lower().strip()
@@ -101,12 +98,8 @@ def _summary(entry, atom: bool) -> str | None:
             return None
         if kind in {'text', 'text/plain'} and len(node) == 0:
             return _text(node, 20000) or None
-    else:
-        node = _first(entry, 'description')
-        if node is None:
-            node = next((child for child in entry if child.tag == '{' + _CONTENT_NS + '}encoded'), None)
-        if node is None:
-            return None
+    elif node is None:
+        return None
     # XML children are serialized to preserve element boundaries. Text-only
     # HTML fields have already been XML-decoded and must be parsed directly.
     raw = XmlTree.tostring(node, encoding='unicode', method='html') if len(node) else (node.text or '')
@@ -117,6 +110,16 @@ def _summary(entry, atom: bool) -> str | None:
     except (ValueError, AssertionError):
         return None
     return ' '.join(''.join(parser.parts).split())[:20000] or None
+
+
+def _summary(entry, atom: bool) -> str | None:
+    if atom:
+        candidates = (_first(entry, 'summary'), _first(entry, 'content'))
+    else:
+        candidates = (_first(entry, 'description'),
+                      next((child for child in entry if child.tag == '{' + _CONTENT_NS + '}encoded'), None))
+    # An empty or unusable description must not hide an available local body.
+    return next((text for node in candidates if (text := _summary_node(node, atom))), None)
 
 
 def _date(value: str) -> datetime | None:

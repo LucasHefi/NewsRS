@@ -169,6 +169,21 @@ def test_rss_content_encoded_fallback_and_length_limit():
     assert articles[1].summary == 'Short'
 
 
+def test_empty_or_unusable_summary_falls_back_to_local_content():
+    rss = b'''<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+      <item><guid>1</guid><title>A</title><description> </description><content:encoded><![CDATA[<p>Body</p>]]></content:encoded></item>
+      <item><guid>2</guid><title>B</title><description><![CDATA[<script>bad()</script>]]></description><content:encoded><![CDATA[<p>Safe</p>]]></content:encoded></item>
+      <item><guid>3</guid><title>C</title><description>Preferred</description><content:encoded>Other</content:encoded></item>
+      </channel></rss>'''
+    assert [a.summary for a in parse_feed(rss, 'https://example.org/feed')] == ['Body', 'Safe', 'Preferred']
+    atom = b'''<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><id>1</id><title>A</title><summary type="html">&lt;script&gt;bad()&lt;/script&gt;</summary><content type="html">&lt;p&gt;Body&lt;/p&gt;</content></entry>
+      <entry><id>2</id><title>B</title><summary> </summary><content src="https://example.org/external"/></entry>
+      <entry><id>3</id><title>C</title><summary>Preferred</summary><content>Other</content></entry>
+      </feed>'''
+    assert [a.summary for a in parse_feed(atom, 'https://example.org/feed')] == ['Body', None, 'Preferred']
+
+
 def test_normalized_summary_preserves_legacy_fallback_identity_without_guid_or_url():
     import hashlib
     xml = b'<rss><channel><item><title>T</title><description><![CDATA[<p>Text</p>]]></description></item></channel></rss>'
