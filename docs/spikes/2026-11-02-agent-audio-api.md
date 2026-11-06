@@ -262,3 +262,7 @@ Po předchozím zaznamenaném poklesu proběhl samostatný test téhož Flatpaku
 ### Upřesnění 6. 11. 2026 — začátek testovacího záznamu
 
 Kontrola `OBS_EXPERIMENT` ukázala, že zdroj se vytváří vypnutý, nahrávání se spustí, test počká jednu sekundu a teprve poté zdroj zapne. Dvě tichá půlsekundová okna na začátku předchozích záznamů jsou s tímto záměrným postupem slučitelná; nebyl to sám o sobě důkaz chyby ani důkaz zachování začátku skladby. Následný pokles v jednom okně a případná ztráta části skladby při náběhu zůstávají neobjasněné.
+
+### 6. 11. 2026 — označený začátek syntetické skladby
+
+V dočasně instalovaném Flatpaku `.9` prošla jedna 12sekundová syntetická stereo skladba s proměnlivou úrovní přes průběžný zvukový most do záznamu odděleného OBS 33.0.1. Po zarovnání o 1,20 s měla obálka záznamu s celou předlohou překryv 12,00 s a korelaci 0,9736; nesouvisející kontrolní obálka dosáhla 0,1971 a nebyla přijata. Sonda analyzuje 50ms okna a připouští nejvýše dvě chybějící okrajová okna; v tomto běhu uvedla plný 12s překryv. Nahrávání začalo před zapnutím zdroje. Nejde o bitovou shodu, přesné určení latence ani důkaz zachování jednotlivých vzorků a všech skutečných skladeb. Po dohrání most hlásil čekání, OBS potvrdilo vypnutý stream a řádně skončilo. Syntetická předloha má SHA-256 `1d4698a2b56d3bae8ecfefa58c537194960cf188774d15f6374d5457abae40fc`; [úplný výstup](evidence/2026-11-06-flatpak-9-obs-marked-intro.json). Poslech, skutečná skladba, dlouhodobý provoz, Windows 11 a veřejné vysílání nebyly tímto během ověřeny. NEWSRS-005 a 024 zůstávají OPEN.
