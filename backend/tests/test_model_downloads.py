@@ -327,6 +327,63 @@ def test_cancellation_leaves_partial_resumable(tmp_path):
     assert (tmp_path / 'model.gguf.part').exists()
 
 
+def test_cancel_while_waiting_for_full_response_preserves_partial(tmp_path):
+    data = b'0123456789'; spec = item(data); stop = Event()
+    partial = tmp_path / 'model.gguf.part'; partial.write_bytes(data[:4]); partial.chmod(0o600)
+    requests = []
+    def full_after_cancel(request):
+        requests.append(request.headers.get('range'))
+        stop.set()
+        return httpx.Response(200, content=data)
+    with httpx.Client(transport=httpx.MockTransport(full_after_cancel)) as client:
+        with pytest.raises(DownloadCancelled): download_one(client, tmp_path, spec, stop, lambda *_: None)
+    assert requests == ['bytes=4-'] and partial.read_bytes() == data[:4]
+    assert not (tmp_path / spec.name).exists()
+    stop.clear()
+    def resumed(request):
+        assert request.headers.get('range') == 'bytes=4-'
+        return httpx.Response(206, headers={'Content-Range':'bytes 4-9/10'}, content=data[4:])
+    with httpx.Client(transport=httpx.MockTransport(resumed)) as client:
+        download_one(client, tmp_path, spec, stop, lambda *_: None)
+    assert (tmp_path / spec.name).read_bytes() == data and not partial.exists()
+
+
+def test_real_http_cancel_during_delayed_headers_preserves_partial(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    data = b'0123456789'; stop = Event(); received = Event(); release = Event()
+    partial = tmp_path / 'model.gguf.part'; partial.write_bytes(data[:4]); partial.chmod(0o600)
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args): pass
+        def do_GET(self):
+            assert self.headers.get('Range') == 'bytes=4-'
+            received.set()
+            if not release.wait(5): return
+            self.send_response(200); self.send_header('Content-Length', str(len(data))); self.end_headers()
+            try: self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError): pass
+    class LocalTransport(httpx.BaseTransport):
+        def __init__(self, port): self.port = port; self.inner = httpx.HTTPTransport()
+        def handle_request(self, request):
+            assert request.url.host == 'huggingface.co'
+            target = request.url.copy_with(scheme='http', host='127.0.0.1', port=self.port)
+            return self.inner.handle_request(httpx.Request(request.method, target, headers=request.headers))
+        def close(self): self.inner.close()
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True); thread.start()
+    try:
+        with httpx.Client(transport=LocalTransport(server.server_port), timeout=5) as client:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                task = pool.submit(download_one, client, tmp_path, item(data), stop, lambda *_: None)
+                assert received.wait(5)
+                stop.set(); release.set()
+                with pytest.raises(DownloadCancelled): task.result(timeout=5)
+        assert partial.read_bytes() == data[:4] and not (tmp_path / 'model.gguf').exists()
+    finally:
+        release.set(); server.shutdown(); server.server_close(); thread.join(timeout=5)
+
+
 def test_catalog_license_gate_and_source_revision(tmp_path, monkeypatch):
     from contextlib import nullcontext
     from test_job_queue import fixture_queue

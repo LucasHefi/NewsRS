@@ -48,6 +48,9 @@ def main():
                 raise httpx.ReadError('synthetic interrupted connection')
         def handler(request):
             observed.append(request.headers.get('range'))
+            if mode[0] == 'cancel-ignored-range':
+                cancel.set()
+                return httpx.Response(200, content=content)
             if mode[0] == 'transient':
                 if request.headers.get('range') is None:
                     return httpx.Response(200, stream=BrokenStream())
@@ -113,6 +116,18 @@ def main():
                 raise
             if (target/cancelled.name).read_bytes() != content:
                 raise RuntimeError('Cancelled download did not resume correctly')
+            pending = ModelFile('pending-cancel.gguf', len(content), item.sha256, 'test')
+            pending_part = target/(pending.name+'.part'); pending_part.write_bytes(content[:100000])
+            mode[0] = 'cancel-ignored-range'
+            try: download_one(client, target, pending, cancel, report)
+            except DownloadCancelled: pass
+            else: raise RuntimeError('Cancellation while waiting for response was ignored')
+            if pending_part.read_bytes() != content[:100000] or (target/pending.name).exists():
+                raise RuntimeError('Cancellation while waiting changed the partial')
+            cancel.clear(); mode[0] = 'resume'
+            download_one(client, target, pending, cancel, report)
+            if (target/pending.name).read_bytes() != content or observed[-1] != 'bytes=100000-':
+                raise RuntimeError('Partial did not resume after cancellation')
             # Cancellation after the digest must still leave the verified part
             # available for a later retry rather than publish it as complete.
             import newsrs.windows_model_download as windows_download
@@ -151,7 +166,7 @@ def main():
                 mode[0] = 'full'; download_one(client, target, variant, cancel, report)
                 if (target/name).read_bytes() != content:
                     raise RuntimeError('Published model filename or content differs')
-            expected_names = {item.name, cancelled.name, late.name, transient.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
+            expected_names = {item.name, cancelled.name, pending.name, late.name, transient.name} | {f'synthetic-{i}-' + ('x' * i) + '.gguf' for i in range(6)}
             if {path.name for path in target.iterdir()} != expected_names:
                 raise RuntimeError('Published model produced an unexpected filename')
             coordinated = parent/'coordinated'
@@ -180,7 +195,7 @@ def main():
             _prepare_files(client, coordinated, (first, second), Event(), report)
         print(json.dumps({'short_download_retained':True, 'invalid_range_rejected':True,
                           'range_resume_verified':True, 'transport_retry_verified':True, 'existing_file_preserved':True,
-                          'cancellation_resumed':True, 'late_cancellation_resumed':True, 'hardlinked_partial_rejected':True,
+                          'cancellation_resumed':True, 'pending_response_cancellation_resumed':True, 'late_cancellation_resumed':True, 'hardlinked_partial_rejected':True,
                           'multiple_exact_names_verified':True,
                           'two_file_preparation_and_process_exclusion':True}), flush=True)
 

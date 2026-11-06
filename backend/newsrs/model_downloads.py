@@ -167,6 +167,10 @@ def _transfer(client: httpx.Client, fd: int, file: ModelFile, offset: int, cance
         if not _safe_url(url):
             raise DownloadError("Vydavatel přesměroval stahování na nepovolenou adresu.")
         with client.stream('GET', url, headers=headers) as response:
+            # A cancelled request must not discard the existing partial when
+            # a server ignores Range and answers with a full response.
+            if cancel.is_set():
+                raise DownloadCancelled()
             if response.status_code in (301, 302, 303, 307, 308):
                 location = response.headers.get('location')
                 if not location:
