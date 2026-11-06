@@ -108,6 +108,19 @@ def main():
             else: raise RuntimeError('Added bundle resource was not detected')
         finally:
             extra.unlink()
+    with inventory_bundle(host, plugin) as first:
+        signature = first['signature']
+    with inventory_bundle(host, plugin) as second:
+        if second['signature'] != signature: raise RuntimeError('Unchanged bundle identity was unstable')
+    hardlink = plugin/'synthetic-hardlink.bin'
+    os.link(binary, hardlink)
+    try:
+        try:
+            with inventory_bundle(host, plugin): pass
+        except Vst3Error: pass
+        else: raise RuntimeError('Hard-linked plugin file was accepted')
+    finally:
+        hardlink.unlink()
     print(json.dumps({'windows_guarded_bundle_inventory':True, 'added_resource_detected':True}), flush=True)
     print(json.dumps({'windows_bounded_real_class_scan':True}), flush=True)
     listing = invoke(host, plugin, '--list')
