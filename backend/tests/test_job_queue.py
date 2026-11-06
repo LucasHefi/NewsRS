@@ -46,6 +46,63 @@ def child_claim_and_wait(database, connection):
     connection.recv()
 
 
+def child_publish_then_wait(database, source, artifacts, connection, commit_first):
+    from newsrs.music_supervisor import _publish
+    engine = create_sqlite_engine(database)
+    queue = JobQueue(engine)
+    lease = queue.claim()
+    original = queue.finish_artifact
+    def stop_at_commit(*args, **kwargs):
+        if commit_first:
+            original(*args, **kwargs)
+        connection.send(lease.job.id)
+        connection.recv()
+    queue.finish_artifact = stop_at_commit
+    _publish(queue, lease.job.id, lease.token, source, artifacts)
+
+
+@pytest.mark.skipif(__import__('sys').platform == 'win32', reason='POSIX publication and process termination')
+@pytest.mark.parametrize('commit_first', [False, True])
+def test_actual_publisher_crash_around_database_commit(tmp_path, monkeypatch, commit_first):
+    import wave
+    database, engine, queue, spec, _, *_ = fixture_queue(tmp_path, monkeypatch)
+    client = TestClient(app, base_url='http://127.0.0.1:18765', client=('127.0.0.1', 1234))
+    job, _ = queue.enqueue('publication-crash', spec)
+    source = tmp_path / 'synthetic.wav'
+    with wave.open(str(source), 'wb') as out:
+        out.setnchannels(2); out.setsampwidth(2); out.setframerate(48000); out.writeframes(b'\x01\x00\x01\x00' * 100)
+    artifacts = tmp_path / 'music-artifacts'; artifacts.mkdir(mode=0o700)
+    parent, child = get_context('spawn').Pipe()
+    process = get_context('spawn').Process(target=child_publish_then_wait, args=(database, source, artifacts, child, commit_first))
+    try:
+        process.start(); child.close()
+        assert parent.poll(20), 'Publisher did not reach the commit boundary'
+        assert parent.recv() == job.id
+        process.terminate(); process.join(10)
+        assert not process.is_alive()
+        final = artifacts / f'{job.id}.wav'
+        assert final.read_bytes() == source.read_bytes()
+        assert len(list(artifacts.glob(f'.{job.id}.*.partial'))) == 1
+        future = JobQueue(engine, clock=lambda: utc_now() + timedelta(hours=1))
+        if commit_first:
+            assert future.recover_expired() == 0
+            assert future.get(job.id).status == 'succeeded'
+            assert client.get('/api/v1/tracks').json()[0]['id'] == job.id
+            assert client.get(f'/api/v1/music/recovery/unregistered/{job.id}/download').status_code == 404
+        else:
+            assert future.recover_expired() == 1
+            assert future.get(job.id).status == 'interrupted'
+            assert client.get('/api/v1/tracks').json() == []
+            candidates = client.get('/api/v1/music/recovery/unregistered').json()['items']
+            assert next(item for item in candidates if item['job_id'] == job.id)['file_state'] == 'candidate'
+            result = client.get(f'/api/v1/music/recovery/unregistered/{job.id}/download')
+            assert result.status_code == 200 and result.content == source.read_bytes()
+            assert future.get(job.id).status == 'interrupted' and future.claim() is None
+    finally:
+        if process.is_alive(): process.kill(); process.join(10)
+        parent.close(); engine.dispose()
+
+
 def test_idempotency_and_atomic_concurrent_claim(tmp_path, monkeypatch):
     _, engine, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
     first, created = queue.enqueue("request_123", spec)
