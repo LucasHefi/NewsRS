@@ -421,6 +421,23 @@ def download_backup(backup_id: str):
         raise HTTPException(409, 'Zálohu nelze bezpečně otevřít.') from None
 
 
+async def _finish_thread_before_cancel(function, *args):
+    """Keep resources alive until the blocking operation has really stopped."""
+    operation = asyncio.create_task(asyncio.to_thread(function, *args))
+    cancelled = False
+    while True:
+        try:
+            result = await asyncio.shield(operation)
+            break
+        except asyncio.CancelledError:
+            if operation.cancelled():
+                raise
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+    return result
+
+
 @router.post('/restore')
 async def restore_upload(request: Request):
     length = request.headers.get('content-length')
@@ -455,20 +472,10 @@ async def restore_upload(request: Request):
                     if shutil.disk_usage(incoming).free < 128 * 1024**2:
                         raise HTTPException(409, 'V úložišti dochází místo; obnova byla zastavena.')
                     last_check = total
-                await asyncio.to_thread(output.write, block)
-            await asyncio.to_thread(output.flush)
-            await asyncio.to_thread(os.fsync, output.fileno())
-        operation = asyncio.create_task(asyncio.to_thread(restore_backup, partial, restores / identifier))
-        cancelled = False
-        while True:
-            try:
-                result = await asyncio.shield(operation)
-                break
-            except asyncio.CancelledError:
-                # Repeated cancellation must not remove the worker's input.
-                cancelled = True
-        if cancelled:
-            raise asyncio.CancelledError
+                await _finish_thread_before_cancel(output.write, block)
+            await _finish_thread_before_cancel(output.flush)
+            await _finish_thread_before_cancel(os.fsync, output.fileno())
+        result = await _finish_thread_before_cancel(restore_backup, partial, restores / identifier)
         return {'restore_id': identifier, 'directory': str(restores / identifier), **result}
     except BackupError as error:
         raise HTTPException(409, str(error)) from None
@@ -507,14 +514,7 @@ async def _restore_upload_windows(request: Request, length: str | None):
                         output.write(block)
                     output.flush()
                     os.fsync(output.fileno())
-                operation = asyncio.create_task(asyncio.to_thread(restore_backup, partial, restores / identifier))
-                try:
-                    result = await asyncio.shield(operation)
-                except asyncio.CancelledError:
-                    # Keep the guarded paths and uploaded input alive until the
-                    # worker actually stops, even if the request disconnects.
-                    try: await operation
-                    finally: raise
+                result = await _finish_thread_before_cancel(restore_backup, partial, restores / identifier)
                 return {'restore_id': identifier, 'directory': str(restores / identifier), **result}
             finally:
                 try:
