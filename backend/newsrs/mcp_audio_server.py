@@ -388,9 +388,16 @@ def decide_article(article_id: str, decision: Literal['selected', 'rejected', 'd
 
 @mcp.tool(annotations=READ_ONLY)
 def list_lyrics(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
-                offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0) -> LyricPage:
-    """Seznam názvů a stavů textů bez jejich těl; vyžaduje oprávnění LYRICS."""
-    return _page('LYRICS', '/api/v1/lyrics', LyricListItem, limit, offset)
+                offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0,
+                status: Literal['draft', 'approved'] | None = None,
+                query: Annotated[str, Field(max_length=200)] = '',
+                sources_current: Annotated[bool, Field(strict=True)] = False,
+                source_article_id: str | None = None) -> LyricPage:
+    """Názvy a stavy bez těl; volitelné filtry platí před stránkováním. Vyžaduje LYRICS."""
+    if source_article_id is not None:
+        _id(source_article_id)
+    return _page('LYRICS', '/api/v1/lyrics', LyricListItem, limit, offset, status=status, q=query,
+                 sources_current=sources_current if sources_current else None, source_article_id=source_article_id)
 
 
 @mcp.tool(annotations=READ_ONLY)

@@ -40,6 +40,33 @@ def payload(articles):
             'title': 'Návrh od agenta', 'body': 'První sloka'}
 
 
+def test_agent_lyric_filters_match_current_sources_before_pagination(tmp_path, monkeypatch):
+    ordinary, api, _, articles, _ = seed(tmp_path, monkeypatch)
+    first, second = articles
+    def make(title, approve, additional=False):
+        body = {'article_id': first['id'], 'article_revision_id': first['current_revision_id'],
+                'title': title, 'body': 'Soukromý text'}
+        if additional:
+            body['additional_sources'] = [{'article_id': second['id'], 'article_revision_id': second['current_revision_id']}]
+        result = ordinary.post('/api/v1/lyrics', json=body).json()
+        if approve:
+            assert ordinary.post(f"/api/v1/lyrics/{result['id']}/approval", json={'expected_revision_id': result['current']['id']}).status_code == 200
+        return result['id']
+    good = make('Hledaná píseň 100%', True)
+    make('Hledaná píseň návrh', False)
+    stale = make('Hledaná píseň s dalším zdrojem', True, True)
+    assert ordinary.post(f"/api/v1/articles/{second['id']}/decision", json={'decision':'rejected'}).status_code == 200
+    params = {'status':'approved','sources_current':'true','q':'Hledaná','limit':1}
+    response = api.get('/api/v1/lyrics', headers=auth(READ), params=params)
+    assert response.status_code == 200 and [item['id'] for item in response.json()] == [good]
+    assert 'Soukromý text' not in response.text
+    assert api.get('/api/v1/lyrics', headers=auth(READ), params={**params,'offset':1}).json() == []
+    assert [item['id'] for item in api.get('/api/v1/lyrics', headers=auth(READ), params={'source_article_id':second['id']}).json()] == [stale]
+    assert api.get('/api/v1/lyrics', headers=auth(READ), params={'q':'100_'}).json() == []
+    assert api.get('/api/v1/lyrics', headers=auth(READ), params={'source_article_id':'invalid'}).status_code == 422
+    assert api.get('/api/v1/lyrics', headers=auth(WRITE), params=params).status_code == 403
+
+
 def test_agent_lyric_scopes_provenance_replay_and_backup(tmp_path, monkeypatch):
     ordinary, api, feed, articles, xml = seed(tmp_path, monkeypatch)
     data = payload(articles); endpoint = '/api/v1/lyrics'

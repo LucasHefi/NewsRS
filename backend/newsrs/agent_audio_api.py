@@ -26,7 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from newsrs.feeds import FeedView, session_for_request
 from newsrs.articles import ArticleView, DecisionFilter, list_articles
 from newsrs.agent_articles import AgentDecisionInput, AgentDecisionResult, ArticleDecisionContext, read_context, decide as agent_decide
-from newsrs.lyrics import LyricView, LyricRevisionView, _view as lyric_view, _revision_view
+from newsrs.lyrics import LyricView, LyricRevisionView, _view as lyric_view, _revision_view, list_lyrics as list_lyric_views
 from newsrs.agent_lyrics import AgentLyricCreate, AgentLyricEdit, AgentLyricCreation, AgentLyricUpdate, create as agent_lyric_create, edit as agent_lyric_edit
 from newsrs.agent_jobs import AgentJobCreation, AgentJobContext, AgentJobCancel, AgentJobCancellation, create as agent_job_create, context as agent_job_context, cancel as agent_job_cancel
 from newsrs.agent_tracks import TrackContext, TrackDecisionInput, TrackDecisionResult, context as agent_track_context, decide as agent_track_decide
@@ -251,12 +251,16 @@ def decide_article(article_id: str, data: AgentDecisionInput, session: Session =
 
 @app.get('/api/v1/lyrics', response_model=list[LyricListItem], dependencies=[Depends(lyrics_permission)])
 def read_lyrics(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
+                status: Literal['draft', 'approved'] | None = None,
+                q: str | None = Query(default=None, max_length=200), sources_current: bool = False,
+                source_article_id: str | None = Query(default=None, min_length=1, max_length=36),
                 session: Session = Depends(session_for_request)):
-    session.execute(text('BEGIN'))
-    docs = session.scalars(select(LyricDocument).order_by(LyricDocument.created_at.desc(), LyricDocument.id).offset(offset).limit(limit))
+    if source_article_id is not None:
+        _canonical_id(source_article_id)
+    items = list_lyric_views(limit=limit, offset=offset, source_article_id=source_article_id,
+                             status=status, q=q, sources_current=sources_current, session=session)
     result = []
-    for document in docs:
-        item = lyric_view(session, document)
+    for item in items:
         result.append(LyricListItem(id=item.id, title=item.current.title, origin=item.origin, revision_id=item.current.id,
             status=item.current.status, source_count=len(item.sources), sources_current=item.sources_current))
     return result

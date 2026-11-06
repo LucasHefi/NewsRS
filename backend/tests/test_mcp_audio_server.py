@@ -382,6 +382,11 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 lyrics = await mcp.call_tool('list_lyrics', {})
                 assert not lyrics.is_error and lyrics.structured_content['items'][0]['id'] == lyric['id']
                 assert 'body' not in lyrics.structured_content['items'][0]
+                filtered = await mcp.call_tool('list_lyrics', {'status':'approved', 'query':lyric['current']['title'], 'sources_current':True, 'source_article_id':article['id']})
+                assert not filtered.is_error and [item['id'] for item in filtered.structured_content['items']] == [lyric['id']]
+                assert 'body' not in filtered.structured_content['items'][0]
+                assert (await mcp.call_tool('list_lyrics', {'sources_current':'yes'})).is_error
+                assert (await mcp.call_tool('list_lyrics', {'source_article_id':'invalid'})).is_error
                 detail = await mcp.call_tool('get_lyric', {'document_id': lyric['id']})
                 assert not detail.is_error and detail.structured_content['current']['body'] == 'Sloka'
                 draft_args = {'article_id':candidate_id, 'article_revision_id':context.structured_content['revision_id'],
@@ -390,6 +395,9 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 draft = await mcp.call_tool('create_lyric_draft', draft_args)
                 assert not draft.is_error and draft.structured_content['created']
                 created_id = draft.structured_content['document_id']; original_revision = draft.structured_content['original_revision_id']
+                draft_page = await mcp.call_tool('list_lyrics', {'status':'draft', 'query':'Agentní text', 'sources_current':True, 'source_article_id':candidate_id})
+                assert not draft_page.is_error and [item['id'] for item in draft_page.structured_content['items']] == [created_id]
+                assert (await mcp.call_tool('list_lyrics', {'status':'approved', 'query':'Agentní text'})).structured_content['items'] == []
                 created_lyric = (await mcp.call_tool('get_lyric', {'document_id':created_id})).structured_content
                 assert created_lyric['origin'] == 'agent' and created_lyric['current']['editor'] == 'agent'
                 assert [(s['article_id'],s['article_revision_id']) for s in created_lyric['sources']] == [(candidate_id,context.structured_content['revision_id']),(article['id'],article['current_revision_id'])]
