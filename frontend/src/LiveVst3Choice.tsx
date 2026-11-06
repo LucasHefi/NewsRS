@@ -23,15 +23,16 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   const activeRequest = useRef<AbortController | null>(null)
   const changes = (parameters ?? []).filter(item => item.editable && values[item.id] !== item.current).map(item => ({ id: item.id, value: values[item.id] }))
   const checkKey = JSON.stringify([host, plugin, selected, signature, changes])
+  const liveCheckFailed = liveCheck !== null && !liveCheck.ok
 
   useEffect(() => () => { activeRequest.current?.abort(); activeRequest.current = null; onBusyChange(false) }, [onBusyChange])
 
   useEffect(() => {
-    const config = enabled && !busy && !error && selected && signature && changes.length <= 128
+    const config = enabled && !busy && !error && !liveCheckFailed && selected && signature && changes.length <= 128
       ? { host_path: host, plugin_path: plugin, class_id: selected, snapshot_signature: signature, parameters: changes, on_failure: onFailure, confirmed: true as const }
       : null
     onChange({ enabled, config })
-  }, [enabled, busy, error, host, plugin, selected, signature, parameters, values, onFailure, onChange])
+  }, [enabled, busy, error, liveCheckFailed, host, plugin, selected, signature, parameters, values, onFailure, onChange])
 
   function clear() { onChange({ enabled, config: null }); setEffects([]); setSignature(''); setSelected(''); setParameters(null); setValues({}); setError('') }
   async function scan() {
@@ -81,7 +82,7 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
   async function checkLive() {
     if (busy || error || !selected || !signature || changes.length > 128) return
     const key = checkKey
-    setLiveCheck(null); onBusyChange(true); setBusy(true)
+    onBusyChange(true); setBusy(true)
     const controller = new AbortController(); activeRequest.current = controller
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)])
     try {
@@ -116,7 +117,8 @@ export function LiveVst3Choice({ disabled, onChange, onBusyChange }: { disabled:
         <input id={'live-vst3-param-' + item.id} type="range" min={0} max={1} step={item.steps ? 1 / item.steps : 0.001} value={values[item.id] ?? item.current} disabled={disabled || busy} onChange={event => setValues(current => ({ ...current, [item.id]: Number(event.target.value) }))} />
       </div>)}{parameters.every(item => !item.editable) && <p>Efekt neposkytl upravitelné parametry.</p>}</div>}
       {selected && <><button type="button" className="subtle-button enabled-button" disabled={disabled || busy || !!error || changes.length > 128} onClick={() => void checkLive()}>Vyzkoušet průběžný efekt</button><p>Zkouška zpracuje krátké ticho bez připojení k OBS. Nenahrazuje poslech ani delší provoz.</p></>}
-      {liveCheck && liveCheck.key === checkKey && <p role={liveCheck.ok ? 'status' : 'alert'} className={liveCheck.ok ? undefined : 'error-message'}>{liveCheck.message}</p>}
+      {liveCheck && liveCheck.key === checkKey && <p role={liveCheck.ok ? 'status' : 'alert'} className={liveCheck.ok ? undefined : 'error-message'}>{liveCheck.message}{!liveCheck.ok && ' Před spuštěním toku zkoušku úspěšně zopakujte.'}</p>}
+      {liveCheckFailed && liveCheck?.key !== checkKey && <p role="alert" className="error-message">Poslední zkouška neprošla. Před spuštěním toku zkoušku s novým nastavením úspěšně zopakujte.</p>}
       {(parameters ?? []).filter(item => item.editable && values[item.id] !== item.current).length > 128 && <p role="alert">Změňte nejvýše 128 parametrů.</p>}
       {busy && <p role="status">Načítám efekt…</p>}{error && <p role="alert" className="error-message">{error} Před spuštěním toku načtěte údaje znovu.</p>}
     </div>}

@@ -28,13 +28,13 @@ async function main() {
       AbortSignal.timeout = ms => timeout(ms === 45000 || ms === 90000 ? 1000 : ms)
     })
     const identifier = '0123456789ABCDEF0123456789ABCDEF', signature = 'a'.repeat(64)
-    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, failed = false, staleControl = false, stopCalls = 0, parameterFailure = false, slowScan = false
+    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, failed = false, staleControl = false, stopCalls = 0, parameterFailure = false, slowScan = false, liveCheckFailure = false
     let markSlowScanStarted
     const slowScanStarted = new Promise(resolve => { markSlowScanStarted = resolve })
     const effectSession = 'b'.repeat(32)
     await page.route('**/api/v1/vst3/**', async route => {
       const path = new URL(route.request().url()).pathname
-      if (path.endsWith('/live-check')) return route.fulfill({ json:{ checked:true, frames:512, sample_rate:48000, latency_frames:7 } })
+      if (path.endsWith('/live-check')) return liveCheckFailure ? route.fulfill({ status:409, json:{detail:'Zkušební efekt selhal.'} }) : route.fulfill({ json:{ checked:true, frames:512, sample_rate:48000, latency_frames:7 } })
       if (path.endsWith('/scan')) { if (slowScan) { markSlowScanStarted(); await new Promise(resolve => setTimeout(resolve, 2500)) } return route.fulfill({ json:{ classes:[{ class_id:identifier, name:'Testovací efekt', vendor:'Test', version:'1' }], snapshot_signature:signature, compatibility_verified:false } }).catch(() => {}) }
       if (path.endsWith('/parameters')) {
         if (parameterFailure === 'slow') { await new Promise(resolve => setTimeout(resolve, 3000)); return route.fulfill({ json:{} }).catch(() => {}) }
@@ -113,6 +113,17 @@ async function main() {
     assert.equal(startPayload, undefined)
     parameterFailure = false
     await panel.getByRole('button', { name:'Načíst parametry' }).click()
+    await panel.locator('#live-vst3-param-3').fill('0.25')
+    liveCheckFailure = true
+    await panel.getByRole('button', { name:'Vyzkoušet průběžný efekt' }).click()
+    await panel.getByText('Zkušební efekt selhal.', { exact:false }).waitFor()
+    assert.equal(await start.isDisabled(), true)
+    await panel.locator('#live-vst3-param-3').fill('0.3')
+    await panel.getByText('Poslední zkouška neprošla.', { exact:false }).waitFor()
+    assert.equal(await start.isDisabled(), true)
+    liveCheckFailure = false
+    await panel.getByRole('button', { name:'Vyzkoušet průběžný efekt' }).click()
+    await panel.getByText('Zkouška jednoho tichého bloku prošla.', { exact:false }).waitFor()
     await panel.locator('#live-vst3-param-3').fill('0.25')
     await panel.getByRole('button', { name:'Vyzkoušet průběžný efekt' }).click()
     await panel.getByText('Zkouška jednoho tichého bloku prošla.', { exact:false }).waitFor()
