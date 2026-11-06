@@ -577,6 +577,7 @@ def arguments():
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
     parser.add_argument('--manual-skip', action='store_true', help='Request skipping the playing synthetic track and record the next one.')
     parser.add_argument('--revoke-source-during-live', action='store_true', help='Reject the source after synthetic live playback starts.')
+    parser.add_argument('--revoke-source-skip', action='store_true', help='After live source revocation, continue with a separately sourced track.')
     parser.add_argument('--revoke-source-control', action='store_true', help='Record the same long synthetic tone without revoking it during recording.')
     parser.add_argument('--manual-skip-after', type=int, default=2, help='Seconds to wait before the synthetic manual skip (2–5).')
     parser.add_argument('--reconnect', action='store_true', help='Reconnect the OBS source during the second synthetic track.')
@@ -599,6 +600,8 @@ def arguments():
     parser.add_argument('--guard-port', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--parent-net', type=int, default=0, help=argparse.SUPPRESS)
     args=parser.parse_args()
+    if args.revoke_source_skip:
+        args.revoke_source_during_live=True
     if args.revoke_source_during_live and (not args.live_audio or any((args.control_audio,args.repeat,args.soak_seconds,args.skip,args.manual_skip,args.reconnect,args.edit,args.visual,args.vst2_product,args.generated_audio,args.shared_test_parent))):
         parser.error('Live source revocation requires the single synthetic live-audio scenario.')
     if args.revoke_source_control and (not args.live_audio or not args.tone_long or any((args.revoke_source_during_live,args.control_audio,args.repeat,args.soak_seconds,args.skip,args.manual_skip,args.reconnect,args.edit,args.visual,args.vst2_product,args.generated_audio,args.shared_test_parent))):
@@ -891,7 +894,7 @@ def inner(args):
             new="   check(client.put('/api/v1/playlist/rules',json={'repeat':True,'skip_invalid':False,'expected_revision':0}))\n"+old
             if old not in runner:raise RuntimeError('Repeat fixture mismatch.')
             runner=runner.replace(old,new,1)
-        if args.skip or args.manual_skip or args.reconnect:
+        if args.skip or args.manual_skip or args.reconnect or args.revoke_source_skip:
             old="   selected_source='flatpak_runtime' if runtime_choice_status==200 else 'system'"
             setup="""   job2,_=queue.enqueue('flatpak-live-skip-second',JobSpec(lyric['current']['id'],'yue2','synthetic',10,42))
    lease2=queue.claim();artifact2=folder/(job2.id+'.wav')
@@ -905,6 +908,17 @@ def inner(args):
    check(client.post('/api/v1/playlist/entries',json={'artifact_id':job2.id,'expected_revision':1}),201)
    check(client.put('/api/v1/playlist/rules',json={'repeat':False,'skip_invalid':True,'expected_revision':0}))
 """
+            if args.revoke_source_skip:
+                second_source="""   feed2=check(client.post('/api/v1/feeds',json={'title':'Druhy fiktivni zdroj','url':'https://example.org/second-rss'}),201)
+   xml2=b'<rss><channel><item><guid>synthetic-second</guid><title>Druha zkusebni zprava</title></item></channel></rss>'
+   with patch('newsrs.refresh.fetch_feed',lambda url,**kw:FeedResponse(200,xml2,None,None,url)):
+    check(client.post(f"/api/v1/feeds/{feed2['id']}/refresh"))
+   article2=next(item for item in check(client.get('/api/v1/articles')) if item['feed_id']==feed2['id'])
+   check(client.post(f"/api/v1/articles/{article2['id']}/decision",json={'decision':'selected'}))
+   lyric2=check(client.post('/api/v1/lyrics',json={'article_id':article2['id'],'article_revision_id':article2['current_revision_id'],'title':'Druhy zkusebni text','body':'Druhy testovaci text.'}),201)
+   lyric2=check(client.post(f"/api/v1/lyrics/{lyric2['id']}/approval",json={'expected_revision_id':lyric2['current']['id']}))
+"""
+                setup=second_source+setup.replace("JobSpec(lyric['current']['id']", "JobSpec(lyric2['current']['id']",1)
             if old not in runner or "'revision':1,'entries':1" not in runner or 'len(paths)!=1' not in runner:
                 raise RuntimeError('Skip fixture mismatch.')
             runner=runner.replace(old,setup+old,1).replace("'revision':1,'entries':1", "'revision':2,'entries':2",1).replace('len(paths)!=1','len(paths)!=2',1)
@@ -914,7 +928,9 @@ def inner(args):
     print(json.dumps({'phase':'skip_ready','entry_id':skipped_entry}),flush=True)
 """
             if anchor not in runner:raise RuntimeError('Skip coordination fixture mismatch.')
-            if args.skip:
+            if args.revoke_source_skip:
+                runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'revoke_first':check(client.get('/api/v1/playlist'))['entries'][0]['id'],'revoke_second':check(client.get('/api/v1/playlist'))['entries'][1]['id'],",1)
+            elif args.skip:
                 runner=runner.replace(anchor,before+anchor,1)
             elif args.manual_skip:
                 runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'manual_first':check(client.get('/api/v1/playlist'))['entries'][0]['id'],",1)
@@ -1118,6 +1134,12 @@ def inner(args):
   if not good or not swapped or min(swapped)<=min(good):raise RuntimeError('manual skip tone transition missing')"""
                     if check not in experiment or "'matching_stereo_windows':good," not in experiment:raise RuntimeError('Manual skip OBS fixture mismatch.')
                     experiment=experiment.replace('   await asyncio.sleep(8)','   await asyncio.sleep(12)',1).replace(check,replacement,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'following_swapped_windows':swapped,",1)
+                if args.revoke_source_skip:
+                    check="  if not good:raise RuntimeError('stereo tones missing from recording')"
+                    replacement="""  swapped=[i for i,(l440,l660,r440,r660) in enumerate(windows) if l660>300 and r440>300 and l660>4*l440 and r440>4*r660]
+  if not good or not swapped or min(swapped)<=min(good):raise RuntimeError('revocation transition missing from recording')"""
+                    if check not in experiment or "'matching_stereo_windows':good," not in experiment:raise RuntimeError('Revocation skip fixture mismatch.')
+                    experiment=experiment.replace('   await asyncio.sleep(8)','   await asyncio.sleep(12)',1).replace(check,replacement,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'following_swapped_windows':swapped,",1)
                 if args.edit:
                     old="   await asyncio.sleep(8)"
                     if old not in experiment or "round(mag(1,660),2)])" not in experiment:
@@ -1201,7 +1223,7 @@ def inner(args):
                         while time.monotonic()<deadline:
                             with opener.open(f'http://127.0.0.1:{port}/live/status',timeout=3) as response:
                                 status=json.loads(response.read())
-                            if status.get('phase')=='sending' and status.get('entry_id'):
+                            if status.get('phase')=='sending' and status.get('entry_id') and (not args.revoke_source_skip or status['entry_id']==ready['revoke_first']):
                                 time.sleep(2)
                                 with opener.open(f'http://127.0.0.1:{port}/live/status',timeout=3) as response:
                                     confirmed=json.loads(response.read())
@@ -1210,6 +1232,15 @@ def inner(args):
                                 process.stdin.write('revoke\n');process.stdin.flush()
                                 event=hls.read_event(process,timeout=20)
                                 revoke_times.append(time.monotonic())
+                                if args.revoke_source_skip:
+                                    limit=time.monotonic()+8
+                                    while time.monotonic()<limit:
+                                        with opener.open(f'http://127.0.0.1:{port}/live/status',timeout=3) as response:
+                                            following=json.loads(response.read())
+                                        if following.get('phase')=='sending' and following.get('entry_id')==ready['revoke_second'] and following.get('last_skipped_entry_id')==ready['revoke_first']:
+                                            break
+                                        time.sleep(.1)
+                                    else:raise RuntimeError('Following source not observed after revocation')
                                 revoke_result.append(event);return
                             time.sleep(.1)
                         revoke_result.append({'error':'synthetic playback not observed'})
@@ -1329,10 +1360,16 @@ def inner(args):
                     windows=trial['frequency_windows']
                     before=[i for i in trial['matching_stereo_windows'] if (i+1)*.5<=offset]
                     after=[i for i in range(len(windows)) if i*.5>=offset+2]
-                    if not before or len(after)<2 or any(max(windows[i])>=300 for i in after):
-                        raise RuntimeError('Expected recorded tone before revocation and later silence not observed.')
-                    revoke_audio={'completion_seconds_after_record_start':round(offset,3),'matching_windows_before':before,
-                                  'quiet_windows_at_least_two_seconds_later':after,'window_seconds':0.5}
+                    if args.revoke_source_skip:
+                        following=[i for i in trial['following_swapped_windows'] if i*.5>=offset]
+                        if not before or not following:raise RuntimeError('Expected recorded source transition not observed.')
+                        revoke_audio={'completion_seconds_after_record_start':round(offset,3),'matching_windows_before':before,
+                                      'following_source_windows':following,'window_seconds':0.5}
+                    else:
+                        if not before or len(after)<2 or any(max(windows[i])>=300 for i in after):
+                            raise RuntimeError('Expected recorded tone before revocation and later silence not observed.')
+                        revoke_audio={'completion_seconds_after_record_start':round(offset,3),'matching_windows_before':before,
+                                      'quiet_windows_at_least_two_seconds_later':after,'window_seconds':0.5}
                 transport_report=None
                 if transport_relay:
                     transport_relay.finish()
@@ -1391,6 +1428,7 @@ def inner(args):
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
                     'source_revoked_during_live':args.revoke_source_during_live,
+                    'source_revocation_skip':args.revoke_source_skip,
                     'source_revocation_control':args.revoke_source_control,
                     'source_revocation_recording':revoke_audio,
                     'obs_exited_cleanly':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'obs':obs},ensure_ascii=False,indent=2))
@@ -1421,6 +1459,7 @@ def main():
         if args.skip:command.append('--skip')
         if args.manual_skip:command.append('--manual-skip')
         if args.revoke_source_during_live:command.append('--revoke-source-during-live')
+        if args.revoke_source_skip:command.append('--revoke-source-skip')
         if args.revoke_source_control:command.append('--revoke-source-control')
         if args.manual_skip_after != 2:command.extend(['--manual-skip-after',str(args.manual_skip_after)])
         if args.reconnect:command.append('--reconnect')
