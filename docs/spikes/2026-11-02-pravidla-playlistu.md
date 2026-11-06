@@ -158,3 +158,9 @@ Při načítání i průběžné obnově nabídky playlist kontroluje údaje ka�
 ### 6. 11. 2026 — odvolání zdrojové zprávy během přehrávání
 
 Prohlížeč zdrojové aplikace v dočasné databázi spustil ztlumený syntetický WAV a ověřil postup času. Po odvolání jeho zdrojové zprávy přehrávač při další kontrole zastavil audio, zobrazil vysvětlení a další požadavek na soubor vrátil 409; položka playlistu označila zdroj jako neaktuální. První dva pokusy skončily před samotnou změnou, protože sonda spustila přehrávání před načtením pravidel. Po doplnění čekání prošla. Kontrola nemusí být okamžitá a nejde o fyzický zvuk, OBS, skutečnou skladbu, Windows či veřejný stream. NEWSRS-022 a 023 zůstávají OPEN; sonda `tools/probes/playback_source_revocation_browser.cjs`.
+
+### 6. 11. 2026 — kontrola odpovědi playlistu při přehrávání
+
+Samotný přehrávač nyní používá stejnou kontrolu struktury playlistu jako obrazovka jeho správy: ověřuje verzi, identifikátory, duplicity, údaje o skladbě i skutečné logické hodnoty stavů. Neplatnou odpověď odmítne a přehrávání zastaví; po obnovení platné odpovědi je možné jej spustit znovu. Při kontrole jednotlivé skladby nadále rozhoduje také backend.
+
+Prohlížečový test na dočasné databázi a ztlumeném syntetickém zvuku změnil příznak schválení v jinak platné odpovědi na řetězec. Při spuštění se neodeslal požadavek na audio a oprávnění přehrávače se uvolnilo. Stejná chyba při požadavku na další skladbu přehrávání zastavila a oprávnění uvolnila; následné přehrání a dosavadní kontrola odvolání zdroje prošly. Prošla také prohlížečová zkouška správy playlistu a sestavení UI. Simulovala se poškozená odpověď, nikoli závada skutečného serveru; OBS, fyzický zvuk, Windows ani nové balíky nebyly testovány. NEWSRS-023 zůstává OPEN.

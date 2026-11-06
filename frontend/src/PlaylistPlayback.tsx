@@ -4,9 +4,8 @@ import { apiRequest } from './api'
 import { chooseEntry, Unplayable } from './playlistRules'
 import { PlaybackLease } from './playbackLease'
 import { PlaybackWatchdog } from './playbackWatchdog'
+import { isPlaylist, type Entry } from './playlistValidation'
 
-type Entry = { id: string; title: string; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
-type Playlist = { entries: Entry[] }
 type Phase = 'idle' | 'starting' | 'playing' | 'paused'
 type SavedRules = { repeat: boolean; skip_invalid: boolean; auto_add_approved: boolean; revision: number }
 export type PlaylistPlayer = {
@@ -181,8 +180,8 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   async function playlist(): Promise<Entry[]> {
     const response = await apiRequest('/api/v1/playlist', { cache: 'no-store', signal: controller.current?.signal })
     const result: unknown = await response.json()
-    if (!result || typeof result !== 'object' || !('entries' in result) || !Array.isArray(result.entries) || result.entries.length > 1000) throw new Error('Playlist nelze načíst.')
-    return result.entries as Entry[]
+    if (!isPlaylist(result)) throw new Error('Odpověď playlistu není platná. Přehrávání se zastavilo.')
+    return result.entries
   }
   function playable(entry: Entry) { return entry.approved && entry.file_present && entry.source_current && entry.lyric_current }
   async function playEntry(entry: Entry, token: number) {
