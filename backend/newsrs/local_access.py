@@ -182,7 +182,7 @@ class AccessControl:
             if now - created >= _ABSOLUTE or now - last >= _IDLE or now < created or now < last:
                 del self._sessions[key]
 
-    def authorized(self, token: str | None) -> bool:
+    def authorized(self, token: str | None, *, touch: bool = False) -> bool:
         if not isinstance(token, str) or not _TOKEN.fullmatch(token):
             return False
         digest = hashlib.sha256(token.encode('ascii')).digest()
@@ -192,7 +192,8 @@ class AccessControl:
             current = self._sessions.get(digest)
             if current is None:
                 return False
-            self._sessions[digest] = (current[0], now, current[2])
+            if touch:
+                self._sessions[digest] = (current[0], now, current[2])
             return True
 
     def revoke(self, token: str | None) -> str | None:
@@ -300,12 +301,14 @@ async def handle_access(request, control: AccessControl):
         response.set_cookie(_COOKIE, token, path='/', secure=True, httponly=True, samesite='strict')
         return response
     token = request.cookies.get(_COOKIE)
-    if not control.authorized(token):
+    if not control.authorized(token, touch=(path == '/auth/activity' and method == 'POST')):
         if method in ('GET','HEAD') and not path.startswith(('/api/', '/auth/')):
             return RedirectResponse('/auth/login', status_code=303, headers=_headers())
         return JSONResponse({'detail':'Přihlášení vypršelo nebo chybí. Otevřete přihlašovací stránku.'}, status_code=401, headers={'Cache-Control':'no-store'})
     if path == '/auth/status' and method == 'GET':
         return JSONResponse({'enabled':True}, headers={'Cache-Control':'no-store'})
+    if path == '/auth/activity' and method == 'POST':
+        return JSONResponse({'active':True}, headers={'Cache-Control':'no-store'})
     if path == '/auth/sessions' and method == 'GET':
         sessions = control.sessions(token)
         if sessions is None:

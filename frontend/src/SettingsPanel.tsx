@@ -104,10 +104,10 @@ function SessionList() {
     } catch { setSessions(null); setError('Ukončení nelze potvrdit. Před dalším pokusem načtěte seznam znovu.') }
     finally { inFlight.current = false; setBusy(false) }
   }
-  return <div><h3>Aktivní přihlášení</h3><p>Seznam platí pouze pro tuto běžící instanci. Označení relace neprokazuje osobu ani zařízení; časy jsou orientační. Poslední požadavek může být také automatická kontrola otevřené aplikace, nikoli činnost člověka. Již zahájené operace mohou doběhnout.</p>
+  return <div><h3>Aktivní přihlášení</h3><p>Seznam platí pouze pro tuto běžící instanci. Označení relace neprokazuje osobu ani zařízení; časy jsou orientační. Údaj o činnosti závisí na hlášení prohlížeče a nelze jím prokázat přítomnost člověka. Již zahájené operace mohou doběhnout.</p>
     <button type="button" disabled={busy} onClick={() => void load()}>Načíst aktivní přihlášení</button>
     {error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {sessions && <ul>{sessions.map(session => <li key={session.id}>Relace {session.id.slice(0,12)} · {session.current ? 'toto přihlášení' : `přihlášeno přibližně ${Math.floor(session.age_seconds / 60)} min · poslední požadavek před ${Math.floor(session.idle_seconds / 60)} min`}
+    {sessions && <ul>{sessions.map(session => <li key={session.id}>Relace {session.id.slice(0,12)} · {session.current ? 'toto přihlášení' : `přihlášeno přibližně ${Math.floor(session.age_seconds / 60)} min · poslední hlášená činnost před ${Math.floor(session.idle_seconds / 60)} min`}
       {!session.current && (confirm === session.id ? <> <button type="button" disabled={busy} onClick={() => void revoke(session.id)}>Potvrdit ukončení relace {session.id.slice(0,12)}</button> <button type="button" disabled={busy} onClick={() => setConfirm(null)}>Zrušit</button></> : <> <button type="button" disabled={busy} onClick={() => setConfirm(session.id)}>Ukončit relaci {session.id.slice(0,12)}</button></>)}</li>)}</ul>}
   </div>
 }
@@ -153,7 +153,7 @@ function LocalSession() {
   if (status === 'loading') return <section className="panel articles-panel"><h2>Přihlášení</h2><p role="status">Ověřuji stav přihlášení…</p></section>
   if (status === 'error') return <section className="panel articles-panel"><h2>Přihlášení</h2><p role="alert" className="error-message">Stav přihlášení nelze ověřit.</p><button type="button" onClick={() => setStatusRevision(value => value + 1)}>Znovu ověřit přihlášení</button></section>
   return status === 'enabled' ? <section className="panel articles-panel"><div className="panel-heading"><h2>Přihlášení</h2></div>
-    <p>Přístup k této instanci je chráněn heslem. Po odhlášení bude nutné přihlásit se znovu.</p>
+    <p>Přístup k této instanci je chráněn heslem. Po 30 minutách bez hlášené činnosti nebo nejpozději po 12 hodinách relace vyprší. Automatické kontroly ji neprodlužují; vypršení může zastavit další načítání a přehrávání v této kartě. Po odhlášení bude nutné přihlásit se znovu.</p>
     {signedOut ? <p><a href="/auth/login">Přejít k přihlášení</a></p> : <><SessionList /><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void logout()}>Odhlásit se</button>{' '}
       {confirmAll ? <><p>Ukončí se všechna současná přihlášení včetně tohoto. Heslo zůstane platné a lze se jím přihlásit znovu. Již spuštěné operace se mohou dokončit.</p><button type="button" disabled={busy} onClick={() => void logout(true)}>Potvrdit odhlášení všech</button>{' '}<button type="button" disabled={busy} onClick={() => setConfirmAll(false)}>Zrušit</button></> : <button type="button" disabled={busy} onClick={() => setConfirmAll(true)}>Odhlásit všechna přihlášení</button>}</>}
     {error && <p role="alert" className="error-message">{error}</p>}</section> : null

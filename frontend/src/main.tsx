@@ -401,6 +401,35 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
 }
 
 function App() {
+  useEffect(() => {
+    const controller = new AbortController()
+    const enabled = location.hostname === 'newsrs.localhost' && location.port === '18765'
+    let lastSent = -Infinity
+    const activity = (event: Event) => {
+      if (!enabled || !event.isTrusted || document.visibilityState !== 'visible') return
+      const now = performance.now()
+      if (now - lastSent < 60000) return
+      lastSent = now
+      void fetch('/auth/activity', { method:'POST', signal:AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
+        .then(response => {
+          if (controller.signal.aborted) return
+          if (response.status === 401) location.assign('/auth/login')
+          else if (!response.ok) lastSent = performance.now() - 55000
+        })
+        .catch(() => { if (!controller.signal.aborted) lastSent = performance.now() - 55000 })
+    }
+    document.addEventListener('pointerdown', activity, true)
+    document.addEventListener('click', activity, true)
+    document.addEventListener('keydown', activity, true)
+    document.addEventListener('input', activity, true)
+    return () => {
+      controller.abort()
+      document.removeEventListener('pointerdown', activity, true)
+      document.removeEventListener('click', activity, true)
+      document.removeEventListener('keydown', activity, true)
+      document.removeEventListener('input', activity, true)
+    }
+  }, [])
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')

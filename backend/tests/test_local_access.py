@@ -316,6 +316,29 @@ def test_session_expiry_and_reauthentication_revokes_previous(protected):
     assert not control.authorized(third)
 
 
+def test_background_requests_do_not_extend_idle_but_explicit_activity_does(protected):
+    client, control = protected
+    token = cookie(login(client))
+    digest = hashlib.sha256(token.encode('ascii')).digest()
+    created, _, reference = control._sessions[digest]
+    old_activity = time.monotonic() - 300
+    control._sessions[digest] = (created, old_activity, reference)
+    headers = {'Cookie':f'{_COOKIE}={token}'}
+    assert client.get('/auth/status', headers=headers).status_code == 200
+    assert client.get('/api/v1/feeds', headers=headers).status_code == 200
+    # A periodic POST must not count as human activity either.
+    assert client.post('/api/v1/playback/lease/heartbeat', headers=headers, json={}).status_code == 422
+    assert control._sessions[digest][1] == old_activity
+    assert client.post('/auth/activity', headers={**headers, 'Origin':'https://evil.example'}).status_code == 403
+    assert control._sessions[digest][1] == old_activity
+    response = client.post('/auth/activity', headers={**headers, 'Origin':'http://newsrs.localhost:18765'})
+    assert response.status_code == 200 and response.json() == {'active':True}
+    assert control._sessions[digest][1] > old_activity
+    control._sessions[digest] = (created, time.monotonic() - 1801, reference)
+    assert client.post('/auth/activity', headers=headers).status_code == 401
+    assert client.get('/api/v1/feeds', headers=headers).status_code == 401
+
+
 def test_access_history_records_outcomes_without_password_or_session_token(protected):
     import sqlite3
     client, control = protected

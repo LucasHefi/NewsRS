@@ -15,6 +15,8 @@ async function main() {
       await tab.getByRole('button',{name:'Přihlásit se'}).click()
       await tab.getByRole('button',{name:'Nastavení'}).waitFor()
     }
+    let activityRequests = 0
+    await page.route('**/auth/activity',route => { activityRequests++; return route.continue() })
     const failStatus = route => route.fulfill({status:503,json:{detail:'synthetic outage'}})
     await page.route('**/auth/status',failStatus)
     await page.getByRole('button',{name:'Nastavení'}).click()
@@ -22,6 +24,9 @@ async function main() {
     assert.equal(await page.getByRole('button',{name:'Odhlásit se',exact:true}).count(),0)
     await page.unroute('**/auth/status',failStatus)
     await page.getByRole('button',{name:'Znovu ověřit přihlášení'}).click()
+    await page.waitForFunction(() => performance.now() > 0)
+    for (let i=0; i<50 && activityRequests===0; i++) await new Promise(resolve=>setTimeout(resolve,100))
+    assert.equal(activityRequests,1)
     await page.getByRole('button',{name:'Načíst aktivní přihlášení'}).click()
     await page.getByText('toto přihlášení', {exact:false}).waitFor()
     const end = page.getByRole('button',{name:/^Ukončit relaci /})
@@ -46,7 +51,7 @@ async function main() {
     await first.close(); await second.close()
     process.stdout.write(JSON.stringify({ok:true,two_sessions_listed:true,confirmation_required:true,
       other_revoked:true,current_retained:true,history_recorded:true,status_failure_and_retry:true,
-      logout_response_lost_no_retry:true})+'\n')
+      logout_response_lost_no_retry:true, user_activity_reported_and_throttled:true})+'\n')
   } finally { await browser.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })
