@@ -1,0 +1,48 @@
+{
+  "package_source_revision": "96f125e",
+  "probe_sources_sha256": {
+    "tools/probes/flatpak_real_pipeline.py": "a8fc227bae0b80a2436306026ae1244e42ded12a1308fd27cc03b25f9c2a4b88",
+    "tools/probes/flatpak_real_pipeline_browser.cjs": "d2a8d89e954854fe2a59119025f76c7a7fa7790fa224a47ed01240b2f035143f"
+  },
+  "result": {
+    "ok": true,
+    "bundle_sha256": "0a0ecb4d0fb1dc3e857721c206013f7feae57b8a330c0ed4499b1fe26045c868",
+    "deb_sha256": "10074ee55f9310a9285804a9735e93600107d2132a42cdea477d56693aed58ca",
+    "flatpak_normal_launcher": true,
+    "disposable_installation": true,
+    "test_dialogs_and_browser_open_simulated": true,
+    "host_companion_from_deb": true,
+    "gpu_samples": 70,
+    "gpu_memory_max_mib": 3111,
+    "flatpak_and_companion_stopped": true,
+    "local_text_service_stopped": true,
+    "browser": {
+      "ok": true,
+      "public_rss_retrieved": true,
+      "rss_feed_url": "https://www.irozhlas.cz/rss/irozhlas",
+      "actual_local_text_model": "qwen2.5:7b-instruct",
+      "article_selected": true,
+      "source_and_prompt_revisions_matched": true,
+      "lyric_approved_in_test": true,
+      "track_approved_in_test": true,
+      "artifact_matches_playlist": true,
+      "job_id": "84b80bb4-8896-42c2-bdf7-b7ba3b7e99d4",
+      "playlist_entry_id": "bd37fb58-667f-4278-b4e6-a9c995843e78",
+      "article_id": "8cbd2400-e592-4ea6-aa1f-2806e3557323",
+      "playlist_audio_played_muted": true,
+      "actual_duration_seconds": 9.998666666666667,
+      "obs_started": false,
+      "external_stream": false,
+      "license_acknowledgment_in_disposable_data_only": true
+    },
+    "isolated_obs": null,
+    "running_flatpak_hls": null,
+    "backup_restore": {
+      "created_by_running_flatpak": true,
+      "restored_by_running_flatpak": true,
+      "original_audio_preserved": true,
+      "restored_source_and_playlist_verified": true,
+      "restored_audio_sha256": "c7a0ab311baa2bb5a3180cfe0762e37e8e3d4f31e745be12f562e9646456f168"
+    }
+  }
+}

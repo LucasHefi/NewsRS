@@ -73,6 +73,67 @@ def pipeline_artifact(data, result):
     return artifact, job_id, entry_id, digest
 
 
+def test_generated_backup(data, origin, result, shared, env):
+    """Back up and restore only the current disposable pipeline dataset."""
+    artifact, job_id, entry_id, digest = pipeline_artifact(data, result)
+    article_id = result.get('article_id')
+    try:
+        if not isinstance(article_id, str) or str(UUID(article_id)) != article_id: raise ValueError
+    except (ValueError, AttributeError):
+        raise RuntimeError('Invalid disposable article identity') from None
+    with httpx.Client(base_url=origin, headers={'Origin': origin}, timeout=120, trust_env=False) as client:
+        started = client.post('/api/v1/backups')
+        if started.status_code != 202: raise RuntimeError('Disposable backup did not start')
+        backup_id = started.json().get('backup_id')
+        if not isinstance(backup_id, str) or str(UUID(backup_id)) != backup_id:
+            raise RuntimeError('Invalid disposable backup identity')
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            response = client.get('/api/v1/backups')
+            if response.status_code != 200: raise RuntimeError('Backup status unavailable')
+            status = response.json().get('status', {})
+            if status.get('backup_id') == backup_id and not status.get('running'):
+                if status.get('state') != 'complete': raise RuntimeError('Disposable backup failed')
+                break
+            time.sleep(.2)
+        else: raise RuntimeError('Disposable backup timed out')
+        restored = client.post(f'/api/v1/backups/{backup_id}/restore-local')
+        if restored.status_code != 200: raise RuntimeError('Disposable restore failed')
+        summary = restored.json(); restore_id = summary.get('restore_id')
+        if not isinstance(restore_id, str) or str(UUID(restore_id)) != restore_id:
+            raise RuntimeError('Invalid disposable restore identity')
+        expected = data / 'restores' / restore_id
+        if Path(summary.get('directory', '')) != expected or expected.is_symlink() or not expected.is_dir():
+            raise RuntimeError('Unexpected disposable restore destination')
+        if summary.get('artifacts') != 1: raise RuntimeError('Restored artifact count mismatch')
+        code = r'''import hashlib,json,sys
+from fastapi.testclient import TestClient
+from newsrs.main import app
+expected=json.load(sys.stdin);client=TestClient(app)
+playlist=client.get('/api/v1/playlist');lyrics=client.get('/api/v1/lyrics');jobs=client.get('/api/v1/music/jobs')
+if any(response.status_code!=200 for response in (playlist,lyrics,jobs)):raise RuntimeError('Restored API unavailable')
+entries=playlist.json()['entries'];docs=lyrics.json();tasks=jobs.json()
+if len(entries)!=1 or entries[0]['id']!=expected['entry'] or entries[0]['artifact_id']!=expected['job'] or not all(entries[0][key] for key in ('approved','source_current','lyric_current','file_present')):raise RuntimeError('Restored playlist differs')
+if len(docs)!=1 or docs[0]['source']['article_id']!=expected['article'] or not docs[0]['sources_current']:raise RuntimeError('Restored source differs')
+if len(tasks)!=1 or tasks[0]['id']!=expected['job'] or tasks[0]['status']!='succeeded':raise RuntimeError('Restored generation differs')
+audio=client.get('/api/v1/playlist/entries/'+expected['entry']+'/audio')
+if audio.status_code!=200 or hashlib.sha256(audio.content).hexdigest()!=expected['digest']:raise RuntimeError('Restored audio differs')
+print(json.dumps({'restored_source_and_playlist_verified':True,'restored_audio_sha256':expected['digest']}))
+'''
+        command = [*shared, f'--env=NEWSRS_DATA_DIR={expected}', '--env=PYTHONPATH=/app/lib/newsrs/python',
+                   '--command=python3', APP_ID, '-c', code]
+        observed = subprocess.run(command, env=env, input=json.dumps({'entry':entry_id,'job':job_id,'article':article_id,'digest':digest}),
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+        if observed.returncode: raise RuntimeError('Restored packaged API failed: ' + observed.stderr[-1000:])
+        checked = json.loads(observed.stdout)
+        original = client.get(f'/api/v1/playlist/entries/{entry_id}/audio')
+        if (original.status_code != 200 or hashlib.sha256(original.content).hexdigest() != digest
+                or checked.get('restored_audio_sha256') != digest):
+            raise RuntimeError('Original or restored audio did not match')
+        return {'created_by_running_flatpak':True,'restored_by_running_flatpak':True,
+                'original_audio_preserved':True,**checked}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-public-rss-gpu',action='store_true')
@@ -82,6 +143,7 @@ def main():
     parser.add_argument('--test-local-rtmp',action='store_true',help='Send a test-only stream to a private local receiver inside isolated OBS.')
     parser.add_argument('--test-newsrs-control',action='store_true',help='Control the isolated local stream via the running disposable Flatpak API.')
     parser.add_argument('--test-browser-control',action='store_true',help='Control the test stream in a disposable browser instead of directly using the API.')
+    parser.add_argument('--test-backup-restore',action='store_true',help='Back up and restore this disposable generated playlist.')
     parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--bundle-sha256',required=True)
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--chromium',type=Path,required=True)
@@ -152,7 +214,7 @@ esac
           '--setenv','OLLAMA_MODELS','/models','--setenv','OLLAMA_NO_CLOUD','1','--setenv','CUDA_VISIBLE_DEVICES','-1',
           '/opt/ollama/bin/ollama','serve']
         llm=companion=application=browser=None
-        samples=[];complete=False;clean_app=clean_companion=clean_llm=False;obs_result=None;hls_result=None
+        samples=[];complete=False;clean_app=clean_companion=clean_llm=False;obs_result=None;hls_result=None;backup_result=None
         try:
             llm=subprocess.Popen(ollama_cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             for _ in range(200):
@@ -215,6 +277,8 @@ esac
                     from rss_music_pipeline import test_isolated_obs
                     artifact,job_id,entry_id,digest=pipeline_artifact(data,result)
                     obs_result=test_isolated_obs(data,artifact,job_id,entry_id,digest)
+                if args.test_backup_restore:
+                    backup_result=test_generated_backup(data,origin,result,shared,env)
                 if args.test_running_flatpak_hls:
                     from flatpak_acestep_browser import test_generated_audio_in_flatpak_hls
                     artifact, job_id, entry_id, digest = pipeline_artifact(data, result)
@@ -251,7 +315,7 @@ esac
             'flatpak_normal_launcher':True,'disposable_installation':True,'test_dialogs_and_browser_open_simulated':True,
             'host_companion_from_deb':True,'gpu_samples':len(samples),'gpu_memory_max_mib':max(samples),
             'flatpak_and_companion_stopped':True,'local_text_service_stopped':True,'browser':result,
-            'isolated_obs':obs_result,'running_flatpak_hls':hls_result},ensure_ascii=False))
+            'isolated_obs':obs_result,'running_flatpak_hls':hls_result,'backup_restore':backup_result},ensure_ascii=False))
       return 0
     finally:
       signal.signal(signal.SIGTERM,old_handler)

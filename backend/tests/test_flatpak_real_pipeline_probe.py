@@ -23,7 +23,7 @@ def arguments(path):
             '--ollama-install', str(path), '--ollama-models', str(path), '--text-model', 'test']
 
 
-@pytest.mark.parametrize('extra', [[], ['--test-running-flatpak-hls'], ['--test-direct-isolated-obs'], ['--test-local-rtmp'], ['--test-newsrs-control'], ['--test-browser-control']])
+@pytest.mark.parametrize('extra', [[], ['--test-running-flatpak-hls'], ['--test-direct-isolated-obs'], ['--test-local-rtmp'], ['--test-newsrs-control'], ['--test-browser-control'], ['--test-backup-restore']])
 def test_explicit_opt_in_precedes_file_or_process_access(probe, monkeypatch, tmp_path, extra):
     monkeypatch.setattr(sys, 'argv', arguments(tmp_path / 'missing') + extra)
     monkeypatch.setattr(probe, 'checked', lambda *_: pytest.fail('Unexpected package access'))
