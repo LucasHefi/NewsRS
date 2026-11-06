@@ -120,6 +120,42 @@ def _publish_model(directory: int, partial: str, destination: str) -> None:
         raise DownloadError('Model byl uložen, ale potvrzení zápisu selhalo; před dalším pokusem zkontrolujte jeho stav.') from None
 
 
+def _recover_old_publication(directory: int, file: ModelFile, cancel: Event) -> None:
+    """Finish the old link/unlink publication only for the exact verified pair."""
+    partial = file.name + '.part'
+    try:
+        final_info = os.stat(file.name, dir_fd=directory, follow_symlinks=False)
+        part_info = os.stat(partial, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if (final_info.st_dev, final_info.st_ino) != (part_info.st_dev, part_info.st_ino):
+        return
+    if (not stat.S_ISREG(final_info.st_mode) or final_info.st_uid != os.getuid()
+            or final_info.st_mode & 0o077 or final_info.st_nlink != 2 or final_info.st_size != file.size):
+        raise DownloadError('Nedokončené uložení modelu není bezpečné.')
+    fd = os.open(file.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        before = os.fstat(fd)
+        if (_signature(before) != _signature(final_info) or before.st_nlink != 2
+                or _digest(fd, cancel, file.size) != file.sha256
+                or _signature(before) != _signature(os.fstat(fd))):
+            raise DownloadError('Nedokončené uložení modelu nelze ověřit.')
+        current_final = os.stat(file.name, dir_fd=directory, follow_symlinks=False)
+        current_part = os.stat(partial, dir_fd=directory, follow_symlinks=False)
+        if (_signature(current_final) != _signature(before) or _signature(current_part) != _signature(before)
+                or current_final.st_nlink != 2 or current_part.st_nlink != 2):
+            raise DownloadError('Nedokončené uložení modelu se během kontroly změnilo.')
+        if cancel.is_set():
+            raise DownloadCancelled()
+        os.unlink(partial, dir_fd=directory)
+        try:
+            os.fsync(directory)
+        except OSError:
+            raise DownloadError('Obnovení modelu nelze potvrdit; před dalším pokusem zkontrolujte jeho stav.') from None
+    finally:
+        os.close(fd)
+
+
 def _transfer(client: httpx.Client, fd: int, file: ModelFile, offset: int, cancel: Event, report) -> None:
     url = f"https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{file.name}"
     headers = {"Accept-Encoding": "identity"}
@@ -203,6 +239,7 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
     part_name = file.name + '.part'
     fd = None
     try:
+        _recover_old_publication(dir_fd, file, cancel)
         try:
             fd = _open_owned(dir_fd, file.name, os.O_RDONLY)
         except DownloadError:
@@ -246,6 +283,7 @@ def import_one(directory: int, source_directory: Path, file: ModelFile, cancel: 
     part_name = file.name + '.part'
     target_fd = source_fd = None
     try:
+        _recover_old_publication(directory, file, cancel)
         try:
             target_fd = _open_owned(directory, file.name, os.O_RDONLY)
         except DownloadError:

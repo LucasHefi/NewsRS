@@ -14,6 +14,39 @@ def item(data):
     return ModelFile('model.gguf', len(data), hashlib.sha256(data).hexdigest(), 'test')
 
 
+@pytest.mark.parametrize('operation', ['download', 'import'])
+@pytest.mark.parametrize('condition', ['valid', 'bad_digest', 'extra_link'])
+def test_recover_old_interrupted_publication_only_if_verified(tmp_path, operation, condition):
+    from newsrs.model_downloads import import_one
+    data = b'old complete model'
+    target = tmp_path / 'model.gguf'
+    target.write_bytes(data if condition != 'bad_digest' else b'x' * len(data))
+    target.chmod(0o600)
+    partial = tmp_path / 'model.gguf.part'
+    os.link(target, partial)
+    if condition == 'extra_link':
+        os.link(target, tmp_path / 'unrelated')
+    def invoke():
+        if operation == 'download':
+            with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail('unexpected network'))) as client:
+                download_one(client, tmp_path, item(data), Event(), lambda *_: None)
+        else:
+            directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                import_one(directory, tmp_path / 'absent-source', item(data), Event(), lambda *_: None)
+            finally:
+                os.close(directory)
+    if condition == 'valid':
+        invoke()
+        assert target.read_bytes() == data and target.stat().st_nlink == 1
+        assert not partial.exists()
+    else:
+        with pytest.raises(DownloadError):
+            invoke()
+        assert target.exists() and partial.exists()
+        assert os.path.samefile(target, partial)
+
+
 def test_model_publication_is_atomic_and_never_replaces_existing_file(tmp_path):
     from newsrs.model_downloads import _publish_model
     partial = tmp_path / 'model.gguf.part'; partial.write_bytes(b'new')
