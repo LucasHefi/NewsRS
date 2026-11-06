@@ -1,0 +1,72 @@
+{
+  "source_revision": "a6d9a45",
+  "bundle_sha256": "dcd246c816763d83039821ad35e9ffe862934c4a5e3f13e4810e2a3c5bdc4ec2",
+  "ok": true,
+  "actual_obs_started": true,
+  "obs_version": "33.0.1",
+  "obs_isolation_passed": true,
+  "private_loopback_only": true,
+  "user_installation_changed": false,
+  "audio_mode": "live",
+  "repeat_test": true,
+  "soak": {
+    "from_seconds": 6.0,
+    "longest_mismatched_run_seconds": 0.0,
+    "mismatched_window_seconds": [],
+    "mismatched_windows": 0,
+    "tested_windows": 108,
+    "until_seconds": 60.0,
+    "window_seconds": 0.5,
+    "within_test_threshold": true
+  },
+  "soak_samples": [
+    {
+      "phase": "sending",
+      "record_bytes": 271731,
+      "record_duration_ms": 11266,
+      "seconds": 10,
+      "skipped": 0
+    },
+    {
+      "phase": "sending",
+      "record_bytes": 515567,
+      "record_duration_ms": 21266,
+      "seconds": 20,
+      "skipped": 0
+    },
+    {
+      "phase": "sending",
+      "record_bytes": 758773,
+      "record_duration_ms": 31266,
+      "seconds": 30,
+      "skipped": 0
+    },
+    {
+      "phase": "sending",
+      "record_bytes": 1002097,
+      "record_duration_ms": 41266,
+      "seconds": 40,
+      "skipped": 0
+    },
+    {
+      "phase": "sending",
+      "record_bytes": 1245421,
+      "record_duration_ms": 51266,
+      "seconds": 50,
+      "skipped": 0
+    },
+    {
+      "phase": "sending",
+      "record_bytes": 1488621,
+      "record_duration_ms": 61266,
+      "seconds": 60,
+      "skipped": 0
+    }
+  ],
+  "stream_inactive": true,
+  "source_revocation_refused": true,
+  "listener_closed": true,
+  "obs_exited_cleanly": true,
+  "physical_audio_tested": false,
+  "gpu_generation_during_recording": false
+}

@@ -802,3 +802,13 @@ Vstup byl celý připraven předem, nikoli dodáván průběžně; test neměři
 Jde o jeden známý plugin a krátký předem připravený signál. Časování průběžného přenosu, výpadky, jiné pluginy a jejich závislosti, Windows 11, OBS, úplná bezpečnostní izolace a běžná aplikace zůstávají neověřené. NEWSRS-006 a 030 zůstávají otevřené.
 
 Skutečný plný disk, kvóty, změna místa po kontrole ani výpadek při zápisu se netestovaly. Při pozdější chybě stále může zůstat neúplná složka a obecný bezpečný úklid není hotov. Nejde o uživatelsky dostupnou funkci; NEWSRS-006 a 030 OPEN.
+
+### 6. 11. 2026 — současný Flatpak, samostatný GPU proces a playlist
+
+Místní neinstalované prototypy Flatpak a DEB `20261106.3` ze zdrojové revize `a6d9a45` prošly syntetickou zkouškou: agentní API ve Flatpaku zařadilo úlohu YuE2 Q8, samostatný hostitelský dohled z rozbaleného DEB oznámil Vulkan 0 a vytvořil stereo WAV s 479 936 snímky při 48 kHz. MCP přečetlo osm částí se shodným otiskem, testovací klient skladbu schválil a přidal do playlistu. Osm vzorků paměti GPU vlastního procesu mělo maximum 3 109 MB; vzorkování nedokazuje skutečnou špičku. Dohled skončil. [Evidence včetně otisků prototypů](evidence/2026-11-06-current-flatpak-agent-gpu-2.json).
+
+Šlo o fiktivní text a testovací souhlas v dočasné databázi, nikoli lidské schválení nebo poslech. Tento běh nepoužil OBS, veřejný stream, fyzické audio, běžnou systémovou instalaci ani Windows 11; NEWSRS-005 zůstává otevřený.
+
+Stejný Flatpak `20261106.3` prošel také dvěma oddělenými minutovými záznamy syntetického opakovaného sterea v izolovaném OBS 33.0.1. První úplný výstup byl při převzetí zkrácen, přesné počty z něj proto nejsou zaznamenány. Ve druhém běhu vyhovělo všech 108 půlsekundových úseků mezi 6. a 60. sekundou; čítač záznamu postupoval, most nehlásil přeskočení, izolace prošla, odvolané schválení další požadavek odmítlo, OBS i posluchač skončily a veřejné vysílání zůstalo vypnuté. [Souhrn naměřených výsledků](evidence/2026-11-06-flatpak-obs-current-2.json).
+
+Půlsekundová kontrola nevylučuje kratší výpadky. Test nepoužil současné GPU generování, skutečnou skladbu, fyzický zvuk, běžný profil OBS, platformní účty ani dlouhodobý provoz; NEWSRS-005 a 024 zůstávají otevřené.
