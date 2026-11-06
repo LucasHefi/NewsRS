@@ -45,3 +45,7 @@ Opakování s konečným Flatpakem `data/build/newsrs-prototype_20261103.63_x86_
 Panel počítače již nevydává starý souhrn za současné měření: při stáří nad 15 sekund nebo čase více než dvě sekundy v budoucnosti skryje hodnoty a uvede neznámý stav. Zvláštní vzorek GPU z hostitelského dohledu používá hranici 12 sekund a při jeho zastarání zůstávají ostatní čerstvá měření viditelná. Kontrola času v otevřené aplikaci běží po pěti sekundách a při návratu do okna; pozastavení prohlížeče a změna systémového času mohou zobrazení ovlivnit.
 
 Prohlížeč s dočasnou databází a simulovanými metrikami ověřil čerstvé údaje, zvlášť zastaralou GPU, zachované CPU, zastarání celého souhrnu a návrat nových dat. Prošlo také 31 testů sběru metrik a hostitelského GPU dohledu a sestavení UI. Nešlo o skutečné uspání, fyzický posun hodin, Windows ani zabalenou aplikaci. Sonda `tools/probes/hardware_freshness_browser.cjs`.
+
+### 6. 11. 2026 — návrat po simulovaném časovém skoku
+
+Prohlížečový test se simulovanými metrikami posunul pouze hodiny stránky o 30 sekund a zadržel odpověď další kontroly. Přehled po události změny viditelnosti označil staré měření za neaktuální a skryl údaj CPU i během čekání; po obnovení času a odpovědi se měření opět zobrazilo. Test nepoužil skutečné uspání, změnu systémových hodin, fyzický senzor, balíček ani Windows. NEWSRS-032 zůstává OPEN.

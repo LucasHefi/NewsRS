@@ -22,7 +22,19 @@ async function main(){
   mode='fresh';await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
   await panel.getByRole('progressbar',{name:'GPU 0 · Test GPU'}).waitFor({timeout:12000})
   await panel.getByRole('progressbar',{name:'CPU'}).waitFor()
-  console.log(JSON.stringify({ok:true,simulated_metrics:true,disposable_data:true,gpu_age_independent:true,other_metrics_retained:true,stale_snapshot_hidden:true,fresh_data_recovers:true}))
+  let release, requested
+  const held=new Promise(done=>{release=done}), started=new Promise(done=>{requested=done})
+  const delayed=async route=>{requested();await held;await route.continue().catch(()=>{})}
+  await page.route('**/api/v1/system/metrics',delayed)
+  await page.evaluate(()=>{window.__originalDateNow=Date.now;Date.now=()=>window.__originalDateNow()+30000;document.dispatchEvent(new Event('visibilitychange'))})
+  await started
+  await panel.getByText('Poslední měření počítače není aktuální; současné hodnoty nejsou známé.').waitFor()
+  assert.equal(await panel.getByRole('progressbar',{name:'CPU'}).count(),0)
+  await page.unroute('**/api/v1/system/metrics',delayed)
+  await page.evaluate(()=>{Date.now=window.__originalDateNow;document.dispatchEvent(new Event('visibilitychange'))})
+  release()
+  await panel.getByRole('progressbar',{name:'CPU'}).waitFor({timeout:12000})
+  console.log(JSON.stringify({ok:true,simulated_metrics:true,disposable_data:true,gpu_age_independent:true,other_metrics_retained:true,stale_snapshot_hidden:true,fresh_data_recovers:true,resume_clock_jump_hides_stale_during_delay:true}))
  }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})
