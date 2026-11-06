@@ -7,6 +7,35 @@ type Track = { id: string; title: string; source_title: string; duration_seconds
 type Entry = { id: string; artifact_id: string; title: string; source_title: string; article_title: string; duration_seconds: number; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
 type Playlist = { revision: number; entries: Entry[] }
 
+const canonicalId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value)
+function isPlaylist(value: unknown): value is Playlist {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Playlist
+  if (!Number.isSafeInteger(row.revision) || row.revision < 0 || !Array.isArray(row.entries) || row.entries.length > 1000) return false
+  const ids = new Set<string>(), artifacts = new Set<string>()
+  for (const entry of row.entries) {
+    if (!entry || !canonicalId(entry.id) || !canonicalId(entry.artifact_id) || ids.has(entry.id) || artifacts.has(entry.artifact_id) ||
+        typeof entry.title !== 'string' || typeof entry.source_title !== 'string' || typeof entry.article_title !== 'string' ||
+        typeof entry.duration_seconds !== 'number' || !Number.isFinite(entry.duration_seconds) || entry.duration_seconds < 0 ||
+        ![entry.approved, entry.file_present, entry.source_current, entry.lyric_current].every(value => typeof value === 'boolean')) return false
+    ids.add(entry.id); artifacts.add(entry.artifact_id)
+  }
+  return true
+}
+function matchesChange(previous: Playlist, updated: Playlist, path: string, payload: object): boolean {
+  if (updated.revision !== previous.revision + 1) return false
+  const oldIds = previous.entries.map(entry => entry.id), newIds = updated.entries.map(entry => entry.id)
+  const data = payload as Record<string, unknown>
+  const oldArtifacts = new Map(previous.entries.map(entry => [entry.id, entry.artifact_id]))
+  if (updated.entries.some(entry => oldArtifacts.has(entry.id) && oldArtifacts.get(entry.id) !== entry.artifact_id)) return false
+  if (path === '/api/v1/playlist/entries') return canonicalId(data.artifact_id) && updated.entries.length === previous.entries.length + 1 &&
+    oldIds.every((id, index) => newIds[index] === id) && updated.entries.at(-1)?.artifact_id === data.artifact_id
+  const match = /^\/api\/v1\/playlist\/entries\/([^/]+)\/remove$/.exec(path)
+  if (match) return canonicalId(match[1]) && oldIds.includes(match[1]) && JSON.stringify(newIds) === JSON.stringify(oldIds.filter(id => id !== match[1]))
+  if (path === '/api/v1/playlist/order') return Array.isArray(data.entry_ids) && JSON.stringify(newIds) === JSON.stringify(data.entry_ids)
+  return false
+}
+
 export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
   const [playlist, setPlaylist] = useState<Playlist | null>(null)
   const [tracks, setTracks] = useState<Track[]>([])
@@ -40,8 +69,8 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       ])
       if (signal?.aborted || request !== sequence.current) return
       if (list.status === 'rejected') throw list.reason
-      const data = list.value as Playlist
-      if (!data || !Array.isArray(data.entries)) throw new Error('Odpověď playlistu není platná.')
+      const data: unknown = list.value
+      if (!isPlaylist(data)) throw new Error('Odpověď playlistu není platná.')
       setPlaylist(data); setError(''); setRefreshError(false)
       if (library.status === 'fulfilled' && Array.isArray(library.value)) {
         const page: Track[] = library.value.slice(0, 100)
@@ -78,8 +107,8 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
           apiRequest(`/api/v1/tracks?${query}`, { signal, cache:'no-store' }).then(response => response.json()),
         ])
         if (list.status === 'rejected') throw list.reason
-        const data = list.value as Playlist
-        if (!data || !Array.isArray(data.entries) || !Number.isInteger(data.revision)) throw new Error('Invalid playlist')
+        const data: unknown = list.value
+        if (!isPlaylist(data)) throw new Error('Invalid playlist')
         if (controller.signal.aborted || request !== sequence.current || inFlight.current || !playlistRef.current) return
         if (data.revision < playlistRef.current.revision) { setRefreshError(true); return }
         setPlaylist(data)
@@ -107,8 +136,11 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
     if (inFlight.current || !playlist) return
     inFlight.current = true; setBusy(true); setLoading(false); setError(''); setNotice(''); sequence.current++
     try {
-      const response = await apiRequest(path, { method, signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, expected_revision: playlist.revision }) })
-      const updated = await response.json() as Playlist
+      const signal = AbortSignal.timeout(10000)
+      const response = await apiRequest(path, { method, signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, expected_revision: playlist.revision }) })
+      const updated: unknown = await response.json()
+      signal.throwIfAborted()
+      if (!isPlaylist(updated) || !matchesChange(playlist, updated, path, payload)) throw new SyntaxError('Výsledek změny nelze ověřit.')
       setPlaylist(updated); setNotice(message); setSelected('')
       await load()
     } catch (err) {
