@@ -427,13 +427,36 @@ def verify_full_supervisor(data_dir, vst, *, failure_policy=None):
         connection = http.client.HTTPConnection('127.0.0.1', ready['port'], timeout=35)
         connection.request('GET', '/live/audio.ts'); response = connection.getresponse()
         if response.status != 200: raise RuntimeError('Full supervisor did not stream')
-        captured = bytearray(); deadline = time.monotonic() + 14
+        captured = bytearray(); started = time.monotonic(); deadline = started + 14
+        switch_stage = 0
+        def control(message):
+            process.stdin.write(json.dumps(message, separators=(',', ':')).encode('ascii') + b'\n')
+            process.stdin.flush()
+            return read_reply()
         while time.monotonic() < deadline:
             block = response.read1(16384)
             if not block:
                 if failure_policy == 'stop': break
                 raise RuntimeError('Full supervisor audio ended early')
             captured.extend(block)
+            if failure_policy is None and switch_stage < 4:
+                status = control({'op':'effect-control'})
+                if status.get('state') == 'active':
+                    session = status['session_id']
+                    if switch_stage == 0 and time.monotonic() - started >= 2:
+                        if control({'op':'effect-bypass', 'session_id':'f'*32, 'bypassed':True}) != {'state':'changed'}:
+                            raise RuntimeError('Stale effect session was accepted')
+                        if control({'op':'effect-bypass', 'session_id':session, 'bypassed':True}) != {'state':'accepted'}:
+                            raise RuntimeError('Effect bypass was not accepted')
+                        switch_stage = 1
+                    elif switch_stage == 1 and status['bypassed'] and not status['pending']:
+                        switch_stage = 2
+                    elif switch_stage == 2 and time.monotonic() - started >= 7:
+                        if control({'op':'effect-bypass', 'session_id':session, 'bypassed':False}) != {'state':'accepted'}:
+                            raise RuntimeError('Effect reactivation was not accepted')
+                        switch_stage = 3
+                    elif switch_stage == 3 and not status['bypassed'] and not status['pending']:
+                        switch_stage = 4
         if failure_policy == 'stop' and block:
             raise RuntimeError('Failed effect did not stop supervised audio')
         process.stdin.write(b'{"op":"effect"}\n'); process.stdin.flush()
@@ -441,6 +464,8 @@ def verify_full_supervisor(data_dir, vst, *, failure_policy=None):
         expected_state = {'stop':'failed', 'dry':'fallback'}.get(failure_policy, 'active')
         if state.get('state') != expected_state or state.get('latency_frames') != vst['latency']:
             raise RuntimeError('Full supervisor did not report the expected effect state')
+        if failure_policy is None and switch_stage != 4:
+            raise RuntimeError('Full supervisor did not complete both effect switches')
         connection.close(); connection = None
         if failure_policy == 'stop':
             process.stdin.write(b'stop\n'); process.stdin.flush()
@@ -464,7 +489,8 @@ def verify_full_supervisor(data_dir, vst, *, failure_policy=None):
             print(json.dumps({'full_supervisor_failure':vst['kind'], 'policy':'dry',
                               'effect_state':'fallback', 'two_stereo_tracks':True}), flush=True)
         else:
-            print(json.dumps({'full_windows_supervisor_vst3_active':True, 'two_stereo_tracks':True}), flush=True)
+            print(json.dumps({'full_windows_supervisor_vst3_active':True, 'two_stereo_tracks':True,
+                              'bypass_and_restore_confirmed':True, 'stale_effect_session_rejected':True}), flush=True)
     finally:
         if connection is not None: connection.close()
         if process.poll() is None:

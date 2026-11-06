@@ -105,7 +105,7 @@ def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypat
         def __init__(self):
             self.stdin = Input()
             self.stdout = io.BytesIO(b'{"status":"running","port":12345}\n{"state":"idle"}\n{"state":"changed"}\n'
-                                     b'{"state":"disabled","latency_frames":null,"clipped_samples":0}\n{"state":"inactive"}\n')
+                                     b'{"state":"disabled","latency_frames":null,"clipped_samples":0}\n{"state":"inactive"}\n{"state":"changed"}\n')
             self.alive = True
         def poll(self): return None if self.alive else 0
         def wait(self, timeout=None): self.alive = False; return 0
@@ -127,10 +127,10 @@ def test_windows_lifecycle_manager_starts_once_and_stops_cooperatively(monkeypat
     assert manager.control('skip', 'a' * 32) == {'state':'changed'}
     assert manager.control('effect') == {'state':'disabled', 'latency_frames':None, 'clipped_samples':0}
     assert manager.control('effect-control') == {'state':'inactive'}
-    assert manager.control('effect-bypass', session_id='a' * 32, bypassed=True) == {'state':'unavailable'}
+    assert manager.control('effect-bypass', session_id='a' * 32, bypassed=True) == {'state':'changed'}
     assert manager.stop() == {'status':'stopped', 'port':None}
     assert process.stdin.final == (b'{"op":"snapshot"}\n{"op":"skip","playback_id":"' + b'a' * 32 +
-                                   b'"}\n{"op":"effect"}\n{"op":"effect-control"}\nstop\n')
+                                   b'"}\n{"op":"effect"}\n{"op":"effect-control"}\n{"op":"effect-bypass","session_id":"' + b'a' * 32 + b'","bypassed":true}\nstop\n')
 
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')

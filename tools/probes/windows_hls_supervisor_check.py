@@ -69,8 +69,8 @@ def main():
                 raise RuntimeError('Disabled effect status was not available')
             if manager.control('effect-control') != {'state':'inactive'}:
                 raise RuntimeError('Inactive effect control status was not available')
-            if manager.control('effect-bypass', session_id='a'*32, bypassed=True) != {'state':'unavailable'}:
-                raise RuntimeError('Unsupported effect bypass was available')
+            if manager.control('effect-bypass', session_id='a'*32, bypassed=True) != {'state':'changed'}:
+                raise RuntimeError('Inactive effect bypass was not rejected')
             playback_id = snapshot['playback_id']
             if manager.control('skip', playback_id) != {'state':'accepted'}:
                 raise RuntimeError('Skip was not accepted')
