@@ -1,0 +1,52 @@
+#!/usr/bin/env node
+// Only disposable Flatpak data and copied synthetic plugin files are used.
+const { chromium } = require('playwright')
+const { readFileSync, writeFileSync } = require('node:fs')
+const { createHash } = require('node:crypto')
+const { dirname, join } = require('node:path')
+const assert = require('node:assert/strict')
+async function main() {
+  let input=''; for await (const part of process.stdin) input+=part
+  const data=JSON.parse(input)
+  if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(data.origin)||!data.chromium.startsWith('/')||!data.manifest.startsWith('/tmp/newsrs-flatpak-plugin-'))throw Error('Invalid disposable test paths')
+  const browser=await chromium.launch({headless:true,executablePath:data.chromium,args:['--no-sandbox']})
+  try {
+    const page=await browser.newPage();await page.goto(data.origin)
+    await page.getByRole('button',{name:'Nastavení',exact:true}).click()
+    const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Textové pluginy',exact:true})})
+    await panel.getByLabel('Úplná cesta k manifestu pluginu').fill(data.manifest)
+    await panel.getByRole('button',{name:'Zkontrolovat plugin'}).click()
+    await panel.getByText('Požadované oprávnění: vybrané zprávy a prompt.',{exact:false}).waitFor()
+    assert.equal(await panel.getByRole('button',{name:'Přidat plugin'}).isDisabled(),true)
+    await panel.getByLabel('Důvěřuji tomuto pluginu a rozumím požadovanému přístupu.').check()
+    await panel.getByRole('button',{name:'Přidat plugin'}).click()
+    await panel.getByText('Plugin byl přidán.',{exact:false}).waitFor()
+    const manifest=JSON.parse(readFileSync(data.manifest,'utf8')), provider=join(dirname(data.manifest),manifest.entrypoint)
+    const source=readFileSync(provider,'utf8'), before='Ukázkový návrh podle titulku: ', after='Aktualizovaný návrh podle titulku: '
+    assert.equal(source.split(before).length,2);writeFileSync(provider,source.replace(before,after))
+    manifest.entrypoint_sha256=createHash('sha256').update(readFileSync(provider)).digest('hex');manifest.version='2.0.0'
+    writeFileSync(data.manifest,JSON.stringify(manifest))
+    await panel.getByLabel('Úplná cesta k manifestu pluginu').fill(data.manifest)
+    await panel.getByRole('button',{name:'Zkontrolovat plugin'}).click()
+    await panel.getByText('Dosud registrovaná verze:',{exact:false}).waitFor()
+    assert.equal(await panel.getByRole('button',{name:'Potvrdit změnu pluginu'}).isDisabled(),true)
+    await panel.getByLabel('Důvěřuji tomuto pluginu a rozumím požadovanému přístupu.').check()
+    await panel.getByRole('button',{name:'Potvrdit změnu pluginu'}).click()
+    await panel.getByText('Plugin byl aktualizován.',{exact:false}).waitFor()
+    await page.getByRole('button',{name:'Texty',exact:true}).click()
+    const gen=page.locator('section').filter({has:page.getByRole('heading',{name:'Navrhnout text pomocí AI'})})
+    await gen.getByLabel('Poskytovatel',{exact:true}).selectOption('plugin')
+    await gen.getByLabel('Vybraný plugin').waitFor()
+    await gen.getByLabel('Hlavní potvrzená zpráva').selectOption({label:'Fiktivní: Test'})
+    await gen.getByLabel('Prompt',{exact:true}).selectOption({label:'Prompt · verze 1'})
+    await gen.getByLabel('Název návrhu').fill('Zkušební návrh')
+    await gen.getByLabel('Název modelu ve službě').fill('demo-template')
+    await gen.getByLabel('Souhlasím s předáním uvedených podkladů zobrazenému pluginu pro tento návrh.').check()
+    await gen.getByRole('button',{name:'Vytvořit návrh'}).click()
+    await gen.getByText('Návrh je uložený mezi texty písní.').waitFor({timeout:45000})
+    const lyrics=await (await page.request.get(data.origin+'/api/v1/lyrics')).json()
+    assert.equal(lyrics.length,1);assert.equal(lyrics[0].generation.plugin_version,'2.0.0');assert(lyrics[0].current.body.startsWith(after))
+    console.log(JSON.stringify({ok:true,explicit_registration_and_update:true,actual_updated_code_executed:true,plugin_version_recorded:true}))
+  } finally {await browser.close()}
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

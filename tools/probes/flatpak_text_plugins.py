@@ -4,6 +4,8 @@ import argparse
 import hashlib
 import json
 import os
+import select
+import signal
 from pathlib import Path
 import shutil
 import socket
@@ -132,6 +134,29 @@ print(json.dumps({'catalog_count':len(plugins['plugins']),'outcomes':outcomes,'d
                   'bwrap_present':Path('/usr/bin/bwrap').is_file(),'prlimit_present':Path('/usr/bin/prlimit').is_file()}))
 '''
 
+UI_SERVER=r'''
+import json,socket,sys,threading,time
+from pathlib import Path
+import uvicorn
+from newsrs.local_ui import mount_web
+from newsrs.main import app
+listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(64)
+origin='http://127.0.0.1:'+str(listener.getsockname()[1]);app.state.desktop_origin=origin
+mount_web(app,Path('/app/share/newsrs/web'))
+server=uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False,lifespan='off'))
+thread=threading.Thread(target=lambda:server.run(sockets=[listener]),daemon=True);thread.start()
+try:
+ deadline=time.monotonic()+30
+ while not server.started:
+  if not thread.is_alive() or time.monotonic()>deadline:raise RuntimeError('UI did not start')
+  time.sleep(.05)
+ print(json.dumps({'origin':origin}),flush=True)
+ if not sys.stdin.readline():raise RuntimeError('Browser did not finish')
+finally:
+ server.should_exit=True;thread.join(timeout=15);listener.close()
+ if thread.is_alive():raise RuntimeError('UI did not stop')
+'''
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-synthetic-local',action='store_true');parser.add_argument('--bundle',type=Path,required=True);parser.add_argument('--expected-sha256',required=True)
@@ -139,11 +164,15 @@ def main():
     parser.add_argument('--verify-isolation',action='store_true',help='Run an extra synthetic filesystem/network isolation plugin.')
     parser.add_argument('--manual-registry',action='store_true',help='Register and revoke fixture plugins through the local API.')
     parser.add_argument('--verify-update',action='store_true',help='Update a temporary plugin and check its changed output.')
+    parser.add_argument('--browser-update',action='store_true',help='Update a temporary plugin through packaged UI.')
+    parser.add_argument('--chromium',type=Path)
     parser.add_argument('--expected-registry-sha256',help='Expected packaged registry implementation hash, required for manual registry.')
     args=parser.parse_args()
     if not args.run_synthetic_local:parser.error('Use --run-synthetic-local')
     if args.verify_isolation and not args.with_portal:parser.error('Isolation probe requires --with-portal')
     if args.manual_registry and (not args.with_portal or not args.expected_registry_sha256):parser.error('Manual registry requires a private portal and an expected registry hash')
+    if args.browser_update and (not args.manual_registry or args.verify_update or args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
+        parser.error('Browser update requires --manual-registry and absolute --chromium, without --verify-update')
     if args.verify_update and not args.manual_registry:parser.error('Update test requires --manual-registry')
     if args.manual_registry and args.verify_isolation:parser.error('Run the separate isolation and manual-registry probes independently')
     bundle=args.bundle.resolve(strict=True)
@@ -198,6 +227,28 @@ def main():
             command[command.index('--command=python3'):command.index('--command=python3')] = ['--env=NEWSRS_PROBE_ISOLATION=1','--env=NEWSRS_PROBE_PRIVATE_VALUE=synthetic-private']
         if args.with_portal:
             command=['dbus-run-session','--',*command]
+        if args.browser_update:
+            command[-1]=UI_SERVER
+            process=subprocess.Popen(command,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
+            try:
+                ready,_,_=select.select([process.stdout],[],[],40)
+                if not ready:raise RuntimeError('Flatpak plugin UI did not start')
+                line=process.stdout.readline()
+                if not line:raise RuntimeError('Flatpak plugin UI exited: '+process.stderr.read()[-2000:])
+                config=json.loads(line);config.update({'chromium':str(args.chromium.resolve()),'manifest':str(plugins/'text-template'/'manifest.json')})
+                browser=subprocess.run(['node',str(ROOT/'tools/probes/flatpak_plugin_update_browser.cjs')],input=json.dumps(config),capture_output=True,text=True,timeout=120,env=os.environ.copy())
+                if browser.returncode:raise RuntimeError('Flatpak plugin browser failed: '+browser.stderr[-2000:])
+                result=json.loads(browser.stdout)
+                process.communicate(input='done\n',timeout=25)
+                if process.returncode or not result.get('ok'):raise RuntimeError('Flatpak plugin UI did not stop cleanly')
+                result.update(bundle_sha256=args.expected_sha256,packaged_browser=True,synthetic_data=True,system_installation=False)
+                print(json.dumps(result,indent=2));return
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    try:process.communicate(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL);process.communicate(timeout=10)
         proc=subprocess.run(command,env=env,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=90,check=True)
         result=json.loads(proc.stdout)
         if any(x['status'] not in ('completed','failed','rejected') for x in result['outcomes']):raise RuntimeError('Unexpected plugin result')

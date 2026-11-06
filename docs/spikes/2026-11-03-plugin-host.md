@@ -113,3 +113,9 @@ Prošlo 17 testů registru a hostitele, sestavení rozhraní a prohlížečová 
 Dočasně instalovaný Flatpak `.15` ze zdrojové revize `ff68662` zaregistroval dva ukázkové textové pluginy v dočasných datech. Sonda u první kopie změnila kód i manifest a navýšila verzi na `2.0.0`. API odmítlo aktualizaci bez potvrzení a se zastaralou revizí; potvrzenou změnu přijalo. Následné generování v hostiteli vytvořilo návrh s textem odpovídajícím změněnému kódu a původem označeným verzí `2.0.0`. Druhý plugin vytvořil samostatný návrh; odebrání prvního z registru zachovalo soubory a vytvořené návrhy. Prošlo 25 souvisejících testů. [Strojová evidence](evidence/2026-11-06-flatpak15-plugin-update.json).
 
 Šlo o přímé API a fiktivní data, nikoli o prohlížečovou zkoušku aktualizace uvnitř Flatpaku. Test používal soukromou session bus; rodičovský Flatpak měl sdílenou síť a tento běh samostatně neověřoval síťovou izolaci potomka. Běžná instalace, Windows a nezávislý bezpečnostní audit zůstávají neověřeny. NEWSRS-037 zůstává OPEN.
+
+### Doplnění: aktualizace v prohlížeči zabaleného Flatpaku
+
+Prohlížeč v dočasném Flatpaku `.15` zaregistroval ukázkový plugin po souhlasu, u jeho kopie se změnil kód i manifest a prohlížeč potvrdil aktualizaci na verzi `2.0.0`. Poté z fiktivní vybrané zprávy a promptu vytvořil návrh. Znění odpovídalo změněnému kódu a uložený původ uváděl novou verzi. Před oběma potvrzeními byla ověřena nedostupnost tlačítka bez výslovného souhlasu. [Strojová evidence](evidence/2026-11-06-flatpak15-plugin-update-browser.json).
+
+Samostatné řízené selhání testovacího prohlížeče ověřilo návrat testovacího spouštěče po ukončení jeho dočasné skupiny procesů; nedokazuje to zánik všech možných potomků. Vlastní připojení použilo soukromou session bus a testovací data. Nejde o systémovou instalaci, uživatelské pluginy, Windows, skutečný RSS nebo nezávislý bezpečnostní audit; NEWSRS-037 zůstává OPEN.

@@ -1,0 +1,14 @@
+{
+  "flatpak_source_revision": "ff68662",
+  "result": {
+    "ok": true,
+    "explicit_registration_and_update": true,
+    "actual_updated_code_executed": true,
+    "plugin_version_recorded": true,
+    "bundle_sha256": "bf205c5cc0030b74245ea126e42cbd90d9c8a6da37267d48b037b62d24d1e991",
+    "packaged_browser": true,
+    "synthetic_data": true,
+    "system_installation": false
+  },
+  "test_browser_failure": "A separate run used /usr/bin/false; the browser failed as expected and the test parent returned after terminating its disposable process group. This is not proof of all descendants exiting."
+}
