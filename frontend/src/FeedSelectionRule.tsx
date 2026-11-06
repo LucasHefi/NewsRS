@@ -3,7 +3,7 @@ import { apiRequest } from './api'
 
 type Rule = { enabled: boolean; terms: string[]; max_age_hours: number | null; revision: number }
 
-export function FeedSelectionRule({ feedId }: { feedId: string }) {
+export function FeedSelectionRule({ feedId, onDirtyChange }: { feedId: string; onDirtyChange: (id: string, dirty: boolean) => void }) {
   const [open, setOpen] = useState(false)
   const [rule, setRule] = useState<Rule | null>(null)
   const [enabled, setEnabled] = useState(false)
@@ -15,11 +15,14 @@ export function FeedSelectionRule({ feedId }: { feedId: string }) {
   const [notice, setNotice] = useState('')
   const [loadVersion, setLoadVersion] = useState(0)
   const path = `/api/v1/feeds/${encodeURIComponent(feedId)}/selection-rule`
+  const dirty = !!rule && (enabled !== rule.enabled || terms !== rule.terms.join('\n') || age !== (rule.max_age_hours === null ? '' : String(rule.max_age_hours)))
+  useEffect(() => { onDirtyChange(feedId, dirty || (loading && !!rule)) }, [feedId, dirty, loading, rule, onDirtyChange])
+  useEffect(() => () => onDirtyChange(feedId, false), [feedId, onDirtyChange])
 
   useEffect(() => {
     if (!open) return
     // A draft belongs to this mounted editor; reopening it must not overwrite edits.
-    if (rule && (enabled !== rule.enabled || terms !== rule.terms.join('\n') || age !== (rule.max_age_hours === null ? '' : String(rule.max_age_hours)))) return
+    if (dirty) return
     const controller = new AbortController()
     setLoading(true); setError(''); setNotice('')
     apiRequest(path, { signal: controller.signal, cache: 'no-store' })

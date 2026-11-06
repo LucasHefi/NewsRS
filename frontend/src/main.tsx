@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AudioLines, BarChart3, Box, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { apiRequest as feedRequest } from './api'
@@ -227,7 +227,7 @@ function PreservedFeedRow({ visible, render }: { visible: boolean; render: () =>
   return visible || visited ? <li hidden={!visible}>{render()}</li> : null
 }
 
-function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focusLyrics?: boolean) => void }) {
+function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article: Article, focusLyrics?: boolean) => void; onDirtyChange: (dirty: boolean) => void }) {
   const [feeds, setFeeds] = useState<Feed[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -249,6 +249,18 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
   const [importError, setImportError] = useState('')
   const [newArticlesAvailable, setNewArticlesAvailable] = useState(false)
   const [monitorError, setMonitorError] = useState(false)
+  const dirtyRules = useRef(new Set<string>())
+  const [hasRuleDraft, setHasRuleDraft] = useState(false)
+  const setRuleDirty = useCallback((id: string, dirty: boolean) => {
+    if (dirty) dirtyRules.current.add(id); else dirtyRules.current.delete(id)
+    setHasRuleDraft(dirtyRules.current.size > 0)
+    onDirtyChange(dirtyRules.current.size > 0)
+  }, [onDirtyChange])
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange])
+  function confirmDiscardRule(id?: string) {
+    const hasDraft = id ? dirtyRules.current.has(id) : dirtyRules.current.size > 0
+    return !hasDraft || window.confirm('Máte neuložené pravidlo výběru zpráv nebo probíhá jeho ukládání. Chcete pokračovat a případně zahodit změny?')
+  }
   const feedRequestNumber = useRef(0)
   const feedVersions = useRef<Map<string, string | null> | null>(null)
 
@@ -285,7 +297,7 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
   }, [])
 
   useEffect(() => {
-    if (busy || loading) return
+    if (busy || loading || hasRuleDraft) return
     const controller = new AbortController()
     let running = false
     async function check() {
@@ -295,7 +307,7 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
       try {
         const response = await feedRequest('/api/v1/feeds', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), cache: 'no-store' })
         const value: unknown = await response.json()
-        if (!controller.signal.aborted && request === feedRequestNumber.current) acceptFeeds(value, true)
+        if (!controller.signal.aborted && !dirtyRules.current.size && request === feedRequestNumber.current) acceptFeeds(value, true)
       } catch {
         if (!controller.signal.aborted && request === feedRequestNumber.current) setMonitorError(true)
       } finally { running = false }
@@ -304,11 +316,12 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
     const visible = () => { if (document.visibilityState === 'visible') void check() }
     document.addEventListener('visibilitychange', visible)
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', visible) }
-  }, [busy, loading])
+  }, [busy, loading, hasRuleDraft])
 
   function reloadArticles() { setNewArticlesAvailable(false); setArticleVersion(value => value + 1) }
 
   async function mutate(path: string, options: RequestInit) {
+    if (!confirmDiscardRule()) return false
     setBusy(true)
     setError('')
     try {
@@ -337,6 +350,7 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
   }
 
   async function fetchArticles(feed: Feed) {
+    if (!confirmDiscardRule()) return
     setBusy(true); setError(''); setNotice('')
     try {
       const response = await feedRequest(`/api/v1/feeds/${encodeURIComponent(feed.id)}/refresh`, { method: 'POST' })
@@ -362,7 +376,7 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
 
   async function importSources(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!importFile) return
+    if (!importFile || !confirmDiscardRule()) return
     setBusy(true); setImportError(''); setImportNotice('')
     try {
       if (importFile.size > 512 * 1024) throw new Error('Soubor OPML může mít nejvýše 512 kB.')
@@ -398,7 +412,7 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
           <button className="primary-button" type="submit" disabled={busy || loading}>Přidat zdroj</button>
         </form>
       </section>
-      <section className="panel" aria-labelledby="feeds-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="feeds-title">Uložené zdroje</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void refresh()}>Obnovit seznam</button></div>
+      <section className="panel" aria-labelledby="feeds-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="feeds-title">Uložené zdroje</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => { if (confirmDiscardRule()) void refresh() }}>Obnovit seznam</button></div>
         <div className="feed-list">
           <label htmlFor="feed-search">Hledat zdroj podle názvu nebo adresy</label><input id="feed-search" type="search" maxLength={300} value={feedQuery} disabled={busy} onChange={event => { setFeedQuery(event.target.value); setFeedPage(0) }} />
           <label htmlFor="feed-filter">Stav zdroje</label><select id="feed-filter" value={feedFilter} disabled={busy} onChange={event => { setFeedFilter(event.target.value as typeof feedFilter); setFeedPage(0) }}><option value="all">Všechny zdroje</option><option value="paused">Pozastavené</option><option value="problem">Chyby a nejasné položky</option></select>
@@ -407,7 +421,7 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
           {notice && <p role="status">{notice}</p>}
           {loading ? <p role="status">Načítání zdrojů…</p> : !error && feeds.length === 0 ? <p>Žádné zdroje zatím nejsou uložené.</p> : null}
           <ul>{!loading && feeds.map(feed => <PreservedFeedRow key={feed.id} visible={pageFeedIds.has(feed.id) || editing === feed.id || confirmDelete === feed.id} render={() => (
-            editing === feed.id ? <form onSubmit={event => { event.preventDefault(); void setFeed(feed, { title: editTitle, url: editUrl }) }} className="edit-feed"><label htmlFor={`edit-${feed.id}`}>Název zdroje</label><input id={`edit-${feed.id}`} value={editTitle} onChange={event => setEditTitle(event.target.value)} required maxLength={300} /><label htmlFor={`edit-url-${feed.id}`}>Adresa zdroje</label><input id={`edit-url-${feed.id}`} type="url" value={editUrl} onChange={event => setEditUrl(event.target.value)} required maxLength={2048} /><p>Adresu lze změnit pouze u zdroje, ze kterého zatím nejsou uložené zprávy.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit</button><button type="button" className="subtle-button enabled-button" onClick={() => setEditing(null)} disabled={busy}>Zrušit</button></div></form> : <><div className="feed-row-title"><strong>{feed.title}</strong><span className="tag">{feed.enabled ? 'Zapnutý' : 'Pozastavený'}</span></div><p className="feed-url">{feed.url}</p><label className="schedule-label">Automatická obnova<select value={feed.refresh_interval_minutes ?? ''} disabled={busy} onChange={event => void setFeed(feed, { refresh_interval_minutes: event.target.value ? Number(event.target.value) : null })} aria-label={`Automatická obnova zdroje ${feed.title}`}><option value="">Ručně</option>{feed.refresh_interval_minutes !== null && ![15, 30, 60, 360, 1440].includes(feed.refresh_interval_minutes) && <option value={feed.refresh_interval_minutes}>Každých {feed.refresh_interval_minutes} minut</option>}<option value="15">Každých 15 minut</option><option value="30">Každých 30 minut</option><option value="60">Každou hodinu</option><option value="360">Každých 6 hodin</option><option value="1440">Každých 24 hodin</option></select></label>{feed.next_refresh_at && feed.enabled && <p>Další obnova nejdříve {new Date(feed.next_refresh_at).toLocaleString('cs-CZ')}.</p>}{feed.last_refresh_error && <p className="error-message">Poslední neúspěšné načtení: {feed.last_refresh_error}</p>}{feed.last_refresh_conflicts !== null && feed.last_refresh_conflicts > 0 && <p className="error-message">Počet položek s nejasným přiřazením při posledním úplném načtení: {feed.last_refresh_conflicts}. Zdroj zkontrolujte; zprávy se neslučují automaticky.</p>}<FeedSelectionRule feedId={feed.id} /><FeedConflicts feedId={feed.id} onCount={value => setFeeds(current => current.map(item => item.id === feed.id ? { ...item, last_refresh_conflicts: value } : item))} onArticlesChanged={() => setArticleVersion(value => value + 1)} />{confirmDelete === feed.id ? <div className="delete-confirm" role="group" aria-label={`Potvrzení odstranění zdroje ${feed.title}`}><p>Opravdu odstranit tento zdroj? Zdroj s uloženými zprávami nelze smazat.</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(null)} ref={node => node?.focus()}>Zrušit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void remove(feed)}>Potvrdit odstranění</button></div></div> : <div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy || !feed.enabled} onClick={() => void fetchArticles(feed)} aria-label={`Načíst zprávy ze zdroje ${feed.title}`}>Načíst zprávy</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { setEditing(feed.id); setEditTitle(feed.title); setEditUrl(feed.url) }} aria-label={`Upravit zdroj ${feed.title}`}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void setFeed(feed, { enabled: !feed.enabled })} aria-label={`${feed.enabled ? 'Pozastavit' : 'Zapnout'} zdroj ${feed.title}`}>{feed.enabled ? 'Pozastavit' : 'Zapnout'}</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(feed.id)} aria-label={`Odstranit zdroj ${feed.title}`}>Odstranit</button></div>}</>
+            editing === feed.id ? <form onSubmit={event => { event.preventDefault(); void setFeed(feed, { title: editTitle, url: editUrl }) }} className="edit-feed"><label htmlFor={`edit-${feed.id}`}>Název zdroje</label><input id={`edit-${feed.id}`} value={editTitle} onChange={event => setEditTitle(event.target.value)} required maxLength={300} /><label htmlFor={`edit-url-${feed.id}`}>Adresa zdroje</label><input id={`edit-url-${feed.id}`} type="url" value={editUrl} onChange={event => setEditUrl(event.target.value)} required maxLength={2048} /><p>Adresu lze změnit pouze u zdroje, ze kterého zatím nejsou uložené zprávy.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit</button><button type="button" className="subtle-button enabled-button" onClick={() => setEditing(null)} disabled={busy}>Zrušit</button></div></form> : <><div className="feed-row-title"><strong>{feed.title}</strong><span className="tag">{feed.enabled ? 'Zapnutý' : 'Pozastavený'}</span></div><p className="feed-url">{feed.url}</p><label className="schedule-label">Automatická obnova<select value={feed.refresh_interval_minutes ?? ''} disabled={busy} onChange={event => void setFeed(feed, { refresh_interval_minutes: event.target.value ? Number(event.target.value) : null })} aria-label={`Automatická obnova zdroje ${feed.title}`}><option value="">Ručně</option>{feed.refresh_interval_minutes !== null && ![15, 30, 60, 360, 1440].includes(feed.refresh_interval_minutes) && <option value={feed.refresh_interval_minutes}>Každých {feed.refresh_interval_minutes} minut</option>}<option value="15">Každých 15 minut</option><option value="30">Každých 30 minut</option><option value="60">Každou hodinu</option><option value="360">Každých 6 hodin</option><option value="1440">Každých 24 hodin</option></select></label>{feed.next_refresh_at && feed.enabled && <p>Další obnova nejdříve {new Date(feed.next_refresh_at).toLocaleString('cs-CZ')}.</p>}{feed.last_refresh_error && <p className="error-message">Poslední neúspěšné načtení: {feed.last_refresh_error}</p>}{feed.last_refresh_conflicts !== null && feed.last_refresh_conflicts > 0 && <p className="error-message">Počet položek s nejasným přiřazením při posledním úplném načtení: {feed.last_refresh_conflicts}. Zdroj zkontrolujte; zprávy se neslučují automaticky.</p>}<FeedSelectionRule feedId={feed.id} onDirtyChange={setRuleDirty} /><FeedConflicts feedId={feed.id} onCount={value => setFeeds(current => current.map(item => item.id === feed.id ? { ...item, last_refresh_conflicts: value } : item))} onArticlesChanged={() => setArticleVersion(value => value + 1)} />{confirmDelete === feed.id ? <div className="delete-confirm" role="group" aria-label={`Potvrzení odstranění zdroje ${feed.title}`}><p>Opravdu odstranit tento zdroj? Zdroj s uloženými zprávami nelze smazat.</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(null)} ref={node => node?.focus()}>Zrušit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void remove(feed)}>Potvrdit odstranění</button></div></div> : <div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy || !feed.enabled} onClick={() => void fetchArticles(feed)} aria-label={`Načíst zprávy ze zdroje ${feed.title}`}>Načíst zprávy</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { if (!confirmDiscardRule(feed.id)) return; setEditing(feed.id); setEditTitle(feed.title); setEditUrl(feed.url) }} aria-label={`Upravit zdroj ${feed.title}`}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void setFeed(feed, { enabled: !feed.enabled })} aria-label={`${feed.enabled ? 'Pozastavit' : 'Zapnout'} zdroj ${feed.title}`}>{feed.enabled ? 'Pozastavit' : 'Zapnout'}</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(feed.id)} aria-label={`Odstranit zdroj ${feed.title}`}>Odstranit</button></div>}</>
           )} />)}</ul>
         </div>
       </section>
@@ -469,8 +483,15 @@ function App() {
   const [backend, setBackend] = useState<BackendState>('loading')
   const [theme, setTheme] = useState(readTheme)
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
+  const [sourceDirty, setSourceDirty] = useState(false)
   const [streamDirty, setStreamDirty] = useState(false)
   const [lyricDirty, setLyricDirty] = useState(false)
+  useEffect(() => {
+    if (!sourceDirty) return
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [sourceDirty])
   const [promptDirty, setPromptDirty] = useState(false)
   const [articleHandoff, setArticleHandoff] = useState<ArticleHandoff | null>(null)
   const [musicHandoff, setMusicHandoff] = useState<MusicHandoff | null>(null)
@@ -489,6 +510,7 @@ function App() {
   const freshObs = obsSnapshot && isObsSnapshotFresh(obsSnapshot.checked_at, obsClock) ? obsSnapshot : null
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
+    if (page === 'sources' && next !== 'sources' && sourceDirty && !window.confirm('Máte neuložené pravidlo výběru zpráv nebo probíhá jeho ukládání. Chcete přesto odejít?')) return false
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny nebo neověřený výsledek uložení ve vysílání. Chcete přesto odejít?')) return false
     if (page === 'prompts' && next !== 'prompts' && (lyricDirty || promptDirty) && !window.confirm(lyricDirty && promptDirty ? 'Máte neuložený text písně a prompt. Chcete odejít a zahodit změny?' : lyricDirty ? 'Máte neuložený text písně. Chcete odejít a zahodit ho?' : 'Máte neuložený prompt. Chcete odejít a zahodit změny?')) return false
     if (next !== 'prompts') setArticleHandoff(null)
@@ -592,7 +614,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} onPromptDirtyChange={setPromptDirty} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} onDirtyChange={setSourceDirty} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} onPromptDirtyChange={setPromptDirty} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : <SettingsPanel />}
     </main>
   </div>
 }
