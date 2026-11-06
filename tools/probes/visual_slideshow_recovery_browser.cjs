@@ -197,7 +197,7 @@ async function main() {
     assert.equal(await fallback(imagePage).count(), 0); assert.equal(await fallback(videoPage).count(), 0); assert.equal(await fallback(hungPage).count(), 0)
     const stopped = await api('/api/v1/obs/visual-bridge/stop', { method: 'POST', headers: { Origin: origin } })
     assert.equal(stopped.status, 'stopped')
-    let bridgeStalledVideoRecovers = false
+    let bridgeStalledVideoRecovers = false, bridgeStalledOverlayRecovers = false
     if (process.argv.includes('--bridge-stall')) {
       const nextBridge = await api('/api/v1/obs/visual-bridge/start', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
         body: JSON.stringify({ scene_id: videoScene.id, allow_local_clients: true, allow_current: false }) })
@@ -219,11 +219,30 @@ async function main() {
       assert.equal(await fallback(bridgeVideoPage).count(), 0)
       assert.equal((await api('/api/v1/obs/visual-bridge/stop', { method: 'POST', headers: { Origin: origin } })).status, 'stopped')
       bridgeStalledVideoRecovers = true
+      const overlayBridge = await api('/api/v1/obs/visual-bridge/start', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+        body: JSON.stringify({ scene_id: overlayVideoScene.id, allow_local_clients: true, allow_current: false }) })
+      assert.equal(overlayBridge.status, 'running')
+      const bridgeOverlayPage = await browser.newPage(); let overlayRequests = 0
+      await bridgeOverlayPage.route(`**/api/v1/visual/assets/${video.id}/content?*`, route => { overlayRequests++; return route.continue() })
+      await bridgeOverlayPage.goto(`http://127.0.0.1:${overlayBridge.port}/?newsrs_visual_scene=${encodeURIComponent(overlayVideoScene.id)}`)
+      await bridgeOverlayPage.waitForFunction(() => { const v = document.querySelector('.scene-image-layer video'); return v && !v.paused && v.currentTime > .1 }, null, { timeout: 10000 })
+      await bridgeOverlayPage.evaluate(() => {
+        const v = document.querySelector('.scene-image-layer video'), time = v.currentTime
+        window.__stalledBridgeOverlay = v
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+        Object.defineProperty(v, 'currentTime', { configurable: true, get: () => time })
+      })
+      await overlayFallback(bridgeOverlayPage).waitFor({ timeout: 20000 })
+      assert.equal(overlayRequests, 1)
+      await bridgeOverlayPage.waitForFunction(() => { const v = document.querySelector('.scene-image-layer video'); return v && v !== window.__stalledBridgeOverlay && !v.paused && v.currentTime > .1 }, null, { timeout: 40000 })
+      assert.equal(overlayRequests, 2); assert.equal(await overlayFallback(bridgeOverlayPage).count(), 0)
+      assert.equal((await api('/api/v1/obs/visual-bridge/stop', { method: 'POST', headers: { Origin: origin } })).status, 'stopped')
+      bridgeStalledOverlayRecovers = true
     }
     console.log(JSON.stringify({ ok: true, synthetic_data: true, image_recovers_after_404: true, video_recovers_and_plays_after_404: true,
       stalled_image_times_out_and_recovers: true, healthy_video_not_restarted_after_31_seconds: true, stalled_video_recovers: true, hidden_video_not_false_failed: true, stale_video_watch_cancelled_on_slide_change: true, retry_cancelled_when_slide_changes: true,
       stalled_overlay_image_and_video_recover: true, hidden_overlay_not_false_failed: true, healthy_overlay_not_restarted: true,
-      image_recovers_through_visual_bridge: true, bridge_stalled_video_recovers: bridgeStalledVideoRecovers, visual_bridge_stopped: true, scene_duration_seconds: 600, imageRequests, videoRequests,
+      image_recovers_through_visual_bridge: true, bridge_stalled_video_recovers: bridgeStalledVideoRecovers, bridge_stalled_overlay_recovers: bridgeStalledOverlayRecovers, visual_bridge_stopped: true, scene_duration_seconds: 600, imageRequests, videoRequests,
       hungRequests, shortRequests, bridgeRequests, bridgeStatuses, visualBundleRequests, browser_version: browser.version() }))
   } finally {
     if (browser) await browser.close()

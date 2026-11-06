@@ -526,6 +526,7 @@ def arguments():
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
     parser.add_argument('--slideshow', action='store_true', help='Record and check synthetic image/video slideshow in OBS.')
     parser.add_argument('--slideshow-stability', action='store_true', help='Check a looping video remains healthy beyond the stall timeout.')
+    parser.add_argument('--overlay-stability', action='store_true', help='Check a healthy full-frame video overlay instead of the slideshow video.')
     parser.add_argument('--visual-recovery', action='store_true', help='Restore an unavailable synthetic image while OBS records.')
     parser.add_argument('--vst2-product', action='store_true', help='Toggle a verified VST2 filter through the packaged application while recording.')
     parser.add_argument('--vst2-control', action='store_true', help='Keep the VST2 filter disabled in all three measurement intervals.')
@@ -582,6 +583,8 @@ def arguments():
         parser.error('Slideshow requires repeating synthetic live audio and visual mode.')
     if args.slideshow_stability and not args.slideshow:
         parser.error('Video stability requires the slideshow scenario.')
+    if args.overlay_stability and not args.slideshow_stability:
+        parser.error('Overlay stability requires the video stability scenario.')
     if args.visual_recovery and not (args.visual and args.live_audio and args.repeat and not args.generated_audio and not args.slideshow):
         parser.error('Visual recovery requires repeating synthetic live audio and visual mode only.')
     if args.vst2_product and not (args.live_audio and args.repeat and not any((args.visual,args.generated_audio,args.slideshow,args.visual_recovery))):
@@ -785,6 +788,11 @@ def inner(args):
     {'asset_id':blue_asset['id'],'fit':'cover','duration_seconds':3}]"""
                     if slideshow_setup.count(old)!=1:raise RuntimeError('Video stability scene fixture mismatch.')
                     slideshow_setup=slideshow_setup.replace(old,"[{'asset_id':video_asset['id'],'fit':'cover','duration_seconds':60}]",1)
+                    if args.overlay_stability:
+                        old_items="'items':[{'asset_id':video_asset['id'],'fit':'cover','duration_seconds':60}]"
+                        new_items="'items':[],'overlays':[{'asset_id':video_asset['id'],'x_percent':0,'y_percent':0,'width_percent':100,'opacity_percent':100}]"
+                        if slideshow_setup.count(old_items)!=1:raise RuntimeError('Video overlay fixture mismatch.')
+                        slideshow_setup=slideshow_setup.replace(old_items,new_items,1)
                 if original not in setup:raise RuntimeError('Slideshow fixture mismatch.')
                 setup=setup.replace(original,slideshow_setup,1)
             if args.visual_recovery:
@@ -1250,6 +1258,7 @@ def inner(args):
                     'packaged_visual_test':args.visual,
                     'slideshow_test':args.slideshow,
                     'slideshow_stability_test':args.slideshow_stability,
+                    'overlay_stability_test':args.overlay_stability,
                     'visual_recovery_test':args.visual_recovery,
                     'synthetic_visual_restored':bool(recovery_result) if args.visual_recovery else None,
                     'vst2_product_test':args.vst2_product,
@@ -1299,6 +1308,7 @@ def main():
         if args.visual:command.append('--visual')
         if args.slideshow:command.append('--slideshow')
         if args.slideshow_stability:command.append('--slideshow-stability')
+        if args.overlay_stability:command.append('--overlay-stability')
         if args.visual_recovery:command.append('--visual-recovery')
         if args.vst2_product:command.append('--vst2-product')
         if args.vst2_control:command.append('--vst2-control')

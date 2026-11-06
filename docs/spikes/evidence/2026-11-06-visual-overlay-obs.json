@@ -1,0 +1,34 @@
+{
+  "date": "2026-11-06",
+  "flatpak": "data/build/newsrs-prototype_20261106.6_x86_64.flatpak",
+  "flatpak_sha256": "9f6604609c83fb984c36c61ce37276dc2b1833ec6cd34a198c425c7f96605ebe",
+  "source_sha256": {
+    "frontend/src/SceneOverlays.tsx": "8801a98576d0e683ef3b6fc20d9d2fabc0af5172c39f6f77f337c8a30fe8b14c",
+    "tools/probes/flatpak_obs_hls_smoke.py": "48bf26c6cf2d88f2fe6d0f78f80d132ebba4929bb893c3979226aab445859df1",
+    "tools/probes/visual_slideshow_recovery_browser.cjs": "ef527494039ba6d65428513b9b45dc9b28af0c0ee315e4e149fb996fca1735a0"
+  },
+  "browser": {
+    "result": "passed",
+    "version": "157.0.8103.38",
+    "bridge_overlay_clock_stall": "simulated by fixing currentTime; fallback followed by renewed playback",
+    "requests_for_overlay": 2,
+    "bridge_stopped": true
+  },
+  "obs": {
+    "result": "passed",
+    "version": "33.0.1",
+    "isolated_profile_and_private_loopback": true,
+    "packaged_newsrs_and_visual_bridge": true,
+    "healthy_synthetic_vp8_overlay": true,
+    "late_frame_samples": 23,
+    "late_yellow_samples": 11,
+    "stream_inactive_after_recording": true,
+    "obs_exit_code": 0
+  },
+  "probe_tests": "40 passed",
+  "limitations": [
+    "The browser simulates the stopped playback clock; OBS was only tested with healthy video.",
+    "The OBS recording used synthetic data, a temporary isolated profile and local audio; no public stream or user account was used.",
+    "Not a test of user media, Windows, system installation, long-term operation, or frozen frames with an advancing clock."
+  ]
+}

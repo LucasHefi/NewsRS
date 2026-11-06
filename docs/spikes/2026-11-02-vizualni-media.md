@@ -176,3 +176,9 @@ Překryvná vrstva nyní při načítání delším než přibližně 15 sekund 
 Prohlížeč Chromium nad zdrojovou verzí a oddělenými syntetickými daty ověřil zablokované načítání obrazové vrstvy, simulované zastavení času videovrstvy a jejich následné zotavení. Zdravá videovrstva se při více než 30 sekundách pozorování nenačetla znovu; skrytá stránka nebyla kvůli zastavenému času označena za chybnou. Prošly i existující scénáře obnovy hlavních médií a obrazového mostu, osm souvisejících backendových testů a obě sestavení rozhraní.
 
 Kontrola času neodhalí každý zamrzlý obraz, pokud čas přehrávání běží dál; zpomalení nebo skrytí stránky může její zásah odložit. Zkouška neověřovala obnovení vrstvy ve skutečném OBS, uživatelská média, balík, Windows ani veřejné vysílání. NEWSRS-025 zůstává otevřený.
+
+### Obrazový most a skutečné OBS
+
+Další prohlížečový běh vedl syntetickou videovrstvu přes oddělený obrazový most: po umělém zastavení hlášeného času se zobrazila náhrada a další načtení opět přehrávalo video. Sonda zaznamenala dva požadavky na vrstvu a most ukončila. Nešlo o skutečnou chybu dekodéru.
+
+Samostatná zkouška použila místní prototyp Flatpaku `20261106.6` a OBS 33.0.1 s dočasným izolovaným profilem. OBS místně zaznamenalo zdravou syntetickou videovrstvu střídající zelenou a žlutou a současně syntetický tón. Z 23 vzorků obrazu po 17. sekundě odpovídalo 11 žluté a zbývající zelené; zkouška a ukončení OBS prošly, veřejný stream zůstal vypnutý. Neověřovala obnovu po skutečné poruše v OBS. Prošlo 40 testů měřicí a izolační sondy. [Parametry a otisky](evidence/2026-11-06-visual-overlay-obs.json). Uživatelský profil OBS, skutečná média, Windows, systémová instalace a dlouhodobé vysílání zůstávají neověřené; NEWSRS-025 zůstává otevřený.
