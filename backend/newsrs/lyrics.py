@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import exists, or_, select, text
+from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.article_revisions import latest_revision
@@ -224,7 +224,7 @@ def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
         if status is not None:
             query = query.where(LyricRevision.status == status)
         if q and q.strip():
-            query = query.where(LyricRevision.title.contains(q.strip(), autoescape=True))
+            query = query.where(func.newsrs_casefold(LyricRevision.title).contains(q.strip().casefold(), autoescape=True))
     if source_article_id is not None:
         # Match every captured revision of the article, as primary or additional
         # source. Historic documents must remain discoverable when RSS changes.

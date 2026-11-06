@@ -394,7 +394,7 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 lyrics = await mcp.call_tool('list_lyrics', {})
                 assert not lyrics.is_error and lyrics.structured_content['items'][0]['id'] == lyric['id']
                 assert 'body' not in lyrics.structured_content['items'][0]
-                filtered = await mcp.call_tool('list_lyrics', {'status':'approved', 'query':lyric['current']['title'], 'sources_current':True, 'source_article_id':article['id']})
+                filtered = await mcp.call_tool('list_lyrics', {'status':'approved', 'query':lyric['current']['title'].upper(), 'sources_current':True, 'source_article_id':article['id']})
                 assert not filtered.is_error and [item['id'] for item in filtered.structured_content['items']] == [lyric['id']]
                 assert 'body' not in filtered.structured_content['items'][0]
                 assert (await mcp.call_tool('list_lyrics', {'sources_current':'yes'})).is_error

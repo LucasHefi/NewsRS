@@ -68,6 +68,8 @@ def test_search_uses_current_approved_revision_before_pagination(tmp_path, monke
         create(f'Nový návrh {index}')
     response = client.get('/api/v1/lyrics', params={'status': 'approved', 'q': '100%', 'limit': 1})
     assert response.status_code == 200 and [item['id'] for item in response.json()] == [first['id']]
+    assert [item['id'] for item in client.get('/api/v1/lyrics', params={'status':'approved', 'q':'HLEDANÁ PÍSEŇ', 'limit':1}).json()] == [first['id']]
+    assert client.get('/api/v1/lyrics', params={'status':'approved', 'q':'HLEDANA'}).json() == []
     assert client.get('/api/v1/lyrics', params={'status': 'approved', 'q': '100%', 'source_article_id': articles[1]['id']}).json() == []
     assert client.get('/api/v1/lyrics', params={'status': 'approved', 'q': '100_'}).json() == []
     assert client.get('/api/v1/lyrics', params={'status': 'draft', 'limit': 2, 'offset': 2}).json()

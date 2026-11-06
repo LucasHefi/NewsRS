@@ -61,3 +61,9 @@ Seznam textů umožňuje hledat podle aktuálního názvu a filtrovat návrhy ne
 Prohlížeč se skutečným místním backendem a fiktivními texty ověřil hledání, kombinaci se stavem a předaným zdrojem, prázdný výsledek, zrušení filtrů, jejich vypnutí během úpravy a odstranění filtru při kontrole nejistého uložení. Sestavení a 38 souvisejících backendových testů prošlo. První prohlížečový pokus kontroloval seznam před dokončením načtení; po zpřesnění čekání opakování prošlo. Zkouška nepokrývá skutečné AI služby, balíky ani Windows. NEWSRS-017 zůstává otevřený.
 
 Pokud upravovaný text po obnově není na načtené stránce, samostatný formulář uchová rozpracovanou úpravu. Po kontrole nejistého výsledku ji lze zkusit uložit s původní očekávanou verzí, nebo zahodit; při skutečně uložené mezitím změně ji server odmítne jako zastaralou. Prohlížečový test ztratil odpověď po skutečném uložení a následně simuloval prázdný seznam; úprava zůstala dostupná a šla výslovně zahodit. Nové uložení tímto scénářem neověřoval.
+
+### 6. 11. 2026 — velikost českých písmen při hledání
+
+Hledání v aktuálním názvu textu nyní porovnává velikost písmen i pro češtinu, stejně jako hledání zpráv. Diakritiku zachovává: například `píseň` a `PÍSEŇ` se shodují, ale `pisen` není totéž. Znaky `%` a `_` zůstávají doslovné. Změna platí pro běžné i agentní API a místní MCP; filtr stále pracuje před stránkováním a hledá jen aktuální název.
+
+Prohlížeč na dočasné databázi vyhledal český název velkými písmeny; backendová sada pro texty, agentní API a MCP měla 43 úspěšných a jeden přeskočený test. Dodatečně prošel skutečný místní stdio MCP klient s názvem převedeným na velká písmena. Balíky, Windows a skutečná data se touto úpravou neověřovaly; NEWSRS-017 zůstává otevřený.
