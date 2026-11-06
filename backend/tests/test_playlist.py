@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+import sys
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
@@ -12,6 +13,7 @@ from newsrs.job_queue import JobSpec
 from newsrs.main import app
 from newsrs.models import PlaylistEvent
 from test_job_queue import fixture_queue
+import pytest
 
 
 def make_track(tmp_path, queue, spec, name):
@@ -25,6 +27,34 @@ def make_track(tmp_path, queue, spec, name):
     queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
                           {"bytes": len(raw), "frames": 100, "sample_rate": 48000, "channels": 2, "sample_width": 2})
     return job.id
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX permission and symlink semantics')
+def test_playlist_and_library_mark_unsafe_artifact_directory_unavailable(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        artifact = make_track(tmp_path, queue, spec, 'unsafe-directory')
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision':'approved', 'expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':artifact, 'expected_revision':0}).status_code == 201
+        folder = tmp_path/'music-artifacts'
+        def check(expected):
+            assert client.get('/api/v1/playlist').json()['entries'][0]['file_present'] is expected
+            assert client.get('/api/v1/playlist/preview').json()['entries'][0]['file_present'] is expected
+            assert client.get('/api/v1/tracks').json()[0]['file_present'] is expected
+        check(True)
+        folder.chmod(0o755)
+        try:
+            check(False)
+        finally:
+            folder.chmod(0o700)
+        moved = tmp_path/'actual-artifacts'; folder.rename(moved); folder.symlink_to(moved, target_is_directory=True)
+        try:
+            check(False)
+        finally:
+            folder.unlink(); moved.rename(folder)
+        check(True)
+    finally:
+        engine.dispose()
 
 
 def test_playlist_editing_provenance_and_restart(tmp_path, monkeypatch):

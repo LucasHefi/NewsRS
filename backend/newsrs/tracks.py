@@ -57,6 +57,39 @@ def _canonical(value: str) -> bool:
         return False
 
 
+def _artifact_present(artifact: MusicArtifact) -> bool:
+    """Cheap availability check; the audio endpoint still verifies the bytes."""
+    if not _canonical(artifact.id):
+        return False
+    directory = default_database_path().parent / 'music-artifacts'
+    fd = None
+    try:
+        if sys.platform == 'win32':
+            from newsrs.windows_files import hold_directory_tree, open_existing_regular_file, require_private_directory_acl
+            directory = directory.absolute()
+            if not directory.anchor:
+                return False
+            with hold_directory_tree(Path(directory.anchor), directory):
+                require_private_directory_acl(directory)
+                fd = open_existing_regular_file(directory / f'{artifact.id}.wav')
+        else:
+            directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                info = os.fstat(directory_fd)
+                if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    return False
+                fd = os.open(f'{artifact.id}.wav', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+            finally:
+                os.close(directory_fd)
+        info = os.fstat(fd)
+        return stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
+    except OSError:
+        return False
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def _open_artifact(artifact: MusicArtifact) -> int:
     directory = default_database_path().parent / "music-artifacts"
     try:
@@ -205,12 +238,7 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
     from newsrs.playlist import _valid_source
     from newsrs.vst3_chain import trace
     for artifact, job, lyric, document, article in rows:
-        path = default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav"
-        try:
-            info = path.lstat()
-            present = stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
-        except OSError:
-            present = False
+        present = _artifact_present(artifact)
         if playlist_eligible and not present:
             continue
         source_current, lyric_current = _valid_source(session, job)

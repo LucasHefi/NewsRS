@@ -3,7 +3,6 @@ import json
 import ipaddress
 import math
 import os
-import stat
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -16,7 +15,7 @@ from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed
 from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
                            PlaylistEntry, PlaylistEvent, PlaylistAgentEvent, PlaylistRules, PlaylistState)
-from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track, stream_track
+from newsrs.tracks import _artifact_present, _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
 MAX_ENTRIES = 1000
@@ -75,11 +74,7 @@ def _valid_source(session: Session, job: GenerationJob) -> tuple[bool, bool]:
 
 
 def _file_present(artifact: MusicArtifact) -> bool:
-    try:
-        info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
-        return stat.S_ISREG(info.st_mode) and info.st_size == artifact.size_bytes
-    except OSError:
-        return False
+    return _artifact_present(artifact)
 
 
 def _view(session: Session, state: PlaylistState, limit: int | None = None, after: str | None = None):
