@@ -100,6 +100,27 @@ def test_atom_preferred_html_updates_existing_article_and_stales_selection(tmp_p
         engine.dispose()
 
 
+def test_atom_preferred_html_refresh_through_api(tmp_path, monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Atom', 'url': 'https://example.org/feed'}).json()
+    state = {'body': b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Zprava</title>
+      <link type="application/pdf" href="paper.pdf"/></entry></feed>'''}
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw: FeedResponse(200, state['body'], None, None, url))
+    endpoint = f"/api/v1/feeds/{feed['id']}/refresh"
+    assert client.post(endpoint).json()['added'] == 1
+    before = client.get('/api/v1/articles').json()[0]
+    assert client.post(f"/api/v1/articles/{before['id']}/decision", json={'decision': 'selected'}).status_code == 200
+    state['body'] = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Zprava</title>
+      <link type="application/pdf" href="paper.pdf"/><link type="text/html" href="story"/></entry></feed>'''
+    result = client.post(endpoint).json()
+    assert (result['added'], result['updated'], result['changed'], result['selections_stale']) == (0, 1, 1, 1)
+    after = client.get('/api/v1/articles').json()
+    assert len(after) == 1 and after[0]['id'] == before['id'] and after[0]['decision_stale']
+    assert after[0]['url'] == 'https://example.org/story'
+
+
 def test_atom_publication_date_correction_updates_existing_idless_article(tmp_path, monkeypatch):
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
     upgrade_database(tmp_path / 'newsrs.sqlite3')
