@@ -22,6 +22,9 @@ def main():
     from newsrs.model_downloads import DownloadError, manager
     from newsrs.windows_files import create_private_directory, hold_directory
     import newsrs.windows_model_manager as module
+    import newsrs.windows_model_removal as removal
+    import newsrs.models_api as models_api
+    from newsrs.windows_bridge_lock import hold_model_preparation_lock, hold_music_worker_lock
 
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-model-manager-', dir=runner) as temporary:
@@ -35,6 +38,8 @@ def main():
         second = ModelFile('synthetic-vae.gguf', len(payload), digest, 'test')
         model_id = 'yue2-3b-q8_0'
         module.MODEL_IDS = {model_id:first}
+        models_api.MODEL_IDS = {model_id:first}
+        removal.MODEL_IDS = {model_id:first}
         module.files_for_model = lambda _: (first, second)
         gate = Event(); started = Event(); calls = []
         class Partial(httpx.SyncByteStream):
@@ -55,7 +60,7 @@ def main():
             return httpx.Response(200, content=payload)
         manager._client_factory = lambda **kwargs: httpx.Client(transport=httpx.MockTransport(handler), **kwargs)
         try:
-            with TestClient(app) as client:
+            with TestClient(app, client=('127.0.0.1', 1234)) as client:
                 if client.post('/api/v1/models/download').status_code != 409:
                     raise RuntimeError('Model consent was bypassed')
                 if client.post('/api/v1/models/acknowledgment', json={'acknowledge':True}).status_code != 200:
@@ -90,9 +95,29 @@ def main():
                     raise RuntimeError('Prepared model bytes differ')
                 if (first.name, 'bytes=1048576-') not in calls:
                     raise RuntimeError('Resume did not request the expected range')
+                def token():
+                    return client.get('/api/v1/models').json()['variants'][0]['sources'][1]['removal_identity']
+                def remove(identity, confirm=True):
+                    return client.post('/api/v1/models/managed/remove', json={
+                        'model':model_id, 'expected_identity':identity, 'confirm':confirm})
+                original = token()
+                if not original or remove(original, False).status_code != 422:
+                    raise RuntimeError('Removal confirmation was bypassed')
+                with hold_model_preparation_lock(directory):
+                    if remove(original).status_code != 409: raise RuntimeError('Removal ignored preparation lock')
+                with hold_music_worker_lock(data):
+                    if remove(original).status_code != 409: raise RuntimeError('Removal ignored worker lock')
+                (directory/first.name).write_bytes(b'changed')
+                if remove(original).status_code != 409 or not (directory/first.name).exists():
+                    raise RuntimeError('Changed file was removed')
+                new_token = token()
+                response = remove(new_token)
+                if (response.status_code != 200 or response.json()['removed_bytes'] != 7
+                        or (directory/first.name).exists() or (directory/second.name).read_bytes() != payload):
+                    raise RuntimeError('Removal did not preserve the shared VAE')
                 print(json.dumps({'consent_required':True, 'progress_observed':True,
                                   'other_manager_excluded':True, 'cancel_kept_partial':True,
-                                  'resumed_two_files_verified':True}), flush=True)
+                                  'resumed_two_files_verified':True, 'safe_removal_verified':True}), flush=True)
         finally:
             gate.set(); manager.close()
 

@@ -88,7 +88,11 @@ def _file_status(directory: Path, name: str, expected: int, *, removable=False):
               'partial_bytes': partial.st_size if partial else None,
               'expected_size_bytes': expected, 'integrity': 'not_checked'}
     if removable:
-        result['removal_identity'] = removable_identity(name, full)
+        if sys.platform == 'win32' and full is not None:
+            from newsrs.windows_model_removal import identity
+            result['removal_identity'] = identity(default_database_path().parent, name)
+        else:
+            result['removal_identity'] = removable_identity(name, full)
     return result
 
 
@@ -127,6 +131,7 @@ def catalog(session: Session = Depends(session_for_request)):
         'upstream_url': UPSTREAM_URL, 'license_id': 'CC BY-NC 4.0', 'license_url': LICENSE_URL,
         'engine_url': ENGINE_URL, 'engine_revision': ENGINE_REVISION, 'managed_engine_state': managed_engine_state()[0],
         'download_supported': sys.platform.startswith('linux') or sys.platform == 'win32',
+        'removal_supported': sys.platform.startswith('linux') or sys.platform == 'win32',
         'license_acknowledged': _ack(session), 'selected_source': preference.source, 'preference_revision': preference.revision,
         'disk_free_bytes': free, 'disk_reserve_bytes': RESERVE, 'download': manager.status(),
         'sources': [{'id': source, 'detected': runtime_for_source(source) is not None,
@@ -248,16 +253,24 @@ def remove_model(data: RemoveModel, request: Request, response: Response, sessio
     _local(request)
     response.headers['Cache-Control'] = 'no-store'
     try:
-        with model_operation_lock(default_database_path().parent, exclusive=True):
-            with quiet_music(default_database_path().parent):
-                session.execute(text('BEGIN IMMEDIATE'))
-                pending = session.scalar(select(GenerationJob.id).where(
-                    GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model == data.model,
-                    GenerationJob.status.in_(['queued', 'running', 'cancel_requested'])).limit(1))
-                if pending:
-                    raise HTTPException(409, 'Tuto variantu používá čekající nebo běžící úloha. Nejprve ji dokončete nebo zrušte.')
-                removed = remove_managed_model(data.model, data.expected_identity)
-                session.commit()
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            base = default_database_path().parent
+            if sys.platform == 'win32':
+                from newsrs.windows_model_removal import removal_guard, remove
+                directory = stack.enter_context(removal_guard(base))
+            else:
+                stack.enter_context(model_operation_lock(base, exclusive=True))
+                stack.enter_context(quiet_music(base))
+            session.execute(text('BEGIN IMMEDIATE'))
+            pending = session.scalar(select(GenerationJob.id).where(
+                GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model == data.model,
+                GenerationJob.status.in_(['queued', 'running', 'cancel_requested'])).limit(1))
+            if pending:
+                raise HTTPException(409, 'Tuto variantu používá čekající nebo běžící úloha. Nejprve ji dokončete nebo zrušte.')
+            removed = (remove(directory, data.model, data.expected_identity) if sys.platform == 'win32'
+                       else remove_managed_model(data.model, data.expected_identity))
+            session.commit()
         manager.clear_failure()
         return {'model': data.model, 'removed_bytes': removed}
     except (DownloadError, LocalUIError, OSError) as error:
