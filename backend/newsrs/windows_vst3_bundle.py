@@ -56,7 +56,12 @@ def inventory_bundle(host, bundle):
                     raise Vst3Error('Balík efektu překračuje povolený rozsah.')
                 stack.enter_context(hold_directory(path))
                 before = _signature(path.stat())
-                entries = sorted(path.iterdir(), key=lambda item: item.name.casefold())
+                entries = []
+                for item in path.iterdir():
+                    entries.append(item)
+                    if len(entries)+len(file_records)+len(directory_records) >= MAX_ENTRIES:
+                        raise Vst3Error('Balík efektu překračuje povolený rozsah.')
+                entries.sort(key=lambda item: item.name.casefold())
                 names = [item.name for item in entries]
                 if len({name.casefold() for name in names}) != len(names): raise Vst3Error('Nejednoznačné názvy v balíku.')
                 directory_records.append((path, before, tuple(names)))
@@ -81,7 +86,11 @@ def inventory_bundle(host, bundle):
                 for fd, expected in descriptors:
                     if _signature(os.fstat(fd)) != expected: raise Vst3Error('Soubor efektu se změnil.')
                 for path, before, names in directory_records:
-                    current = tuple(item.name for item in sorted(path.iterdir(), key=lambda item: item.name.casefold()))
+                    current_names = []
+                    for item in path.iterdir():
+                        current_names.append(item.name)
+                        if len(current_names) > len(names): raise Vst3Error('Obsah balíku efektu se změnil.')
+                    current = tuple(sorted(current_names, key=str.casefold))
                     if _signature(path.stat()) != before or current != names:
                         raise Vst3Error('Obsah balíku efektu se změnil.')
             verify_unchanged()

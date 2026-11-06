@@ -116,6 +116,16 @@ def main():
         signature = first['signature']
     with inventory_bundle(host, plugin) as second:
         if second['signature'] != signature: raise RuntimeError('Unchanged bundle identity was unstable')
+    import newsrs.windows_vst3_bundle as bundle_inventory
+    previous_limit = bundle_inventory.MAX_ENTRIES
+    try:
+        bundle_inventory.MAX_ENTRIES = 3
+        try:
+            with inventory_bundle(host, plugin): pass
+        except Vst3Error: pass
+        else: raise RuntimeError('Oversized bundle inventory was accepted')
+    finally:
+        bundle_inventory.MAX_ENTRIES = previous_limit
     hardlink = plugin/'synthetic-hardlink.bin'
     os.link(binary, hardlink)
     try:
