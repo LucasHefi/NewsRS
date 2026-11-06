@@ -1,0 +1,20 @@
+{
+  "source_revision": "756921e",
+  "backend": {
+    "passed": 1544,
+    "skipped": 22,
+    "duration_seconds": 451.96,
+    "exit_code": 0,
+    "log_sha256": "f0e02ab35a772d97cc5b30c91caf953309c62c51aa5f7647560503b6546739a2"
+  },
+  "frontend": {
+    "suites": 10,
+    "passed": 54,
+    "failed": 0,
+    "exit_code": 0,
+    "log_sha256": "a54f035fcd37714cda83690ae56a0c92c90c3eb0eb81a258d227f5c832278354"
+  },
+  "optional_vst3_fixture_configuration": false,
+  "system_installation": false,
+  "windows_tested": false
+}
