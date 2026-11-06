@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "input_sha256": "54c45574eb658def6f82a96f76a488fd425ab0cdae72fd35a413609ff32a1c2d",
+  "host_sha256": "7a12da5c71e0ca2f844d54c2ed63d68ddf80bbb45e89248a143e6466e8bf13a3",
+  "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "isolation_negative_control": true,
+  "source_unchanged": true,
+  "render": {
+    "frames": 2160000,
+    "sample_rate": 48000,
+    "channels": 2,
+    "clipped_samples": 0,
+    "effect_class_id": "647370206B31732020202020756E7363",
+    "latency_compensated": true,
+    "latency_samples": 0,
+    "tail_included": false,
+    "tail_seconds": 0,
+    "input_pcm_sha256": "dea95bd997206cf709e291109a326226cf5f091761fc728509a6da07b81941e1",
+    "output_pcm_sha256": "904b6a45aaa785070caa7ab8ab32f0cf6a0753b911f68d55aac4204bc2f126b1"
+  },
+  "input": {
+    "frames": 2160000,
+    "duration_seconds": 45.0,
+    "channel_rms": [
+      4557.24,
+      4323.41
+    ],
+    "channel_peak": [
+      27158,
+      29205
+    ],
+    "full_scale_samples": [
+      0,
+      0
+    ]
+  },
+  "output": {
+    "frames": 2160000,
+    "duration_seconds": 45.0,
+    "channel_rms": [
+      4229.25,
+      4007.0
+    ],
+    "channel_peak": [
+      26770,
+      29090
+    ],
+    "full_scale_samples": [
+      0,
+      0
+    ]
+  },
+  "output_temporary": true,
+  "system_configuration_changed": false,
+  "source_revision": "dd461f5",
+  "probe_sha256": "6207da79b94a293404493f98823657690c7ba0b7f3b34896ca81fda40f608aef"
+}
