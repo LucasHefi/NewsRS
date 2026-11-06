@@ -28,6 +28,25 @@ function durationDifference(actual: number, requested: number | null | undefined
   if (typeof requested !== 'number' || !Number.isFinite(requested) || !Number.isFinite(actual) || Math.abs(actual - requested) < 1) return null
   return `Oproti zadání je skladba o ${durationLabel(Math.abs(actual - requested))} s ${actual < requested ? 'kratší' : 'delší'}.`
 }
+function isJobPage(value: unknown): value is Job[] {
+  if (!Array.isArray(value) || value.length > 21) return false
+  const ids = new Set<string>()
+  const id = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v)
+  const nullableId = (v: unknown) => v === null || id(v)
+  return value.every((entry: unknown) => {
+    if (!entry || typeof entry !== 'object') return false
+    const job = entry as Job
+    if (!id(job.id) || ids.has(job.id) || !id(job.lyric_revision_id) || !nullableId(job.retry_of_job_id) ||
+        !nullableId(job.retry_job_id) || !nullableId(job.result_id) || typeof job.title !== 'string' ||
+        typeof job.engine !== 'string' || typeof job.model !== 'string' || !Object.hasOwn(jobLabels, job.status) ||
+        !Number.isInteger(job.duration_seconds) || job.duration_seconds < 0 || !Number.isInteger(job.steps) || job.steps < 0 ||
+        !(job.progress === null || (typeof job.progress === 'number' && Number.isFinite(job.progress))) ||
+        !(job.failure_code === null || typeof job.failure_code === 'string') ||
+        !(job.actual_duration_seconds == null || (typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && job.actual_duration_seconds >= 0))) return false
+    ids.add(job.id)
+    return true
+  })
+}
 function lastRequest(): string { try { return sessionStorage.getItem(keyName) || '' } catch { return '' } }
 
 function JobInput({ job }: { job: Job }) {
@@ -181,8 +200,8 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       } else {
         setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.')
       }
-      if (queue.status === 'fulfilled' && Array.isArray(queue.value)) {
-        setJobs(queue.value as Job[]); setJobsLoadError('')
+      if (queue.status === 'fulfilled' && isJobPage(queue.value)) {
+        setJobs(queue.value); setJobsLoadError('')
       } else {
         setJobs([]); setJobsLoadError('Frontu úloh se nepodařilo načíst. Zkuste ji obnovit.')
       }
