@@ -76,11 +76,14 @@ def main():
     parser.add_argument('--package', type=Path)
     parser.add_argument('--expected-sha256')
     parser.add_argument('--sessions-only', action='store_true', help='Exercise active-session management instead of the general login scenario.')
+    parser.add_argument('--short-idle', action='store_true', help='Run a disposable four-second session-expiration test.')
     args = parser.parse_args()
     if not args.run_synthetic_local or not Path(args.chromium).is_absolute() or not Path(args.chromium).is_file():
         parser.error('Explicit synthetic run and absolute Chromium path required.')
     if (args.package is None) != (args.expected_sha256 is None):
         parser.error('Package and expected SHA-256 must be supplied together.')
+    if args.short_idle and (args.package or args.sessions_only):
+        parser.error('Short idle requires the source version and its dedicated browser scenario.')
     with tempfile.TemporaryDirectory(prefix='newsrs-login-probe-') as directory:
         root = Path(directory)
         backend = ROOT/'backend'; web = ROOT/'frontend/dist'; launcher = None
@@ -110,7 +113,8 @@ def main():
         subprocess.run(init,env=env,stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=30)
         with tempfile.TemporaryFile(mode='w+t') as errors:
-            command = ([str(launcher),'serve','--access-file',str(access)] if launcher else
+            command = ([python,str(ROOT/'tools/probes/local_access_short_idle_server.py'),'--web-dir',str(web),'--access-file',str(access)] if args.short_idle else
+                       [str(launcher),'serve','--access-file',str(access)] if launcher else
                        [python,'-m','newsrs.local_ui','--web-dir',str(web),'--access-file',str(access)])
             service = subprocess.Popen(command,env=env,stdin=subprocess.DEVNULL,
                                        stdout=subprocess.DEVNULL,stderr=errors)
@@ -129,7 +133,7 @@ def main():
                         time.sleep(.05)
                 else:
                     raise RuntimeError('Test service did not become ready.')
-                script = 'session_management_browser.cjs' if args.sessions_only else 'ssh_access_browser.cjs'
+                script = 'session_idle_browser.cjs' if args.short_idle else 'session_management_browser.cjs' if args.sessions_only else 'ssh_access_browser.cjs'
                 browser = subprocess.run(['node',str(ROOT/'tools/probes'/script),
                                           '--run-synthetic-auth','--chromium',args.chromium],
                                          capture_output=True,text=True,timeout=60)
