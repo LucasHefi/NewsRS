@@ -72,8 +72,39 @@ async function main() {
     const updated = await (await fetch(origin + '/api/v1/visual/scenes/' + scene.id)).json()
     assert.equal(updated.revision, 2)
     assert.deepEqual(updated.text_layers.map(layer => layer.content), ['Druhá vrstva', dangerous])
+    // Commit the write at the server, then drop only the response seen by the UI.
+    await panel.getByRole('button', { name: 'Nová scéna', exact: true }).click()
+    await panel.getByLabel('Název scény').fill('Nejisté vytvoření')
+    let lostPost = 0
+    const postRoute = async route => { if (route.request().method() !== 'POST') return route.continue(); lostPost++; await route.fetch(); await route.abort() }
+    await page.route('**/api/v1/visual/scenes', postRoute)
+    await panel.getByRole('button', { name: 'Uložit scénu' }).click()
+    await panel.getByText('Výsledek uložení není známý.', { exact: false }).waitFor()
+    assert(await panel.getByRole('button', { name: 'Uložit scénu' }).isDisabled())
+    assert.equal(await panel.getByLabel('Název scény').inputValue(), 'Nejisté vytvoření')
+    assert.equal(lostPost, 1)
+    await page.unroute('**/api/v1/visual/scenes', postRoute)
+    await panel.getByRole('button', { name: 'Ověřit stav uložení' }).click()
+    await panel.getByText('Posledních až 100 scén', { exact: false }).waitFor()
+    assert.equal((await (await fetch(origin + '/api/v1/visual/scenes')).json()).filter(x => x.name === 'Nejisté vytvoření').length, 1)
+    await panel.getByRole('button', { name: 'Stav jsem zkontroloval(a)' }).click()
+    page.once('dialog', dialog => dialog.accept())
+    await panel.locator('li').filter({ hasText: 'Nejisté vytvoření' }).getByRole('button', { name: 'Načíst scénu' }).click()
+    await panel.getByLabel('Název scény').fill('Nejistá úprava')
+    let lostPut = 0
+    const putRoute = async route => { if (route.request().method() !== 'PUT') return route.continue(); lostPut++; await route.fetch(); await route.abort() }
+    await page.route('**/api/v1/visual/scenes/*', putRoute)
+    await panel.getByRole('button', { name: 'Uložit scénu' }).click()
+    await panel.getByText('Výsledek uložení není známý.', { exact: false }).waitFor()
+    assert(await panel.getByRole('button', { name: 'Uložit scénu' }).isDisabled())
+    assert.equal(await panel.getByLabel('Název scény').inputValue(), 'Nejistá úprava')
+    assert.equal(lostPut, 1)
+    await page.unroute('**/api/v1/visual/scenes/*', putRoute)
+    await panel.getByRole('button', { name: 'Ověřit stav uložení' }).click()
+    await panel.getByText('Aktuální uložená verze:').waitFor()
+    assert.equal((await (await fetch(origin + '/api/v1/visual/scenes')).json()).find(x => x.name === 'Nejistá úprava').revision, 2)
     console.log(JSON.stringify({ ok: true, real_backend: true, synthetic_scene: true, text_and_image_layers: true, html_is_text: true,
-      proportional_preview_and_output: true, saved_order_and_live_output_update: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
+      proportional_preview_and_output: true, saved_order_and_live_output_update: true, lost_create_and_update_responses: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
