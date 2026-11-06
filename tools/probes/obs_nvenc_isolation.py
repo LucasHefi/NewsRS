@@ -121,6 +121,10 @@ async def observe():
    first=await call('GetRecordStatus')
    first_time=time.monotonic()
    first_stats=await call('GetStats')
+   if first['outputActive'] is not True:raise RuntimeError('Recording did not start')
+   if READY_SIGNAL:
+    fd=os.open('/work/control/ready',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+    os.close(fd)
    if SCENE=='motion':
     for tick in range(DURATION*2):
      await asyncio.sleep(.5)
@@ -228,8 +232,17 @@ def main():
     group.add_argument('--run-synthetic-nvenc', action='store_true')
     parser.add_argument('--profile', choices=('360p30','1080p30'), default='360p30')
     parser.add_argument('--scene', choices=('static','motion'), default='static')
-    parser.add_argument('--observe-seconds', type=int, choices=range(4,31), default=4)
+    parser.add_argument('--observe-seconds', type=int, choices=range(4,121), default=4)
+    parser.add_argument('--ready-directory', type=Path, help='Private empty temporary directory for a recording-ready signal.')
     args = parser.parse_args()
+    ready_dir = None
+    if args.ready_directory is not None:
+        ready_dir = args.ready_directory.resolve(strict=True)
+        info = ready_dir.stat()
+        if (not args.run_synthetic_nvenc or ready_dir.parent != Path(tempfile.gettempdir()).resolve()
+                or not ready_dir.name.startswith('newsrs-obs-sync-') or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != os.getuid() or info.st_mode & 0o077 or any(ready_dir.iterdir())):
+            parser.error('Ready directory must be a private, empty test directory under the temporary directory.')
     width,height,fps = (640,360,30) if args.profile == '360p30' else (1920,1080,30)
     if args.run_synthetic_nvenc:
         control = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--negative-control'],
@@ -274,15 +287,16 @@ def main():
                 cmd += ['--tmpfs','/tmp','--ro-bind',str(x11),'/tmp/.X11-unix','--tmpfs','/run','--tmpfs','/home',
                         '--tmpfs','/var','--dir','/work','--dir','/work/home','--dir','/work/runtime',
                         '--ro-bind',str(packages),'/work/packages']
+                if ready_dir is not None:cmd += ['--bind',str(ready_dir),'/work/control']
                 if args.negative_control:cmd += ['--ro-bind',str(leak),'/test-leak']
                 cmd += ['--clearenv','--setenv','PATH','/usr/bin:/app/bin','--setenv','HOME','/work/home',
                         '--setenv','XDG_RUNTIME_DIR','/work/runtime','--setenv','DISPLAY',':87',
                         '--setenv','LD_LIBRARY_PATH','/app/lib:/mesa/lib:/nvidia/lib:/usr/lib/x86_64-linux-gnu',
                         '--setenv','LIBGL_DRIVERS_PATH','/mesa/lib/dri','--setenv','LIBGL_ALWAYS_SOFTWARE','1',
                         '--setenv','__GLX_VENDOR_LIBRARY_NAME','mesa','--setenv','TEST_PORT',str(port),
-                        '--setenv','LANG','C.UTF-8','/usr/bin/python3','-I','-S','-c',CHECK+'\nEXPECTED='+repr(EXPECTED)+f'\nWIDTH={width}\nHEIGHT={height}\nFPS={fps}\nDURATION={args.observe_seconds}\nSCENE={args.scene!r}\n'+GUEST]
+                        '--setenv','LANG','C.UTF-8','/usr/bin/python3','-I','-S','-c',CHECK+'\nEXPECTED='+repr(EXPECTED)+f'\nWIDTH={width}\nHEIGHT={height}\nFPS={fps}\nDURATION={args.observe_seconds}\nSCENE={args.scene!r}\nREADY_SIGNAL={ready_dir is not None}\n'+GUEST]
                 trial=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                                     text=True,timeout=95,check=False,close_fds=True)
+                                     text=True,timeout=max(95,args.observe_seconds+65),check=False,close_fds=True)
                 lines=trial.stdout.splitlines()
                 if len(lines)<2:raise RuntimeError('Probe did not return isolation evidence: '+trial.stderr[-600:])
                 isolation, observation = map(json.loads,lines[-2:])

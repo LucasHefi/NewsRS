@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+import subprocess
 from types import SimpleNamespace
 
 
@@ -49,3 +50,10 @@ def test_exited_driver_is_not_attributed_to_reused_pid(monkeypatch):
     monkeypatch.setattr(probe.os,'close',lambda fd:None)
     monkeypatch.setattr(probe.select,'select',lambda *args:([55],[],[]))
     assert probe.own_gpu_memory(object(),object(),10) is None
+
+
+def test_obs_rejects_untrusted_ready_directory_before_launch(tmp_path):
+    result = subprocess.run([sys.executable, str(PROBES/'obs_nvenc_isolation.py'), '--run-synthetic-nvenc',
+                             '--ready-directory', str(tmp_path)], capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0 and 'Ready directory must be' in result.stderr
+    assert list(tmp_path.iterdir()) == []
