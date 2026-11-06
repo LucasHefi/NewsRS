@@ -449,6 +449,7 @@ function App() {
   const [page, setPage] = useState<'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'settings'>('overview')
   const [streamDirty, setStreamDirty] = useState(false)
   const [lyricDirty, setLyricDirty] = useState(false)
+  const [promptDirty, setPromptDirty] = useState(false)
   const [articleHandoff, setArticleHandoff] = useState<ArticleHandoff | null>(null)
   const [musicHandoff, setMusicHandoff] = useState<MusicHandoff | null>(null)
   const [musicModel, setMusicModel] = useState<string | undefined>()
@@ -459,7 +460,7 @@ function App() {
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return false
-    if (page === 'prompts' && next !== 'prompts' && lyricDirty && !window.confirm('Máte neuložený text písně. Chcete odejít a zahodit ho?')) return false
+    if (page === 'prompts' && next !== 'prompts' && (lyricDirty || promptDirty) && !window.confirm(lyricDirty && promptDirty ? 'Máte neuložený text písně a prompt. Chcete odejít a zahodit změny?' : lyricDirty ? 'Máte neuložený text písně. Chcete odejít a zahodit ho?' : 'Máte neuložený prompt. Chcete odejít a zahodit změny?')) return false
     if (next !== 'prompts') setArticleHandoff(null)
     if (next !== 'music') { setMusicHandoff(null); setMusicModel(undefined) }
     if (next === page) mainRef.current?.focus()
@@ -561,7 +562,7 @@ function App() {
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} onPromptDirtyChange={setPromptDirty} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : <SettingsPanel />}
     </main>
   </div>
 }
