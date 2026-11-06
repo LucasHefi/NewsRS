@@ -746,3 +746,11 @@ Jde o dva scénáře se spolupracujícím zkušebním programem, nikoli důkaz u
 Interní Windows cesta nyní kromě seznamu tříd načítá také parametry konkrétní třídy. Používá stejnou kontrolu předem určených souborů a omezení procesu; odmítá neplatné či duplicitní identifikátory, nečíselné a mimorozsahové hodnoty, poškozené texty, nadbytečná data a nepřiměřený počet parametrů. Označení editovatelnosti odpovídá již používaným pravidlům linuxové cesty.
 
 [Běh 42145449422](https://github.com/LucasHefi/NewsRS/actions/runs/42145449422) na Windows Serveru 2025 načetl devět parametrů skutečného DISTRHO 3 Band EQ a porovnal jejich údaje s přímým výstupem hostitele. Po společné úpravě znovu prošly také syntetické scénáře zaseknutí a nadměrného výstupu výčtu; deset místních souvisejících testů prošlo. Parametry samotné se novou cestou v běžném rozhraní nenastavovaly. Nejde o izolaci nedůvěryhodného pluginu, ověření úplného balíku, Windows 11, OBS nebo živé vysílání; NEWSRS-006 a 030 OPEN.
+
+### 6. 11. 2026 — interní soupis Windows VST3 balíku
+
+Pro další přípravu Windows efektů přibyl omezený soupis hostitele a celého vybraného adresářového VST3 balíku. Obsahuje cesty, velikosti a SHA-256 souborů i seznam složek; z těchto údajů vytváří opakovatelný identifikátor. Po dobu kontroly drží ověřené soubory a cesty otevřené, odmítá odkazy a zvláštní soubory a umožňuje opětovně porovnat obsah složek. Počet položek, hloubka a celková velikost jsou omezené. Přidání položky zámek složky samo nezakazuje; opětovná kontrola není atomickým snímkem proti libovolným souběžným změnám. Nejde o důkaz původu ani izolaci nativního pluginu.
+
+[Běh 42146625045](https://github.com/LucasHefi/NewsRS/actions/runs/42146625045) na Windows Serveru 2025 použil DISTRHO 3 Band EQ s dalším syntetickým souborem v podsložce. Ověřil jeho zahrnutí do soupisu, shodnou identitu nezměněného balíku, odmítnutí pevného odkazu a uměle sníženého limitu, odmítnutí přepisu drženého binárního souboru a zjištění nově přidané položky. Osm souvisejících místních testů prošlo. Před konečnou úpravou limitů prošly také běhy 42145921652, 42146128069 a 42146376322.
+
+Soupis zatím nevytváří chráněnou kopii a není připojený k uživatelskému rozhraní. Souběžná změna a okamžité vrácení, další typy souborových systémů, kompletní externí závislosti, izolace, Windows 11 a OBS nebyly ověřeny. NEWSRS-006 a 030 OPEN.
