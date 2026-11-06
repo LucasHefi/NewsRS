@@ -50,6 +50,41 @@ def test_backup_restore_preserves_audio_and_interrupts_unfinished_work(tmp_path,
     assert (destination / 'music-artifacts' / f'{artifact_id}.wav').is_file()
 
 
+def test_restored_playlist_preserves_provenance_and_rechecks_revocation(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, _, article, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    try:
+        artifact = make_track(tmp_path, queue, spec, 'restore-provenance')
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        response = client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': 0})
+        assert response.status_code == 201
+        entry = response.json()['entries'][0]['id']
+        original_audio = client.get(f'/api/v1/playlist/entries/{entry}/audio')
+        assert original_audio.status_code == 200
+        archive = tmp_path / 'provenance.zip'
+        create_backup(tmp_path, archive)
+        restored = tmp_path / 'restored-provenance'
+        restore_backup(archive, restored)
+        monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
+        recovered = TestClient(app)
+        restored_lyric = next(item for item in recovered.get('/api/v1/lyrics').json() if item['id'] == lyric['id'])
+        assert restored_lyric['current']['id'] == spec.lyric_revision_id
+        assert restored_lyric['sources_current'] is True
+        assert restored_lyric['sources'][0]['article_revision_id'] == article['current_revision_id']
+        restored_job = next(item for item in recovered.get('/api/v1/music/jobs').json() if item['id'] == artifact)
+        assert restored_job['lyric_revision_id'] == spec.lyric_revision_id
+        restored_playlist = recovered.get('/api/v1/playlist').json()
+        assert restored_playlist['entries'][0]['id'] == entry
+        assert restored_playlist['entries'][0]['artifact_id'] == artifact
+        assert recovered.get(f'/api/v1/playlist/entries/{entry}/audio').content == original_audio.content
+        assert recovered.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'rejected'}).status_code == 200
+        assert recovered.get(f'/api/v1/playlist/entries/{entry}/audio').status_code == 409
+        assert recovered.get('/api/v1/playlist').json()['entries'][0]['source_current'] is False
+        monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+        assert client.get(f'/api/v1/playlist/entries/{entry}/audio').status_code == 200
+    finally:
+        engine.dispose()
+
+
 def test_missing_or_changed_media_fails_without_publishing_backup(tmp_path, monkeypatch):
     _, _, queue, spec, *_ = fixture_queue(tmp_path, monkeypatch)
     artifact_id = make_track(tmp_path, queue, spec, 'missing-track')
