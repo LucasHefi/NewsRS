@@ -28,6 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from newsrs.db import create_sqlite_engine
 from newsrs.feed_scheduler import run_one
+from newsrs.alert_history import observe_once
 from newsrs.models import Feed, utc_now
 
 upgrade_database(data / 'newsrs.sqlite3')
@@ -51,6 +52,9 @@ newsrs.refresh.fetch_feed = fetch
 def feed_failure(enabled: bool):
     state['fail'] = enabled
     return {'ok': True}
+@app.post('/__test/observe-alerts')
+def observe_alerts():
+    return {'ok': observe_once()}
 @app.post('/__test/scheduled/{feed_id}')
 def scheduled(feed_id: str):
     engine = create_sqlite_engine(data / 'newsrs.sqlite3')
