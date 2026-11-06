@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Event
+from unittest.mock import patch
 
 import httpx
 
@@ -18,11 +19,26 @@ def main():
     from newsrs.model_catalog import ModelFile
     from newsrs.model_downloads import DownloadCancelled, DownloadError
     from newsrs.windows_files import create_private_directory, hold_directory
-    from newsrs.windows_model_download import download_one, _prepare_files
+    from newsrs.windows_model_download import download_one, _prepare_files, _verify
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix='newsrs-windows-model-', dir=runner) as temporary:
         parent = Path(temporary); target = parent/'models'
         with hold_directory(parent): create_private_directory(target)
+        # Simulate a continuously growing file without changing sharing modes on Windows.
+        probe_path = parent/'bounded-verify.gguf'
+        probe_data = b'abcdefgh'; probe_path.write_bytes(probe_data)
+        probe_fd = os.open(probe_path, os.O_RDONLY | os.O_BINARY)
+        try:
+            spec = ModelFile(probe_path.name, len(probe_data), hashlib.sha256(probe_data).hexdigest(), 'test')
+            with patch('newsrs.model_downloads.BUFFER', 4), patch('newsrs.model_downloads.os.read', side_effect=[b'abcd', b'efgh', b'x']) as reads:
+                try: _verify(probe_fd, spec, Event(), lambda *args: None)
+                except DownloadError: pass
+                else: raise RuntimeError('Growing model verification was accepted')
+                if [call.args[1] for call in reads.call_args_list] != [4, 4, 1]:
+                    raise RuntimeError('Model verification exceeded expected bytes')
+        finally: os.close(probe_fd)
+        probe_path.unlink()
+        print(json.dumps({'bounded_growing_verification':True}), flush=True)
         content = (b'NewsRS-synthetic-model-' * 100000) + b'end'
         item = ModelFile('synthetic.gguf', len(content), hashlib.sha256(content).hexdigest(), 'test')
         observed = []; mode = ['short']

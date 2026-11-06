@@ -34,6 +34,30 @@ def test_growing_existing_model_is_rejected_with_bounded_read(tmp_path, monkeypa
     assert not (tmp_path / 'model.gguf.part').exists()
 
 
+def test_windows_verifier_rejects_unbounded_growth(tmp_path, monkeypatch):
+    from newsrs.windows_model_download import _verify
+    path = tmp_path / 'model.gguf'
+    data = b'abcdefgh'
+    path.write_bytes(data)
+    fd = os.open(path, os.O_RDONLY)
+    real_read = os.read
+    reads = []
+    monkeypatch.setattr('newsrs.model_downloads.BUFFER', 4)
+    def growing_read(target_fd, size):
+        result = real_read(target_fd, size)
+        reads.append(size)
+        with path.open('ab') as output:
+            output.write(b'x' * 4)
+        return result
+    monkeypatch.setattr('newsrs.model_downloads.os.read', growing_read)
+    try:
+        with pytest.raises(DownloadError):
+            _verify(fd, item(data), Event(), lambda *args: None)
+        assert reads == [4, 4, 1]
+    finally:
+        os.close(fd)
+
+
 def test_resume_follows_allowed_redirect_and_verifies(tmp_path):
     data = b'0123456789' * 100
     spec = item(data)

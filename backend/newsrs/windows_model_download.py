@@ -3,7 +3,6 @@
 Callers must provide a private destination, trusted manifest and user consent.
 This module is not connected to the public download manager yet.
 """
-import hashlib
 import os
 from pathlib import Path
 import re
@@ -13,22 +12,17 @@ import sys
 import httpx
 
 from newsrs.model_catalog import ModelFile
-from newsrs.model_downloads import BUFFER, RESERVE, DownloadCancelled, DownloadError, _transfer_with_retry
+from newsrs.model_downloads import RESERVE, DownloadCancelled, DownloadError, _digest, _transfer_with_retry
 
 
 def _verify(fd, item, cancel, report):
     before = os.fstat(fd)
     if before.st_size != item.size: raise DownloadError('Velikost souboru modelu nesouhlasí.')
     report(item.name, 'verifying', before.st_size)
-    digest = hashlib.sha256(); os.lseek(fd, 0, os.SEEK_SET)
-    while True:
-        if cancel.is_set(): raise DownloadCancelled()
-        block = os.read(fd, BUFFER)
-        if not block: break
-        digest.update(block)
+    digest = _digest(fd, cancel, item.size)
     after = os.fstat(fd)
     signature = lambda x: (x.st_dev, x.st_ino, x.st_size, x.st_mtime_ns, x.st_ctime_ns, x.st_nlink)
-    if signature(before) != signature(after) or digest.hexdigest() != item.sha256:
+    if signature(before) != signature(after) or digest != item.sha256:
         raise DownloadError('Kontrolní součet souboru modelu nesouhlasí.')
 
 
