@@ -1,0 +1,75 @@
+{
+  "bundle_source_revision": "a6d9a45",
+  "source_sha256": {
+    "tools/probes/flatpak_vst3_child.py": "31e0e58f00c060850293f7876c621c457242c116ec3ae9d2f51fb6906389d1d7",
+    "tools/probes/flatpak_vst3_browser.cjs": "d48307b62aad1f1bd2e77cf6fc1b2121f129e6e8085f1a3eda3f3cafc1a1d697"
+  },
+  "result": {
+    "ok": true,
+    "app_data_staging": true,
+    "private_marker_rejected": true,
+    "unconfined_control_rejected": true,
+    "loopback_listener_reachable_from_parent": true,
+    "network_and_bus_excluded_by_guard": true,
+    "host_and_plugin_read_only": true,
+    "child_exited_after_client_killed": true,
+    "classes": 194,
+    "class_id": "647370206B31732020202020756E7363",
+    "frames": 1024,
+    "channels": 2,
+    "latency_samples": 0,
+    "output_rms": [
+      0.1419831360136948,
+      0.14106829943733248
+    ],
+    "newsrs_api": {
+      "status_available": true,
+      "classes": 194,
+      "parameters": 48,
+      "inputs_from_app_data": true,
+      "preview_created": true,
+      "saved_as_draft": true,
+      "tail_seconds": 1,
+      "source_unchanged": true,
+      "backend_from_bundle": true,
+      "child_exited_after_parent_crash": true,
+      "completed_snapshots_removed": true,
+      "crash_snapshot_explicitly_removed": true,
+      "unconfirmed_and_changed_cleanup_rejected": true
+    },
+    "realtime_pcm": {
+      "backend_from_bundle": true,
+      "portal_isolation_checked": true,
+      "chunks": 10,
+      "frames": 48000,
+      "sample_rate": 48000,
+      "audio_changed": true,
+      "clipped_samples": 306,
+      "effect_reported_latency_frames": 0,
+      "completed_snapshot_removed": true,
+      "elapsed_seconds": 0.953
+    },
+    "browser": {
+      "ok": true,
+      "browser_scan": true,
+      "parameter_changed": true,
+      "preview_created": true,
+      "draft_saved": true,
+      "tail_seconds": 1,
+      "real_effect": true,
+      "synthetic_track": true,
+      "crash_snapshot_removed_in_ui": true,
+      "settings_persisted_after_reload": true,
+      "settings_applied_before_preview": true,
+      "two_stage_chain_in_flatpak": true,
+      "pinned_survives_filter_and_failure_invalidates": true
+    },
+    "portal_unavailable_reported": true,
+    "bundle_sha256": "dcd246c816763d83039821ad35e9ffe862934c4a5e3f13e4810e2a3c5bdc4ec2",
+    "host_sha256": "149eb7688613a7c81f8121cc2940758dc206d119673e322b2811d82494d4df5c",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+    "temporary_installation": true,
+    "system_configuration_changed": false,
+    "actual_audio_device_used": false
+  }
+}
