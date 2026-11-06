@@ -146,6 +146,7 @@ def verify_prompt_search(browser):
     browser.click('section[aria-labelledby="prompt-search-title"] form button')
     script = "return [...document.querySelectorAll('#local-gen-prompt option')].some(o => o.value === arguments[0])"
     wait_for(lambda: browser.run('POST', '/execute/sync', {'script': script, 'args': [target['id']]}))
+
     script = "const e=document.querySelector('#local-gen-prompt'); e.value=arguments[0]; e.dispatchEvent(new Event('change',{bubbles:true})); return e.value"
     if browser.run('POST', '/execute/sync', {'script': script, 'args': [target['id']]}) != target['id']:
         raise RuntimeError('Target prompt could not be selected in the browser')
@@ -156,6 +157,35 @@ def verify_prompt_search(browser):
     wait_for(lambda: browser.run('POST', '/execute/sync', {'script': script, 'args': [target['id']]}))
     print(json.dumps({'windows_prompt_beyond_200_found': True, 'unicode_and_literal_search': True,
                       'browser_prompt_selection_cleared_on_search': True}), flush=True)
+
+def verify_scene_revision_restore(browser):
+    """Restore a prior text-only scene as a new revision in the real Windows UI."""
+    status, raw = request(BASE + '/api/v1/visual/scenes', 'POST',
+                          {'name': 'Windows test scény', 'text_layers': [{'content': 'Původní text'}]})
+    if status != 201: raise RuntimeError('Scene setup failed')
+    scene = json.loads(raw); url = BASE + '/api/v1/visual/scenes/' + scene['id']
+    status, raw = request(url, 'PUT', {'name': 'Windows test scény', 'items': [], 'overlays': [],
+                                       'text_layers': [{'content': 'Novější text'}], 'transition': 'cut', 'expected_revision': 1})
+    if status != 200 or json.loads(raw)['revision'] != 2: raise RuntimeError('Scene version setup failed')
+    def run(script): return browser.run('POST', '/execute/sync', {'script': script, 'args': []})
+    browser.run('POST', '/url', {'url': BASE + '/'})
+    wait_for(lambda: run("const b=[...document.querySelectorAll('aside nav button')].find(x=>x.textContent.trim()==='Stream'); if(!b)return false;b.click();return true"))
+    select = "const li=[...document.querySelectorAll('li')].find(x=>x.querySelector('strong')?.textContent==='Windows test scény'); const b=li?.querySelector('button');if(!b)return false;b.click();return true"
+    wait_for(lambda: run(select))
+    click_history = "const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Historie scény');if(!b)return false;b.click();return true"
+    wait_for(lambda: run(click_history))
+    wait_for(lambda: run("const b=document.querySelector('button[aria-label=\"Načíst verzi 1 jako návrh\"]');if(!b)return false;b.click();return true"))
+    wait_for(lambda: run("return document.body.innerText.includes('Obsah verze 1 je načtený jako neuložený návrh.')"))
+    if json.loads(request(url)[1])['revision'] != 2: raise RuntimeError('Scene changed before confirmation')
+    run("window.__originalConfirm=window.confirm;window.confirm=()=>true;const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Uložit scénu');b.click();return true")
+    result = wait_for(lambda: (value if (value := json.loads(request(url)[1]))['revision'] == 3 else None))
+    if result['text_layers'][0]['content'] != 'Původní text': raise RuntimeError('Historical scene was not restored')
+    run('window.confirm=window.__originalConfirm;delete window.__originalConfirm;return true')
+    old = json.loads(request(url + '/revisions/2')[1])
+    if old['text_layers'][0]['content'] != 'Novější text': raise RuntimeError('Newer historical revision was changed')
+    print(json.dumps({'windows_browser_scene_restore':True,'synthetic_scene':True,'confirmation_simulated':True,
+                      'prior_revision_preserved':True}), flush=True)
+
 
 
 def stop(process, *, tree=False):
@@ -371,6 +401,7 @@ def main():
                 verify_windows_alerts(browser, root / 'Data česká')
                 browser.click('#alert-center button')
                 verify_prompt_search(browser)
+                verify_scene_revision_restore(browser)
                 browser.click('aside nav li:nth-child(2) button')
                 browser.fill('#feed-title', 'Testovací český zdroj')
                 browser.fill('#feed-url', RSS)
