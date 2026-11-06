@@ -419,11 +419,14 @@ def main():
     parser.add_argument('--probe-realtime', action='store_true')
     parser.add_argument('--probe-live-bridge', action='store_true')
     parser.add_argument('--probe-browser', action='store_true')
+    parser.add_argument('--probe-live-check-browser', action='store_true')
     parser.add_argument('--test-pinned-selection', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--child-source', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--child-port', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.probe_live_check_browser and not args.probe_browser:
+        parser.error('Live check test requires --probe-browser.')
     if args.test_pinned_selection and not args.probe_browser:
         parser.error('Pinned selection test requires --probe-browser.')
     if args.child_source is not None:
@@ -500,6 +503,7 @@ def main():
                     raise RuntimeError('Unexpected Flatpak browser fixture output.')
                 config['chromium'] = str(args.chromium.resolve(strict=True))
                 config['test_pinned_selection'] = args.test_pinned_selection
+                config['test_live_check'] = args.probe_live_check_browser
                 browser_env = os.environ.copy()
                 browser = subprocess.run(['node', str(Path(__file__).with_name('flatpak_vst3_browser.cjs'))],
                     env=browser_env, input=json.dumps(config), capture_output=True, text=True, timeout=180)

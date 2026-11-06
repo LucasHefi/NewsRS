@@ -111,9 +111,26 @@ async function main() {
     await remove.click()
     await snapshots.getByText('Dočasná kopie byla odstraněna.').waitFor({ timeout: 30000 })
     assert.equal(await remove.count(), 0)
+    if (data.test_live_check) {
+      const created = await page.request.post(data.origin + '/api/v1/visual/scenes', { data:{ name:'Zkušební scéna pro VST3' } })
+      assert.equal(created.status(), 201)
+      await page.getByRole('button', { name:'Stream', exact:true }).click()
+      const scenes = page.locator('section.panel').filter({ has:page.getByRole('heading', { name:'Obrázky, videa a návrhy scén' }) })
+      await scenes.locator('li').filter({ hasText:'Zkušební scéna pro VST3' }).getByRole('button', { name:'Načíst scénu' }).click()
+      await scenes.getByLabel('Připravit také vypnutý zvukový zdroj playlistu').check()
+      await scenes.getByLabel('Druh zvukového zdroje').selectOption('live')
+      await scenes.getByLabel('Použít VST3 efekt v průběžném toku').check()
+      await scenes.getByLabel('Úplná cesta k VST3 hostiteli').fill(data.host)
+      await scenes.getByLabel('Úplná cesta k VST3 balíku').fill(data.plugin)
+      await scenes.getByRole('button', { name:'Načíst vybraný efekt' }).click()
+      await scenes.getByLabel('Třída efektu').selectOption('647370206B31732020202020756E7363', { timeout:60000 })
+      await scenes.getByRole('button', { name:'Vyzkoušet průběžný efekt' }).click()
+      await scenes.getByText('Zkouška jednoho tichého bloku prošla.', { exact:false }).waitFor({ timeout:60000 })
+    }
     console.log(JSON.stringify({ ok: true, browser_scan: true, parameter_changed: true, preview_created: true,
       draft_saved: true, tail_seconds: 1, real_effect: true, synthetic_track: true, crash_snapshot_removed_in_ui: true,
       settings_persisted_after_reload: true, settings_applied_before_preview: true, two_stage_chain_in_flatpak: true,
+      live_check_in_packaged_browser: !!data.test_live_check,
       pinned_survives_filter_and_failure_invalidates: !!data.test_pinned_selection }))
   } finally { await browser.close() }
 }
