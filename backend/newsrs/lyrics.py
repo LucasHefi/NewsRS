@@ -211,9 +211,19 @@ def _view(session: Session, document: LyricDocument) -> LyricView:
 @router.get("", response_model=list[LyricView])
 def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
                 source_article_id: str | None = Query(default=None, min_length=1, max_length=36),
+                status: Literal['draft', 'approved'] | None = None,
+                q: str | None = Query(default=None, max_length=200),
                 session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN"))
     query = select(LyricDocument)
+    if status is not None or (q and q.strip()):
+        current_id = (select(LyricRevision.id).where(LyricRevision.document_id == LyricDocument.id)
+                      .order_by(LyricRevision.sequence.desc()).limit(1).correlate(LyricDocument).scalar_subquery())
+        query = query.join(LyricRevision, LyricRevision.id == current_id)
+        if status is not None:
+            query = query.where(LyricRevision.status == status)
+        if q and q.strip():
+            query = query.where(LyricRevision.title.contains(q.strip(), autoescape=True))
     if source_article_id is not None:
         # Match every captured revision of the article, as primary or additional
         # source. Historic documents must remain discoverable when RSS changes.

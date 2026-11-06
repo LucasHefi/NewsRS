@@ -25,7 +25,11 @@ from newsrs.main import app
 from newsrs.local_ui import mount_web
 import uvicorn
 patch=MonkeyPatch()
-database,engine,queue,spec,*_=fixture_queue(data,patch)
+database,engine,queue,spec,client,_,article,*_=fixture_queue(data,patch)
+for index in range(105):
+    draft=client.post('/api/v1/lyrics',json={'article_id':article['id'],'article_revision_id':article['current_revision_id'],
+        'title':f'Nový návrh {index}','body':'Testovací sloka'})
+    if draft.status_code!=201:raise RuntimeError('Synthetic draft creation failed.')
 spec=JobSpec(spec.lyric_revision_id,'yue2','yue2-3b-q8_0',45,42)
 track=make_track(data,queue,spec,'agent-review-ui')
 digest=hashlib.sha256((data/'music-artifacts'/f'{track}.wav').read_bytes()).hexdigest()

@@ -111,6 +111,8 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   const [trackSearchVersion, setTrackSearchVersion] = useState(0)
   const [trackLoadError, setTrackLoadError] = useState('')
   const [lyricsPage, setLyricsPage] = useState(0)
+  const [lyricsQueryInput, setLyricsQueryInput] = useState('')
+  const [lyricsQuery, setLyricsQuery] = useState('')
   const [hasMoreLyrics, setHasMoreLyrics] = useState(false)
   const inFlight = useRef(false)
   const loadSequence = useRef(0)
@@ -157,9 +159,11 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       if (trackQuery) libraryParams.set('q', trackQuery)
       if (trackStatus) libraryParams.set('status', trackStatus)
       if (onlyHandoff && handoff) libraryParams.set('lyric_document_id', handoff.documentId)
+      const lyricParams = new URLSearchParams({ limit: '101', offset: String(lyricsPage * 100), status: 'approved' })
+      if (lyricsQuery) lyricParams.set('q', lyricsQuery)
       const [core, library, queue] = await Promise.allSettled([
         Promise.all([
-          apiRequest(`/api/v1/lyrics?limit=101&offset=${lyricsPage * 100}`, { signal: requestSignal }).then(response => response.json() as Promise<Lyric[]>),
+          apiRequest(`/api/v1/lyrics?${lyricParams}`, { signal: requestSignal, cache: 'no-store' }).then(response => response.json() as Promise<Lyric[]>),
           apiRequest('/api/v1/music/runtime', { signal: requestSignal }).then(response => response.json() as Promise<Runtime>),
           handoffRequest, nextRequest,
         ]),
@@ -206,7 +210,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       if (!quiet) setError('')
     } catch { if (!signal?.aborted && sequence === loadSequence.current) { setRuntime(null); setNextJob(null); setNextUnknown(true); setMonitorError('Aktuální stav generování se nepodařilo načíst.'); if (handoff && handoff.intent !== 'browse' && !handoffDismissed.current) setHandoffStatus('unavailable') } }
     finally { if (!signal?.aborted && sequence === loadSequence.current) setLoading(false) }
-  }, [jobsPage, tracksPage, lyricsPage, handoff, onlyWaiting, trackQuery, trackStatus, trackSearchVersion, onlyHandoff])
+  }, [jobsPage, tracksPage, lyricsPage, lyricsQuery, handoff, onlyWaiting, trackQuery, trackStatus, trackSearchVersion, onlyHandoff])
 
   useEffect(() => {
     if (handoff?.intent === 'browse') document.getElementById('track-library')?.focus()
@@ -232,6 +236,11 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
     pinnedLyric.current = null
     setHandoffStatus('none')
     setSelected(value)
+  }
+
+  function searchLyrics(value: string) {
+    if (busy || loading) return
+    chooseLyric(''); setLyricsPage(0); setLyricsQueryInput(value); setLyricsQuery(value.trim())
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -413,6 +422,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
         {handoffStatus === 'ready' && <p role="status">Schválený text byl předvyplněn. Před zařazením úlohy zkontrolujte nastavení a podmínky modelu. <a className="source-text-link" href="#track-library">Zobrazit související skladby</a></p>}
         {handoffStatus === 'changed' && <p role="alert" className="error-message">Text nebo jeho zdroj se změnil či není schválený. Zkontrolujte text a vyberte aktuální verzi znovu.</p>}
         {handoffStatus === 'unavailable' && <p role="alert" className="error-message">Vybraný text se nepodařilo ověřit. Zkuste znovu načíst stav.</p>}
+        <label htmlFor="music-lyric-search">Hledat schválené texty podle názvu</label><input id="music-lyric-search" maxLength={200} value={lyricsQueryInput} onChange={event => setLyricsQueryInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); searchLyrics(lyricsQueryInput) } }} /><div className="article-pagination"><button type="button" disabled={busy || loading} onClick={() => searchLyrics(lyricsQueryInput)}>Hledat texty</button><button type="button" disabled={busy || loading || (!lyricsQuery && !lyricsQueryInput)} onClick={() => searchLyrics('')}>Zrušit hledání textů</button></div><p>{lyricsQuery ? <>Aktivní hledání: <strong>{lyricsQuery}</strong>. </> : null}Hledání rozlišuje diakritiku. Změna hledání zruší dosavadní výběr textu.</p>
         <label htmlFor="music-lyric">Schválený text</label><select id="music-lyric" required value={selected} onChange={event => chooseLyric(event.target.value)}><option value="">Vyberte text</option>{approved.map(item => <option key={item.id} value={item.id}>{item.current.title}</option>)}</select>
         <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || lyricsPage === 0} onClick={() => { chooseLyric(''); setLyricsPage(value => value - 1) }}>Novější texty</button><span>Strana {lyricsPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreLyrics} onClick={() => { chooseLyric(''); setLyricsPage(value => value + 1) }}>Starší texty</button></div>
         {!approved.length && <p>Na této stránce není schválený text s aktuálním zdrojem. Vyberte jinou stránku nebo schvalte návrh v části Texty.</p>}

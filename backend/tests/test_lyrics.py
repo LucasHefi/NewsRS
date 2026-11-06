@@ -54,6 +54,31 @@ def _manual_multi_fixture(tmp_path, monkeypatch):
     return client, feed, articles
 
 
+def test_search_uses_current_approved_revision_before_pagination(tmp_path, monkeypatch):
+    client, _, articles = _manual_multi_fixture(tmp_path, monkeypatch)
+    article = articles[0]
+    def create(title):
+        response = client.post('/api/v1/lyrics', json={'article_id': article['id'],
+            'article_revision_id': article['current_revision_id'], 'title': title, 'body': 'Sloka'})
+        assert response.status_code == 201
+        return response.json()
+    first = create('Hledaná píseň 100%')
+    approved = client.post(f"/api/v1/lyrics/{first['id']}/approval", json={'expected_revision_id': first['current']['id']}).json()
+    for index in range(5):
+        create(f'Nový návrh {index}')
+    response = client.get('/api/v1/lyrics', params={'status': 'approved', 'q': '100%', 'limit': 1})
+    assert response.status_code == 200 and [item['id'] for item in response.json()] == [first['id']]
+    assert client.get('/api/v1/lyrics', params={'status': 'approved', 'q': '100%', 'source_article_id': articles[1]['id']}).json() == []
+    assert client.get('/api/v1/lyrics', params={'status': 'approved', 'q': '100_'}).json() == []
+    assert client.get('/api/v1/lyrics', params={'status': 'draft', 'limit': 2, 'offset': 2}).json()
+    edited = client.post(f"/api/v1/lyrics/{first['id']}/revisions", json={
+        'expected_revision_id': approved['current']['id'], 'title': 'Přejmenovaný text', 'body': 'Další sloka'}).json()
+    assert edited['current']['status'] == 'draft'
+    assert client.get('/api/v1/lyrics', params={'status': 'approved', 'q': 'Hledaná'}).json() == []
+    assert [item['id'] for item in client.get('/api/v1/lyrics', params={'status': 'draft', 'q': 'Přejmenovaný'}).json()] == [first['id']]
+    assert client.get('/api/v1/lyrics', params={'status': 'invalid'}).status_code == 422
+
+
 def test_filter_texts_by_primary_or_additional_source_including_history(tmp_path, monkeypatch):
     client, feed, articles = _manual_multi_fixture(tmp_path, monkeypatch)
     first, second = articles
