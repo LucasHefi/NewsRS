@@ -63,6 +63,8 @@ def main():
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--upstream',type=Path,required=True);parser.add_argument('--chromium',type=Path,required=True)
     parser.add_argument('--profile', choices=('360p30', '1080p30'), default='360p30')
+    parser.add_argument('--observe-seconds', type=int, choices=range(4,31),
+                        help='Duration of the OBS observation; defaults to 4 or 15 seconds by profile.')
     args=parser.parse_args()
     if not args.run_synthetic_concurrency or not args.upstream.is_absolute() or not args.chromium.is_absolute():
         parser.error('Use --run-synthetic-concurrency and absolute upstream and Chromium paths.')
@@ -93,7 +95,9 @@ def main():
                 else:raise RuntimeError('Own ACE-Step GPU allocation was not observed.')
                 width,height = (1920,1080) if args.profile == '1080p30' else (640,360)
                 obs_args=[sys.executable,str(OBS),'--run-synthetic-nvenc','--profile',args.profile]
-                if args.profile == '1080p30': obs_args += ['--scene','motion','--observe-seconds','15']
+                duration=args.observe_seconds or (15 if args.profile == '1080p30' else 4)
+                obs_args += ['--observe-seconds',str(duration)]
+                if args.profile == '1080p30': obs_args += ['--scene','motion']
                 obs=subprocess.Popen(obs_args,
                                      stdin=subprocess.DEVNULL,stdout=obs_out,close_fds=True)
                 samples=[];deadline=time.monotonic()+240
