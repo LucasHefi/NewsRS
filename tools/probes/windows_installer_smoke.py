@@ -703,7 +703,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
 const text = document.body.textContent;
 const find = label => [...document.querySelectorAll('button')].find(x => x.textContent.trim() === label);
 const download = find('Stáhnout nebo pokračovat'), local = find('Převzít místní modely');
-return text.includes('generování, převzetí místního enginu a odstranění modelu zde zatím nejsou dostupné') &&
+return text.includes('generování a převzetí místního enginu zde zatím nejsou dostupné') &&
   !!download && !!local && download.disabled === !arguments[0] && local.disabled;
 ''', 'args': [require_enabled]})
                 wait_for(lambda: model_download_controls(False))
@@ -717,8 +717,47 @@ if (!button || button.disabled) return false; button.click(); return true;
 ''', 'args': []}))
                 wait_for(lambda: model_download_controls(True))
                 model_state = json.loads(request(BASE+'/api/v1/models')[1])
-                if not model_state['download_supported'] or model_state['download']['running']:
+                if not model_state['download_supported'] or not model_state['removal_supported'] or model_state['download']['running']:
                     raise RuntimeError('Windows model availability or idle status differs')
+                # Only disposable synthetic bytes are created in the test installation.
+                variant = model_state['variants'][0]['name']
+                vae = model_state['sources'][1]['files'][1]['name']
+                create_files = '''
+import pathlib, sys
+installed, data = map(pathlib.Path, sys.argv[1:3])
+sys.path.insert(0, str(installed / 'app' / 'backend'))
+from newsrs.windows_files import create_private_directory, hold_directory
+from newsrs.model_catalog import REVISION
+current = data
+for part in ('models', 'yue2-gguf', REVISION):
+    with hold_directory(current): create_private_directory(current / part)
+    current /= part
+(current / sys.argv[3]).write_bytes(b'synthetic model')
+(current / sys.argv[4]).write_bytes(b'synthetic vae')
+'''
+                subprocess.run([str(python), '-I', '-c', create_files, str(installed), str(data), variant, vae],
+                               env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
+                browser.click('aside nav li:nth-child(4) button')
+                browser.click('aside nav li:nth-child(7) button')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const summary = [...document.querySelectorAll('summary')].find(x => x.textContent.includes('Odstranit tuto variantu z NewsRS'));
+if (!summary) return false; summary.click(); return true;
+''', 'args': []}))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const label = [...document.querySelectorAll('label')].find(x => x.textContent.includes('Chci odstranit uvedenou variantu.'));
+if (!label) return false; label.querySelector('input').click();
+const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Odstranit variantu');
+return !!button;
+''', 'args': []}))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Odstranit variantu');
+if (!button || button.disabled) return false; button.click(); return true;
+''', 'args': []}))
+                wait_for(lambda: 'Varianta byla odstraněna' in browser.run('POST', '/execute/sync',
+                         {'script':'return document.body.textContent;', 'args': []}))
+                state_after = json.loads(request(BASE+'/api/v1/models')[1])
+                if state_after['variants'][0]['sources'][1]['present'] or not state_after['sources'][1]['files'][1]['present']:
+                    raise RuntimeError('Browser removal did not preserve the VAE')
                 print(json.dumps({'windows_model_download_controls_and_consent_verified':True}), flush=True)
                 browser.click('aside nav li:nth-child(4) button')
                 def unavailable_generation():
