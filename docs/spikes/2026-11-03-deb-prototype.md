@@ -78,3 +78,7 @@ Ze zdrojové revize `21a9420ff53a47c45b240e5a8607125d9fbc0995` vznikl místní D
 Jde o místní vývojový prototyp, nikoli vydání; skutečná aktualizace, migrace existujících uživatelských dat, grafický instalátor, podporované systémy a licenční podmínky nebyly tímto během ověřeny. NEWSRS-039 zůstává otevřený.
 
 6. 11. 2026: Ze zdrojové revize `05ecdfa` vznikl místní neinstalovaný `data/build/newsrs-prototype_20261106.8_amd64.deb`. Rozbalený prototyp prošel základním testem s dočasnými daty a simulovanými dialogy, včetně shody UI, agentního API a MCP. Skutečná systémová instalace ani prohlížeč v tomto běhu ověřeny nebyly. [Evidence](evidence/2026-11-06-current-packages-8.json).
+
+### 6. 11. 2026 — prototyp DEB `.10` a hudební fronta
+
+Z aplikační revize `6787ec6` vznikl místní neinstalovaný balík `data/build/newsrs-prototype_20261106.10_amd64.deb`, verze `0.0.0~prototype20261106.10`, SHA-256 `015f927c882fc0b5f6a6281a553745b570fe9f011be922227bf658a34c41de64`. Rozbalený prototyp s dočasnými daty prošel základním spuštěním se shodným otiskem rozhraní, kontrolou odmítnutí cizího původu a druhé instance i ukončení portu. Dialogy spouštěče byly simulované. Samostatná prohlížečová zkouška použila zabalený backend i rozhraní a syntetickou frontu: prošla filtrováním, zrušením, chybou při neplatné položce odpovědi a zotavením. Spuštění workeru bylo simulováno a model neběžel. Nešlo o systémovou instalaci, migraci existujících dat, GPU, OBS, Windows ani veřejné vysílání. [Evidence](evidence/2026-11-06-deb-10-queue.json); NEWSRS-039 zůstává OPEN.
