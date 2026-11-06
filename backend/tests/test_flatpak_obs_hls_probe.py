@@ -207,6 +207,19 @@ def test_custom_skip_delay_is_bounded_and_requires_explicit_skip(probe, tmp_path
     assert error.value.code == 2
 
 
+@pytest.mark.parametrize('flags', [[], ['--live-audio'], ['--skip'],
+    ['--live-audio','--skip','--repeat'], ['--live-audio','--skip','--visual'],
+    ['--live-audio','--skip','--observe-transport']])
+def test_restore_skipped_requires_isolated_skip_scenario(probe, tmp_path, monkeypatch, flags):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(sys, 'argv', ['probe','--bundle',str(bundle),'--expected-sha256',
+        hashlib.sha256(bundle.read_bytes()).hexdigest(),'--run-synthetic-recording','--restore-skipped',*flags])
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+
+
 def test_generated_audio_guards_reject_wrong_identity_before_process(probe, tmp_path, monkeypatch):
     bundle = tmp_path / 'bundle.flatpak'
     bundle.write_bytes(b'synthetic bundle')

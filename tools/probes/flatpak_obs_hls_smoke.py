@@ -575,6 +575,7 @@ def arguments():
     parser.add_argument('--repeat', action='store_true', help='Enable repeat and check audio again after the initial track ends.')
     parser.add_argument('--soak-seconds', type=int, help='Measure repeated synthetic live audio for 60–300 seconds (multiples of 10).')
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
+    parser.add_argument('--restore-skipped', action='store_true', help='Reapprove the skipped track after the following track finishes and record its return.')
     parser.add_argument('--manual-skip', action='store_true', help='Request skipping the playing synthetic track and record the next one.')
     parser.add_argument('--revoke-source-during-live', action='store_true', help='Reject the source after synthetic live playback starts.')
     parser.add_argument('--revoke-source-skip', action='store_true', help='After live source revocation, continue with a separately sourced track.')
@@ -635,6 +636,8 @@ def arguments():
     args.soak_seconds = args.soak_seconds or 0
     if args.skip and (not args.live_audio or args.repeat):
         parser.error('Skip experiment requires live audio and excludes repeat.')
+    if args.restore_skipped and (not args.skip or not args.live_audio or any((args.repeat,args.manual_skip,args.reconnect,args.edit,args.visual,args.control_audio,args.observe_transport,args.vst2_product,args.generated_audio,args.soak_seconds))):
+        parser.error('Restoring a skipped track requires the standalone live skip experiment.')
     if args.manual_skip and (not args.live_audio or args.repeat or args.skip or args.edit or args.visual):
         parser.error('Manual skip requires live audio without repeat, other skip, edit or visual.')
     if not 2 <= args.manual_skip_after <= 5 or (args.manual_skip_after != 2 and not args.manual_skip):
@@ -932,6 +935,12 @@ def inner(args):
                 runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'revoke_first':check(client.get('/api/v1/playlist'))['entries'][0]['id'],'revoke_second':check(client.get('/api/v1/playlist'))['entries'][1]['id'],",1)
             elif args.skip:
                 runner=runner.replace(anchor,before+anchor,1)
+                if args.restore_skipped:
+                    restore="""    if sys.stdin.readline().strip()!='restore-skipped':raise RuntimeError('Invalid restore control')
+    check(client.post(f'/api/v1/tracks/{job.id}/decisions',json={'decision':'approved','expected_sequence':2}),201)
+    print(json.dumps({'phase':'skip-restored','entry_id':skipped_entry}),flush=True)
+"""
+                    runner=runner.replace(anchor,restore+anchor,1)
             elif args.manual_skip:
                 runner=runner.replace("'phase':'ready','port':port,", "'phase':'ready','port':port,'manual_first':check(client.get('/api/v1/playlist'))['entries'][0]['id'],",1)
                 manual="""    if sys.stdin.readline().strip()!='manual_skip':raise RuntimeError('Invalid manual skip control')
@@ -1182,6 +1191,12 @@ def inner(args):
                     if old not in experiment or old_good not in experiment or "'matching_stereo_windows':good," not in experiment:
                         raise RuntimeError('Skip OBS fixture mismatch.')
                     experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
+                    if args.restore_skipped:
+                        check="  if not good:raise RuntimeError('stereo tones missing from recording')"
+                        restored="""  original=[i for i,(l440,l660,r440,r660) in enumerate(windows) if l440>300 and r660>300 and l440>4*l660 and r660>4*r440]
+  if not good or not original or min(original)<=max(good):raise RuntimeError('restored track tones missing, out of order or followed by a repeated track')"""
+                        if check not in experiment or '   await asyncio.sleep(6)' not in experiment:raise RuntimeError('Restore OBS fixture mismatch.')
+                        experiment=experiment.replace('   await asyncio.sleep(6)','   await asyncio.sleep(13)',1).replace(check,restored,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'restored_tone_windows':original,",1)
                 if args.visual_diagnostic:
                     experiment=add_visual_diagnostic(experiment,visual_port)
                 if args.visual and not args.slideshow and not args.visual_recovery and not args.visual_diagnostic and not args.soak_seconds:
@@ -1321,8 +1336,30 @@ def inner(args):
                 if vst_thread:vst_thread.start()
                 edit_thread=threading.Thread(target=edit_when_playing if args.edit else manual_skip_when_playing,daemon=True) if args.edit or args.manual_skip else None
                 if edit_thread:edit_thread.start()
+                restore_result=[]
+                def restore_skipped_when_waiting():
+                    try:
+                        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                        deadline=time.monotonic()+30; observed=False
+                        while time.monotonic()<deadline:
+                            with opener.open(f'http://127.0.0.1:{port}/live/status',timeout=3) as response:
+                                status=json.loads(response.read())
+                            observed=observed or (status.get('phase')=='sending' and status.get('skipped')==1 and status.get('last_skipped_entry_id')==skip_ready['entry_id'])
+                            if observed and status.get('phase')=='waiting':
+                                process.stdin.write('restore-skipped\n');process.stdin.flush()
+                                restore_result.append(hls.read_event(process,timeout=20));return
+                            time.sleep(.1)
+                        restore_result.append({'error':'following track did not finish'})
+                    except Exception as error:
+                        restore_result.append({'error':str(error)})
+                restore_thread=threading.Thread(target=restore_skipped_when_waiting,daemon=True) if args.restore_skipped else None
+                if restore_thread:restore_thread.start()
                 child=subprocess.run([sys.executable,'-c',OBS_CHILD,str(ROOT/'tools/probes'),str(port),network_inode,str(args.soak_seconds),experiment],
                                      stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=max(120,args.soak_seconds+180))
+                if restore_thread:
+                    restore_thread.join(timeout=5)
+                    if restore_thread.is_alive() or restore_result!=[{'phase':'skip-restored','entry_id':skip_ready['entry_id']}]:
+                        raise RuntimeError('Skipped track restoration failed: '+str(restore_result))
                 if revoke_thread:
                     revoke_thread.join(timeout=5)
                     if revoke_thread.is_alive() or revoke_result!=[{'phase':'revoked','check':'not_ready','segment_status':409}]:
@@ -1430,6 +1467,7 @@ def inner(args):
                     'source_revoked_during_live':args.revoke_source_during_live,
                     'source_revocation_skip':args.revoke_source_skip,
                     'source_revocation_control':args.revoke_source_control,
+                    'restored_skipped_test':args.restore_skipped,
                     'source_revocation_recording':revoke_audio,
                     'obs_exited_cleanly':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'obs':obs},ensure_ascii=False,indent=2))
                 if not passed:return 1
@@ -1457,6 +1495,7 @@ def main():
         if args.repeat:command.append('--repeat')
         if args.soak_seconds:command.extend(['--soak-seconds',str(args.soak_seconds)])
         if args.skip:command.append('--skip')
+        if args.restore_skipped:command.append('--restore-skipped')
         if args.manual_skip:command.append('--manual-skip')
         if args.revoke_source_during_live:command.append('--revoke-source-during-live')
         if args.revoke_source_skip:command.append('--revoke-source-skip')
