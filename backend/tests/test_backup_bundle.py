@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import sys
+from threading import Event
 import zipfile
 
 import pytest
@@ -177,6 +179,7 @@ def test_local_backup_api_download_and_isolated_restore(tmp_path, monkeypatch):
     assert not list((tmp_path / 'backup-incoming').iterdir())
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Exercises Linux private modes and symlink rejection')
 def test_restore_local_archive_without_upload_copy(tmp_path, monkeypatch):
     from newsrs import backup_api
     from newsrs.backup_bundle import create_backup
@@ -204,6 +207,41 @@ def test_restore_local_archive_without_upload_copy(tmp_path, monkeypatch):
     assert client.post(f'/api/v1/backups/{bad.stem}/restore-local').status_code == 409
     assert len(client.get('/api/v1/backups').json()['restores']) == 1
     engine.dispose()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows read handles deny replacement during restore')
+def test_local_restore_uses_open_archive_when_path_is_replaced(tmp_path, monkeypatch):
+    from newsrs import backup_api
+    from uuid import uuid4
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    first = make_track(tmp_path, queue, spec, 'restore-open-first')
+    backups = tmp_path / 'backups'; backups.mkdir(mode=0o700)
+    identifier = str(uuid4()); archive = backups / f'{identifier}.zip'
+    create_backup(tmp_path, archive)
+    second = make_track(tmp_path, queue, spec, 'restore-open-second')
+    replacement = backups / f'{uuid4()}.zip'; create_backup(tmp_path, replacement)
+    started, release = Event(), Event()
+    restore = backup_api.restore_backup
+    def delayed(source, destination, *, source_fd):
+        started.set()
+        if not release.wait(10): raise RuntimeError('test worker was not released')
+        return restore(source, destination, source_fd=source_fd)
+    monkeypatch.setattr(backup_api, 'restore_backup', delayed)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            pending = executor.submit(client.post, f'/api/v1/backups/{identifier}/restore-local')
+            try:
+                assert started.wait(10)
+                os.replace(replacement, archive)
+            finally:
+                release.set()
+            result = pending.result(timeout=20)
+        assert result.status_code == 200 and result.json()['artifacts'] == 1
+        restored = Path(result.json()['directory']) / 'music-artifacts'
+        assert (restored / f'{first}.wav').is_file() and not (restored / f'{second}.wav').exists()
+        assert len(client.get('/api/v1/tracks').json()) == 2
+    finally:
+        client.close(); engine.dispose()
 
 
 def test_backup_list_pages_include_older_safe_files(tmp_path, monkeypatch):
