@@ -105,3 +105,7 @@ Ze zdrojové revize `21a9420ff53a47c45b240e5a8607125d9fbc0995` vznikl místní b
 Neproběhla systémová instalace ani aktualizace běžných dat, skutečný OBS, GPU model, Windows nebo veřejné vysílání. Jde o vývojový prototyp, nikoli vydání; NEWSRS-039 zůstává otevřený.
 
 6. 11. 2026: Ze zdrojové revize `05ecdfa` vznikl místní `data/build/newsrs-prototype_20261106.8_x86_64.flatpak`. V dočasné instalaci prošla prohlížečová kontrola syntetických výsledků a úklid pracovního odkazu při zachování skladby. Dialogy spouštěče byly simulovány; skutečné uživatelské soubory, GPU, OBS a systémová instalace se neověřovaly. [Evidence](evidence/2026-11-06-current-packages-8.json).
+
+### 6. 11. 2026 — aktuální prototyp `.9`
+
+Ze zdrojové revize `ce94846` vznikl místní neinstalovaný balík `data/build/newsrs-prototype_20261106.9_x86_64.flatpak`. V dočasné instalaci skutečný prohlížeč prošel playlistem se syntetickou knihovnou, včetně nejistého výsledku zápisu a neplatné položky v nabídce. Samostatná zkouška skutečného LSP VST3 efektu v témže balíku prošla načtením 194 tříd, změnou parametru, náhledem, uložením návrhu a dvoustupňovým zpracováním syntetického zvuku. Kontrola nastavení zahrnovala obnovení po znovunačtení. První příprava playlistu postrádala požadovaný otisk a druhá projektové závislosti; opravený běh prošel. Dialogy spouštěče byly simulované. Neověřovaly se GPU, OBS, zařízení, poslech, Windows 11 ani veřejné vysílání. [Evidence](evidence/2026-11-06-flatpak-9-vst-playlist.json). NEWSRS-005 a 006 zůstávají OPEN.

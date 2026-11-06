@@ -1,0 +1,38 @@
+{
+  "source_commit": "ce94846",
+  "bundle": "data/build/newsrs-prototype_20261106.9_x86_64.flatpak",
+  "bundle_sha256": "58adc786af6e42f6823c16c7dd4a1b04a4dec0ea934098bb17fbba03811ab53a",
+  "vst3": {
+    "probe": "tools/probes/flatpak_vst3_child.py",
+    "ok": true,
+    "classes": 194,
+    "parameters": 48,
+    "browser_preview_and_draft": true,
+    "two_stage_chain": true,
+    "settings_persisted": true,
+    "synthetic_audio": true,
+    "host_sha256": "7a12da5c71e0ca2f844d54c2ed63d68ddf80bbb45e89248a143e6466e8bf13a3",
+    "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0"
+  },
+  "playlist": {
+    "probe": "tools/probes/flatpak_bundle_smoke.py",
+    "ok": true,
+    "packaged_flatpak": true,
+    "ui_asset_hash_checked": true,
+    "track_source_hash_checked": true,
+    "invalid_library_rows_fail_closed": true,
+    "uncertain_commit_not_repeated": true,
+    "synthetic_tracks": true,
+    "packaged_backend_and_ui_field": false,
+    "packaged_backend_and_ui_field_note": "Field reflects NEWSRS_TEST_BACKEND_ROOT, which wrapper did not set; actual application URL was provided by separate Flatpak wrapper."
+  },
+  "limits": [
+    "Temporary installation; fake launcher dialogs",
+    "No GPU, OBS, audio device, listening, Windows 11, or public stream",
+    "One VST3 plugin package, synthetic audio"
+  ],
+  "failed_attempts": [
+    "Playlist probe first lacked required backend hash and exited before test",
+    "Second used system Python and failed preparing synthetic fixture; third used project virtual environment and passed"
+  ]
+}
