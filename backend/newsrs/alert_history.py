@@ -1,5 +1,5 @@
 """Background observation of alert transitions without collecting user content."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 from threading import Event, Thread
 
@@ -18,6 +18,7 @@ STATES = ('normal', 'warning', 'critical', 'unknown')
 COVERAGE = ('available', 'partial', 'unknown')
 MAX_EVENTS = 2000
 POLL_SECONDS = 30
+MAX_CLOCK_SKEW = timedelta(seconds=30)
 
 
 def timestamp(value):
@@ -41,13 +42,22 @@ def _states(snapshot):
 
 
 def record_observation(session: Session, snapshot):
-    """Serialize writes and reject samples older than a completed observation."""
+    """Reject stale samples, while recovering from a large backward clock jump."""
     states = _states(snapshot)
     stamp = timestamp(snapshot['observed_at'])
+    sample_time = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
     session.execute(text('BEGIN IMMEDIATE'))
     previous = {row.key: row for row in session.execute(text(
         'SELECT key,state,coverage,observed_at FROM alert_observation_state')).all()}
-    if any(timestamp(row.observed_at) >= stamp for row in previous.values()):
+    now = datetime.now(timezone.utc)
+    newest = max((datetime.fromisoformat(timestamp(row.observed_at).replace('Z', '+00:00'))
+                  for row in previous.values()), default=None)
+    if sample_time > now + MAX_CLOCK_SKEW:
+        session.rollback()
+        return False
+    rollback_recovery = (newest is not None and newest > now + MAX_CLOCK_SKEW
+                         and now - MAX_CLOCK_SKEW <= sample_time <= now + MAX_CLOCK_SKEW)
+    if newest is not None and newest >= sample_time and not rollback_recovery:
         session.rollback()
         return False
     for key, (state, coverage) in states.items():

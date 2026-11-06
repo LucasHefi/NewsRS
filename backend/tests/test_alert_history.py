@@ -67,6 +67,33 @@ def test_concurrent_observations_do_not_overwrite_newer_state(tmp_path):
         engine.dispose()
 
 
+def test_clock_rollback_recovers_without_accepting_delayed_future_sample(tmp_path, monkeypatch):
+    path = tmp_path/'newsrs.sqlite3'; upgrade_database(path); engine = create_sqlite_engine(path)
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    original = datetime.now(timezone.utc).replace(microsecond=0)
+    clock = [original]
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+    monkeypatch.setattr(alert_history, 'datetime', Clock)
+    try:
+        with Session(engine) as db:
+            assert alert_history.record_observation(db, sample(original, issues=[{'key':'disk','severity':'critical'}]))
+            clock[0] = original - timedelta(hours=1)
+            assert alert_history.record_observation(db, sample(clock[0], disk='unknown'))
+            assert not alert_history.record_observation(db, sample(original + timedelta(seconds=1)))
+            assert alert_history.record_observation(db, sample(clock[0] + timedelta(seconds=1), issues=[{'key':'disk','severity':'warning'}]))
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT state,coverage FROM alert_observation_state WHERE key='disk'").fetchone() == ('warning', 'available')
+            assert [row[0] for row in db.execute("SELECT state FROM alert_events WHERE key='disk' ORDER BY id")] == ['critical', 'unknown', 'warning']
+        response = TestClient(app).get('/api/v1/alert-history')
+        assert response.status_code == 200
+        assert response.json()['last_observed_at'] == alert_history.timestamp((clock[0] + timedelta(seconds=1)).isoformat())
+    finally:
+        engine.dispose()
+
+
 def test_history_backup_legacy_restore_and_corrupt_data(tmp_path):
     path=tmp_path/'newsrs.sqlite3'; upgrade_database(path); engine=create_sqlite_engine(path)
     try:

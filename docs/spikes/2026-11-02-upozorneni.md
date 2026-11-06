@@ -83,3 +83,9 @@ Centrum upozornění označí výsledek starší než 90 sekund nebo výrazně v
 [Běh 42017108268](https://github.com/LucasHefi/NewsRS/actions/runs/42017108268) na jednorázovém Windows Serveru 2025 spustil zdrojovou aplikaci a sestavené rozhraní s novou dočasnou databází. Volné místo na jejím úložišti ověřil samostatným voláním Windows `GetDiskFreeSpaceExW`; údaj upozornění se shodoval v toleranci 128 MiB pro průběžné změny. Zkušební práh nastavený vysoko pouze v dočasné databázi vyvolal kritické upozornění, které se zobrazilo v prohlížeči a zaznamenalo do historie. Disk se nezaplňoval. Na serveru nebyla zjištěna NVIDIA GPU a upozornění její teplotu označilo jako neznámou. V tomtéž běhu prošlo i načtení veřejného RSS a výběr zprávy. Lokálně prošlo 16 souvisejících kontrol.
 
 Zkouška neověřuje skutečně plný disk, fyzické doručení systémového oznámení, GPU s dostupnou teplotou, instalátor ani Windows 11. NEWSRS-033 zůstává otevřený.
+
+## 6. 11. 2026 — obnova sledování po posunu hodin zpět
+
+Historie sledovaných stavů běžně odmítá vzorek starší než poslední zapsané měření. Pokud se systémové hodiny posunou zpět o více než 30 sekund a poslední záznam se tím ocitne v budoucnosti, může nyní stav obnovit nové měření, jehož čas odpovídá aktuálním hodinám s tolerancí 30 sekund. Opožděný vzorek vzdálenější než 30 sekund v budoucnosti se odmítne i po obnovení. Záznamy se nemažou; pořadí historie určuje pořadové číslo, časy jednotlivých událostí tak po posunu nemusí stoupat. Výsledek stále závisí na systémových hodinách a při výrazně dlouhém měření může být jeho vzorek odmítnut.
+
+Řízený test simuloval hodinový posun zpět, nový neznámý stav, opožděný původní vzorek a následující varování; ověřil i čas posledního měření přes API. Včetně souvisejících kontrol upozornění a OBS prošlo 18 testů. Skutečná změna hodin, pozastavení počítače, prohlížeč, instalátor a dlouhodobý provoz se netestovaly. NEWSRS-033 zůstává otevřený.
