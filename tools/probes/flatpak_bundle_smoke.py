@@ -540,13 +540,13 @@ esac
                                'NODE_PATH': os.environ.get('NODE_PATH', '')}
                 browser = subprocess.run(['node', str(ROOT / 'tools/probes/partial_recovery_browser.cjs'),
                     '--run-disposable-browser', '--chromium', str(args.chromium), '--flatpak-fixture',
-                    '--url', url, '--job-id', synthetic_job, '--expected-sha256', fixture['expected_sha256'],
+                    '--url', url, '--job-id', synthetic_job, '--expected-sha256', fixture['expected_sha256'], '--completed-id', fixture['completed_id'],
                     *(['--with-final'] if args.partial_recovery_final else [])],
                     capture_output=True, text=True, env=browser_env, timeout=120)
                 if browser.returncode:
                     raise RuntimeError('Disposable partial recovery browser failed: ' + browser.stderr[-2500:])
                 partial_recovery_browser = json.loads(browser.stdout)
-                if partial_recovery_browser.get('ok') is not True or partial_recovery_browser.get('packaged_flatpak') is not True:
+                if partial_recovery_browser.get('ok') is not True or partial_recovery_browser.get('packaged_flatpak') is not True or partial_recovery_browser.get('completed_link_cleanup') is not True:
                     raise RuntimeError('Disposable partial recovery browser returned an invalid result.')
             if args.overview_player_browser:
                 browser_env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',

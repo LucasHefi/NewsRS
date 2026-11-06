@@ -1,0 +1,29 @@
+{
+  "source_revision": "05ecdfa",
+  "deb": {
+    "path": "data/build/newsrs-prototype_20261106.8_amd64.deb",
+    "sha256": "a2feaf1d99ea142e59abd435b717638a7d220c7f0a083b462716219b82006b74",
+    "extracted_disposable_smoke": true,
+    "ui_agent_mcp_hashes_checked": true,
+    "foreign_origin_and_second_instance_refused": true,
+    "desktop_stop_closes_port": true,
+    "old_database_not_migrated": true,
+    "dialogs_simulated": true,
+    "real_browser": false,
+    "system_installation": false
+  },
+  "flatpak": {
+    "path": "data/build/newsrs-prototype_20261106.8_x86_64.flatpak",
+    "sha256": "3f5480985884d1b31afb0cbf73866c880ff8457a3cabb0a655df225e0f582076",
+    "disposable_installation": true,
+    "ui_and_recovery_source_hashes_checked": true,
+    "synthetic_browser_completed_link_cleanup": true,
+    "synthetic_browser_incomplete_rejected": true,
+    "synthetic_browser_complete_downloaded": true,
+    "actual_obs_started": false,
+    "external_worker_running": false,
+    "dialogs_simulated": true,
+    "system_installation": false
+  },
+  "scope": "Synthetic test data; no GPU generation, actual songs, public stream, Windows or user data migration."
+}
