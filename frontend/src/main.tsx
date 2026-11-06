@@ -335,7 +335,18 @@ function SourcesPanel({ onCreateText }: { onCreateText: (article: Article, focus
       setNewArticlesAvailable(false)
       setArticleVersion(current => current + 1)
       await refresh(undefined, false)
-    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zdroj se nepodařilo načíst.') }
+    } catch (err) {
+      const message = err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zdroj se nepodařilo načíst.'
+      // The failed request can still have saved a diagnostic. Refresh the
+      // source list without hiding the original error or retrying the write.
+      const request = ++feedRequestNumber.current
+      try {
+        const response = await feedRequest('/api/v1/feeds', { signal: AbortSignal.timeout(10000), cache: 'no-store' })
+        const value: unknown = await response.json()
+        if (request === feedRequestNumber.current) acceptFeeds(value, false)
+      } catch { if (request === feedRequestNumber.current) setMonitorError(true) }
+      setError(message)
+    }
     finally { setBusy(false) }
   }
 

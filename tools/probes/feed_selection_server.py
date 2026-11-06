@@ -19,7 +19,7 @@ sys.path.insert(0, str(backend))
 from newsrs.migrate import upgrade_database
 from newsrs.main import app
 from newsrs.local_ui import mount_web
-from newsrs.rss_fetch import FeedResponse
+from newsrs.rss_fetch import FeedResponse, FetchError
 from newsrs.agent_audio_api import app as agent_app, TOKENS
 import newsrs.refresh
 import newsrs
@@ -38,13 +38,19 @@ for variable in TOKENS.values():
 os.environ['NEWSRS_AGENT_NEWS_TOKEN'] = 'n' * 43
 os.environ['NEWSRS_AGENT_NEWS_WRITE_TOKEN'] = 'w' * 43
 app.mount('/__test-agent', agent_app)
-state = {'second': False}
+state = {'second': False, 'fail': False}
 def fetch(url, **_):
+    if state['fail']:
+        raise FetchError('Fiktivní chyba zdroje.')
     now = format_datetime(datetime.now(timezone.utc) - timedelta(minutes=1))
     second = f'<item><guid>synthetic-2</guid><title>Česko a voda</title><pubDate>{now}</pubDate></item>' if state['second'] else ''
     xml = f'<rss><channel><item><guid>synthetic</guid><title>Česko a vítr</title><pubDate>{now}</pubDate></item>{second}</channel></rss>'
     return FeedResponse(200, xml.encode(), None, None, url)
 newsrs.refresh.fetch_feed = fetch
+@app.post('/__test/feed-failure/{enabled}')
+def feed_failure(enabled: bool):
+    state['fail'] = enabled
+    return {'ok': True}
 @app.post('/__test/scheduled/{feed_id}')
 def scheduled(feed_id: str):
     engine = create_sqlite_engine(data / 'newsrs.sqlite3')
