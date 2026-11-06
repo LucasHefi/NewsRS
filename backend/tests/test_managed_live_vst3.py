@@ -529,7 +529,17 @@ def test_stopping_bridge_during_slow_effect_reset_releases_owned_process_and_lea
             time.sleep(.02)
         else: pytest.fail('new effect did not reach its slow setup')
         assert client.get('/api/v1/obs/hls-bridge/live-effect-status').json()['state'] == 'resetting'
-        assert response.read(5 * 4800 * 4) == bytes(5 * 4800 * 4)
+        # The stream reader can still hold PCM written before the skip. Wait
+        # for five consecutive silent chunks rather than assuming the status
+        # response also flushes the encoder and socket buffers.
+        silent_chunks = 0
+        for _ in range(15):
+            chunk = response.read(4800 * 4)
+            assert len(chunk) == 4800 * 4
+            silent_chunks = silent_chunks + 1 if chunk == bytes(4800 * 4) else 0
+            if silent_chunks == 5:
+                break
+        assert silent_chunks == 5, 'silent reset audio did not reach the listener'
         assert client.get('/api/v1/obs/hls-bridge/live-effect-status').json()['state'] == 'resetting'
         assert client.post('/api/v1/obs/hls-bridge/stop').json() == {'status':'stopped','port':None}
         assert select.select([handle], [], [], 7)[0], 'new owned effect survived stopping the bridge'

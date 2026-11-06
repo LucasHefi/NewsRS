@@ -1,0 +1,20 @@
+{
+  "source_revision": "2b037c9",
+  "test_file_sha256": "7bb4d2cbff47d1ce442164700ba7e391cce737c3408ac9886fa27c7f7bedc906",
+  "fixture_source_sha256": "6ee6d919a459c55cdcc86d577bef59ca0bdbbb166b28ebd8a15d3e0def08d994",
+  "host_sha256": "149eb7688613a7c81f8121cc2940758dc206d119673e322b2811d82494d4df5c",
+  "lsp_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "sdk_revision": "9fad9770f2ae8542ab1a548a68c1ad1ac690abe0",
+  "fixtures_sha256": {
+    "delay": "810a94ef6037aede1f4784a2b96c97a637b11593e2217fba64d64ad18d3a40f4",
+    "long_delay": "a515b196d710fea8c0ccf1aecb6cecdb0e85b1b64628aae4d0a42de85d94fc6d",
+    "slow_delay": "10efc1dafb429a9fed77e52bc8b0d30cc989f9bc60175a3c50f5e6e018dd1e6b"
+  },
+  "passed": 15,
+  "skipped": 0,
+  "duration_seconds": 68.13,
+  "log_sha256": "2949f6f26f6135a11d61b6d740493a370fdf7e9cfc9468cf67e16af4cc5b6a61",
+  "synthetic_audio": true,
+  "obs_used": false,
+  "physical_audio_used": false
+}
