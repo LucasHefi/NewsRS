@@ -109,6 +109,7 @@ def main():
                 if any(rejected_root.iterdir()): raise RuntimeError('Changed source left staged files')
             finally: added.unlink()
         with inventory_bundle(host, plugin) as source:
+            source['manifest']['files'][1]['path'] = '../../not-a-target'
             staged = source['stage_to'](staged_root)
             if staged['signature'] != source['signature']:
                 raise RuntimeError('Staged signature differs from source')

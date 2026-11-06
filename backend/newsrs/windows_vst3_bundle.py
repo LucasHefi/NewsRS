@@ -4,6 +4,7 @@ This does not isolate code or prevent creation of additional directory entries.
 Callers must recheck the inventory and must not treat it as trusted provenance.
 """
 from contextlib import ExitStack, contextmanager
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -133,7 +134,7 @@ def inventory_bundle(host, bundle):
                             raise Vst3Error('Kopie balíku neodpovídá soupisu.')
                     return {'host':destination/'vst3-host.exe', 'bundle':staged_bundle, 'signature':signature}
             verify_unchanged()
-            yield {'signature':signature, 'manifest':manifest,
+            yield {'signature':signature, 'manifest':deepcopy(manifest),
                    'host':ExpectedInput(host, host_record['size'], host_record['sha256']),
                    'plugin':ExpectedInput(bundle/Path(binary['path']), binary['size'], binary['sha256']),
                    'bundle':bundle, 'verify_unchanged':verify_unchanged, 'stage_to':stage_to}
