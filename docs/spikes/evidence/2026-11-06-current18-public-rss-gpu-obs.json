@@ -1,0 +1,57 @@
+{
+  "source_revision": "5f4146e",
+  "orchestrator_sources_sha256": {
+    "tools/probes/flatpak_real_pipeline.py": "08907ef655f79afbf5b3e9a63d2e215c768d8a84aeaad332f0587ad3423cd427",
+    "tools/probes/flatpak_real_pipeline_browser.cjs": "b5c81f4952ed1f87ade5fbc85b272ee3d708090200083ad30a808f9921750ab5"
+  },
+  "result": {
+    "ok": true,
+    "bundle_sha256": "fa2d8cd9007257667e121b79d5302a10113fdb2caaacd873179582ab9135ae48",
+    "deb_sha256": "891fe344bd9a3803508e582be4f410a5832992f2305520bbdfa9b6c6fc539f3d",
+    "flatpak_normal_launcher": true,
+    "disposable_installation": true,
+    "test_dialogs_and_browser_open_simulated": true,
+    "host_companion_from_deb": true,
+    "gpu_samples": 67,
+    "gpu_memory_max_mib": 3111,
+    "flatpak_and_companion_stopped": true,
+    "local_text_service_stopped": true,
+    "browser": {
+      "ok": true,
+      "public_rss_retrieved": true,
+      "rss_feed_url": "https://www.irozhlas.cz/rss/irozhlas",
+      "actual_local_text_model": "qwen2.5:7b-instruct",
+      "article_selected": true,
+      "source_and_prompt_revisions_matched": true,
+      "lyric_approved_in_test": true,
+      "track_approved_in_test": true,
+      "artifact_matches_playlist": true,
+      "job_id": "efc8fd49-563a-4e86-a3e4-58a3431baf16",
+      "playlist_entry_id": "4e31b9ef-20a5-4e66-85a5-afb51c61138a",
+      "playlist_audio_played_muted": true,
+      "actual_duration_seconds": 9.998666666666667,
+      "obs_started": false,
+      "external_stream": false,
+      "license_acknowledgment_in_disposable_data_only": true
+    },
+    "isolated_obs": {
+      "negative_control_pass": true,
+      "isolation_pass": true,
+      "snapshot_read_only": true,
+      "source_audio_sha256": "28b7369e9dc6638f1012f9c25bc620f032dc0c4f6918fb9be195327f5ab7acc2",
+      "obs_version": "33.0.1",
+      "local_rtmp_stream_start": "observed",
+      "local_rtmp_stream_stop": "observed",
+      "received_frames": 167,
+      "received_audio": {
+        "capture_offset_seconds": 0.55,
+        "correlation": 0.9692,
+        "matched": true,
+        "overlap_seconds": 9.95
+      },
+      "received_red_pixels": 2304,
+      "obs_exited": 0,
+      "managed_bridge_stopped": true
+    }
+  }
+}
