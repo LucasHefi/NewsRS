@@ -51,6 +51,8 @@ def main():
     parser.add_argument('--check-agent-tracks', action='store_true')
     parser.add_argument('--check-obs-alerts', action='store_true')
     parser.add_argument('--check-agent-scenes', action='store_true')
+    parser.add_argument('--check-live-alert-history', action='store_true')
+    parser.add_argument('--live-alert-browser', action='store_true')
     parser.add_argument('--alert-history-browser', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--check-yue-duration', action='store_true')
@@ -78,6 +80,10 @@ def main():
         parser.error('OBS alert check requires the 0047 to 0048 upgrade.')
     if args.check_agent_scenes and (args.old_schema != '0048_obs_alert_history' or args.new_schema != '0049_agent_scene_revisions'):
         parser.error('Agent scene check requires the 0048 to 0049 upgrade.')
+    if args.check_live_alert_history and (args.old_schema != '0049_agent_scene_revisions' or args.new_schema != '0050_live_audio_alerts'):
+        parser.error('Live audio history check requires the 0049 to 0050 upgrade.')
+    if args.live_alert_browser and (not args.check_live_alert_history or args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
+        parser.error('Live alert browser check requires the upgrade check and an absolute Chromium path.')
     if args.alert_history_browser and (not args.check_alert_history or args.chromium is None or not args.chromium.is_absolute() or not args.chromium.is_file()):
         parser.error('Alert-history browser test requires the upgrade check and an absolute Chromium path.')
     if args.check_playlist_autofill and (args.check_playlist_rules or args.old_schema != '0029_playback_history' or args.new_schema != '0030_playlist_autofill'):
@@ -168,6 +174,8 @@ esac
                     assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='visual_scene_agent_revisions'").fetchone() is None
                     db.execute('INSERT INTO visual_scenes(id,current_revision,created_at,updated_at) VALUES (?,1,?,?)', (scene_id, stamp, stamp))
                     db.execute('INSERT INTO visual_scene_revisions(scene_id,sequence,name,created_at,transition) VALUES (?,1,?,?,?)', (scene_id, 'Původní scéna', stamp, 'cut'))
+                if args.check_live_alert_history:
+                    assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('live_alert_events','live_alert_observation')").fetchall() == []
                 db.execute('INSERT INTO feeds(id,url,title,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?)',
                            (feed_id, 'https://example.org/synthetic', 'Zkušební zdroj', 1, stamp, stamp))
                 if args.check_playlist_autofill:
@@ -250,6 +258,24 @@ esac
                         alert_browser = json.loads(browser.stdout)
                         if alert_browser.get('ok') is not True or alert_browser.get('packaged_flatpak') is not True:
                             raise RuntimeError('Unexpected Flatpak alert history browser result.')
+                if args.check_live_alert_history:
+                    http = build_opener(ProxyHandler({}))
+                    deadline = time.monotonic() + 15
+                    while True:
+                        with http.open(address + '/api/v1/live-alert-history', timeout=5) as response:
+                            live_history = json.load(response)
+                        if live_history['last_observed_at'] is not None:
+                            break
+                        if time.monotonic() > deadline: raise RuntimeError('Live audio monitor did not record an observation.')
+                        time.sleep(.1)
+                    assert {(item['key'], item['state']) for item in live_history['events']} == {('audio','stopped'),('effect','stopped')}
+                    if args.live_alert_browser:
+                        browser_env = dict(env, NODE_PATH=os.environ.get('NODE_PATH', ''))
+                        browser = subprocess.run(['node', str(Path(__file__).with_name('live_alert_upgrade_browser.cjs')),
+                            '--disposable-upgrade', address, str(data), str(args.chromium)], env=browser_env,
+                            capture_output=True, text=True, timeout=60)
+                        if browser.returncode: raise RuntimeError('Disposable live history browser failed: ' + browser.stderr[-2000:])
+                        if json.loads(browser.stdout).get('ok') is not True: raise RuntimeError('Unexpected live history browser result.')
                 with sqlite3.connect(database) as db:
                     assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.new_schema,)
                     if args.check_agent_scenes:
@@ -336,6 +362,16 @@ esac
                 with build_opener(ProxyHandler({})).open(address + '/api/v1/backups/' + archives[0].stem + '/download', timeout=5) as response:
                     downloaded = response.read()
                 assert hashlib.sha256(downloaded).hexdigest() == hashlib.sha256(archives[0].read_bytes()).hexdigest()
+                if args.check_live_alert_history:
+                    request = Request(address + '/api/v1/backups/' + archives[0].stem + '/restore-local', data=b'', method='POST', headers={'Origin':address})
+                    with build_opener(ProxyHandler({})).open(request, timeout=60) as response:
+                        restored = json.load(response)
+                    restored_path = Path(restored['directory']).resolve(strict=True)
+                    assert restored_path.is_relative_to((data / 'restores').resolve(strict=True))
+                    with sqlite3.connect(restored_path / 'newsrs.sqlite3') as db:
+                        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == (args.new_schema,)
+                        assert db.execute('SELECT count(*) FROM live_alert_events').fetchone() == (0,)
+                        assert db.execute('SELECT title FROM feeds WHERE id=?', (feed_id,)).fetchone() == ('Zkušební zdroj',)
                 (test_root / 'stop').touch()
                 _, stderr = process.communicate(timeout=45)
                 assert process.returncode == 0, stderr
@@ -357,6 +393,8 @@ esac
                              'agent_track_provenance_schema_checked': args.check_agent_tracks,
                              'obs_alert_schema_checked': args.check_obs_alerts,
                              'agent_scene_schema_and_legacy_origin_checked': args.check_agent_scenes,
+                             'live_alert_history_and_old_backup_restore_checked': args.check_live_alert_history,
+                             'live_alert_history_browser_checked': args.live_alert_browser,
                              'alert_history_browser': alert_browser,
                              'yue_duration_checked': args.check_yue_duration,
                              'synthetic_feed_preserved': True, 'playlist_rules_checked': args.check_playlist_rules,
@@ -369,7 +407,7 @@ esac
         print(json.dumps({'old_deb_sha256': args.old_sha256, 'new_deb_sha256': args.new_sha256,
                           'flatpak_sha256': args.flatpak_sha256, 'results': results,
                           'fake_dialogs_and_default_browser_launcher': True,
-                          'explicit_real_browser_tested': args.alert_history_browser,
+                          'explicit_real_browser_tested': args.alert_history_browser or args.live_alert_browser,
                           'system_installation': False}, indent=2))
 
 
