@@ -1,0 +1,33 @@
+{
+  "source_revision": "b1ebea8",
+  "ui_note": "Build also includes the uncommitted article handoff correction verified in the same work session.",
+  "result": {
+    "ok": true,
+    "ssh_client": "OpenSSH",
+    "server": "Paramiko 4.0.0",
+    "loopback_only": true,
+    "ephemeral_keys": true,
+    "known_host_verified": true,
+    "wrong_host_rejected": true,
+    "wrong_key_rejected": true,
+    "occupied_port_with_fake_health_rejected": true,
+    "health_redirect_rejected": true,
+    "backend_health_and_ui": true,
+    "article_source_mutation": false,
+    "auth_browser": {
+      "ok": true,
+      "two_sessions_listed": true,
+      "confirmation_required": true,
+      "other_revoked": true,
+      "current_retained": true,
+      "history_recorded": true,
+      "status_failure_and_retry": true,
+      "logout_response_lost_no_retry": true,
+      "user_activity_reported_and_throttled": true
+    },
+    "sessions_only": true,
+    "foreign_origin_rejected": false,
+    "real_tailnet_or_user_credentials": false,
+    "system_configuration_changed": false
+  }
+}

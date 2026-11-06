@@ -521,8 +521,7 @@ function App() {
   }
   function openText(article: Article, focusLyrics = false) {
     if (!article.current_revision_id || article.decision !== 'selected' || article.decision_stale) return
-    setArticleHandoff({ id: article.id, revisionId: article.current_revision_id, focusLyrics })
-    navigate('prompts')
+    if (navigate('prompts')) setArticleHandoff({ id: article.id, revisionId: article.current_revision_id, focusLyrics })
   }
   function openMusic(value: MusicHandoff) {
     if (navigate('music')) setMusicHandoff(value)
