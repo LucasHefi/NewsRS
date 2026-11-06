@@ -117,7 +117,7 @@ if window_helper is None:
  window_helper=source[start:end]
 probe.SMOKE=probe.SMOKE.replace('import signal, subprocess, secrets, time\n','import signal, subprocess, secrets, time\n'+window_helper)
 probe.SMOKE=probe.SMOKE.replace('try:process.wait(timeout=4)','try:process.wait(timeout=15)')
-if any(marker in program for marker in ('NEWSRS_FULL_TRACK_MARKER','NEWSRS_VISUAL_RECOVERY_MARKER','NEWSRS_PACKAGED_VST_MARKER')):
+if any(marker in program for marker in ('NEWSRS_FULL_TRACK_MARKER','NEWSRS_VISUAL_RECOVERY_MARKER','NEWSRS_PACKAGED_VST_MARKER','NEWSRS_VISUAL_DIAGNOSTIC_MARKER')):
  anchor='else 50,close_fds=True)'
  if anchor not in probe.SMOKE:raise RuntimeError('Unexpected integration timeout guard')
  probe.SMOKE=probe.SMOKE.replace(anchor,'else 90,close_fds=True)',1)
@@ -489,6 +489,33 @@ def add_soak_recording(experiment, seconds):
             .replace('run(),timeout=35',f'run(),timeout={seconds+70}',1))
 
 
+def add_visual_diagnostic(experiment, visual_port):
+    """Observe title pixels and the reported track throughout repeated playback."""
+    if type(visual_port) is not int or not 1 <= visual_port <= 65535:
+        raise ValueError('Invalid visual port')
+    anchor = '   await asyncio.sleep(12)'
+    output = "'visual_red_pixels':visual_red,"
+    if anchor not in experiment or output not in experiment or 'run(),timeout=35' not in experiment:
+        raise RuntimeError('Visual diagnostic fixture mismatch')
+    samples = """   visual_samples=[]
+   started=time.monotonic()
+   for _ in range(18):
+    await asyncio.sleep(2)
+    with urllib.request.urlopen('http://127.0.0.1:VISUAL_PORT/api/v1/playback/lease/current',timeout=5) as response: report=json.loads(response.read()).get('reported')
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}/live/status',timeout=5) as response: status=json.loads(response.read())
+    screenshot=await call('GetSourceScreenshot',{'sourceName':'Synthetic visual','imageFormat':'png','imageWidth':64,'imageHeight':36})
+    encoded=base64.b64decode(screenshot['imageData'].split(',',1)[1],validate=True)
+    pixels=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-f','image2pipe','-i','pipe:0','-frames:v','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],input=encoded,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10,check=True).stdout
+    if len(pixels)!=64*36*4:raise RuntimeError('Visual diagnostic frame missing')
+    red=sum(1 for i in range(0,len(pixels),4) if pixels[i]>200 and pixels[i+1]<70 and pixels[i+2]<70 and pixels[i+3]>200)
+    visual_samples.append({'elapsed_seconds':round(time.monotonic()-started,2),'red_pixels':red,
+     'reported':bool(report and report.get('title')),'report_age_seconds':round(time.time()-report['reported_at'],2) if report else None,
+     'phase':status.get('phase'),'skipped':status.get('skipped')})
+""".replace('VISUAL_PORT', str(visual_port))
+    return ('NEWSRS_VISUAL_DIAGNOSTIC_MARKER=True\n'+experiment.replace(anchor, samples, 1).replace(output, "'visual_samples':visual_samples,"+output, 1)
+            .replace('run(),timeout=35','run(),timeout=100',1))
+
+
 def decode_reference(path):
     """Downsample stereo 48 kHz PCM to 8 kHz mono for an envelope comparison."""
     from array import array
@@ -524,6 +551,7 @@ def arguments():
     parser.add_argument('--reconnect', action='store_true', help='Reconnect the OBS source during the second synthetic track.')
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
     parser.add_argument('--visual', action='store_true', help='Also render a packaged synthetic visual scene in OBS.')
+    parser.add_argument('--visual-diagnostic', action='store_true', help='Sample synthetic title visibility and playback reports over repeated playback.')
     parser.add_argument('--slideshow', action='store_true', help='Record and check synthetic image/video slideshow in OBS.')
     parser.add_argument('--slideshow-stability', action='store_true', help='Check a looping video remains healthy beyond the stall timeout.')
     parser.add_argument('--overlay-stability', action='store_true', help='Check a healthy full-frame video overlay instead of the slideshow video.')
@@ -579,6 +607,9 @@ def arguments():
         parser.error('Edit experiment requires live audio without repeat, skip or visual.')
     if args.visual and (not args.live_audio or args.control_audio or args.skip):
         parser.error('Visual experiment requires live audio and excludes skip.')
+    if args.visual_diagnostic and (not (args.visual and args.live_audio and args.repeat) or
+                                   any((args.slideshow,args.visual_recovery,args.vst2_product,args.generated_audio,args.soak_seconds))):
+        parser.error('Visual diagnostic requires repeating synthetic audio and visual mode only.')
     if args.slideshow and not (args.visual and args.live_audio and args.repeat and not args.generated_audio):
         parser.error('Slideshow requires repeating synthetic live audio and visual mode.')
     if args.slideshow_stability and not args.slideshow:
@@ -1094,7 +1125,9 @@ def inner(args):
                     if old not in experiment or old_good not in experiment or "'matching_stereo_windows':good," not in experiment:
                         raise RuntimeError('Skip OBS fixture mismatch.')
                     experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
-                if args.visual and not args.slideshow and not args.visual_recovery:
+                if args.visual_diagnostic:
+                    experiment=add_visual_diagnostic(experiment,visual_port)
+                if args.visual and not args.slideshow and not args.visual_recovery and not args.visual_diagnostic:
                     if args.generated_audio:
                         expected_title=ready.get('live_title')
                         if not isinstance(expected_title,str) or not expected_title or len(expected_title)>200:
@@ -1256,6 +1289,7 @@ def inner(args):
                 print(json.dumps({'ok':passed,'bundle_sha256':args.expected_sha256,'private_loopback_only':True,'host_guard_unreachable':True,
                     'actual_obs_started':True,'obs_separate_sandbox':True,'newsrs_packaged_flatpak':True,'synthetic_data':True,'audio_mode':'live' if args.live_audio else 'hls','repeat_test':args.repeat,'skip_test':args.skip,'manual_skip_test':args.manual_skip,'playlist_edit_test':args.edit,'reconnect_test':args.reconnect,
                     'packaged_visual_test':args.visual,
+                    'visual_diagnostic':args.visual_diagnostic,
                     'slideshow_test':args.slideshow,
                     'slideshow_stability_test':args.slideshow_stability,
                     'overlay_stability_test':args.overlay_stability,
@@ -1306,6 +1340,7 @@ def main():
         if args.reconnect:command.append('--reconnect')
         if args.edit:command.append('--edit')
         if args.visual:command.append('--visual')
+        if args.visual_diagnostic:command.append('--visual-diagnostic')
         if args.slideshow:command.append('--slideshow')
         if args.slideshow_stability:command.append('--slideshow-stability')
         if args.overlay_stability:command.append('--overlay-stability')

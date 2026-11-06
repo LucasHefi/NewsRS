@@ -8,6 +8,7 @@ import getpass
 import http.client
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -131,9 +132,11 @@ def safe_current(value):
     report = value['reported']
     if report is None: return {'reported': None}
     if (not isinstance(report, dict) or not isinstance(report.get('title'), str) or not 0 < len(report['title']) <= 200
-        or not isinstance(report.get('source_title'), str) or len(report['source_title']) > 300):
+        or not isinstance(report.get('source_title'), str) or len(report['source_title']) > 300
+        or type(report.get('reported_at')) not in (int, float) or not math.isfinite(report['reported_at'])
+        or report['reported_at'] <= 0):
         raise ValueError('invalid current')
-    return {'reported': {'title': report['title'], 'source_title': report['source_title']}}
+    return {'reported': {'title': report['title'], 'source_title': report['source_title'], 'reported_at': report['reported_at']}}
 
 
 class BridgeServer(socketserver.ThreadingMixIn, HTTPServer):

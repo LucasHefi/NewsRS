@@ -145,7 +145,10 @@ def test_scene_and_now_playing_validation_discard_other_fields():
     item = {'asset_id': scene_id, 'media_type': 'image/png', 'duration_seconds': 5, 'fit': 'cover', 'title': 'A', 'caption': 'B', 'secret': 'x'}
     value = {'id': scene_id, 'revision': 1, 'transition': 'cut', 'items': [item], 'overlays': [], 'secret': 'x'}
     assert 'secret' not in safe_scene(value, scene_id) and 'secret' not in safe_scene(value, scene_id)['items'][0]
-    assert safe_current({'reported': {'title': 'A', 'source_title': 'B', 'secret': 'x'}}) == {'reported': {'title': 'A', 'source_title': 'B'}}
+    assert safe_current({'reported': {'title': 'A', 'source_title': 'B', 'reported_at': 123.5, 'secret': 'x'}}) == {'reported': {'title': 'A', 'source_title': 'B', 'reported_at': 123.5}}
+    for timestamp in (None, True, 0, -1, float('nan'), float('inf'), '123'):
+        with pytest.raises(ValueError):
+            safe_current({'reported': {'title': 'A', 'source_title': 'B', 'reported_at': timestamp}})
     for bad in ({**value, 'revision': True}, {**value, 'transition': 'invalid'}, {**value, 'items': [dict(item, media_type='text/html')]}):
         with pytest.raises(ValueError): safe_scene(bad, scene_id)
     layer = {'asset_id': scene_id, 'media_type': 'image/png', 'title': 'Logo', 'x_percent': 70, 'y_percent': 5, 'width_percent': 20, 'opacity_percent': 80, 'secret': 'x'}

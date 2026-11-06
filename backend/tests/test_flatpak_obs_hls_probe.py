@@ -130,6 +130,17 @@ def test_soak_experiment_is_bounded_and_compiles(probe):
         with pytest.raises(ValueError):probe.add_soak_recording(original,seconds)
 
 
+def test_visual_diagnostic_instrumentation_compiles(probe):
+    original=probe.OBS_EXPERIMENT.replace('   await asyncio.sleep(8)',
+        "   import urllib.request\n   await asyncio.sleep(12)",1)
+    original=original.replace("'matching_stereo_windows':good,", "'visual_red_pixels':visual_red,'matching_stereo_windows':good,",1)
+    instrumented=probe.add_visual_diagnostic(original,12345)
+    compile(instrumented,'<visual diagnostic>','exec')
+    assert 'range(18)' in instrumented and 'timeout=100' in instrumented
+    with pytest.raises(ValueError):probe.add_visual_diagnostic(original,0)
+    with pytest.raises(RuntimeError):probe.add_visual_diagnostic('pass',12345)
+
+
 def test_obs_child_keeps_experiment_as_final_argument(probe):
     # The separate VST3 probe modifies the final program argument before launch.
     source=Path(probe.__file__).read_text()
