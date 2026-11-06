@@ -136,6 +136,20 @@ def test_backup_list_pages_include_older_safe_files(tmp_path, monkeypatch):
     assert [item['id'] for item in first['backups'] + second['backups']] == list(reversed(ids))
     assert client.get('/api/v1/backups?offset=-1').status_code == 422
     assert client.get('/api/v1/backups?offset=1000001').status_code == 422
+    restores = tmp_path / 'restores'; restores.mkdir(mode=0o700, exist_ok=True)
+    for index, identifier in enumerate(ids):
+        directory = restores / identifier; directory.mkdir(mode=0o700)
+        database = directory / 'newsrs.sqlite3'; database.write_bytes(b'synthetic'); database.chmod(0o600)
+        os.utime(directory, (200000 + index, 200000 + index))
+    (restores / str(UUID(int=500))).symlink_to(restores / ids[0], target_is_directory=True)
+    first = client.get('/api/v1/backups?offset=200&restore_offset=0').json()
+    second = client.get('/api/v1/backups?offset=0&restore_offset=200').json()
+    assert first['restore_offset'] == 0 and first['next_restore_offset'] == 200
+    assert second['restore_offset'] == 200 and second['next_restore_offset'] is None
+    assert [item['id'] for item in first['restores'] + second['restores']] == list(reversed(ids))
+    assert len(first['backups']) == 5 and len(second['backups']) == 200
+    assert client.get('/api/v1/backups?restore_offset=-1').status_code == 422
+    assert client.get('/api/v1/backups?restore_offset=1000001').status_code == 422
     engine.dispose()
 
 

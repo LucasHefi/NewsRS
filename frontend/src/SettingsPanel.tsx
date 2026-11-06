@@ -160,7 +160,7 @@ function LocalSession() {
 }
 
 type Backup = { id: string; size: number; modified: number }
-type BackupList = { backups: Backup[]; backup_offset: number; next_backup_offset: number | null; restores: { id: string; directory: string; modified: number }[]; status: { state: string; backup_id: string | null; error: string | null; running: boolean }; verification: { state: string; backup_id: string | null; error: string | null; running: boolean }; restore_available: boolean; verification_available: boolean; verification_cleanup_available: boolean; selection_available: boolean }
+type BackupList = { backups: Backup[]; backup_offset: number; next_backup_offset: number | null; restores: { id: string; directory: string; modified: number }[]; restore_offset: number; next_restore_offset: number | null; status: { state: string; backup_id: string | null; error: string | null; running: boolean }; verification: { state: string; backup_id: string | null; error: string | null; running: boolean }; restore_available: boolean; verification_available: boolean; verification_cleanup_available: boolean; selection_available: boolean }
 type RestoreResult = { directory: string; artifacts: number; visual_assets: number; music_jobs_interrupted: number; lyric_requests_interrupted: number }
 type DatasetState = { supported: boolean; active: string | null; next: string | null; revision: string | null; active_directory: string | null }
 
@@ -213,7 +213,7 @@ function datasetName(relative: string | null) {
   return relative ? `Obnovená složka ${relative.split('/').at(-1)?.slice(0, 8)}` : 'Původní data'
 }
 
-function DatasetSelection({ restores, disabled }: { restores: BackupList['restores']; disabled: boolean }) {
+function DatasetSelection({ restores, disabled, pageCurrent, restoreOffset, nextOffset, onPage }: { restores: BackupList['restores']; disabled: boolean; pageCurrent: boolean; restoreOffset: number; nextOffset: number | null; onPage: (offset: number) => void }) {
   const [state, setState] = useState<DatasetState | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -253,8 +253,9 @@ function DatasetSelection({ restores, disabled }: { restores: BackupList['restor
 
   return <div>
     <h3>Obnovené složky</h3>
-    {restores.length ? <ul>{restores.map(item => <li key={item.id}>{new Date(item.modified * 1000).toLocaleString('cs-CZ')} · <code className="dataset-path">{item.directory}</code>{state?.supported && <>{' '}<button type="button" className="subtle-button enabled-button" aria-label={`Použít obnovená data ${new Date(item.modified * 1000).toLocaleString('cs-CZ')} (${item.id.slice(0, 8)}) při dalším spuštění`} disabled={disabled || busy || loading} onClick={() => void choose(item.id)}>Použít při dalším spuštění</button></>}</li>)}</ul> : <p>Zatím nejsou žádné obnovené složky.</p>}
-    <p>Zobrazuje se nejvýše 200 posledních obnovených složek. Po spuštění obnovených dat se mohou znovu načítat uložené RSS zdroje. Externí hudební dohled je třeba znovu spustit pro právě používanou datovou složku.</p>
+    {!pageCurrent ? <p role="status">Načítání obnovených složek…</p> : restores.length ? <ul>{restores.map(item => <li key={item.id}>{new Date(item.modified * 1000).toLocaleString('cs-CZ')} · <code className="dataset-path">{item.directory}</code>{state?.supported && <>{' '}<button type="button" className="subtle-button enabled-button" aria-label={`Použít obnovená data ${new Date(item.modified * 1000).toLocaleString('cs-CZ')} (${item.id.slice(0, 8)}) při dalším spuštění`} disabled={disabled || busy || loading} onClick={() => void choose(item.id)}>Použít při dalším spuštění</button></>}</li>)}</ul> : <p>Zatím nejsou žádné obnovené složky.</p>}
+    <div className="article-pagination"><button type="button" disabled={disabled || busy || !pageCurrent || restoreOffset === 0} onClick={() => onPage(Math.max(0, restoreOffset - 200))}>Novější obnovené složky</button> <span>Strana {Math.floor(restoreOffset / 200) + 1}</span> <button type="button" disabled={disabled || busy || !pageCurrent || nextOffset === null} onClick={() => { if (nextOffset !== null) onPage(nextOffset) }}>Starší obnovené složky</button></div>
+    <p>Po spuštění obnovených dat se mohou znovu načítat uložené RSS zdroje. Externí hudební dohled je třeba znovu spustit pro právě používanou datovou složku.</p>
     {loading && <p role="status">Načítání výběru dat…</p>}
     {error && <><p role="alert" className="error-message">{error}</p><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit stav výběru</button></>}
     {state && !state.supported && <p>Výběr dat pro další spuštění není v tomto způsobu spuštění dostupný. Obnovenou složku lze spustit samostatně.</p>}
@@ -273,6 +274,7 @@ function bytes(size: number) { return size >= 1024 ** 3 ? `${(size / 1024 ** 3).
 export function SettingsPanel() {
   const [data, setData] = useState<BackupList | null>(null)
   const [backupOffset, setBackupOffset] = useState(0)
+  const [restoreOffset, setRestoreOffset] = useState(0)
   const [unsupported, setUnsupported] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
@@ -288,7 +290,7 @@ export function SettingsPanel() {
     if (!quiet) setLoading(true)
     try {
       const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000)
-      const response = await fetch(backupOffset ? `/api/v1/backups?offset=${backupOffset}` : '/api/v1/backups', { signal: requestSignal, cache: 'no-store' })
+      const response = await fetch(backupOffset || restoreOffset ? `/api/v1/backups?offset=${backupOffset}&restore_offset=${restoreOffset}` : '/api/v1/backups',  { signal: requestSignal, cache: 'no-store' })
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null)
         const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : null
@@ -301,6 +303,7 @@ export function SettingsPanel() {
       const result: unknown = await response.json()
       if (!result || typeof result !== 'object' || !('backups' in result) || !Array.isArray(result.backups) || !('restores' in result) || !Array.isArray(result.restores) || !('status' in result) || !('verification' in result) || !result.verification || typeof result.verification!=='object' || !('state' in result.verification) || !['idle','running','complete','failed'].includes(String(result.verification.state)) || !('running' in result.verification) || typeof result.verification.running!=='boolean' || !('backup_id' in result.verification) || !(result.verification.backup_id===null || typeof result.verification.backup_id==='string') || !('error' in result.verification) || !(result.verification.error===null || typeof result.verification.error==='string')) throw new Error('Odpověď serveru není platná.')
       if (!('backup_offset' in result) || result.backup_offset !== backupOffset || !('next_backup_offset' in result) || !(result.next_backup_offset === null || result.next_backup_offset === backupOffset + 200) || result.backups.length > 200) throw new Error('Stránkování záloh není platné.')
+      if (!('restore_offset' in result) || result.restore_offset !== restoreOffset || !('next_restore_offset' in result) || !(result.next_restore_offset === null || result.next_restore_offset === restoreOffset + 200) || result.restores.length > 200) throw new Error('Stránkování obnovených složek není platné.')
       if (!signal?.aborted && request === sequence.current) { setData(result as BackupList); setPollError(false); if (!quiet) setError('') }
     } catch (err) {
       if (!signal?.aborted && request === sequence.current) {
@@ -308,7 +311,7 @@ export function SettingsPanel() {
         if (!quiet) setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání záloh trvalo příliš dlouho.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zálohy nelze načíst.')
       }
     } finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
-  }, [backupOffset])
+  }, [backupOffset, restoreOffset])
   useEffect(() => {
     if (unsupported) return
     const controller = new AbortController()
@@ -375,7 +378,7 @@ export function SettingsPanel() {
         <h3>Obnovit zálohu</h3><p>Vyberte soubor ZIP do 100 GiB. Databáze, skladby a obrazová média se zkontrolují; načítání i obnova mohou trvat. Rozpracované úlohy budou v obnovených datech označeny jako přerušené. Klíče a modely je třeba připravit zvlášť.</p>
         <form className="feed-form" onSubmit={event => void restore(event)}><label htmlFor="restore-file">Soubor zálohy NewsRS</label><input id="restore-file" type="file" accept=".zip,application/zip" disabled={busy || pollError} onChange={event => setFile(event.target.files?.[0] ?? null)} /><button type="submit" className="subtle-button enabled-button" disabled={busy || pollError || !file}>Obnovit do nové složky</button></form>
         {busy && <p role="status">Probíhá načítání nebo ověřování, vyčkejte…</p>}{restored && <div><p>Obnovená data: <code className="dataset-path">{restored.directory}</code></p><p>Skladby: {restored.artifacts} · obrázky a videa: {restored.visual_assets} · přerušené hudební úlohy: {restored.music_jobs_interrupted} · přerušené textové požadavky: {restored.lyric_requests_interrupted}.</p></div>}
-        {data.selection_available && <DatasetSelection restores={data?.restores ?? []} disabled={busy || pollError} />}
+        {data.selection_available && <DatasetSelection restores={data.restores} disabled={busy || loading || pollError} pageCurrent={data.restore_offset === restoreOffset} restoreOffset={restoreOffset} nextOffset={data.next_restore_offset} onPage={setRestoreOffset} />}
         {!data.selection_available && data.restores.length > 0 && <><h3>Obnovené složky</h3><ul className="article-list">{data.restores.map(item => <li key={item.id}><code className="dataset-path">{item.directory}</code></li>)}</ul></>}
         </>}
         <p>Další provozní nastavení se připravuje.</p>

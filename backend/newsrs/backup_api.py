@@ -283,7 +283,7 @@ def update_dataset_selection(data: DatasetSelectionInput, response: Response):
 
 
 @router.get('')
-def list_backups(offset: int = Query(default=0, ge=0, le=1000000)):
+def list_backups(offset: int = Query(default=0, ge=0, le=1000000), restore_offset: int = Query(default=0, ge=0, le=1000000)):
     if not sys.platform.startswith('linux') and sys.platform != 'win32':
         raise HTTPException(501, {'code': 'backups_unsupported',
                                  'message': 'Zálohování a obnova nejsou v tomto sestavení dostupné.'},
@@ -329,7 +329,8 @@ def list_backups(offset: int = Query(default=0, ge=0, le=1000000)):
             restored.sort(key=lambda item: (-item['modified'], item['id']))
             return {'backups': files[offset:offset+200], 'backup_offset': offset,
                     'next_backup_offset': offset+200 if len(files)>offset+200 and offset+200<=1000000 else None,
-                    'restores': restored[:200], 'status': manager.status(),
+                    'restores': restored[restore_offset:restore_offset+200], 'restore_offset': restore_offset,
+                    'next_restore_offset': restore_offset+200 if len(restored)>restore_offset+200 and restore_offset+200<=1000000 else None, 'status': manager.status(),
                     'verification': verification.status(), 'restore_available': True,
                     'verification_available': True, 'verification_cleanup_available': False, 'selection_available': True}
         for path in directory.iterdir():
@@ -358,7 +359,8 @@ def list_backups(offset: int = Query(default=0, ge=0, le=1000000)):
         restored.sort(key=lambda item: (-item['modified'], item['id']))
         return {'backups': files[offset:offset+200], 'backup_offset': offset,
                 'next_backup_offset': offset+200 if len(files)>offset+200 and offset+200<=1000000 else None,
-                'restores': restored[:200], 'status': manager.status(), 'verification':verification.status(), 'restore_available': True, 'verification_available': True, 'verification_cleanup_available': True, 'selection_available': True}
+                'restores': restored[restore_offset:restore_offset+200], 'restore_offset': restore_offset,
+                    'next_restore_offset': restore_offset+200 if len(restored)>restore_offset+200 and restore_offset+200<=1000000 else None, 'status': manager.status(), 'verification':verification.status(), 'restore_available': True, 'verification_available': True, 'verification_cleanup_available': True, 'selection_available': True}
     except (BackupError, OSError) as error:
         raise HTTPException(409, str(error)) from None
 

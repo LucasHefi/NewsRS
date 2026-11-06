@@ -73,8 +73,23 @@ async function main(){
    await panel.getByText('Strana 1;',{exact:false}).waitFor()
    await page.waitForFunction(()=>document.querySelectorAll('a[download][href^="/api/v1/backups/"]').length===200)
    assert.equal(await panel.getByRole('link',{name:'Stáhnout zálohu'}).count(),200)
+   for(let n=1;n<=203;n++){
+    const id=`00000000-0000-4000-8000-${n.toString(16).padStart(12,'0')}`
+    const folder=join(dir,'restores',id);fs.mkdirSync(folder,{recursive:true,mode:0o700})
+    fs.writeFileSync(join(folder,'newsrs.sqlite3'),'syntetická databáze',{mode:0o600});fs.utimesSync(folder,200000+n,200000+n)
+   }
+   await panel.getByRole('button',{name:'Obnovit seznam'}).click()
+   const nextRestores=panel.getByRole('button',{name:'Starší obnovené složky'})
+   await nextRestores.waitFor(); await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Starší obnovené složky')?.disabled)
+   await nextRestores.click()
+   await panel.getByText('Strana 2',{exact:true}).waitFor()
+   await panel.locator('code').filter({hasText:'00000000-0000-4000-8000-000000000001'}).waitFor()
+   await panel.getByRole('button',{name:'Novější obnovené složky'}).click()
+   await panel.getByText('Strana 1',{exact:true}).waitFor()
+   await panel.locator('code').filter({hasText:'00000000-0000-4000-8000-0000000000cb'}).waitFor()
+
   }
-  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,restored_folders_pagination:!external,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
