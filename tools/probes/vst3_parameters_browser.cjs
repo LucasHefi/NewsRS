@@ -149,12 +149,16 @@ async function main() {
     await finalRow.getByText('Původ upravené kopie', { exact: true }).click()
     await finalRow.getByText('Krok 1', { exact: false }).waitFor()
     await finalRow.getByText('Krok 2', { exact: false }).waitFor()
+    const queue = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Fronta generování' }) })
+    await queue.getByText('Předem upravená kopie VST3', { exact: false }).first().waitFor({ timeout: 20000 })
+    assert.ok(await queue.getByText('Předem upravená kopie VST3', { exact: false }).count() >= 2)
+    assert.equal(await queue.getByText('Frontu úloh se nepodařilo načíst.', { exact: false }).count(), 0)
     const sourceAfter = await sourceHash()
     assert.equal(sourceBefore, sourceAfter)
     console.log(JSON.stringify({ ok: true, synthetic_track: true, actual_vst3_effect: true, parameter_list_loaded: true, changed_value: .7,
       preview_invalidated_on_change: true, saved_copy_is_draft: true, parameter_provenance_saved: true, tail_seconds_saved: 1,
       artistic_delay_parameters: 598, bounded_page_size: 25, search_and_pagination: true, hidden_changes_preserved: true, chained_two_different_classes: true,
-      source_unchanged: true, pinned_selection_tested: process.argv.includes('--test-pinned-selection'),
+      source_unchanged: true, vst3_jobs_visible_in_queue: true, pinned_selection_tested: process.argv.includes('--test-pinned-selection'),
       pinned_survives_filter: process.argv.includes('--test-pinned-selection'),
       visibility_recheck_hides_then_restores_preview: process.argv.includes('--test-pinned-selection'),
       unavailable_and_revoked_invalidate_preview: process.argv.includes('--test-pinned-selection'),
