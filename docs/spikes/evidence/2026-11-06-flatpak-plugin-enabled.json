@@ -1,0 +1,18 @@
+{
+  "source_revision": "5411706",
+  "bundle": "data/build/newsrs-prototype_20261106-plugin-enable_x86_64.flatpak",
+  "bundle_sha256": "a75ee47638ab03ff81a535af2ab12bf9702e9aa21e5461b64e022999b34661a3",
+  "registry_sha256": "a888bc31160b670fbc6c4ab7134ff70d88ec553e03899e673847caf4360c1b94",
+  "probe": "tools/probes/flatpak_text_plugins.py --run-synthetic-local --with-portal --manual-registry --browser-update",
+  "result": {
+    "ok": true,
+    "explicit_registration_and_update": true,
+    "disabled_during_update": true,
+    "reenabled_before_generation": true,
+    "actual_updated_code_executed": true,
+    "plugin_version_recorded": true,
+    "packaged_browser": true,
+    "synthetic_data": true,
+    "system_installation": false
+  }
+}

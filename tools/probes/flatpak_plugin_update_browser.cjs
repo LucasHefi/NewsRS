@@ -21,6 +21,10 @@ async function main() {
     await panel.getByLabel('Důvěřuji tomuto pluginu a rozumím požadovanému přístupu.').check()
     await panel.getByRole('button',{name:'Přidat plugin'}).click()
     await panel.getByText('Plugin byl přidán.',{exact:false}).waitFor()
+    page.once('dialog',dialog=>dialog.accept())
+    await panel.getByRole('button',{name:'Vypnout plugin newsrs-text-template'}).click()
+    await panel.getByText('Plugin byl vypnut.',{exact:false}).waitFor()
+    assert.deepEqual((await (await page.request.get(data.origin+'/api/v1/lyric-generations/plugins')).json()).plugins,[])
     const manifest=JSON.parse(readFileSync(data.manifest,'utf8')), provider=join(dirname(data.manifest),manifest.entrypoint)
     const source=readFileSync(provider,'utf8'), before='Ukázkový návrh podle titulku: ', after='Aktualizovaný návrh podle titulku: '
     assert.equal(source.split(before).length,2);writeFileSync(provider,source.replace(before,after))
@@ -33,6 +37,11 @@ async function main() {
     await panel.getByLabel('Důvěřuji tomuto pluginu a rozumím požadovanému přístupu.').check()
     await panel.getByRole('button',{name:'Potvrdit změnu pluginu'}).click()
     await panel.getByText('Plugin byl aktualizován.',{exact:false}).waitFor()
+    assert.equal((await (await page.request.get(data.origin+'/api/v1/text-plugin-registry')).json()).plugins[0].enabled,false)
+    assert.deepEqual((await (await page.request.get(data.origin+'/api/v1/lyric-generations/plugins')).json()).plugins,[])
+    page.once('dialog',dialog=>dialog.accept())
+    await panel.getByRole('button',{name:'Zapnout plugin newsrs-text-template'}).click()
+    await panel.getByText('Plugin byl zapnut.',{exact:false}).waitFor()
     await page.getByRole('button',{name:'Texty',exact:true}).click()
     const gen=page.locator('section').filter({has:page.getByRole('heading',{name:'Navrhnout text pomocí AI'})})
     await gen.getByLabel('Poskytovatel',{exact:true}).selectOption('plugin')
@@ -46,7 +55,7 @@ async function main() {
     await gen.getByText('Návrh je uložený mezi texty písní.').waitFor({timeout:45000})
     const lyrics=await (await page.request.get(data.origin+'/api/v1/lyrics')).json()
     assert.equal(lyrics.length,1);assert.equal(lyrics[0].generation.plugin_version,'2.0.0');assert(lyrics[0].current.body.startsWith(after))
-    console.log(JSON.stringify({ok:true,explicit_registration_and_update:true,actual_updated_code_executed:true,plugin_version_recorded:true}))
+    console.log(JSON.stringify({ok:true,explicit_registration_and_update:true,disabled_during_update:true,reenabled_before_generation:true,actual_updated_code_executed:true,plugin_version_recorded:true}))
   } finally {await browser.close()}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})
