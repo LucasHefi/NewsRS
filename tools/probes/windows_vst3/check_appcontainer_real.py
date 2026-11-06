@@ -36,7 +36,7 @@ def main():
     identifier = data[12:44].decode('ascii')
     if len(identifier) != 32 or any(c not in '0123456789abcdefABCDEF' for c in identifier):
         raise RuntimeError('Unexpected class identifier')
-    frames = 4096
+    frames = 512 * 469
     samples = [0.2 * math.sin(2 * math.pi * (440 if channel == 0 else 660) * frame / 48000)
                for frame in range(frames) for channel in range(2)]
     payload = b''.join(struct.pack('<I', 512) + struct.pack('<1024f', *samples[i:i + 1024])
@@ -79,14 +79,14 @@ def main():
                     raise RuntimeError(f'AppContainer probe failed ({result.returncode}): ' + result.stderr.decode(errors='replace')[-500:])
                 if json.loads(result.stdout) != {'appcontainer_file_network_negative_controls':True, 'profile_removed':True}:
                     raise RuntimeError('Unexpected probe result')
-            incremental_blocks = exercise_stream(executable, app, secret, listener.getsockname()[1], host_copy,
+            timing = exercise_stream(executable, app, secret, listener.getsockname()[1], host_copy,
                 bundle_copy, private/'streamed-audio', '--realtime='+identifier, payload, control.stdout)
         if (private/'listing').read_bytes() != data or (private/'audio').read_bytes() != control.stdout:
             raise RuntimeError('Restricted effect output differs from unrestricted control')
         if secret.read_bytes() != b'synthetic-only' or (app/'child-write-test').exists():
             raise RuntimeError('Probe unexpectedly changed test files')
     print(json.dumps({'pinned_third_party_vst3_appcontainer_matches_control':True, 'frames':frames,
-        'incremental_blocks_observed_before_input_end':incremental_blocks}), flush=True)
+        'incremental_timing':timing}), flush=True)
 
 
 if __name__ == '__main__': main()

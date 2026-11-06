@@ -33,6 +33,18 @@ def blocks(payload: bytes):
     raise ValueError('Missing synthetic stream terminator')
 
 
+def summarize_timing(response_seconds, late_count, elapsed_seconds):
+    if not response_seconds or any(value < 0 for value in response_seconds) or not 0 <= late_count <= len(response_seconds):
+        raise ValueError('Invalid timing samples')
+    ordered = sorted(response_seconds)
+    p95_index = (95 * len(ordered) + 99) // 100 - 1
+    return {'blocks':len(ordered), 'nominal_block_ms':round(512 / 48000 * 1000, 3),
+            'response_median_ms':round(ordered[len(ordered)//2] * 1000, 3),
+            'response_p95_ms':round(ordered[p95_index] * 1000, 3),
+            'response_max_ms':round(ordered[-1] * 1000, 3), 'past_nominal_deadline':late_count,
+            'elapsed_seconds':round(elapsed_seconds, 3)}
+
+
 def exercise(executable: Path, folder: Path, secret: Path, port: int, host: Path,
              bundle: Path, output: Path, mode: str, payload: bytes, expected: bytes):
     if sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
@@ -43,7 +55,7 @@ def exercise(executable: Path, folder: Path, secret: Path, port: int, host: Path
     if not output.parent.resolve(strict=True).is_relative_to(runner) or output.exists() or output.is_symlink() or not mode.startswith('--realtime='):
         raise RuntimeError('Unexpected output or mode')
     chunks = blocks(payload)
-    if len(chunks) != 8 or len(expected) != 12 + 8 * (4 + 512 * 8):
+    if len(chunks) not in (8, 469) or len(expected) != 12 + len(chunks) * (4 + 512 * 8):
         raise ValueError('Unexpected synthetic fixture')
     from newsrs.windows_process_job import WindowsProcessJob
 
@@ -86,17 +98,27 @@ def exercise(executable: Path, folder: Path, secret: Path, port: int, host: Path
                         return
                     if child.poll() is not None:
                         raise RuntimeError('Confined host exited before the next block')
-                    time.sleep(.01)
+                    time.sleep(.001)
                 raise RuntimeError('Confined host did not produce the next block')
             def send(data):
                 buffer = ctypes.create_string_buffer(data); written = wintypes.DWORD()
                 if not kernel.WriteFile(pipe, buffer, len(data), ctypes.byref(written), None) or written.value != len(data):
                     raise OSError(ctypes.get_last_error(), 'Synthetic pipe write failed')
             await_output(12)
+            period = 512 / 48000
+            started = time.perf_counter(); response_times = []; late_count = 0
             for index, chunk in enumerate(chunks, 1):
+                scheduled = started + (index - 1) * period
+                delay = scheduled - time.perf_counter()
+                if delay > 0:
+                    time.sleep(delay)
+                sent_at = time.perf_counter()
                 send(chunk)
                 await_output(12 + index * (4 + 512 * 8))
-                time.sleep(.011)
+                observed_at = time.perf_counter()
+                response_times.append(observed_at - sent_at)
+                late_count += int(observed_at > scheduled + period)
+            timing = summarize_timing(response_times, late_count, time.perf_counter() - started)
             send(struct.pack('<I', 0))
             stdout, stderr = child.communicate(timeout=20)
             if child.returncode or json.loads(stdout) != {'appcontainer_file_network_negative_controls':True, 'profile_removed':True}:
@@ -110,4 +132,4 @@ def exercise(executable: Path, folder: Path, secret: Path, port: int, host: Path
             for stream in (child.stdin, child.stdout, child.stderr):
                 if stream is not None:
                     stream.close()
-    return len(chunks)
+    return timing
