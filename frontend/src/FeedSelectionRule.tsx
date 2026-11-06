@@ -18,6 +18,8 @@ export function FeedSelectionRule({ feedId }: { feedId: string }) {
 
   useEffect(() => {
     if (!open) return
+    // A draft belongs to this mounted editor; reopening it must not overwrite edits.
+    if (rule && (enabled !== rule.enabled || terms !== rule.terms.join('\n') || age !== (rule.max_age_hours === null ? '' : String(rule.max_age_hours)))) return
     const controller = new AbortController()
     setLoading(true); setError(''); setNotice('')
     apiRequest(path, { signal: controller.signal, cache: 'no-store' })
@@ -47,7 +49,7 @@ export function FeedSelectionRule({ feedId }: { feedId: string }) {
       setNotice('Pravidlo je uložené. Použije se při dalším načtení nových zpráv.')
     } catch (err) {
       setNeedsReload(true)
-      setError(`${err instanceof Error ? err.message : 'Uložení se nezdařilo.'} Před dalším uložením pravidlo znovu načtěte; výsledek předchozího požadavku nemusí být známý.`)
+      setError(`${err instanceof Error ? err.message : 'Uložení se nezdařilo.'} Před dalším uložením pravidlo znovu načtěte; výsledek předchozího požadavku nemusí být známý. Nové načtení zahodí rozepsané změny.`)
     } finally { setLoading(false) }
   }
 
@@ -64,6 +66,6 @@ export function FeedSelectionRule({ feedId }: { feedId: string }) {
     </form>}
     {error && <p role="alert" className="error-message">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {needsReload && <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => setLoadVersion(value => value + 1)}>Znovu načíst pravidlo</button>}
+    {needsReload && <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => { setRule(null); setLoadVersion(value => value + 1) }}>Znovu načíst pravidlo</button>}
   </details>
 }
