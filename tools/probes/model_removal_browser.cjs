@@ -100,6 +100,14 @@ async function main() {
     await page.locator('section').filter({has:page.getByRole('heading',{name:'YuE2 3B'})}).getByRole('button',{name:'Obnovit',exact:true}).click()
     await page.getByText('Výsledek nemusí být známý; před dalším pokusem obnovte stav modelů.',{exact:false}).waitFor({state:'hidden'})
     assert.equal(malformedWrites,1)
+    await page.getByLabel('Varianta vah').selectOption('yue2-3b-q6_k')
+    await page.getByText('Odstranit tuto variantu z NewsRS').click()
+    await page.getByLabel('Chci odstranit uvedenou variantu.').check()
+    await page.getByRole('button',{name:'Odstranit variantu',exact:true}).click()
+    await page.getByText('Varianta byla odstraněna z úložiště NewsRS.').waitFor()
+    assert.equal(existsSync(join(folder,'YuE2-3B-Q6_K.gguf')),false)
+    assert.equal(readFileSync(join(folder,'YuE2-Vae-F32.gguf'),'utf8'),'synthetic shared vae')
+    await page.getByLabel('Varianta vah').selectOption('yue2-3b-q8_0')
     fakeProgress = 'downloading'
     const progress = page.getByLabel('Průběh aktuálního souboru')
     await progress.waitFor({ timeout:10000 })
@@ -143,7 +151,7 @@ async function main() {
     assert.equal(await page.getByLabel('Varianta modelu').inputValue(), 'acestep-v15-turbo')
     assert.equal(await page.getByLabel('Počet kroků').inputValue(), '8')
     console.log(JSON.stringify({ ok: true, synthetic_files: true, real_backend: true, confirmation_required: true,
-      changed_file_requires_reconfirmation: true, selected_variant_removed: true, lost_response_requires_explicit_refresh: true, timeout_after_acknowledgment_requires_explicit_refresh: true, malformed_success_requires_explicit_refresh: true, other_variant_and_vae_preserved: true, slow_initial_catalog_recovers: true,
+      changed_file_requires_reconfirmation: true, selected_variant_removed: true, lost_response_requires_explicit_refresh: true, timeout_after_acknowledgment_requires_explicit_refresh: true, malformed_success_requires_explicit_refresh: true, normal_removal_success: true, other_variant_and_vae_preserved: true, slow_initial_catalog_recovers: true,
       active_variant_file_progress: true, resume_estimate: true, insufficient_space_warning: true, verification_not_misreported_as_progress: true,
       packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_WEB_ROOT && process.env.NEWSRS_TEST_BACKEND_ROOT) }))
   } finally {
