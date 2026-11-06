@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "model": "YuE2-Vae-F32.gguf",
+  "bytes": 530497344,
+  "sha256": "93e49dfb1970e89ad64cacb17cf13b5d05f6bb30ef7ed3adae3050bcb728638a",
+  "synthetic_crashes": {
+    "before": {
+      "child_killed": true,
+      "retry_verified": true,
+      "single_link": true
+    },
+    "after": {
+      "child_killed": true,
+      "retry_verified": true,
+      "single_link": true
+    }
+  },
+  "source_metadata_unchanged": true,
+  "power_loss_tested": false,
+  "disposable_data": true,
+  "source_revision": "563f3f5",
+  "probe_sha256": "90a803175fce9643ffd50f12e22b0efcc58bc336d3ef09512fc6931a3e162291"
+}
