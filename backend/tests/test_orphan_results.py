@@ -339,3 +339,43 @@ def test_final_export_reports_temporary_storage_failure_without_changing_source(
         assert client.get(url).content == original
     finally:
         engine.dispose()
+
+
+@pytest.mark.skipif(not __import__('sys').platform.startswith('linux'), reason='Linux worker lock and hard links')
+def test_completed_work_link_cleanup_preserves_artifact_and_unknown_files(tmp_path, monkeypatch):
+    from test_playlist import make_track
+    from newsrs.music_lock import quiet_music
+    _database, engine, queue, spec, _, *_ = fixture_queue(tmp_path, monkeypatch)
+    client = TestClient(app, base_url='http://127.0.0.1:18765', client=('127.0.0.1', 1234))
+    try:
+        track = make_track(tmp_path, queue, spec, 'completed-leftover')
+        final = tmp_path / 'music-artifacts' / f'{track}.wav'
+        final.chmod(0o600)
+        original = final.read_bytes()
+        partial = final.with_name(f'.{track}.{uuid4()}.partial')
+        os.link(final, partial)
+        other = final.with_name(f'.{track}.{uuid4()}.partial')
+        other.write_bytes(original); other.chmod(0o600)
+        running, lease = make_job(queue, spec, 'not-complete')
+        unregistered = write_wav(tmp_path, running.id)
+        pending = unregistered.with_name(f'.{running.id}.{lease.token}.partial')
+        os.link(unregistered, pending)
+        url = '/api/v1/music/recovery/completed-work-links'
+        extra = final.with_name('third-hard-link.wav')
+        os.link(final, extra)
+        assert client.get(url).json() == {'count':0, 'truncated':False}
+        assert client.post(url + '/cleanup').json() == {'count':0, 'truncated':False}
+        assert partial.exists() and extra.exists()
+        extra.unlink()
+        assert client.get(url).json() == {'count':1, 'truncated':False}
+        with quiet_music(tmp_path):
+            assert client.post(url + '/cleanup').status_code == 409
+        assert partial.exists() and final.read_bytes() == original
+        result = client.post(url + '/cleanup')
+        assert result.status_code == 200 and result.json() == {'count':1, 'truncated':False}
+        assert not partial.exists() and final.read_bytes() == original and final.stat().st_nlink == 1
+        assert other.exists() and pending.exists() and unregistered.exists()
+        assert client.get(url).json() == {'count':0, 'truncated':False}
+        assert client.get('/api/v1/tracks').json()[0]['file_present'] is True
+    finally:
+        engine.dispose()

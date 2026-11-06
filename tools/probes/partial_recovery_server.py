@@ -21,6 +21,7 @@ if not data.is_relative_to(Path(tempfile.gettempdir()).resolve()) or not valid o
 sys.path[:0] = [str(backend), str(root / 'backend/tests')]
 from pytest import MonkeyPatch
 from test_job_queue import fixture_queue
+from test_playlist import make_track
 from newsrs.main import app
 from newsrs.local_ui import mount_web
 import newsrs, uvicorn
@@ -37,7 +38,10 @@ try:
     if '--with-final' in sys.argv:
         final = folder / f'{job.id}.wav'; final.write_bytes(complete.read_bytes()); final.chmod(0o600)
     queue.fail(job.id, lease.token, 'worker_error')
-    evidence = {'job_id':job.id, 'expected_sha256':hashlib.sha256(complete.read_bytes()).hexdigest()}
+    completed = make_track(data, queue, spec, 'completed-browser-fixture')
+    completed_file = folder / f'{completed}.wav'; completed_file.chmod(0o600)
+    os.link(completed_file, folder / f'.{completed}.{uuid4()}.partial')
+    evidence = {'completed_id':completed, 'job_id':job.id, 'expected_sha256':hashlib.sha256(complete.read_bytes()).hexdigest()}
     if seed:
         print(json.dumps(evidence), flush=True)
     else:

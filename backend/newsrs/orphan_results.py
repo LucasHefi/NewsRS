@@ -8,6 +8,7 @@ import ipaddress
 import os
 import re
 import stat
+import sys
 import tempfile
 from threading import BoundedSemaphore
 
@@ -336,3 +337,91 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
             os.close(output_fd)
         if not transferred:
             _verify_slots.release()
+
+
+def _completed_publication_links(session: Session, folder: int):
+    """Find only the second link to a registered successful artifact."""
+    candidates = []
+    scan_fd = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+    try:
+        with os.scandir(scan_fd) as entries:
+            for index, entry in enumerate(entries):
+                if index >= PARTIAL_SCAN_LIMIT:
+                    raise HTTPException(409, 'Složka obsahuje příliš mnoho položek pro bezpečnou kontrolu.')
+                match = re.fullmatch(r'\.([0-9a-f-]{36})\.([0-9a-f-]{36})\.partial', entry.name, re.ASCII)
+                if not match or not _canonical(match[1]) or not _canonical(match[2]):
+                    continue
+                job = session.get(GenerationJob, match[1])
+                artifact = session.get(MusicArtifact, match[1])
+                if (job is None or job.status != 'succeeded' or job.result_id != match[1]
+                        or artifact is None or artifact.job_id != match[1]):
+                    continue
+                try:
+                    partial = os.stat(entry.name, dir_fd=folder, follow_symlinks=False)
+                    final = os.stat(f'{match[1]}.wav', dir_fd=folder, follow_symlinks=False)
+                except OSError:
+                    continue
+                if (not _safe_file(partial) or not _safe_file(final) or partial.st_nlink != 2 or final.st_nlink != 2
+                        or partial.st_size != artifact.size_bytes
+                        or (partial.st_dev, partial.st_ino) != (final.st_dev, final.st_ino)):
+                    continue
+                candidates.append((entry.name, match[1], partial.st_dev, partial.st_ino))
+                if len(candidates) > PARTIAL_RESULT_LIMIT:
+                    break
+    finally:
+        os.close(scan_fd)
+    return candidates
+
+
+def _completed_cleanup(request: Request, remove: bool):
+    from newsrs.obs_video_apply import _local
+    from newsrs.music_lock import quiet_music
+    from newsrs.local_ui_error import LocalUIError
+    from newsrs.db import create_sqlite_engine
+    _local(request)
+    root = default_database_path().parent
+    if not sys.platform.startswith('linux'):
+        raise HTTPException(503, 'Kontrola pracovních odkazů je dostupná pouze na Linuxu.')
+    try:
+        with quiet_music(root):
+            folder = _folder()
+            if folder is None:
+                return {'count': 0, 'truncated': False}
+            try:
+                engine = create_sqlite_engine(default_database_path())
+                try:
+                    with Session(engine) as session:
+                        session.execute(text('BEGIN'))
+                        candidates = _completed_publication_links(session, folder)
+                        if remove:
+                            for name, job_id, dev, ino in candidates[:PARTIAL_RESULT_LIMIT]:
+                                partial = os.stat(name, dir_fd=folder, follow_symlinks=False)
+                                final = os.stat(f'{job_id}.wav', dir_fd=folder, follow_symlinks=False)
+                                if (not _safe_file(partial) or not _safe_file(final) or partial.st_nlink != 2
+                                        or final.st_nlink != 2 or (partial.st_dev, partial.st_ino) != (dev, ino)
+                                        or (final.st_dev, final.st_ino) != (dev, ino)):
+                                    raise HTTPException(409, 'Stav souborů se změnil; kontrolu opakujte.')
+                                os.unlink(name, dir_fd=folder)
+                            os.fsync(folder)
+                        session.rollback()
+                finally:
+                    engine.dispose()
+            finally:
+                os.close(folder)
+    except LocalUIError as error:
+        raise HTTPException(409, str(error)) from None
+    except OSError:
+        raise HTTPException(409, 'Kontrolu nebo úklid nelze potvrdit. Zkontrolujte stav znovu.') from None
+    return {'count': min(len(candidates), PARTIAL_RESULT_LIMIT), 'truncated': len(candidates) > PARTIAL_RESULT_LIMIT}
+
+
+@router.get('/completed-work-links')
+def inspect_completed_work_links(request: Request, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    return _completed_cleanup(request, False)
+
+
+@router.post('/completed-work-links/cleanup')
+def clean_completed_work_links(request: Request, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    return _completed_cleanup(request, True)

@@ -31,6 +31,30 @@ function PartialResults({ jobId, noFinal }: { jobId: string; noFinal: boolean })
   </div>
 }
 
+function CompletedWorkLinks() {
+  const [result, setResult] = useState<{count: number; truncated: boolean} | null>(null)
+  const [busy, setBusy] = useState(false), [message, setMessage] = useState('')
+  async function run(remove: boolean) {
+    if (busy) return
+    if (remove && !window.confirm('Odstranit nalezené nadbytečné pracovní odkazy? Uložené skladby zůstanou zachovány.')) return
+    setBusy(true); setMessage(''); setResult(null)
+    try {
+      const response = await apiRequest('/api/v1/music/recovery/completed-work-links' + (remove ? '/cleanup' : ''), { method: remove ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(10000) })
+      const value: unknown = await response.json()
+      if (!value || typeof value !== 'object' || !('count' in value) || !Number.isInteger(value.count) || (value.count as number) < 0 || (value.count as number) > 25 || !('truncated' in value) || typeof value.truncated !== 'boolean') throw new Error('Neplatná odpověď.')
+      if (remove) setMessage(`Odstraněno pracovních odkazů: ${value.count}.${value.truncated ? ' Další mohou zůstat; spusťte kontrolu znovu.' : ''}`)
+      else setResult(value as {count: number; truncated: boolean})
+    } catch { setMessage(remove ? 'Výsledek úklidu není známý. Před dalším pokusem spusťte kontrolu znovu.' : 'Kontrola není dostupná. Ukončete hudební dohled i pracovníka a zkuste ji později.') }
+    finally { setBusy(false) }
+  }
+  return <div><h3>Pracovní odkazy dokončených úloh</h3>
+    <p>Po přerušení ukládání mohou zůstat nadbytečné pracovní odkazy. Kontrola na Linuxu vyhledá pouze odkazy na již uložené skladby a vyžaduje zastavený hudební dohled i pracovníka. Samotná skladba zůstane zachována; odstraněním odkazu se nemusí ihned uvolnit místo.</p>
+    <button type="button" disabled={busy} onClick={() => void run(false)}>Zkontrolovat pracovní odkazy</button>
+    {result && <><p>Nalezeno pracovních odkazů: {result.count}.{result.truncated && ' Další odkazy mohou zůstat; po úklidu spusťte kontrolu znovu.'}</p>{result.count > 0 && <button type="button" disabled={busy} onClick={() => void run(true)}>Odstranit pracovní odkazy</button>}</>}
+    {message && <p role="status">{message}</p>}
+  </div>
+}
+
 export function OrphanResults() {
   const [scan, setScan] = useState<Scan | null>(null)
   const [busy, setBusy] = useState(false)
@@ -57,7 +81,7 @@ export function OrphanResults() {
     } finally { setBusy(false) }
   }
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Výsledky k ruční kontrole</h2></div>
-    <div className="article-content"><p>Po přerušení může zůstat zvukový soubor mimo knihovnu. Kontrola hledá soubory u ukončených úloh. Jejich původ ani správnost nejsou potvrzené; stažením se nic neschválí ani nepřidá do playlistu. Při stažení se soubor znovu kontroluje, proto může operace chvíli trvat nebo být odmítnuta.</p>
+    <div className="article-content"><CompletedWorkLinks /><p>Po přerušení může zůstat zvukový soubor mimo knihovnu. Kontrola hledá soubory u ukončených úloh. Jejich původ ani správnost nejsou potvrzené; stažením se nic neschválí ani nepřidá do playlistu. Při stažení se soubor znovu kontroluje, proto může operace chvíli trvat nebo být odmítnuta.</p>
       <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void inspect(scan?.offset ?? 0)}>Zkontrolovat výsledky</button>
       {busy && <p role="status">Kontroluji ukončené úlohy…</p>}{error && <p role="alert" className="error-message">{error}</p>}
       {scan && <><p>Prohledáno úloh na této stránce: {scan.scanned}.</p>{scan.items.length ? <ul className="article-list">{scan.items.map(item => <li key={item.job_id}>

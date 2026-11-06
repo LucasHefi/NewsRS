@@ -15,6 +15,17 @@ async function main(){
   browser=await chromium.launch({headless:true,executablePath:chrome,args:['--no-sandbox','--mute-audio']});const page=await browser.newPage({acceptDownloads:true})
   await page.goto(config.url);await page.getByRole('button',{name:'Generování',exact:true}).click()
   const section=page.locator('section').filter({has:page.getByRole('heading',{name:'Výsledky k ruční kontrole'})})
+  if (!external) {
+   await section.getByRole('button',{name:'Zkontrolovat pracovní odkazy'}).click()
+   await section.getByText('Nalezeno pracovních odkazů: 1.').waitFor()
+   page.once('dialog', dialog => dialog.accept())
+   await section.getByRole('button',{name:'Odstranit pracovní odkazy'}).click()
+   await section.getByText('Odstraněno pracovních odkazů: 1.').waitFor()
+   await section.getByRole('button',{name:'Zkontrolovat pracovní odkazy'}).click()
+   await section.getByText('Nalezeno pracovních odkazů: 0.').waitFor()
+   const tracks = await (await page.request.get(config.url+'/api/v1/tracks')).json()
+   assert.equal(tracks.find(x => x.id === config.completed_id)?.file_present, true)
+  }
   await section.getByRole('button',{name:'Zkontrolovat výsledky'}).click()
   if(withFinal){
    const [download]=await Promise.all([page.waitForEvent('download'),section.getByRole('link',{name:'Stáhnout soubor k ruční kontrole'}).click()])
@@ -33,7 +44,7 @@ async function main(){
   const [download]=await Promise.all([page.waitForEvent('download'),links.nth(good).click()])
   assert.equal(createHash('sha256').update(readFileSync(await download.path())).digest('hex'),config.expected_sha256)
   const jobs=await(await page.request.get(config.url+'/api/v1/music/jobs')).json();assert.equal(jobs.find(job=>job.id===config.job_id)?.status,'failed')
-  console.log(JSON.stringify({ok:true,synthetic_data:true,final_downloaded:withFinal,complete_downloaded:true,incomplete_rejected:true,job_unchanged:true,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,synthetic_data:true,final_downloaded:withFinal,complete_downloaded:true,incomplete_rejected:true,job_unchanged:true,completed_link_cleanup:!external,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
