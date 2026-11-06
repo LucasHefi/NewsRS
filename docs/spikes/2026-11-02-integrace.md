@@ -777,4 +777,10 @@ První [běh 42148524190](https://github.com/LucasHefi/NewsRS/actions/runs/42148
 
 Jde pouze o syntetický program a jednotlivé kontrolované přístupy. Nebyl spuštěn VST hostitel ani plugin, neověřily se další cesty, schopnosti, procesy, bezpečnostní hranice proti útočníkovi, Windows 11 ani OBS. Sonda je volitelná a určená výhradně pro jednorázový hostovaný test; běžné Windows rozhraní ji nepoužívá. NEWSRS-006 a 030 zůstávají otevřené.
 
+### 6. 11. 2026 — výčet VST3 tříd v AppContaineru
+
+[Běh 42149532186](https://github.com/LucasHefi/NewsRS/actions/runs/42149532186) na dočasném Windows Serveru 2025 po předchozích negativních kontrolách spustil v témže profilu připravovaný VST3 hostitel se syntetickým efektem. Seznam tří tříd a jejich identifikátory odpovídaly kontrolnímu běhu bez omezení. Rodič hostiteli výslovně předal zapisovací handle do dočasného výstupního souboru; výstup tedy nevznikal bez tohoto povoleného přístupu. Dočasný profil byl odstraněn.
+
+Neověřovalo se zpracování zvuku v omezeném procesu, skutečný plugin třetí strany, úplnost izolace ani Windows 11 a OBS. Předané handly jsou součástí návrhu oprávnění a nejsou zde bezpečnostně auditované. Test není zapojen do běžné aplikace; NEWSRS-006 a 030 zůstávají otevřené.
+
 Skutečný plný disk, kvóty, změna místa po kontrole ani výpadek při zápisu se netestovaly. Při pozdější chybě stále může zůstat neúplná složka a obecný bezpečný úklid není hotov. Nejde o uživatelsky dostupnou funkci; NEWSRS-006 a 030 OPEN.
