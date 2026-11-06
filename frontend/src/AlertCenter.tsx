@@ -151,7 +151,8 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       feeds: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('feeds'),
       jobs: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('jobs'),
       gpu_temperature: state !== 'ready' || !snapshot ? 'unknown' : snapshot.issues.some(issue => issue.key === 'gpu_temperature') ? (snapshot.checks.gpu === 'partial' && gpuLevel === 'warning' && previousLevels.current?.gpu_temperature === 'critical' ? 'unknown' : gpuLevel) : snapshot.checks.gpu !== 'available' ? 'unknown' : 'ok',
-      obs: obsMessage ? 'warning' : backgroundObs?.enabled && !backgroundUnavailable && (backgroundObs.state === 'active' || backgroundObs.state === 'inactive') ? 'ok' : !backgroundObs?.enabled && (obs.phase === 'watching' || obs.phase === 'snapshot') && obs.snapshot ? 'ok' : 'unknown',
+      obs_direct: directObsMessage ? 'warning' : (obs.phase === 'watching' || obs.phase === 'snapshot') && obs.snapshot ? 'ok' : 'unknown',
+      obs_background: backgroundMessage ? 'warning' : backgroundObs?.enabled && !backgroundUnavailable && !staleObs && (backgroundObs.state === 'active' || backgroundObs.state === 'inactive') ? 'ok' : 'unknown',
     }
     if (previousLevels.current === null) { previousLevels.current = current; return }
     const { next, changes } = compareAlertLevels(previousLevels.current, current)
@@ -160,7 +161,7 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       try { const notice = notificationText(changes); new Notification(notice.title, { body: notice.body, tag: 'newsrs-sledovane-stavy' }) }
       catch { setNotifications(false); setNotificationError('Systémové upozornění se nepodařilo zobrazit. Zkontrolujte nastavení prohlížeče.') }
     }
-  }, [notifications, snapshot, state, obsMessage, obs.phase, obs.snapshot, backgroundObs, backgroundUnavailable])
+  }, [notifications, snapshot, state, directObsMessage, backgroundMessage, staleObs, obs.phase, obs.snapshot, backgroundObs, backgroundUnavailable])
   async function enableNotifications() {
     if (!window.isSecureContext || typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
       setNotificationError('Systémová upozornění nejsou v tomto prohlížeči dostupná.'); return

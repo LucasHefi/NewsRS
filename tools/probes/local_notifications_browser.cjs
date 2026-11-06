@@ -26,7 +26,7 @@ async function main() {
     if (realNotifications) await context.grantPermissions(['notifications'], { origin })
     await context.addInitScript(real => {
       const schedule = window.setTimeout.bind(window)
-      window.setTimeout = (callback, delay, ...args) => schedule(callback, delay === 30000 || delay === 5000 ? 150 : delay, ...args)
+      window.setTimeout = (callback, delay, ...args) => schedule(callback, delay === 30000 || delay === 10000 || delay === 5000 ? 150 : delay, ...args)
       window.__notices = []; window.__nativeShown = 0; window.__nativeErrors = 0; window.__permissionRequests = 0; window.__nextPermission = 'granted'
       if (real) {
         const NativeNotification = window.Notification
@@ -51,11 +51,12 @@ async function main() {
     const page = await context.newPage()
     let polls = 0, fail = false, obsFail = false
     let data = { observed_at: '2026-11-03T12:00:00Z', gpu_observed_at: '2026-11-03T12:00:00Z', issues: [], thresholds: { revision: 0, disk_warning_mib: 1024, disk_critical_mib: 256, gpu_warning_c: 85, gpu_critical_c: 95 }, checks: { disk: 'available', obs: 'not_monitored', gpu: 'available', feeds: 'available', jobs: 'available' } }
-    await page.route('**/api/v1/alerts', route => { polls++; return route.fulfill(fail ? { status: 503, json: { detail: 'SENSITIVE secret https://example.test' } } : { status: 200, json: data }) })
+    await page.route('**/api/v1/alerts', route => { polls++; return route.fulfill(fail ? { status: 503, json: { detail: 'SENSITIVE secret https://example.test' } } : { status: 200, json: { ...data, observed_at: new Date().toISOString(), gpu_observed_at: new Date().toISOString() } }) })
+    await page.route('**/api/v1/obs-alert-history?*', route => route.fulfill({ json: { enabled:true, revision:1, state:'active', broker_configured:true, last_attempt_at:new Date().toISOString(), last_success_at:new Date().toISOString(), next_before:null, events:[] } }))
     await page.route('**/api/v1/obs/broker/check', route => route.fulfill(obsFail ? { status: 503, json: { detail: 'SENSITIVE OBS secret' } } : { status: 200, json: {
       port: 4455, obs_version: '33', websocket_version: '5', active: true, reconnecting: false, duration_ms: 1,
       output_bytes: 10, skipped_frames: 0, total_frames: 30, current_scene: 'SENSITIVE SCENE', scenes: ['SENSITIVE SCENE'], scenes_truncated: false,
-      width: 1920, height: 1080, fps_numerator: 30, fps_denominator: 1, checked_at: '2026-11-03T12:00:00Z',
+      width: 1920, height: 1080, fps_numerator: 30, fps_denominator: 1, checked_at: new Date().toISOString(),
     } }))
     await page.goto(origin)
     const bell = page.getByRole('button', { name: /^Upozornění:/ })
@@ -68,7 +69,7 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__permissionRequests), 1)
     assert.equal(await page.evaluate(() => window.__notices.length), 0)
     const second = await context.newPage()
-    await second.route('**/api/v1/alerts', route => route.fulfill({ status: 200, json: data }))
+    await second.route('**/api/v1/alerts', route => route.fulfill({ status: 200, json: { ...data, observed_at: new Date().toISOString(), gpu_observed_at: new Date().toISOString() } }))
     await second.goto(origin)
     await second.getByRole('button', { name: /^Upozornění:/ }).click()
     await second.getByRole('button', { name: 'Zapnout systémová upozornění' }).waitFor()
@@ -111,6 +112,10 @@ async function main() {
     await obsPanel.getByText('Sledování je zapnuté.', { exact: false }).waitFor()
     await twoPolls(); assert.equal(await page.evaluate(() => window.__notices.length), 8)
     obsFail = true; await notices(9)
+    await obsPanel.getByRole('button', { name: 'Zastavit sledování' }).click()
+    await twoPolls(); assert.equal(await page.evaluate(() => window.__notices.length), 9)
+    await obsPanel.getByRole('button', { name: 'Spustit sledování' }).click()
+    await twoPolls(); assert.equal(await page.evaluate(() => window.__notices.length), 9)
     obsFail = false; await notices(10)
     await obsPanel.getByRole('button', { name: 'Zastavit sledování' }).click()
     const all = await page.evaluate(() => window.__notices)
@@ -128,7 +133,7 @@ async function main() {
     const nativeEvents = await page.evaluate(() => ({ shown: window.__nativeShown, errors: window.__nativeErrors }))
     if (realNotifications) assert.equal(nativeEvents.errors, 0)
     console.log(JSON.stringify({ ok: true, synthetic_snapshots: true, notification_api_simulated: !realNotifications, native_notification_constructor: realNotifications, native_show_events: realNotifications ? nativeEvents.shown : null, explicit_opt_in: true, baseline_silent: true,
-      change_deduplication: true, escalation: true, unknown_does_not_recover: true, partial_gpu_does_not_downgrade: true, recovery_and_backend_failure: true, obs_monitoring_and_recovery: true, disabled_silent: true,
+      change_deduplication: true, escalation: true, unknown_does_not_recover: true, partial_gpu_does_not_downgrade: true, recovery_and_backend_failure: true, obs_monitoring_and_recovery: true, independent_obs_monitor_stop_does_not_clear: true, disabled_silent: true,
       denied_permission: !realNotifications, second_tab_off_by_default: true, no_secret_in_notice: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
   } finally {
     if (browser) await browser.close()
