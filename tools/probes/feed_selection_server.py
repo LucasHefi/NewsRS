@@ -52,6 +52,16 @@ newsrs.refresh.fetch_feed = fetch
 def feed_failure(enabled: bool):
     state['fail'] = enabled
     return {'ok': True}
+@app.post('/__test/add-many-feeds')
+def add_many_feeds():
+    engine = create_sqlite_engine(data / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            session.add_all([Feed(title=f'Zkušební zdroj {i:03}', url=f'https://example.org/paging/{i}') for i in range(55)])
+            session.commit()
+        return {'ok': True}
+    finally:
+        engine.dispose()
 @app.post('/__test/observe-alerts')
 def observe_alerts():
     return {'ok': observe_once()}
