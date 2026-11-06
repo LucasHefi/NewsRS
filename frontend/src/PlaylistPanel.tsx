@@ -20,8 +20,13 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
   const [error, setError] = useState('')
   const [tracksError, setTracksError] = useState('')
   const [notice, setNotice] = useState('')
+  const [refreshError, setRefreshError] = useState(false)
   const sequence = useRef(0)
   const inFlight = useRef(false)
+  const playlistRef = useRef(playlist)
+  const loadingRef = useRef(loading)
+  playlistRef.current = playlist
+  loadingRef.current = loading
   const load = useCallback(async (signal?: AbortSignal) => {
     const request = ++sequence.current
     setLoading(true)
@@ -37,7 +42,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       if (list.status === 'rejected') throw list.reason
       const data = list.value as Playlist
       if (!data || !Array.isArray(data.entries)) throw new Error('Odpověď playlistu není platná.')
-      setPlaylist(data); setError('')
+      setPlaylist(data); setError(''); setRefreshError(false)
       if (library.status === 'fulfilled' && Array.isArray(library.value)) {
         const page: Track[] = library.value.slice(0, 100)
         const included = new Set(data.entries.map(item => item.artifact_id))
@@ -56,6 +61,32 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
     finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
   }, [tracksPage, appliedQuery])
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort() }, [load])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let checking = false
+    async function checkPlaylist() {
+      if (checking || inFlight.current || loadingRef.current || !playlistRef.current || document.hidden) return
+      checking = true
+      const request = sequence.current
+      try {
+        const response = await apiRequest('/api/v1/playlist', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), cache: 'no-store' })
+        const data = await response.json() as Playlist
+        if (!data || !Array.isArray(data.entries) || !Number.isInteger(data.revision)) throw new Error('Invalid playlist')
+        if (controller.signal.aborted || request !== sequence.current || inFlight.current || !playlistRef.current) return
+        if (data.revision < playlistRef.current.revision) { setRefreshError(true); return }
+        setPlaylist(data)
+        setSelected(previous => data.entries.some(item => item.artifact_id === previous) ? '' : previous)
+        setRefreshError(false)
+      } catch {
+        if (!controller.signal.aborted && request === sequence.current && !inFlight.current) setRefreshError(true)
+      } finally { checking = false }
+    }
+    const timer = window.setInterval(() => void checkPlaylist(), 10000)
+    const onVisibility = () => { if (!document.hidden) void checkPlaylist() }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility) }
+  }, [])
 
   async function change(path: string, method: 'POST' | 'PUT', payload: object, message: string) {
     if (inFlight.current || !playlist) return
@@ -101,7 +132,7 @@ export function PlaylistPanel({ player }: { player: PlaylistPlayer }) {
       <div className="article-content">
         <label><input type="checkbox" checked={player.autoAddApproved} disabled={player.rulesBusy || !!player.rulesError} onChange={event => player.setAutoAddApproved(event.target.checked)} /> Po schválení přidat novou skladbu na konec playlistu</label>
         <p>Pravidlo platí pro další schválení. Existující skladby nepřidává zpětně, skladby neschvaluje ani nespouští přehrávání. Průběžný zvukový tok pro OBS může nově přidané skladby přehrát; u zdroje HLS a VLC je nutné seznam znovu načíst. Při plném playlistu zůstane schválení zachováno a skladbu bude třeba přidat po uvolnění místa.</p>
-        {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}{tracksError && <p role="alert" className="error-message">{tracksError}</p>}
+        {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error-message">{error}</p>}{refreshError && <p role="alert" className="error-message">Aktuální stav playlistu se nepodařilo ověřit. Zkuste jej obnovit.</p>}{tracksError && <p role="alert" className="error-message">{tracksError}</p>}
         <form className="feed-form" onSubmit={event => { event.preventDefault(); search(trackQuery) }}><label htmlFor="playlist-search">Hledat schválené skladby</label><input id="playlist-search" maxLength={200} value={trackQuery} onChange={event => setTrackQuery(event.target.value)} placeholder="Název, zpráva, zdroj nebo model" /><p>{appliedQuery ? <>Aktivní hledání: <strong>{appliedQuery}</strong>.</> : 'Zobrazují se všechny schválené skladby.'} Hledání rozlišuje diakritiku. Změna hledání nebo stránky zruší dosavadní výběr.</p><div className="article-pagination"><button type="submit" disabled={busy || loading}>Hledat skladby</button><button type="button" disabled={busy || loading || (!trackQuery && !appliedQuery)} onClick={() => search('')}>Zrušit hledání</button></div></form>
         <form className="feed-form" onSubmit={add}><label htmlFor="playlist-track">Přidat schválenou skladbu</label><select id="playlist-track" value={selected} disabled={busy || loading || !playlist || !!tracksError} onChange={event => setSelected(event.target.value)}><option value="">Vyberte skladbu</option>{choices.map(track => <option key={track.id} value={track.id}>{track.title} · {track.source_title} · {Math.round(track.duration_seconds)} s · {new Date(track.created_at).toLocaleString('cs-CZ')} · {track.id.slice(0, 8)}</option>)}</select>{!loading && playlist && !tracksError && !choices.length && <p>Na této stránce nejsou skladby dostupné pro přidání. Mohou již být v playlistu nebo vyžadovat kontrolu.</p>}<div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || tracksPage === 0 || !playlist} onClick={() => { setSelected(''); setTracksPage(value => value - 1) }}>Novější skladby</button><span>Strana {tracksPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || !hasMoreTracks || !playlist} onClick={() => { setSelected(''); setTracksPage(value => value + 1) }}>Starší skladby</button></div><button type="submit" className="primary-button" disabled={busy || loading || !playlist || !selected || !choices.some(track => track.id === selected)}>Přidat do playlistu</button></form>
         {loading ? <p role="status">Načítání playlistu…</p> : !playlist ? <p>Playlist není dostupný. Zkuste jej obnovit.</p> : !playlist.entries.length ? <p>Playlist je prázdný.</p> : <ol className="article-list">{playlist.entries.map((entry, index) => <li key={entry.id}><div className="feed-row-title"><strong>{index + 1}. {entry.title}</strong></div><p>{Math.round(entry.duration_seconds)} s · {entry.source_title}: {entry.article_title}</p>{(!entry.approved || !entry.file_present || !entry.source_current || !entry.lyric_current) && <p className="error-message">Skladba, její soubor, text nebo zdroj již nejsou dostupné či aktuálně schválené. Před použitím zkontrolujte knihovnu.</p>}<div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || player.phase !== 'idle' || !entry.approved || !entry.file_present || !entry.source_current || !entry.lyric_current} aria-label={`Přehrát playlist od ${index + 1}. skladby ${entry.title}`} onClick={() => player.startFrom(entry.id)}>Přehrát odtud</button><button type="button" className="subtle-button enabled-button" disabled={busy || loading || index === 0} aria-label={`Posunout skladbu ${entry.title} nahoru`} onClick={() => move(index, -1)}>Nahoru</button><button type="button" className="subtle-button enabled-button" disabled={busy || loading || index === playlist.entries.length - 1} aria-label={`Posunout skladbu ${entry.title} dolů`} onClick={() => move(index, 1)}>Dolů</button><button type="button" className="subtle-button enabled-button" disabled={busy || loading} aria-label={`Odebrat skladbu ${entry.title} z playlistu`} onClick={() => void change(`/api/v1/playlist/entries/${encodeURIComponent(entry.id)}/remove`, 'POST', {}, 'Skladba byla odebrána z playlistu.')}>Odebrat</button></div></li>)}</ol>}
