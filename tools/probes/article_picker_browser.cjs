@@ -50,6 +50,26 @@ async function main() {
       await picker.getByText('Vyhledávám zprávy…').waitFor({ state: 'hidden' })
       return picker
     }
+    const pendingPicker = manual.locator('details.article-search')
+    await pendingPicker.locator('summary').click()
+    let releaseDelayed, notifyStarted
+    const delayed = new Promise(resolve => { releaseDelayed = resolve })
+    const started = new Promise(resolve => { notifyStarted = resolve })
+    const hold = async route => { notifyStarted(); await delayed; await route.fulfill({ status: 200, json: [] }).catch(() => {}) }
+    await page.route('**/api/v1/articles?decision=selected**', hold)
+    await pendingPicker.getByLabel('Název zprávy, souhrn nebo zdroj').fill('odložené')
+    await pendingPicker.getByRole('button', { name: 'Hledat zprávy' }).click()
+    await started
+    await pendingPicker.getByRole('button', { name: 'Zrušit hledání' }).click()
+    await pendingPicker.getByText('Hledání bylo zrušeno.', { exact: false }).waitFor()
+    releaseDelayed(); await page.unroute('**/api/v1/articles?decision=selected**', hold)
+    let releaseTimeout
+    const waitForTimeout = new Promise(resolve => { releaseTimeout = resolve })
+    const slow = async route => { await waitForTimeout; await route.fulfill({ status: 200, json: [] }).catch(() => {}) }
+    await page.route('**/api/v1/articles?decision=selected**', slow)
+    await pendingPicker.getByRole('button', { name: 'Hledat zprávy' }).click()
+    await pendingPicker.getByText('Hledání trvalo příliš dlouho.', { exact: false }).waitFor({ timeout: 15000 })
+    releaseTimeout(); await page.unroute('**/api/v1/articles?decision=selected**', slow)
     let picker = await search(manual, 'Archiv A starsi', true)
     await picker.getByRole('button', { name: 'Použít jako hlavní' }).click()
     assert.match(await manual.locator('#lyric-article option:checked').textContent(), /Archiv A/)
@@ -183,6 +203,7 @@ async function main() {
     await finalAI.getByText('Některý zdroj se změnil, byl odmítnut nebo odložen;', { exact: false }).waitFor({ timeout: 15000 })
     assert(!(await (await page.request.get(origin + '/api/v1/lyrics')).json()).some(value => value.current.title === 'Návrh se změněným zdrojem'))
     console.log(JSON.stringify({ ok: true, real_backend: true, synthetic_articles: 260,
+      cancellable_search_and_timeout: true,
       manual_and_mock_ai_sources_preserved: true, changed_source_during_ai_generation_rejected_in_ui: true, uncertain_ai_reply_recovered_by_key: true, old_article_prompt_preview: true,
       selection_survives_refresh: true, stale_additional_blocked: true,
       draft_preserved_during_source_outage:true, source_changed_during_outage_blocked:true,
