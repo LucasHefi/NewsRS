@@ -1,0 +1,21 @@
+{
+  "source_revision": "9f4f2b1",
+  "probe": "tools/probes/vst3_eq_bands.py",
+  "host_sha256": "149eb7688613a7c81f8121cc2940758dc206d119673e322b2811d82494d4df5c",
+  "plugin_binary_sha256": "de812e22455acc4d62664f53642878f7d4c2b448063bea2b8119745740e525a0",
+  "effect": "LSP Graphic Equalizer x16 Stereo",
+  "class_id": "6473702067653136732020206172676C",
+  "sample_rate": 48000,
+  "stereo_frames_per_run": 51200,
+  "discarded_initial_frames": 4800,
+  "reported_latency_samples": 0,
+  "normalized_gain_value": 0.8,
+  "amplitude_ratios_left_right": {
+    "boost_1k": {"1000_hz": [10.4021, 10.4021], "10000_hz": [0.9997, 0.9997]},
+    "boost_10k": {"1000_hz": [0.9998, 0.9998], "10000_hz": [11.5514, 11.5514]}
+  },
+  "synthetic_audio": true,
+  "physical_audio_used": false,
+  "obs_used": false,
+  "flatpak_used": false
+}
