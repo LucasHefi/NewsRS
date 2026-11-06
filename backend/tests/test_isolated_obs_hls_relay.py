@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from isolated_obs_hls_relay import inner, run_obs, valid_segment, local_stream_experiment
+from isolated_obs_hls_relay import inner, run_obs, valid_segment, local_stream_experiment, app_control_experiment, controlled_child
 from flatpak_obs_hls_smoke import generated_audio_experiment, OBS_EXPERIMENT
 
 
@@ -35,3 +35,12 @@ def test_stream_fixture_is_explicitly_loopback_and_compiles():
     assert "newsrs-test" in experiment and "SetStreamServiceSettings" in experiment
     with pytest.raises(RuntimeError, match='fixture changed'):
         local_stream_experiment('invalid')
+
+
+def test_app_control_fixture_uses_local_rendezvous_and_rejects_nonlocal_origin(tmp_path):
+    experiment = app_control_experiment(local_stream_experiment(generated_audio_experiment(OBS_EXPERIMENT, bytes(160000))))
+    compile(experiment, '<newsrs-obs-control>', 'exec')
+    assert "await call('StartStream')" not in experiment and "await call('StopStream')" not in experiment
+    assert "wait_marker('start.done')" in experiment and "wait_marker('stop.done')" in experiment
+    with pytest.raises(ValueError, match='origin'):
+        controlled_child([], experiment, tmp_path, 'https://outside.example')

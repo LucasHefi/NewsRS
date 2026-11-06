@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import re
+import select
+import signal
 import socket
 import socketserver
 import struct
@@ -15,7 +17,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import wave
+
+import httpx
 
 from flatpak_obs_hls_smoke import OBS_CHILD, OBS_EXPERIMENT, generated_audio_experiment
 
@@ -93,7 +98,109 @@ def local_stream_experiment(experiment):
     return experiment.replace(result_anchor, "'local_rtmp_received':True,'received_red_pixels':red,'receiver_exit':receiver.returncode," + result_anchor, 1)
 
 
-def run_obs(port, segment, artifact, *, local_stream=False):
+def app_control_experiment(experiment):
+    """Replace direct stream commands with a test-only control rendezvous."""
+    setup = "  source=await call('CreateInput',{'sceneName':scene,'inputName':'Synthetic HLS'"
+    start = "   await call('StartStream');await call('StartRecord');await asyncio.sleep(1)"
+    stop = "  if (await call('GetStreamStatus'))['outputActive']:\n   await call('StopStream')"
+    if any(part not in experiment for part in (setup, start, stop)):
+        raise RuntimeError('OBS control fixture changed')
+    relay = '''  async def copy_stream(reader,writer):
+   try:
+    while data:=await reader.read(65536):writer.write(data);await writer.drain()
+   finally:writer.close()
+  async def obs_relay(reader,writer):
+   try:
+    upstream,downstream=await asyncio.open_connection('127.0.0.1',config['port'])
+    await asyncio.gather(copy_stream(reader,downstream),copy_stream(upstream,writer))
+   except (OSError,ConnectionError):writer.close()
+  relay=await asyncio.start_unix_server(obs_relay,path='/work/control/obs.sock')
+  os.chmod('/work/control/obs.sock',0o600)
+  fd=os.open('/work/control/ready.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+  with os.fdopen(fd,'w') as marker:json.dump({'password':config['password']},marker)
+  async def wait_marker(name):
+   for _ in range(600):
+    if Path('/work/control/'+name).is_file():return
+    await asyncio.sleep(.1)
+   raise RuntimeError('Control coordination timed out')
+'''
+    experiment = experiment.replace(setup, relay + setup, 1)
+    experiment = experiment.replace(start, "   await wait_marker('start.done');await call('StartRecord');await asyncio.sleep(1)", 1)
+    experiment = experiment.replace(stop, "  Path('/work/control/ready-stop').touch()\n  await wait_marker('stop.done')\n  relay.close();await relay.wait_closed()", 1)
+    experiment = experiment.replace("'local_rtmp_received':True", "'newsrs_controlled':True,'local_rtmp_received':True", 1)
+    return experiment
+
+
+def controlled_child(command, experiment, root, origin):
+    """Forward one test OBS socket and control it through the running Flatpak."""
+    if not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{1,5}', origin): raise ValueError('Invalid test application origin')
+    class Forward(socketserver.BaseRequestHandler):
+        def handle(self):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as upstream:
+                upstream.settimeout(5); upstream.connect(str(root / 'obs.sock'))
+                self.request.settimeout(5)
+                peers = (self.request, upstream)
+                while True:
+                    ready, _, _ = select.select(peers, [], [], 20)
+                    if not ready: return
+                    for source in ready:
+                        data = source.recv(65536)
+                        if not data: return
+                        (upstream if source is self.request else self.request).sendall(data)
+    class Forwarder(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+        allow_reuse_address = False
+    with tempfile.TemporaryFile(mode='w+t') as out, tempfile.TemporaryFile(mode='w+t') as err:
+        child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=out, stderr=err, text=True, start_new_session=True)
+        try:
+            child.stdin.write(experiment); child.stdin.close()
+            def wait_file(name, timeout=90):
+                deadline = time.monotonic()+timeout
+                while time.monotonic()<deadline:
+                    if (root/name).is_file(): return
+                    if child.poll() is not None:
+                        err.seek(0)
+                        raise RuntimeError('Isolated OBS stopped before control: ' + err.read()[-1800:])
+                    time.sleep(.05)
+                raise RuntimeError('Isolated OBS control timed out')
+            wait_file('ready.json')
+            data=json.loads((root/'ready.json').read_text())
+            if set(data)!={'password'} or not isinstance(data['password'],str) or not data['password']:
+                raise RuntimeError('Invalid test OBS credentials')
+            with Forwarder(('127.0.0.1',0),Forward) as forwarder:
+                thread=threading.Thread(target=forwarder.serve_forever,daemon=True);thread.start()
+                try:
+                    credentials={'port':forwarder.server_address[1], 'password':data['password']}
+                    with httpx.Client(base_url=origin,headers={'Origin':origin},timeout=30,trust_env=False) as client:
+                        def control(action):
+                            preview=client.post('/api/v1/obs/stream-control/preview',json={**credentials,'action':action})
+                            if preview.status_code!=200 or not preview.json().get('ticket'):
+                                raise RuntimeError('NewsRS stream preview failed: '+str(preview.status_code))
+                            if action=='start' and preview.json().get('destination_checked') is not True:
+                                raise RuntimeError('NewsRS did not check the destination')
+                            response=client.post('/api/v1/obs/stream-control/execute',json={**credentials,'action':action,
+                                'ticket':preview.json()['ticket'],'confirmed':True})
+                            if response.status_code!=200 or response.json().get('outcome')!='observed' or response.json().get('status',{}).get('active')!=(action=='start'):
+                                raise RuntimeError('NewsRS stream action was not observed: '+str(response.status_code))
+                        control('start'); (root/'start.done').touch()
+                        wait_file('ready-stop'); control('stop'); (root/'stop.done').touch()
+                    child.wait(timeout=90)
+                finally:
+                    forwarder.shutdown(); thread.join(timeout=5)
+            out.seek(0);err.seek(0)
+            return subprocess.CompletedProcess(command,child.returncode,out.read(),err.read())
+        finally:
+            if child.poll() is None:
+                try: os.killpg(child.pid, signal.SIGTERM)
+                except ProcessLookupError: pass
+                try: child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    try: os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    child.wait(timeout=5)
+
+
+def run_obs(port, segment, artifact, *, local_stream=False, control_origin=None):
     """Expose only a manifest and its one segment to a disposable OBS process."""
     if type(port) is not int or not 1 <= port <= 65535 or not valid_segment(segment):
         raise ValueError('Invalid bridge address or segment')
@@ -118,6 +225,10 @@ def run_obs(port, segment, artifact, *, local_stream=False):
     reference += b'\0' * max(0, 160000 - len(reference))
     experiment = generated_audio_experiment(OBS_EXPERIMENT, reference)
     if local_stream: experiment = local_stream_experiment(experiment)
+    if control_origin:
+        if not local_stream or not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{1,5}', control_origin):
+            raise ValueError('Invalid application control configuration')
+        experiment = app_control_experiment(experiment)
     counts = {'manifest': 0, 'segment': 0}
     with tempfile.TemporaryDirectory(prefix='newsrs-obs-relay-') as temp:
         root = Path(temp); root.chmod(0o700)
@@ -153,8 +264,12 @@ def run_obs(port, segment, artifact, *, local_stream=False):
                 command = ['unshare', '--user', '--map-root-user', '--net', sys.executable, str(Path(__file__).resolve()),
                            '--inner', str(path), '--segment', segment, '--parent-net', str(os.stat('/proc/self/ns/net').st_ino),
                            '--guard-port', str(port)]
-                child = subprocess.run(command, input=experiment, text=True, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, timeout=150)
+                if control_origin:
+                    command.extend(['--control-dir',str(root)])
+                    child=controlled_child(command,experiment,root,control_origin)
+                else:
+                    child = subprocess.run(command, input=experiment, text=True, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, timeout=150)
             finally:
                 server.shutdown(); thread.join(timeout=5)
             if child.returncode:
@@ -166,13 +281,14 @@ def run_obs(port, segment, artifact, *, local_stream=False):
                     or not trial.get('recording_inactive_confirmed') or not trial.get('stream_inactive')
                     or not trial.get('generated_audio_similarity', {}).get('matched')
                     or (local_stream and (trial.get('local_rtmp_received') is not True or trial.get('received_red_pixels', 0) < 1900 or trial.get('receiver_exit') != 0))
+                    or (control_origin and trial.get('newsrs_controlled') is not True)
                     or not counts['manifest'] or not counts['segment']):
                 raise RuntimeError('Isolated OBS evidence incomplete')
             return {'private_network': True, 'narrow_unix_relay': True, 'manifest_requests': counts['manifest'],
                     'segment_requests': counts['segment'], 'obs': obs}
 
 
-def inner(path, segment, parent_net, guard_port):
+def inner(path, segment, parent_net, guard_port, control_dir=None):
     if not valid_segment(segment) or not Path(path).is_socket(): raise ValueError('Invalid test relay')
     if not parent_net or os.stat('/proc/self/ns/net').st_ino == parent_net or not 1 <= guard_port <= 65535:
         raise RuntimeError('Private network required')
@@ -212,8 +328,19 @@ def inner(path, segment, parent_net, guard_port):
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     try:
         inode = str(os.stat('/proc/self/ns/net').st_ino)
-        child = subprocess.run([sys.executable, '-c', OBS_CHILD, str(Path(__file__).resolve().parent),
-                                str(server.server_port), inode, '0', experiment],
+        obs_child=OBS_CHILD
+        args=[sys.executable, '-c', obs_child, str(Path(__file__).resolve().parent), str(server.server_port), inode, '0', experiment]
+        if control_dir:
+            directory=Path(control_dir).resolve(strict=True)
+            if directory != Path(path).resolve().parent or not directory.name.startswith('newsrs-obs-relay-'):
+                raise ValueError('Invalid test control directory')
+            anchor="  index=args.index('/usr/bin/python3')"
+            if anchor not in obs_child: raise RuntimeError('OBS isolation fixture changed')
+            obs_child=obs_child.replace("port=sys.argv[2];network=sys.argv[3];soak=int(sys.argv[4]);program=sys.argv[5]",
+                                        "port=sys.argv[2];network=sys.argv[3];soak=int(sys.argv[4]);program=sys.argv[5];control_path=sys.argv[6]",1)
+            obs_child=obs_child.replace(anchor,"  mount=args.index('--clearenv');args[mount:mount]=['--bind',control_path,'/work/control']\n"+anchor,1)
+            args[2]=obs_child;args.append(str(directory))
+        child = subprocess.run(args,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, timeout=130)
         if child.returncode: raise RuntimeError('OBS isolation probe failed: ' + child.stderr[-1500:])
@@ -228,5 +355,6 @@ if __name__ == '__main__':
     parser.add_argument('--segment', required=True)
     parser.add_argument('--parent-net', required=True, type=int)
     parser.add_argument('--guard-port', required=True, type=int)
+    parser.add_argument('--control-dir')
     args = parser.parse_args()
-    inner(args.inner, args.segment, args.parent_net, args.guard_port)
+    inner(args.inner, args.segment, args.parent_net, args.guard_port, args.control_dir)
