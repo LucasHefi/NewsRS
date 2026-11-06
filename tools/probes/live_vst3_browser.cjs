@@ -28,7 +28,7 @@ async function main() {
       AbortSignal.timeout = ms => timeout(ms === 45000 ? 1000 : ms)
     })
     const identifier = '0123456789ABCDEF0123456789ABCDEF', signature = 'a'.repeat(64)
-    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, stopCalls = 0
+    let running = false, startPayload, bypassed = false, bypassCalls = 0, loseReply = false, resetting = false, fallback = false, failed = false, staleControl = false, stopCalls = 0
     const effectSession = 'b'.repeat(32)
     await page.route('**/api/v1/vst3/**', route => {
       const path = new URL(route.request().url()).pathname
@@ -44,8 +44,8 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 3000))
         return route.fulfill({ json:{ status:'stopped', port:null } }).catch(() => {})
       }
-      if (path.endsWith('/live-effect-status')) return route.fulfill({ json:{ state:fallback ? 'fallback' : resetting ? 'resetting' : 'active', latency_frames:513, clipped_samples:12 } })
-      if (path.endsWith('/live-effect-control')) return route.fulfill({ json:resetting || fallback ? { state:'inactive' } : { state:'active', session_id:effectSession, bypassed, pending:false } })
+      if (path.endsWith('/live-effect-status')) return route.fulfill({ json:{ state:failed ? 'failed' : fallback ? 'fallback' : resetting ? 'resetting' : 'active', latency_frames:513, clipped_samples:12 } })
+      if (path.endsWith('/live-effect-control')) return route.fulfill({ json:!staleControl && (resetting || fallback || failed) ? { state:'inactive' } : { state:'active', session_id:effectSession, bypassed, pending:false } })
       if (path.endsWith('/live-effect-bypass')) {
         bypassCalls++
         const body = route.request().postDataJSON()
@@ -59,7 +59,7 @@ async function main() {
         bypassed = body.bypassed
         return route.fulfill({ json:{ state:'accepted' } })
       }
-      if (path.endsWith('/live-status')) return route.fulfill({ json:{ state:'ready', phase:resetting ? 'resetting' : 'waiting', entry_id:null, skipped:0, last_skipped_entry_id:null } })
+      if (path.endsWith('/live-status')) return route.fulfill({ json:{ state:'ready', phase:failed ? 'failed' : resetting ? 'resetting' : 'waiting', entry_id:null, skipped:0, last_skipped_entry_id:null } })
       if (path === '/api/v1/obs/hls-bridge') return route.fulfill({ json:running ? { status:'running', port:12345 } : { status:'stopped', port:null } })
       return route.continue()
     })
@@ -114,13 +114,21 @@ async function main() {
     await panel.getByText('Výsledek nelze potvrdit.', { exact:false }).waitFor({ timeout:10000 })
     assert.equal(bypassCalls, 4)
     assert.equal(await panel.getByText('Zpracovávám požadavek…').count(), 0)
-    fallback = true
+    staleControl = true; fallback = true
     await panel.getByRole('alert').filter({ hasText:'VST3 efekt selhal. Připojený tok přešel na přímý zvuk' }).waitFor({ timeout:10000 })
+    assert.equal(await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).count(), 0)
+    assert.equal(await panel.getByRole('button', { name:'Znovu zapnout účinek VST3' }).count(), 0)
+    assert.equal(await panel.getByText('Účinek VST3 je v průběžném toku', { exact:false }).count(), 0)
+    failed = true; fallback = false
+    await panel.getByRole('alert').filter({ hasText:'VST3 efekt selhal. Tok byl zastaven' }).waitFor({ timeout:10000 })
+    await panel.getByText('Průběžný tok skončil chybou.', { exact:false }).waitFor({ timeout:10000 })
+    assert.equal(await panel.getByRole('button', { name:'Přehrát bez účinku VST3' }).count(), 0)
+    assert.equal(await panel.getByRole('button', { name:'Znovu zapnout účinek VST3' }).count(), 0)
     await panel.getByRole('button', { name:'Ukončit místní most' }).click()
     await panel.getByText('Výsledek příkazu není známý.', { exact:false }).waitFor({ timeout:4000 })
     await panel.getByText('Most není spuštěný.', { exact:true }).waitFor({ timeout:10000 })
     assert.equal(stopCalls, 1)
-    console.log(JSON.stringify({ ok:true, actual_ui:true, simulated_effect_and_bridge:true, explicit_selection:true, parameter_forwarded:true, latency_and_clipping_shown:true, reset_status_shown:true, bypass_commands_bound_to_session:true, uncertain_result_not_retried:true, slow_bypass_times_out_without_retry:true, slow_stop_unknown_then_reconciled:true, stop_timeout_accelerated:true, fallback_opt_in_default_off:true, fallback_alert_shown:true }))
+    console.log(JSON.stringify({ ok:true, actual_ui:true, simulated_effect_and_bridge:true, explicit_selection:true, parameter_forwarded:true, latency_and_clipping_shown:true, reset_status_shown:true, bypass_commands_bound_to_session:true, uncertain_result_not_retried:true, slow_bypass_times_out_without_retry:true, slow_stop_unknown_then_reconciled:true, stop_timeout_accelerated:true, fallback_opt_in_default_off:true, fallback_alert_shown:true, stale_control_hidden_on_failure:true, failed_stream_alert_shown:true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')

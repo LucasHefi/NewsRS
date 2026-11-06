@@ -261,7 +261,7 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
   }
 
   async function setBypassed(bypassed: boolean) {
-    if (active.current || effectControl?.state !== 'active' || effectControl.pending || status?.status !== 'running') return
+    if (active.current || effectStatus?.state !== 'active' || effectControl?.state !== 'active' || effectControl.pending || status?.status !== 'running') return
     const sessionId = effectControl.session_id
     active.current = true; setBusy(true); setEffectNotice('')
     try {
@@ -298,14 +298,14 @@ export function ObsHlsBridge({ onPort, live = false }: { onPort: (port: number |
       liveCheck.phase === 'sending' ? `Posluchač je připojen; most zpracovává ${liveCheck.title ? `skladbu „${liveCheck.title}“` : 'skladbu z playlistu'}.` :
       liveCheck.phase === 'busy' ? 'Playlist už používá jiný přehrávač NewsRS. Nejprve ho zastavte a pak zdroj v OBS znovu zapněte.' :
       'Průběžný tok skončil chybou. Zkontrolujte playlist, most a OBS před dalším spuštěním.'}</p>
-      <p role={effectStatus?.state === 'fallback' ? 'alert' : 'status'}>{!effectStatus ? 'Načítám stav VST3 efektu…' : effectStatus.state === 'disabled' ? 'Průběžný tok nemá zapnutý VST3 efekt.' :
+      <p role={effectStatus?.state === 'fallback' || effectStatus?.state === 'failed' ? 'alert' : 'status'}>{!effectStatus ? 'Načítám stav VST3 efektu…' : effectStatus.state === 'disabled' ? 'Průběžný tok nemá zapnutý VST3 efekt.' :
         effectStatus.state === 'ready' ? 'VST3 efekt je vybrán; při připojení posluchače se znovu připraví.' :
         effectStatus.state === 'resetting' ? 'VST3 efekt se znovu připravuje; jeho předchozí zvuková paměť se zahazuje.' :
         effectStatus.state === 'active' ? `VST3 efekt zpracovává zvuk. Nahlášené zpoždění: ${effectStatus.latency_frames} vzorků; omezené přebuzené vzorky: ${effectStatus.clipped_samples}.` :
         effectStatus.state === 'fallback' ? 'VST3 efekt selhal. Připojený tok přešel na přímý zvuk podle zvolené záložní volby. Před dalším připojením ukončete most a zkontrolujte efekt.' :
         effectStatus.state === 'failed' ? 'VST3 efekt selhal. Tok byl zastaven; před dalším použitím ukončete most a zkontrolujte efekt.' : 'Stav VST3 efektu není dostupný.'}</p>
       {effectStatus?.state === 'active' && effectStatus.clipped_samples > 0 && <p role="alert" className="error-message">Výstup VST3 efektu obsahuje omezené přebuzené vzorky a může být zkreslený. Zkontrolujte zvuk a upravte úroveň nebo nastavení efektu. Počet platí od poslední přípravy efektu a může zahrnovat i dobu přehrávání bez jeho účinku.</p>}
-      {effectControl?.state === 'active' && <div><p role="status">{effectControl.pending ? 'Přepnutí účinku se zpracovává.' : effectControl.bypassed ? 'Přehrává se zvuk bez účinku VST3.' : 'Přehrává se zvuk s účinkem VST3.'}</p>
+      {effectStatus?.state === 'active' && effectControl?.state === 'active' && <div><p role="status">{effectControl.pending ? 'Přepnutí účinku se zpracovává.' : effectControl.bypassed ? 'Účinek VST3 je v průběžném toku vyřazený.' : 'Účinek VST3 je v průběžném toku zapnutý.'}</p>
         <button type="button" className="subtle-button enabled-button" disabled={busy || effectControl.pending} onClick={() => void setBypassed(!effectControl.bypassed)}>{effectControl.bypassed ? 'Znovu zapnout účinek VST3' : 'Přehrát bez účinku VST3'}</button>
         <p>Efekt zůstává spuštěný i při poslechu bez jeho účinku; při chybě se použije zvolený postup. Přechod se krátce prolíná a přímý zvuk se zpožďuje podle údaje efektu. Po ručním přeskočení nebo při pokračování po odebrání či zneplatnění již zpracované skladby se efekt i přímá větev znovu připraví a most zatím posílá ticho. Do kontroly a ze zásobníků kodéru či OBS může již připravený zvuk ještě doznít. Úrovně se mohou lišit; přepnutí zkontrolujte poslechem.</p></div>}
       {effectNotice && <p role="status">{effectNotice}</p>}
