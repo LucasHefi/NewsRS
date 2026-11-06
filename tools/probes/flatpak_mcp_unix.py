@@ -137,6 +137,31 @@ runpy.run_module('newsrs.agent_audio_api',run_name='__main__')"""
                         result=await client.call_tool('cancel_music_job',cancel)
                         if result.is_error or result.structured_content['status']!='cancelled': raise RuntimeError('MCP cancel failed')
                         if not (await client.call_tool('cancel_music_job',cancel)).is_error: raise RuntimeError('MCP accepted stale cancel')
+                        if os.environ.get('NEWSRS_PROBE_JOB_RETRY')=='1':
+                            retry_request={'request':{**request['request'],'request_key':str(uuid4())}}
+                            parent=(await client.call_tool('enqueue_music_job',retry_request)).structured_content['job_id']
+                            from newsrs.job_queue import JobQueue
+                            retry_engine=create_sqlite_engine(Path(directory)/'newsrs.sqlite3')
+                            try:
+                                retry_queue=JobQueue(retry_engine); lease=retry_queue.claim()
+                                if lease.job.id!=parent:raise RuntimeError('Unexpected queued test job')
+                                retry_queue.fail(parent,lease.token,'worker_error')
+                            finally:retry_engine.dispose()
+                            failed=await client.call_tool('get_job_control_context',{'job_id':parent})
+                            if failed.is_error or failed.structured_content['status']!='failed':raise RuntimeError('Failed job unavailable')
+                            retry={'job_id':parent,'request_key':str(uuid4()),'expected_status':'failed',
+                                   'expected_sequence':failed.structured_content['sequence']}
+                            first=await client.call_tool('retry_music_job',retry)
+                            if first.is_error or not first.structured_content['created'] or first.structured_content['parent_job_id']!=parent:
+                                raise RuntimeError('MCP retry failed')
+                            again=await client.call_tool('retry_music_job',retry)
+                            if again.is_error or again.structured_content['created'] or again.structured_content['job_id']!=first.structured_content['job_id']:
+                                raise RuntimeError('MCP retry replay failed')
+                            if not (await client.call_tool('retry_music_job',{**retry,'expected_sequence':1})).is_error:
+                                raise RuntimeError('MCP accepted stale retry')
+                            child=await client.call_tool('get_job',{'job_id':first.structured_content['job_id']})
+                            if child.is_error or child.structured_content['retry_of_job_id']!=parent or child.structured_content['queue_origin']!='agent':
+                                raise RuntimeError('MCP retry provenance failed')
                         if track_tokens:
                             import wave,hashlib,base64
                             from newsrs.job_queue import JobQueue,JobSpec
@@ -180,9 +205,11 @@ def main():
     parser.add_argument('--check-lyric-write', action='store_true')
     parser.add_argument('--check-job-write', action='store_true')
     parser.add_argument('--check-track-review', action='store_true')
+    parser.add_argument('--check-retry', action='store_true')
     args = parser.parse_args()
     if not args.run_synthetic_local: parser.error('Pass --run-synthetic-local.')
     if args.check_job_write and not args.check_lyric_write: parser.error('Job checks require --check-lyric-write.')
+    if args.check_retry and (not args.check_job_write or args.check_track_review): parser.error('Retry requires job checks and a separate track-review run.')
     if args.check_track_review and not args.check_job_write: parser.error('Track checks require --check-job-write.')
     bundle = args.bundle.resolve(strict=True)
     digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
@@ -208,13 +235,14 @@ def main():
         if args.check_lyric_write: command.append('--env=NEWSRS_PROBE_LYRIC_WRITE=1')
         if args.check_job_write: command.append('--env=NEWSRS_PROBE_JOB_WRITE=1')
         if args.check_track_review: command.append('--env=NEWSRS_PROBE_TRACK_REVIEW=1')
+        if args.check_retry: command.append('--env=NEWSRS_PROBE_JOB_RETRY=1')
         command += ['--command=python3', APP, '-c', SCRIPT]
         result = subprocess.run(command, env=env, capture_output=True, text=True,
                                 check=True, timeout=60)
         if result.stdout.strip() != 'MCP_UNIX_OK': raise RuntimeError('Unexpected test result')
     print(json.dumps({'bundle_sha256': digest, 'packaged_agent_and_mcp': True, 'private_unix_socket': True,
                       'synthetic_feed_and_versioned_decision': True, 'lyric_creation_edit_history_and_replay':args.check_lyric_write,
-                      'job_queue_replay_and_cancel':args.check_job_write, 'model_and_terms_simulated':args.check_job_write,
+                      'job_queue_replay_and_cancel':args.check_job_write, 'job_retry_and_replay':args.check_retry, 'model_and_terms_simulated':args.check_job_write,
                       'track_review_and_approval':args.check_track_review,
                       'isolated_network': True, 'disposable_installation': True,
                       'system_installation': False, 'actual_obs_started': False}))
