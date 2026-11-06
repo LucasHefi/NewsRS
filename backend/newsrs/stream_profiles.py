@@ -120,6 +120,8 @@ def inspect_draft(draft: Draft, now: datetime | None = None) -> dict:
         elif draft.height > draft.width:
             add('kick_portrait', 'unknown', 'Podpora rozměrů obrazu na výšku nebyla ověřena.', platform_source)
         if draft.audio_channels != 2: rule('kick_audio_channels', 'Kick uvádí stereo audio.')
+        if draft.video_kbps > 8000:
+            rule('kick_video_bitrate_exceeds_limit', 'Samotný datový tok videa překračuje 8 000 kb/s uváděných službou Kick.')
         add('kick_bitrate_scope', 'unknown', 'Kick uvádí limit 8 000 kb/s, ale použitý zdroj neupřesňuje, zda jde o video nebo součet obrazu a zvuku.', platform_source)
     elif draft.platform == 'youtube':
         if fps > 60: rule('youtube_fps', 'YouTube v uvedeném podkladu pro RTMP(S) uvádí nejvýše 60 snímků za sekundu.')

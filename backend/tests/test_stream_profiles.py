@@ -46,6 +46,7 @@ def test_kick_rules_are_dated_and_do_not_invent_bitrate_interpretation():
     issues = {item['code']: item for item in fresh['issues']}
     assert fresh['verdict'] == 'unsupported'
     assert {'kick_codec', 'kick_rate', 'kick_resolution', 'kick_fps', 'kick_audio_channels'} <= issues.keys()
+    assert issues['kick_video_bitrate_exceeds_limit']['severity'] == 'unsupported'
     assert issues['kick_bitrate_scope']['severity'] == 'unknown'
     assert not any(i['code'] == 'kick_bitrate_unsupported' for i in fresh['issues'])
     stale = inspect_draft(draft, datetime(2027, 3, 1, tzinfo=timezone.utc))
@@ -53,6 +54,18 @@ def test_kick_rules_are_dated_and_do_not_invent_bitrate_interpretation():
     assert all(item['severity'] != 'unsupported' for item in stale['issues'])
     incorrect_clock = inspect_draft(draft, datetime(2026, 1, 1, tzinfo=timezone.utc))
     assert incorrect_clock['catalog_stale'] and incorrect_clock['verdict'] == 'unknown'
+
+
+def test_kick_bitrate_boundary_keeps_ambiguous_audio_scope_unknown():
+    now = datetime(2026, 11, 6, tzinfo=timezone.utc)
+    draft = Draft(name='Kick', platform='kick', video_kbps=8000, audio_kbps=128)
+    at_limit = {item['code']: item for item in inspect_draft(draft, now)['issues']}
+    assert 'kick_video_bitrate_exceeds_limit' not in at_limit
+    assert at_limit['kick_bitrate_scope']['severity'] == 'unknown'
+    above_limit = inspect_draft(draft.model_copy(update={'video_kbps': 8001}), now)
+    assert {item['code']: item['severity'] for item in above_limit['issues']}['kick_video_bitrate_exceeds_limit'] == 'unsupported'
+    stale = inspect_draft(draft.model_copy(update={'video_kbps': 8001}), datetime(2027, 3, 1, tzinfo=timezone.utc))
+    assert {item['code']: item['severity'] for item in stale['issues']}['kick_video_bitrate_exceeds_limit'] == 'unknown'
 
 
 def test_drafts_are_saved_per_target_with_history_and_optimistic_lock(stream_client, tmp_path):

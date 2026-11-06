@@ -8,6 +8,10 @@ Místní validace rozlišuje zdrojem doložené nepodporované hodnoty, doporuč
 
 Podklady ověřené 2026-11-02: [YouTube encoder settings](https://support.google.com/youtube/answer/2853702?hl=en) a [Kick encoder requirements](https://help.kick.com/en/articles/14994318-obs-or-streamlabs-not-connecting-to-kick). Nejde o garanci dostupnosti účtu nebo enkodéru ani živý integrační test. Počítá se součet video a audio bitrate se zadanou rezervou; nikdy se netvrdí, že tím byla změřena rychlost internetu. Test rychlosti se nespouští.
 
+### Horní hranice Kick — 6. 11. 2026
+
+Opětovná kontrola [oficiálního návodu Kick](https://help.kick.com/en/articles/14994318-obs-or-streamlabs-not-connecting-to-kick) potvrzuje uvedenou maximální hodnotu 8 000 kb/s, ale nevyjasňuje započítání audia. Z toho plyne, že video samo nad touto hodnotou překračuje limit při obou výkladech. Místní validace proto označí video nad 8 000 kb/s jako nepodporované, dokud je katalog aktuální; při zastaralém katalogu nebo chybném datu jde pouze o neověřenou hodnotu. Při 8 000 kb/s a méně zůstává otázka součtu se zvukem neznámá a aplikace netvrdí, že nastavení platforma přijme. Testy pokrývají hranici 8 000/8 001 kb/s a zastarání. Skutečný účet ani přenos tato kontrola neověřují.
+
 Úplná sada backendu: 144 úspěšných testů; sestavení rozhraní úspěšné. Kontroly zahrnují ukázky YouTube/Kick, zlomkové fps, zastarání a chybné hodiny, nejasný limit, deficit a zastaralé měření, konflikt dvou úprav, historii a její neměnnost, striktní odmítnutí pole stream key, zálohu/obnovu a porovnání databázového modelu s migrací. V prohlížeči na oddělených datech prošlo vytvoření a načtení profilu, upozornění na kombinaci Kick/HEVC a ochrana neuložených změn. OBS ani žádná streamovací služba nebyly spuštěny; aplikace neposkytuje aplikování nastavení, změnu scén ani průběžné měření skutečného přenosu. Experimentální jednorázové čtení stavu a seznamu scén bylo následně ověřeno jen proti simulovanému serveru; viz `2026-11-02-obs-stav.md`. Nejsou ověřeny Windows, platby ani platformní účty.
 
 ## Porovnání s obrazovým nastavením OBS — 2026-11-03
