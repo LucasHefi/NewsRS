@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compareAlertLevels, notificationText } from '../src/localNotifications.ts'
+import { parseLiveEffect, liveEffectMessage } from '../src/liveEffectAlert.ts'
 
-const baseline = { backend: 'ok', disk: 'ok', feeds: 'ok', jobs: 'ok', gpu_temperature: 'unknown', obs_direct: 'unknown', obs_background: 'unknown' }
+const baseline = { backend: 'ok', disk: 'ok', feeds: 'ok', jobs: 'ok', gpu_temperature: 'unknown', obs_direct: 'unknown', obs_background: 'unknown', live_vst3: 'unknown' }
 const update = (before, patch) => compareAlertLevels(before, { ...before, ...patch })
 
 test('new, escalating, persistent, downgraded and no-longer-reported states', () => {
@@ -51,4 +52,20 @@ test('independent OBS monitors do not clear each other when one stops', () => {
   const backgroundStopped = update(backgroundIssue.next, { obs_direct: 'ok', obs_background: 'unknown' })
   assert.deepEqual(backgroundStopped.changes, [])
   assert.equal(backgroundStopped.next.obs_background, 'warning')
+})
+
+test('VST3 failures and clipping are distinct from unavailable or malformed observations', () => {
+  const active = {state:'active', latency_frames:0, clipped_samples:0}
+  assert.equal(liveEffectMessage(parseLiveEffect(active)), null)
+  assert.match(liveEffectMessage(parseLiveEffect({...active, state:'fallback'})), /přímý zvuk/)
+  assert.match(liveEffectMessage(parseLiveEffect({...active, state:'failed'})), /selhání/)
+  assert.match(liveEffectMessage(parseLiveEffect({...active, clipped_samples:1})), /přebuzené/)
+  assert.equal(liveEffectMessage(parseLiveEffect({state:'unavailable'})), null)
+  for (const bad of [{...active,clipped_samples:-1}, {...active,latency_frames:Infinity}, {state:'active'}, {state:'other'}])
+    assert.throws(()=>parseLiveEffect(bad))
+  const warned=update(baseline,{live_vst3:'warning'})
+  const lost=update(warned.next,{live_vst3:'unknown'})
+  assert.equal(lost.next.live_vst3,'warning')
+  assert.deepEqual(lost.changes,[])
+  assert.equal(update(lost.next,{live_vst3:'ok'}).changes[0].kind,'cleared')
 })

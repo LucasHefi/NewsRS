@@ -121,3 +121,9 @@ Zdrojová aplikace a prohlížeč s dočasnou databází načetly skutečnou tep
 ### 6. 11. 2026 — potvrzení uložených prahů
 
 Rozhraní po uložení porovnává kromě nové verze také všechny čtyři vrácené hodnoty prahů se zadáním. Při nesouladu ponechá formulář otevřený, zablokuje další uložení a vyžádá nové načtení. Prohlížeč se skutečným lokálním API a dočasnými daty nechal změnu zapsat, ale upravil jednu hodnotu v odpovědi: rozhraní nezobrazilo potvrzení, zachovalo zadání a po obnovení načetlo skutečně uložené hodnoty; zápis se neopakoval. Sestavení prošlo. Nejde o skutečný výpadek, balíky, Windows ani fyzická čidla. NEWSRS-033 zůstává OPEN.
+
+### 6. 11. 2026 — upozornění na průběžný VST3 efekt
+
+Centrum upozornění přibližně po osmi sekundách čte existující stav průběžného efektu i mimo obrazovku Stream. Upozorní na hlášené selhání toku s VST3, přepnutí na záložní přímý zvuk nebo zaznamenané přebuzené vzorky a nabídne přechod do Streamu. Při nedostupné či zastaralé kontrole dříve aktivního efektu uvádí neznámý stav. Volitelná systémová upozornění mohou hlásit změnu této kategorie, při ztrátě kontroly ji nepovažují za zotavenou; obsahují jen název kategorie. Hlášené ořezání může zahrnovat i dobu s vyřazeným účinkem.
+
+Sestavení a pět testů změn upozornění prošly. Prohlížeč nad dočasným backendem ověřil simulovaný přímý záložní zvuk, nedostupnost, přebuzení, selhání a zastavení. Sledování vyžaduje otevřenou kartu a běžící časovače; může minout krátký stav a nepotvrzuje slyšitelnost ani doručení do OBS. Nejde o zkoušku skutečného pádu efektu, systémového doručení notifikace, Windows či instalačních balíků. NEWSRS-033 a 030 zůstávají OPEN.

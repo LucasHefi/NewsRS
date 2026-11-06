@@ -31,6 +31,29 @@ async function main() {
     }
     await page.getByRole('button',{name:/^Upozornění:/}).click()
     const panel=page.getByRole('region',{name:'Centrum upozornění'})
+    let effect={state:'active',latency_frames:0,clipped_samples:0}
+    const effectRoute=route=>route.fulfill({status:200,json:effect})
+    await page.route('**/api/v1/obs/hls-bridge/live-effect-status',effectRoute)
+    await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/v1/obs/hls-bridge/live-effect-status')),
+      page.evaluate(()=>window.dispatchEvent(new Event('focus')))])
+    effect={state:'fallback',latency_frames:0,clipped_samples:0}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('VST3 efekt selhal a most přešel na přímý zvuk.',{exact:false}).waitFor()
+    assert.match(await page.getByRole('button',{name:/^Upozornění:/}).getAttribute('aria-label'),/průběžný VST3 efekt/)
+    effect={state:'unavailable'}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Stav průběžného VST3 efektu není známý.',{exact:false}).waitFor()
+    assert.equal(await panel.getByText('VST3 efekt selhal a most přešel na přímý zvuk.',{exact:false}).count(),0)
+    effect={state:'active',latency_frames:0,clipped_samples:3}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('VST3 efekt zaznamenal přebuzené vzorky.',{exact:false}).waitFor()
+    effect={state:'failed',latency_frames:0,clipped_samples:3}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Průběžný tok s VST3 hlásí selhání.',{exact:false}).waitFor()
+    effect={state:'stopped'}
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await panel.getByText('Průběžný tok s VST3 hlásí selhání.',{exact:false}).waitFor({state:'hidden'})
+    await page.unroute('**/api/v1/obs/hls-bridge/live-effect-status',effectRoute)
     await panel.getByText('Historie upozornění',{exact:true}).click()
     await panel.getByText('Úložiště: Bez aktuálního upozornění',{exact:true}).waitFor({timeout:15000})
     assert.equal((await page.request.post(origin+'/test-only/disk/low')).ok(),true)
