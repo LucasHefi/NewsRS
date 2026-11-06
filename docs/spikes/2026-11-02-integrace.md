@@ -789,4 +789,10 @@ Neověřovalo se zpracování zvuku v omezeném procesu, skutečný plugin třet
 
 Jde o krátké offline zpracování jednoho syntetického efektu, nikoli ověření průběžného přenosu v reálném čase, zvukového zařízení, pluginu třetí strany, úplné bezpečnostní izolace, Windows 11, OBS ani běžného rozhraní aplikace. NEWSRS-006 a 030 zůstávají otevřené.
 
+### 6. 11. 2026 — VST3 režim reálného času v AppContaineru
+
+[Běh 42150227462](https://github.com/LucasHefi/NewsRS/actions/runs/42150227462) na dočasném Windows Serveru 2025 navíc použil syntetický efekt vyžadující VST3 režim reálného času. Kontrolní neomezený hostitel odmítl offline režim; v režimu reálného času pak omezený i neomezený hostitel vytvořili přesně očekávaný stereofonní výstup tří připravených bloků se zpožděním 513 snímků. Vstup a výstup byly předány otevřenými handly a testovací profily odstraněny. Prošly i předchozí zkoušky výčtu a offline zpracování.
+
+Vstup byl celý připraven předem, nikoli dodáván průběžně; test neměřil časování, latenci ani výpadky. Neověřil skutečný plugin třetí strany, Windows 11, OBS, kompletní bezpečnostní izolaci nebo zapojení do běžné aplikace. NEWSRS-006 a 030 zůstávají otevřené.
+
 Skutečný plný disk, kvóty, změna místa po kontrole ani výpadek při zápisu se netestovaly. Při pozdější chybě stále může zůstat neúplná složka a obecný bezpečný úklid není hotov. Nejde o uživatelsky dostupnou funkci; NEWSRS-006 a 030 OPEN.
