@@ -1,5 +1,7 @@
 """Explicit OS keyring operations; credentials never appear in responses."""
 from typing import Literal
+from contextlib import contextmanager
+import threading
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, SecretStr
@@ -8,6 +10,21 @@ from newsrs.credential_store import CredentialError, CredentialFailure, Credenti
 
 router = APIRouter(prefix='/api/v1/provider-credentials', tags=['provider-credentials'])
 Provider = Literal['openai', 'anthropic']
+_provider_locks = {provider: threading.Lock() for provider in ('openai', 'anthropic')}
+
+
+@contextmanager
+def _credential_operation(provider: Provider):
+    # OS dialogs can block indefinitely. Never queue another operation behind
+    # one that may still complete after its caller has disconnected.
+    lock = _provider_locks[provider]
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, 'Jiná operace s klíčem tohoto poskytovatele stále probíhá. Zkuste ověření později.',
+                            headers={'Cache-Control': 'no-store'})
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 class CredentialInput(BaseModel):
@@ -25,7 +42,8 @@ def _error(exc: CredentialError):
 def save_credential(provider: Provider, data: CredentialInput, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     try:
-        CredentialStore.system().put(provider, data.key.get_secret_value())
+        with _credential_operation(provider):
+            CredentialStore.system().put(provider, data.key.get_secret_value())
     except CredentialError as exc:
         raise _error(exc) from None
     return {'saved': True}
@@ -35,7 +53,8 @@ def save_credential(provider: Provider, data: CredentialInput, response: Respons
 def check_credential(provider: Provider, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     try:
-        present = CredentialStore.system().get(provider) is not None
+        with _credential_operation(provider):
+            present = CredentialStore.system().get(provider) is not None
     except CredentialError as exc:
         raise _error(exc) from None
     return {'present': present}
@@ -45,7 +64,8 @@ def check_credential(provider: Provider, response: Response):
 def delete_credential(provider: Provider, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     try:
-        removed = CredentialStore.system().delete(provider)
+        with _credential_operation(provider):
+            removed = CredentialStore.system().delete(provider)
     except CredentialError as exc:
         raise _error(exc) from None
     return {'removed': removed}
