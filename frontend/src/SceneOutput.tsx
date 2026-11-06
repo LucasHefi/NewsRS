@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { SceneSlideshow, type SceneItem, type SceneTransition } from './SceneSlideshow'
 import { SceneOverlays, type SceneOverlay } from './SceneOverlays'
 import { SceneTextLayers, type SceneTextLayer } from './SceneTextLayers'
+import { parseCurrentTrack, type CurrentTrackReport } from './sceneTrackReport'
 
 type Scene = { id: string; revision: number; transition: SceneTransition; items: SceneItem[]; overlays: SceneOverlay[]; text_layers?: SceneTextLayer[] }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -42,7 +43,13 @@ function validScene(value: unknown, id: string): value is Scene {
 /** A presentation-only view; no editor or OBS control is loaded into this view. */
 export function SceneOutput({ id, showCurrent = false }: { id: string; showCurrent?: boolean }) {
   const [scene, setScene] = useState<Scene | null>(null)
-  const [currentTrack, setCurrentTrack] = useState<{ title: string; source: string } | null>(null)
+  const [currentTrack, setCurrentTrack] = useState<CurrentTrackReport | null>(null)
+  useEffect(() => {
+    if (!currentTrack) return
+    const timer = window.setTimeout(() => setCurrentTrack(current => current === currentTrack ? null : current),
+      Math.max(0, currentTrack.expiresAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [currentTrack])
   useEffect(() => {
     const originalTitle = document.title
     document.title = 'NewsRS — Obrazová scéna'
@@ -89,11 +96,11 @@ export function SceneOutput({ id, showCurrent = false }: { id: string; showCurre
         if (!value || typeof value !== 'object' || !('reported' in value)) throw new Error('invalid')
         const report = value.reported
         if (report === null) { if (!stopped) setCurrentTrack(null) }
-        else if (report && typeof report === 'object' && 'title' in report && 'source_title' in report &&
-                 typeof report.title === 'string' && report.title.length > 0 && report.title.length <= 200 &&
-                 typeof report.source_title === 'string' && report.source_title.length <= 300) {
-          if (!stopped) setCurrentTrack({ title: report.title, source: report.source_title })
-        } else throw new Error('invalid')
+        else {
+          const current = parseCurrentTrack(report, Date.now())
+          if (!current) throw new Error('invalid or stale report')
+          if (!stopped) setCurrentTrack(current)
+        }
       } catch { if (!stopped) setCurrentTrack(null) }
       finally {
         window.clearTimeout(timeout)
@@ -101,7 +108,9 @@ export function SceneOutput({ id, showCurrent = false }: { id: string; showCurre
       }
     }
     void refresh()
-    return () => { stopped = true; active?.abort(); if (timer !== undefined) window.clearTimeout(timer) }
+    const visible = () => { if (document.visibilityState === 'visible') setCurrentTrack(null) }
+    document.addEventListener('visibilitychange', visible)
+    return () => { stopped = true; active?.abort(); if (timer !== undefined) window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible) }
   }, [showCurrent])
   return <main className="scene-output" aria-label="Obrazová scéna">
     {scene ? <>{(scene.items.length > 0 || (!scene.overlays.length && !(scene.text_layers?.length))) && <SceneSlideshow key={`${scene.id}-${scene.revision}`} items={scene.items} transition={scene.transition} output />}<SceneOverlays key={`${scene.id}-${scene.revision}-layers`} overlays={scene.overlays} /><SceneTextLayers layers={scene.text_layers ?? []} /></> : <div className="scene-output-fallback" role="status">Obraz není k dispozici.</div>}

@@ -182,3 +182,9 @@ Kontrola času neodhalí každý zamrzlý obraz, pokud čas přehrávání běž
 Další prohlížečový běh vedl syntetickou videovrstvu přes oddělený obrazový most: po umělém zastavení hlášeného času se zobrazila náhrada a další načtení opět přehrávalo video. Sonda zaznamenala dva požadavky na vrstvu a most ukončila. Nešlo o skutečnou chybu dekodéru.
 
 Samostatná zkouška použila místní prototyp Flatpaku `20261106.6` a OBS 33.0.1 s dočasným izolovaným profilem. OBS místně zaznamenalo zdravou syntetickou videovrstvu střídající zelenou a žlutou a současně syntetický tón. Z 23 vzorků obrazu po 17. sekundě odpovídalo 11 žluté a zbývající zelené; zkouška a ukončení OBS prošly, veřejný stream zůstal vypnutý. Neověřovala obnovu po skutečné poruše v OBS. Prošlo 40 testů měřicí a izolační sondy. [Parametry a otisky](evidence/2026-11-06-visual-overlay-obs.json). Uživatelský profil OBS, skutečná média, Windows, systémová instalace a dlouhodobé vysílání zůstávají neověřené; NEWSRS-025 zůstává otevřený.
+
+## 6. 11. 2026 — čerstvost titulku skladby ve scéně
+
+Obrazový výstup kontroluje čas samotného hlášení přehrávače: po devíti sekundách nebo při neplatném či výrazně budoucím čase titulek skryje, i když se stejná zastaralá odpověď opakuje. Po návratu stránky do viditelného stavu jej nejprve skryje a čeká na další platné hlášení. Ověření předpokládá shodné hodiny aplikace a prohlížeče; jejich nesoulad může titulek skrýt. Prohlížečové časovače a obsluha událostí mohou být při uspání nebo vytížení zpožděny, takže nejde o přesnou záruku okamžiku odstranění.
+
+Dva cílené testy a sestavení hlavního i samostatného obrazového rozhraní prošly. Chromium nad syntetickou scénou ověřilo vypršení stále opakované staré odpovědi, skrytí při návratu stránky, následné obnovení a odmítnutí budoucího času. Hlášení byla simulovaná; nešlo o skutečné přehrávání, OBS, Windows nebo vysílání. NEWSRS-023 a 025 zůstávají otevřené.
