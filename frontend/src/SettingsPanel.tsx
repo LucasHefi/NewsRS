@@ -160,7 +160,7 @@ function LocalSession() {
 }
 
 type Backup = { id: string; size: number; modified: number }
-type BackupList = { backups: Backup[]; restores: { id: string; directory: string; modified: number }[]; status: { state: string; backup_id: string | null; error: string | null; running: boolean }; verification: { state: string; backup_id: string | null; error: string | null; running: boolean }; restore_available: boolean; verification_available: boolean; verification_cleanup_available: boolean; selection_available: boolean }
+type BackupList = { backups: Backup[]; backup_offset: number; next_backup_offset: number | null; restores: { id: string; directory: string; modified: number }[]; status: { state: string; backup_id: string | null; error: string | null; running: boolean }; verification: { state: string; backup_id: string | null; error: string | null; running: boolean }; restore_available: boolean; verification_available: boolean; verification_cleanup_available: boolean; selection_available: boolean }
 type RestoreResult = { directory: string; artifacts: number; visual_assets: number; music_jobs_interrupted: number; lyric_requests_interrupted: number }
 type DatasetState = { supported: boolean; active: string | null; next: string | null; revision: string | null; active_directory: string | null }
 
@@ -272,6 +272,7 @@ function bytes(size: number) { return size >= 1024 ** 3 ? `${(size / 1024 ** 3).
 
 export function SettingsPanel() {
   const [data, setData] = useState<BackupList | null>(null)
+  const [backupOffset, setBackupOffset] = useState(0)
   const [unsupported, setUnsupported] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
@@ -287,7 +288,7 @@ export function SettingsPanel() {
     if (!quiet) setLoading(true)
     try {
       const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000)
-      const response = await fetch('/api/v1/backups', { signal: requestSignal, cache: 'no-store' })
+      const response = await fetch(backupOffset ? `/api/v1/backups?offset=${backupOffset}` : '/api/v1/backups', { signal: requestSignal, cache: 'no-store' })
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null)
         const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : null
@@ -299,6 +300,7 @@ export function SettingsPanel() {
       }
       const result: unknown = await response.json()
       if (!result || typeof result !== 'object' || !('backups' in result) || !Array.isArray(result.backups) || !('restores' in result) || !Array.isArray(result.restores) || !('status' in result) || !('verification' in result) || !result.verification || typeof result.verification!=='object' || !('state' in result.verification) || !['idle','running','complete','failed'].includes(String(result.verification.state)) || !('running' in result.verification) || typeof result.verification.running!=='boolean' || !('backup_id' in result.verification) || !(result.verification.backup_id===null || typeof result.verification.backup_id==='string') || !('error' in result.verification) || !(result.verification.error===null || typeof result.verification.error==='string')) throw new Error('Odpověď serveru není platná.')
+      if (!('backup_offset' in result) || result.backup_offset !== backupOffset || !('next_backup_offset' in result) || !(result.next_backup_offset === null || result.next_backup_offset === backupOffset + 200) || result.backups.length > 200) throw new Error('Stránkování záloh není platné.')
       if (!signal?.aborted && request === sequence.current) { setData(result as BackupList); setPollError(false); if (!quiet) setError('') }
     } catch (err) {
       if (!signal?.aborted && request === sequence.current) {
@@ -306,7 +308,7 @@ export function SettingsPanel() {
         if (!quiet) setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání záloh trvalo příliš dlouho.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zálohy nelze načíst.')
       }
     } finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
-  }, [])
+  }, [backupOffset])
   useEffect(() => {
     if (unsupported) return
     const controller = new AbortController()
@@ -364,7 +366,10 @@ export function SettingsPanel() {
         {data?.verification?.running && <p role="status">Probíhá kontrola zálohy {data.verification.backup_id?.slice(0,8)}…</p>}
         {!data?.verification?.running && data?.verification?.state==='complete' && <p role="status">Zkušební obnova zálohy {data.verification.backup_id?.slice(0,8)} byla úspěšná. Výsledek platí pro soubor v době kontroly.</p>}
         {!data?.verification?.running && data?.verification?.state==='failed' && <p role="alert" className="error-message">Kontrola zálohy {data.verification.backup_id?.slice(0,8)} se nezdařila: {data.verification.error || 'Zálohu nelze ověřit.'}</p>}
-        {loading && !data ? <p>Načítání…</p> : !data?.backups?.length ? <p>Zatím nejsou žádné zálohy.</p> : <><ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> {data.verification_available && <button type="button" disabled={busy || pollError || Boolean(data.verification?.running)} onClick={() => void verify(item.id)} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button>}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních místních záloh.</p></>}
+        {data.backup_offset !== backupOffset ? <p role="status">{pollError ? 'Stránku záloh se nepodařilo načíst.' : 'Načítání stránky záloh…'}</p> : !data.backups.length ? <p>{backupOffset ? 'Na této stránce nejsou žádné zálohy.' : 'Zatím nejsou žádné zálohy.'}</p> : <ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> {data.verification_available && <button type="button" disabled={busy || pollError || Boolean(data.verification?.running)} onClick={() => void verify(item.id)} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button>}</li>)}</ul>}
+        <div><p>Strana {Math.floor(backupOffset / 200) + 1}; při přidání či odebrání záloh se pořadí mezi stránkami může změnit.</p>
+          <button type="button" disabled={busy || loading || backupOffset === 0} onClick={() => setBackupOffset(Math.max(0, backupOffset - 200))}>Novější zálohy</button>{' '}
+          <button type="button" disabled={busy || loading || pollError || data.backup_offset !== backupOffset || data.next_backup_offset === null} onClick={() => { if (data.next_backup_offset !== null) setBackupOffset(data.next_backup_offset) }}>Starší zálohy</button></div>
         {data.restore_available && <>
         {data.verification_cleanup_available && <BackupVerificationLeftovers disabled={busy || pollError || Boolean(data?.verification?.running)} />}
         <h3>Obnovit zálohu</h3><p>Vyberte soubor ZIP do 100 GiB. Databáze, skladby a obrazová média se zkontrolují; načítání i obnova mohou trvat. Rozpracované úlohy budou v obnovených datech označeny jako přerušené. Klíče a modely je třeba připravit zvlášť.</p>

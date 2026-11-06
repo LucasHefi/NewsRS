@@ -57,6 +57,23 @@ async function main(){
   const remaining=await (await page.request.get(config.origin+'/api/v1/backups/verification/leftovers')).json()
   assert.equal(remaining.items.length,1);assert.equal(remaining.items[0].state,'manual')
   assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).backups.length,2)
+  if(!external){
+   const fs=require('node:fs')
+   for(let n=1;n<=201;n++){
+    const id=`00000000-0000-4000-8000-${n.toString(16).padStart(12,'0')}`
+    const path=join(dir,'backups',id+'.zip');fs.writeFileSync(path,'syntetický archiv',{mode:0o600});fs.utimesSync(path,100000+n,100000+n)
+   }
+   await panel.getByRole('button',{name:'Obnovit seznam'}).click()
+   await panel.getByRole('button',{name:'Starší zálohy'}).waitFor({state:'visible'})
+   await panel.getByRole('button',{name:'Starší zálohy'}).click()
+   await panel.getByText('Strana 2;',{exact:false}).waitFor()
+   await panel.getByRole('link',{name:'Stáhnout zálohu'}).first().waitFor()
+   assert.equal(await panel.getByRole('link',{name:'Stáhnout zálohu'}).count(),3)
+   await panel.getByRole('button',{name:'Novější zálohy'}).click()
+   await panel.getByText('Strana 1;',{exact:false}).waitFor()
+   await page.waitForFunction(()=>document.querySelectorAll('a[download][href^="/api/v1/backups/"]').length===200)
+   assert.equal(await panel.getByRole('link',{name:'Stáhnout zálohu'}).count(),200)
+  }
   console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }

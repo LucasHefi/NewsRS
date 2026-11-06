@@ -120,6 +120,25 @@ def test_local_backup_api_download_and_isolated_restore(tmp_path, monkeypatch):
     assert not list((tmp_path / 'backup-incoming').iterdir())
 
 
+def test_backup_list_pages_include_older_safe_files(tmp_path, monkeypatch):
+    from uuid import UUID
+    _, engine, _, _, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    folder = tmp_path / 'backups'; folder.mkdir(mode=0o700)
+    ids = [str(UUID(int=index + 1)) for index in range(205)]
+    for index, identifier in enumerate(ids):
+        path = folder / f'{identifier}.zip'; path.write_bytes(b'test'); path.chmod(0o600)
+        os.utime(path, (100000 + index, 100000 + index))
+    unsafe = folder / f'{UUID(int=500)}.zip'; unsafe.symlink_to(folder / f'{ids[0]}.zip')
+    first = client.get('/api/v1/backups').json()
+    second = client.get('/api/v1/backups?offset=200').json()
+    assert first['backup_offset'] == 0 and first['next_backup_offset'] == 200
+    assert second['backup_offset'] == 200 and second['next_backup_offset'] is None
+    assert [item['id'] for item in first['backups'] + second['backups']] == list(reversed(ids))
+    assert client.get('/api/v1/backups?offset=-1').status_code == 422
+    assert client.get('/api/v1/backups?offset=1000001').status_code == 422
+    engine.dispose()
+
+
 def test_explicit_backup_verification_restores_temporarily_without_changing_live_data(tmp_path, monkeypatch):
     from newsrs.backup_api import verification
     _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
