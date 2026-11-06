@@ -399,13 +399,72 @@ def verify_supervised_bridge(app, audio, playlist, playback, crash_marker=None, 
         if listener is not None: listener.join(timeout=5)
 
 
+def verify_full_supervisor(data_dir, vst):
+    """Exercise the real Windows supervisor with an explicitly trusted fixture."""
+    import queue
+    effect = {key:value for key, value in vst.items() if key != 'latency'}
+    effect['parameters'] = vst.get('parameters') or []
+    effect['on_failure'] = 'stop'
+    ffmpeg = Path(os.environ['RUNNER_TEMP']) / 'newsrs-pipe-ffmpeg.exe'
+    bootstrap = ("import json,site,sys; site.addsitedir(sys.argv.pop(1)); sys.path.insert(0,sys.argv.pop(1)); "
+                 "from newsrs.windows_hls_supervisor import run; "
+                 "effect=json.loads(sys.stdin.buffer.readline()); sys.exit(run(sys.argv[1],internal_effect=effect))")
+    environment = {key:value for key, value in os.environ.items() if not key.startswith('NEWSRS_AGENT_')}
+    environment['NEWSRS_DATA_DIR'] = str(data_dir)
+    environment['NEWSRS_INTERNAL_PYTHON_SITE'] = sysconfig.get_path('purelib')
+    process = subprocess.Popen([sys._base_executable, '-I', '-c', bootstrap, sysconfig.get_path('purelib'),
+        str(Path(__file__).resolve().parents[2]/'backend'), str(ffmpeg)], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
+    connection = None
+    def read_reply(timeout=20):
+        result = queue.Queue(maxsize=1)
+        threading.Thread(target=lambda: result.put(process.stdout.readline(1025)), daemon=True).start()
+        return json.loads(result.get(timeout=timeout))
+    try:
+        process.stdin.write(json.dumps(effect).encode('utf-8')+b'\n'); process.stdin.flush()
+        ready = read_reply()
+        if ready.get('status') != 'running': raise RuntimeError('Full supervisor did not start')
+        connection = http.client.HTTPConnection('127.0.0.1', ready['port'], timeout=35)
+        connection.request('GET', '/live/audio.ts'); response = connection.getresponse()
+        if response.status != 200: raise RuntimeError('Full supervisor did not stream')
+        captured = bytearray(); deadline = time.monotonic() + 14
+        while time.monotonic() < deadline:
+            block = response.read1(16384)
+            if not block: raise RuntimeError('Full supervisor audio ended early')
+            captured.extend(block)
+        process.stdin.write(b'{"op":"effect"}\n'); process.stdin.flush()
+        state = read_reply()
+        if state.get('state') != 'active' or state.get('latency_frames') != vst['latency']:
+            raise RuntimeError('Full supervisor did not report the active effect')
+        connection.close(); connection = None
+        decoded = subprocess.run([str(ffmpeg), '-v','error','-f','mpegts','-i','pipe:0',
+            '-f','s16le','-ac','2','-ar','48000','pipe:1'], input=captured,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40, check=True).stdout
+        if len(decoded) < 9*48000*4: raise RuntimeError('Full supervisor audio too short')
+        def strength(start, frequency, channel):
+            samples = struct.unpack('<96000h', decoded[start*48000*4:(start+1)*48000*4])
+            return math.hypot(*(sum(samples[index*2+channel]*fn(2*math.pi*frequency*index/48000)
+                                   for index in range(48000)) for fn in (math.cos, math.sin)))
+        for start, expected, other, channel in ((2,440,880,0),(2,660,990,1),(8,880,440,0),(8,990,660,1)):
+            if strength(start,expected,channel) < 10*strength(start,other,channel):
+                raise RuntimeError('Full supervisor stereo did not contain both tracks in order')
+        process.stdin.write(b'stop\n'); process.stdin.flush()
+        if process.wait(timeout=20) != 0: raise RuntimeError('Full supervisor did not stop cleanly')
+        print(json.dumps({'full_windows_supervisor_vst3_active':True, 'two_stereo_tracks':True}), flush=True)
+    finally:
+        if connection is not None: connection.close()
+        if process.poll() is None:
+            process.kill(); process.wait(timeout=15)
+
+
 def main(crash_marker=None, vst_paths=None, fault_paths=None):
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / 'backend'))
     from newsrs.migrate import upgrade_database
     with tempfile.TemporaryDirectory(prefix='nrs-pipe-', dir=os.environ['RUNNER_TEMP']) as directory:
         data = Path(directory) / 'data'
-        data.mkdir()
+        from newsrs.windows_files import create_private_directory, hold_directory
+        with hold_directory(data.parent): create_private_directory(data)
         os.environ['NEWSRS_DATA_DIR'] = str(data)
         for key in tuple(os.environ):
             if key.startswith('NEWSRS_AGENT_'):
@@ -561,6 +620,8 @@ def main(crash_marker=None, vst_paths=None, fault_paths=None):
                 process.kill(); process.wait(timeout=10)
             if job is not None: job.close()
         verify_supervised_bridge(app, audio, playlist, playback, crash_marker, vst)
+        if vst is not None and crash_marker is None:
+            verify_full_supervisor(data, vst)
 
 
 if __name__ == '__main__':

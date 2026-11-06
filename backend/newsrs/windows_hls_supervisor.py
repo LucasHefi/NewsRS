@@ -29,7 +29,8 @@ def serve_audio_pipe(server, app, child, disconnected):
         disconnected.set()
 
 
-def run(ffmpeg):
+def run(ffmpeg, *, internal_effect=None):
+    """Supervise the bridge; internal_effect is only for trusted callers."""
     import win32api
     from newsrs.windows_audio_pipe_server import WindowsAudioPipeServer
     from newsrs.windows_bridge_control import parse_control
@@ -70,6 +71,8 @@ def run(ffmpeg):
                     str(site_dir), str(Path(__file__).resolve().parents[1])], stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, env=env, close_fds=True, startupinfo=startup)
                 config = {'pipe':server.name, 'server_handle':int(owner), 'ffmpeg':str(ffmpeg), **tokens}
+                if internal_effect is not None:
+                    config['effect'] = internal_effect
                 child.stdin.write(json.dumps(config, separators=(',', ':')).encode('utf-8') + b'\n')
                 child.stdin.flush()
             finally:
