@@ -81,7 +81,7 @@ def main():
         raise SystemExit('Run only on Windows with the freshly built host and verified test effect.')
     host, plugin = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'backend'))
-    from newsrs.windows_vst3_scan import scan_classes
+    from newsrs.windows_vst3_scan import scan_classes, scan_parameters
     from newsrs.windows_yue_inputs import ExpectedInput
     binary = plugin/'Contents'/'x86_64-win'/(plugin.stem+'.vst3')
     def expected(path):
@@ -137,6 +137,10 @@ def main():
     if metadata_result.returncode:
         raise RuntimeError(f'Parameter scan failed ({metadata_result.returncode}): {metadata_result.stderr.decode(errors="replace")}')
     metadata = parameters(metadata_result.stdout)
+    scanned_parameters = scan_parameters(expected(host), expected(binary), identifier, plugin_bundle=plugin)
+    if [{k:v for k,v in item.items() if k != 'editable'} for item in scanned_parameters] != metadata:
+        raise RuntimeError('Bounded Windows parameter scan differs from the direct host')
+    print(json.dumps({'windows_bounded_real_parameter_scan':True, 'parameter_count':len(scanned_parameters)}), flush=True)
     candidates = [p for p in metadata if p['steps'] == 0 and p['flags'] & 1
                   and not p['flags'] & (2 | 16 | 32768)]
     candidates.sort(key=lambda p: not any(word in p['title'].casefold() for word in ('gain', 'low', 'mid', 'high')))
