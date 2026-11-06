@@ -156,6 +156,7 @@ async function main() {
     }
     assert.match(await picker.textContent(), /Strana 9/)
     if (process.env.NEWSRS_TEST_SCREENSHOT) await picker.screenshot({ path: process.env.NEWSRS_TEST_SCREENSHOT })
+    page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', { name: 'Zprávy', exact: true }).first().click()
     const inbox = page.locator('section[aria-labelledby="articles-title"]')
     await inbox.getByLabel('Hledat ve zprávách').fill('Archiv A starsi')
@@ -168,8 +169,21 @@ async function main() {
     }))
     assert.match(await section('Ručně napsat text').locator('#lyric-article option:checked').textContent(), /Archiv A/)
     assert.match(await section('Navrhnout text pomocí AI').locator('#local-gen-article option:checked').textContent(), /Archiv A/)
+    const finalAI = section('Navrhnout text pomocí AI')
+    await finalAI.getByLabel('Prompt', { exact: true }).selectOption({ label: 'Zkusebni prompt · verze 1' })
+    await finalAI.getByLabel('Název návrhu').fill('Návrh se změněným zdrojem')
+    await finalAI.getByLabel('Název modelu ve službě').fill('fake')
+    const target = (await (await page.request.get(origin + '/api/v1/articles?decision=selected&current_only=true&q=Archiv%20A%20starsi')).json())[0]
+    assert(target)
+    assert.equal((await page.request.post(origin + '/__synthetic_test__/generation-arm')).status(), 200)
+    await finalAI.getByRole('button', { name: 'Vytvořit návrh' }).click()
+    await page.waitForFunction(async () => (await (await fetch('/__synthetic_test__/generation-status')).json()).started, null, { timeout: 10000 })
+    assert.equal((await page.request.post(origin + '/api/v1/articles/' + target.id + '/decision', { data: { decision: 'rejected' } })).status(), 200)
+    assert.equal((await page.request.post(origin + '/__synthetic_test__/generation-release')).status(), 200)
+    await finalAI.getByText('Některý zdroj se změnil, byl odmítnut nebo odložen;', { exact: false }).waitFor({ timeout: 15000 })
+    assert(!(await (await page.request.get(origin + '/api/v1/lyrics')).json()).some(value => value.current.title === 'Návrh se změněným zdrojem'))
     console.log(JSON.stringify({ ok: true, real_backend: true, synthetic_articles: 260,
-      manual_and_mock_ai_sources_preserved: true, uncertain_ai_reply_recovered_by_key: true, old_article_prompt_preview: true,
+      manual_and_mock_ai_sources_preserved: true, changed_source_during_ai_generation_rejected_in_ui: true, uncertain_ai_reply_recovered_by_key: true, old_article_prompt_preview: true,
       selection_survives_refresh: true, stale_additional_blocked: true,
       draft_preserved_during_source_outage:true, source_changed_during_outage_blocked:true,
       reselected_source_revision_requires_explicit_reselection: true, stale_ai_source_blocked: true,

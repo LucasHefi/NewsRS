@@ -1,6 +1,6 @@
 """Serve disposable synthetic data for article_picker_browser.cjs only."""
 from pathlib import Path
-import os,socket,sys
+import os,socket,sys,asyncio,threading
 root=Path(__file__).resolve().parents[2]
 backend=Path(os.environ.get('NEWSRS_TEST_BACKEND_ROOT',str(root/'backend'))).resolve(strict=True)
 web=Path(os.environ.get('NEWSRS_TEST_WEB_ROOT',str(root/'frontend/dist'))).resolve(strict=True)
@@ -43,9 +43,30 @@ assert len(ids)==260
 for i in range(0,len(ids),100):
  r=client.post('/api/v1/articles/decisions',json={'decision':'selected','article_ids':ids[i:i+100]});assert r.status_code==200,r.text
 r=client.post('/api/v1/prompts',json={'name':'Zkusebni prompt','instruction':'Napis fiktivni sloku.'});assert r.status_code==201,r.text
+delay_generation = False
+generation_started = threading.Event()
+generation_release = threading.Event()
 class Provider:
- async def generate(self,request):return ProviderResult('Zkusebni sloka','fake-model',30,10)
+ async def generate(self,request):
+  if delay_generation:
+   generation_started.set()
+   if not await asyncio.to_thread(generation_release.wait, 15): raise RuntimeError('Synthetic provider timeout')
+  return ProviderResult('Zkusebni sloka','fake-model',30,10)
 mp.setattr('newsrs.lyric_generation.make_provider',lambda _:Provider())
+
+@app.post('/__synthetic_test__/generation-arm')
+def arm_generation():
+ global delay_generation
+ generation_started.clear(); generation_release.clear(); delay_generation = True
+ return {'armed':True}
+
+@app.get('/__synthetic_test__/generation-status')
+def generation_status(): return {'started':generation_started.is_set()}
+
+@app.post('/__synthetic_test__/generation-release')
+def release_generation():
+ generation_release.set()
+ return {'released':True}
 mp.setenv('NEWSRS_AGENT_LYRICS_WRITE_TOKEN','z'*43)
 agent=TestClient(agent_app,base_url='http://127.0.0.1:18766',client=('127.0.0.1',1234))
 

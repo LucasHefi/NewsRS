@@ -67,3 +67,7 @@ Pokud upravovaný text po obnově není na načtené stránce, samostatný formu
 Hledání v aktuálním názvu textu nyní porovnává velikost písmen i pro češtinu, stejně jako hledání zpráv. Diakritiku zachovává: například `píseň` a `PÍSEŇ` se shodují, ale `pisen` není totéž. Znaky `%` a `_` zůstávají doslovné. Změna platí pro běžné i agentní API a místní MCP; filtr stále pracuje před stránkováním a hledá jen aktuální název.
 
 Prohlížeč na dočasné databázi vyhledal český název velkými písmeny; backendová sada pro texty, agentní API a MCP měla 43 úspěšných a jeden přeskočený test. Dodatečně prošel skutečný místní stdio MCP klient s názvem převedeným na velká písmena. Balíky, Windows a skutečná data se touto úpravou neověřovaly; NEWSRS-017 zůstává otevřený.
+
+### 6. 11. 2026 — odvolání zdroje během tvorby návrhu
+
+V prohlížeči nad zdrojovou verzí a dočasnými daty se pozdržela odpověď simulovaného poskytovatele. Během čekání test odvolal hlavní zdrojovou zprávu a poté poskytovatele uvolnil. Rozhraní oznámilo změnu zdroje a návrh se neuložil. Navazující scénář ověřil také předchozí práci s více zdroji a zachování rozepsaného textu. První běh skončil před novým scénářem na nepotvrzeném opuštění rozepsaného testovacího textu; po doplnění výslovného potvrzení prošel. Nevolala se skutečná AI služba a test nepokrývá instalátor, Windows ani kvalitu textu. NEWSRS-017 zůstává OPEN.
