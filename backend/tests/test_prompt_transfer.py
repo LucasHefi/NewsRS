@@ -1,4 +1,8 @@
 import json
+import os
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -57,3 +61,72 @@ def test_oversized_file_and_excess_revisions_are_rejected(client):
     bundle = {"format": "newsrs-prompts", "version": 1, "prompts": [prompt]}
     assert client.post("/api/v1/prompts/import", content=json.dumps(bundle)).status_code == 422
     assert client.get("/api/v1/prompts").json() == []
+
+
+def test_split_export_round_trips_large_libraries_with_history(client):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.models import PromptRevision, PromptTemplate
+    engine = create_sqlite_engine(Path(os.environ['NEWSRS_DATA_DIR']) / 'newsrs.sqlite3')
+    with Session(engine) as session:
+        for i in range(205):
+            template = PromptTemplate(name=f'Český prompt {i:03}', enabled=(i % 2 == 0))
+            session.add(template); session.flush()
+            for sequence in range(1, 7):
+                session.add(PromptRevision(template_id=template.id, sequence=sequence,
+                                           instruction=f'{i}/{sequence} ' + 'ž' * 500))
+        session.commit()
+    assert client.get('/api/v1/prompts/export').status_code == 409
+    result = client.get('/api/v1/prompts/export-parts')
+    assert result.status_code == 200 and result.headers['cache-control'] == 'private, no-store'
+    with ZipFile(BytesIO(result.content)) as archive:
+        assert len(archive.namelist()) >= 2
+        parts = [archive.read(name) for name in archive.namelist()]
+    all_prompts = []
+    for part in parts:
+        assert len(part) <= 512 * 1024
+        bundle = json.loads(part); prompts = bundle['prompts']; all_prompts.extend(prompts)
+        assert len(prompts) <= 200 and sum(len(p['revisions']) for p in prompts) <= 1000
+        assert client.post('/api/v1/prompts/import-preview', content=part).status_code == 200
+        assert client.post('/api/v1/prompts/import', content=part).status_code == 200
+    assert len(all_prompts) == 205
+    assert [(p['name'], p['enabled']) for p in all_prompts] == [(f'Český prompt {i:03}', i % 2 == 0) for i in range(205)]
+    assert all([entry['instruction'] for entry in p['revisions']] ==
+               [f'{i}/{n} ' + 'ž' * 500 for n in range(1, 7)] for i, p in enumerate(all_prompts))
+    copies = client.get('/api/v1/prompts', params={'q': 'Český prompt 204'}).json()
+    assert len(copies) == 2 and {p['current']['origin'] for p in copies} == {'local', 'imported'}
+    imported = next(item for item in copies if item['current']['origin'] == 'imported')
+    history = client.get(f"/api/v1/prompts/{imported['id']}/revisions").json()
+    assert [r['instruction'] for r in history] == [f'204/{n} ' + 'ž' * 500 for n in range(6, 0, -1)]
+    engine.dispose()
+
+
+def test_split_export_refuses_indivisible_history(client):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.models import PromptRevision, PromptTemplate
+    engine = create_sqlite_engine(Path(os.environ['NEWSRS_DATA_DIR']) / 'newsrs.sqlite3')
+    with Session(engine) as session:
+        template = PromptTemplate(name='Příliš mnoho verzí', enabled=True)
+        session.add(template); session.flush()
+        session.add_all(PromptRevision(template_id=template.id, sequence=i, instruction='Pokyn') for i in range(1, 102))
+        session.commit()
+    assert client.get('/api/v1/prompts/export-parts').status_code == 409
+    assert len(client.get('/api/v1/prompts').json()) == 1
+    engine.dispose()
+
+
+def test_split_export_refuses_single_history_over_import_size(client):
+    from sqlalchemy.orm import Session
+    from newsrs.db import create_sqlite_engine
+    from newsrs.models import PromptRevision, PromptTemplate
+    engine = create_sqlite_engine(Path(os.environ['NEWSRS_DATA_DIR']) / 'newsrs.sqlite3')
+    with Session(engine) as session:
+        template = PromptTemplate(name='Velká historie', enabled=True)
+        session.add(template); session.flush()
+        session.add_all(PromptRevision(template_id=template.id, sequence=i, instruction='x' * 12000) for i in range(1, 46))
+        session.commit()
+    result = client.get('/api/v1/prompts/export-parts')
+    assert result.status_code == 409 and '512 KiB' in result.json()['detail']
+    assert client.get('/api/v1/prompts').json()[0]['name'] == 'Velká historie'
+    engine.dispose()

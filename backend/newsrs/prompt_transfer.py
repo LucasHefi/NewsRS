@@ -1,5 +1,7 @@
 """Explicit, bounded transfer of versioned prompts; never contacts providers."""
 import json
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -16,6 +18,8 @@ MAX_BYTES = 512 * 1024
 MAX_PROMPTS = 200
 MAX_REVISIONS_PER_PROMPT = 100
 MAX_TOTAL_REVISIONS = 1000
+MAX_SPLIT_PROMPTS = 10000
+MAX_SPLIT_BYTES = 16 * 1024 * 1024
 
 
 class TransferRevision(BaseModel):
@@ -118,3 +122,49 @@ def export_transfer(session: Session = Depends(session_for_request)):
     return Response(content=data, media_type="application/json",
                     headers={"Content-Disposition": 'attachment; filename="newsrs-prompty.json"',
                              "X-Content-Type-Options": "nosniff"})
+
+
+@router.get('/export-parts')
+def export_transfer_parts(session: Session = Depends(session_for_request)):
+    """Return separately importable bundles without splitting a prompt's history."""
+    session.execute(text('BEGIN'))
+    prefix = b'{"format":"newsrs-prompts","version":1,"prompts":['
+    suffix = b']}'
+    templates = session.scalars(select(PromptTemplate).order_by(PromptTemplate.name, PromptTemplate.id)
+                                .limit(MAX_SPLIT_PROMPTS + 1))
+    archive = BytesIO()
+    chunks, revisions_in_chunk, size, parts, total = [], 0, len(prefix) + len(suffix), 0, 0
+    with ZipFile(archive, 'w', compression=ZIP_DEFLATED) as zipped:
+        def flush():
+            nonlocal chunks, revisions_in_chunk, size, parts
+            parts += 1
+            zipped.writestr(f'newsrs-prompty-{parts:04d}.json', prefix + b','.join(chunks) + suffix)
+            chunks, revisions_in_chunk, size = [], 0, len(prefix) + len(suffix)
+        for index, template in enumerate(templates, 1):
+            if index > MAX_SPLIT_PROMPTS:
+                raise HTTPException(409, 'Rozdělený export podporuje nejvýše 10 000 promptů.')
+            revisions = list(session.scalars(select(PromptRevision).where(PromptRevision.template_id == template.id)
+                                             .order_by(PromptRevision.sequence).limit(MAX_REVISIONS_PER_PROMPT + 1)))
+            if not revisions or len(revisions) > MAX_REVISIONS_PER_PROMPT:
+                raise HTTPException(409, 'Některý prompt nemá verze nebo jich má více než 100; export nelze rozdělit.')
+            try:
+                entry = json.dumps({'name': template.name, 'enabled': template.enabled,
+                                    'revisions': [{'instruction': revision.instruction} for revision in revisions]},
+                                   ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+            except (TypeError, UnicodeEncodeError):
+                raise HTTPException(409, 'Některý prompt nelze převést do souboru.') from None
+            if len(prefix) + len(entry) + len(suffix) > MAX_BYTES:
+                raise HTTPException(409, 'Některý prompt s historií přesahuje 512 KiB a nelze jej rozdělit.')
+            total += len(entry)
+            if total > MAX_SPLIT_BYTES:
+                raise HTTPException(409, 'Knihovna je pro rozdělený export příliš velká.')
+            if chunks and (len(chunks) >= MAX_PROMPTS or revisions_in_chunk + len(revisions) > MAX_TOTAL_REVISIONS
+                           or size + 1 + len(entry) > MAX_BYTES):
+                flush()
+            if chunks: size += 1
+            chunks.append(entry); size += len(entry); revisions_in_chunk += len(revisions)
+        if chunks or not parts: flush()
+    return Response(content=archive.getvalue(), media_type='application/zip', headers={
+        'Content-Disposition': 'attachment; filename="newsrs-prompty-casti.zip"',
+        'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store',
+    })

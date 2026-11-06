@@ -178,12 +178,12 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     finally { setBusy(false) }
   }
 
-  async function exportPrompts() {
+  async function exportPrompts(split = false) {
     setBusy(true); setTransferError(''); setTransferNotice('')
     try {
-      const response = await apiRequest('/api/v1/prompts/export')
+      const response = await apiRequest(split ? '/api/v1/prompts/export-parts' : '/api/v1/prompts/export')
       const url = URL.createObjectURL(await response.blob())
-      try { const link = document.createElement('a'); link.href = url; link.download = 'newsrs-prompty.json'; link.click() }
+      try { const link = document.createElement('a'); link.href = url; link.download = split ? 'newsrs-prompty-casti.zip' : 'newsrs-prompty.json'; link.click() }
       finally { window.setTimeout(() => URL.revokeObjectURL(url), 30_000) }
       setTransferNotice('Export promptů byl připraven ke stažení.')
     } catch (err) { setTransferError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Export se nezdařil.') }
@@ -243,8 +243,8 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
       </li>)}</ul>}</div>
     </section>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Přenos promptů</h2></div></div>
-      <div className="feed-form"><p>Export obsahuje pokyny a jejich verze. Import přidá nové kopie a nepřepíše stávající prompty. U importovaných verzí se zobrazí datum importu.</p>
-        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void exportPrompts()}>Stáhnout prompty</button></div>
+      <div className="feed-form"><p>Export obsahuje pokyny a jejich verze. Import přidá nové kopie a nepřepíše stávající prompty. U importovaných verzí se zobrazí datum importu. Rozdělený export vytvoří ZIP s jednotlivými soubory pro postupný import; nejprve jej rozbalte. Jeden prompt smí mít nejvýše 100 verzí a jeho historie se musí vejít do 512 KiB.</p>
+        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void exportPrompts()}>Stáhnout prompty</button><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void exportPrompts(true)}>Stáhnout prompty po částech (ZIP)</button></div>
         <label htmlFor="prompt-transfer">Soubor NewsRS s prompty</label><input key={fileKey} id="prompt-transfer" type="file" accept="application/json,.json" onChange={event => { setTransferFile(event.target.files?.[0] ?? null); setTransferText(null); setTransferPreview(null); setTransferNotice(''); setTransferError('') }} />
         <button type="button" className="subtle-button enabled-button" disabled={busy || !transferFile} onClick={() => void previewImport()}>Zkontrolovat soubor</button>
         {transferNotice && <p role="status">{transferNotice}</p>}

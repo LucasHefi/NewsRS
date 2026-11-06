@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Exercise conflicting prompt edits against an isolated database and browser.
 const { chromium } = require('playwright')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
 const { mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
@@ -71,7 +71,19 @@ async function main() {
     assert.equal(await selector.inputValue(), '')
     await page.getByRole('button', { name: 'Další prompty' }).click()
     await page.locator('.article-list > li').getByText('A 54', { exact: true }).waitFor()
-    console.log(JSON.stringify({ ok: true, stale_edit_rejected: true, draft_preserved_after_refresh: true, explicit_rebase_saved: true, search_and_paging: true, selection_cleared: true, data: 'synthetic' }))
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Stáhnout prompty po částech (ZIP)' }).click(),
+    ])
+    const zipPath = join(directory, 'download.zip'); const partPath = join(directory, 'part.json')
+    await download.saveAs(zipPath)
+    execFileSync(join(root, '.venv/bin/python'), ['-c', 'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n names=z.namelist()\n assert names and names[0]=="newsrs-prompty-0001.json"\n open(sys.argv[2],"wb").write(z.read(names[0]))', zipPath, partPath])
+    await page.getByLabel('Soubor NewsRS s prompty').setInputFiles(partPath)
+    await page.getByRole('button', { name: 'Zkontrolovat soubor' }).click()
+    await page.getByRole('heading', { name: 'Kontrola před importem' }).waitFor()
+    await page.getByRole('button', { name: 'Importovat zkontrolované prompty' }).click()
+    await page.getByText('Importováno:', { exact: false }).waitFor()
+    console.log(JSON.stringify({ ok: true, stale_edit_rejected: true, draft_preserved_after_refresh: true, explicit_rebase_saved: true, search_and_paging: true, selection_cleared: true, split_download_and_import: true, data: 'synthetic' }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
