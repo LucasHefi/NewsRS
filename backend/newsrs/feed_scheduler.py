@@ -31,12 +31,13 @@ def claim_due(engine, now):
             return None
         feed.refresh_lease_token = str(uuid4())
         feed.refresh_lease_until = now + timedelta(seconds=LEASE_SECONDS)
-        result = (feed.id, feed.refresh_lease_token)
+        session.flush()
+        result = (feed.id, feed.refresh_lease_token, feed.updated_at)
         session.commit()
         return result
 
 
-def finish_claim(engine, feed_id, token, now, error=None, *, conflict=False):
+def finish_claim(engine, feed_id, token, now, error=None, *, conflict=False, expected_version=None):
     with Session(engine) as session:
         session.execute(text("BEGIN IMMEDIATE"))
         feed = session.get(Feed, feed_id)
@@ -44,7 +45,8 @@ def finish_claim(engine, feed_id, token, now, error=None, *, conflict=False):
             session.rollback()
             return
         feed.refresh_lease_until = feed.refresh_lease_token = None
-        if error is not None and feed.enabled and feed.refresh_interval_minutes:
+        if (error is not None and feed.enabled and feed.refresh_interval_minutes
+                and (expected_version is None or feed.updated_at == expected_version)):
             if conflict:
                 # Another edit or refresh won the race; preserve its successful schedule.
                 if feed.next_refresh_at is None or feed.next_refresh_at <= now:
@@ -63,7 +65,7 @@ def run_one(path: Path, clock=utc_now) -> bool:
         claim = claim_due(engine, clock())
         if claim is None:
             return False
-        feed_id, token = claim
+        feed_id, token, version = claim
         error = None
         conflict = False
         try:
@@ -75,7 +77,7 @@ def run_one(path: Path, clock=utc_now) -> bool:
         except Exception:
             # Do not persist unexpected exception contents, which may include private data.
             error = "Načtení zdroje se nezdařilo kvůli vnitřní chybě."
-        finish_claim(engine, feed_id, token, clock(), error, conflict=conflict)
+        finish_claim(engine, feed_id, token, clock(), error, conflict=conflict, expected_version=version)
         return True
     finally:
         engine.dispose()

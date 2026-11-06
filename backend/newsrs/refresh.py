@@ -6,7 +6,8 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import or_, select, text
+from sqlalchemy import or_, select, text, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import get_feed, session_for_request
@@ -97,6 +98,17 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
             raise FetchError("Zdroj bez předchozí značky vrátil odpověď beze změny.")
         parsed = parse_feed(response.body, response.final_url) if response.status == 200 else []
     except (FetchError, FeedParseError) as exc:
+        # A previous failure must not overwrite a newer successful refresh or
+        # edit. Keep updated_at unchanged so diagnostics do not invalidate a
+        # concurrent successful refresh of the same source version.
+        try:
+            session.execute(text('BEGIN IMMEDIATE'))
+            session.execute(update(Feed).where(
+                Feed.id == feed_id, Feed.enabled.is_(True), Feed.url == url, Feed.updated_at == version,
+            ).values(last_refresh_error=str(exc)[:500], updated_at=Feed.updated_at))
+            session.commit()
+        except SQLAlchemyError:
+            session.rollback()
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     session.execute(text("BEGIN IMMEDIATE"))

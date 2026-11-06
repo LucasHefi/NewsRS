@@ -96,6 +96,33 @@ def test_retry_backoff_is_persistent_and_success_resets_it(tmp_path, monkeypatch
         engine.dispose()
 
 
+def test_scheduled_failure_does_not_overwrite_newer_manual_success(tmp_path, monkeypatch):
+    from newsrs.refresh import refresh_feed
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    current = utc_now()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = current
+            session.commit()
+        def older_failure(url, **kwargs):
+            monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw:
+                                FeedResponse(200, b'<rss><channel/></rss>', None, None, url))
+            with Session(engine) as session:
+                assert refresh_feed(feed_id, session).unchanged is False
+            raise FetchError('Stará chyba plánovače.')
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', older_failure)
+        assert run_one(path, clock=lambda: current) is True
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert feed.last_fetched_at is not None and feed.last_refresh_error is None
+            assert feed.refresh_failures == 0 and feed.refresh_lease_token is None
+            assert feed.next_refresh_at == feed.last_fetched_at + timedelta(minutes=5)
+        assert client.get('/api/v1/feeds').json()[0]['last_refresh_error'] is None
+    finally:
+        engine.dispose()
+
+
 def test_only_one_lease_is_granted_and_expired_or_revoked_claim_cannot_finish(tmp_path, monkeypatch):
     path, client, feed_id = setup_feed(tmp_path, monkeypatch)
     engine = create_sqlite_engine(path)

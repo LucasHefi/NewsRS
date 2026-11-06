@@ -10,6 +10,82 @@ from newsrs.rss_fetch import FeedResponse
 import pytest
 
 
+def test_manual_refresh_failure_is_visible_and_success_clears_it(tmp_path, monkeypatch):
+    from newsrs.rss_fetch import FetchError
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Zpravy', 'url': 'https://example.org/feed'}).json()
+    endpoint = f"/api/v1/feeds/{feed['id']}/refresh"
+    def fail(*args, **kwargs):
+        raise FetchError('Zdroj je dočasně nedostupný.')
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', fail)
+    assert client.post(endpoint).status_code == 502
+    saved = client.get('/api/v1/feeds').json()[0]
+    assert saved['last_refresh_error'] == 'Zdroj je dočasně nedostupný.'
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    try:
+        with Session(engine) as session:
+            assert session.get(Feed, feed['id']).refresh_failures == 0
+    finally:
+        engine.dispose()
+    assert any(issue['key'] == 'feeds' for issue in client.get('/api/v1/alerts').json()['issues'])
+    monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw:
+                        FeedResponse(200, b'<rss><channel/></rss>', None, None, url))
+    assert client.post(endpoint).status_code == 200
+    assert client.get('/api/v1/feeds').json()[0]['last_refresh_error'] is None
+    assert all(issue['key'] != 'feeds' for issue in client.get('/api/v1/alerts').json()['issues'])
+
+
+def test_older_manual_failure_does_not_replace_newer_success(tmp_path, monkeypatch):
+    from newsrs.refresh import refresh_feed
+    from newsrs.rss_fetch import FetchError
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Zpravy', 'url': 'https://example.org/feed'}).json()
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    def older_failure(url, **kwargs):
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **kw:
+                            FeedResponse(200, b'<rss><channel/></rss>', None, None, url))
+        with Session(engine) as session:
+            assert refresh_feed(feed['id'], session).unchanged is False
+        raise FetchError('Stará chyba načítání.')
+    try:
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', older_failure)
+        assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 502
+        saved = client.get('/api/v1/feeds').json()[0]
+        assert saved['last_fetched_at'] is not None and saved['last_refresh_error'] is None
+    finally:
+        engine.dispose()
+
+
+def test_diagnostic_failure_does_not_invalidate_concurrent_success(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from newsrs.refresh import refresh_feed
+    from newsrs.rss_fetch import FetchError
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    client = TestClient(app)
+    feed = client.post('/api/v1/feeds', json={'title': 'Zpravy', 'url': 'https://example.org/feed'}).json()
+    engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+    def success_after_failure(url, **kwargs):
+        def fail(*args, **kw): raise FetchError('Souběžná chyba.')
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', fail)
+        with Session(engine) as session:
+            with pytest.raises(HTTPException) as error:
+                refresh_feed(feed['id'], session)
+            assert error.value.status_code == 502
+        return FeedResponse(200, b'<rss><channel/></rss>', None, None, url)
+    try:
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', success_after_failure)
+        assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 200
+        saved = client.get('/api/v1/feeds').json()[0]
+        assert saved['last_fetched_at'] is not None and saved['last_refresh_error'] is None
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize('replacement', [b'', b'<link href="javascript:alert(1)"/>',
                                           b'<link xml:base="file:///tmp/" href="item"/>'])
 def test_removed_or_invalid_atom_link_does_not_keep_old_provenance(tmp_path, monkeypatch, replacement):
