@@ -445,10 +445,12 @@ function App() {
   const obsSnapshot = obs.state.snapshot
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
-    if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return
+    if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return false
     if (next !== 'prompts') setArticleHandoff(null)
     if (next !== 'music') { setMusicHandoff(null); setMusicModel(undefined) }
+    if (next === page) mainRef.current?.focus()
     setPage(next)
+    return true
   }
   function openText(article: Article, focusLyrics = false) {
     if (!article.current_revision_id || article.decision !== 'selected' || article.decision_stale) return
@@ -504,7 +506,7 @@ function App() {
         <button className="icon-button" type="button" aria-label={theme === 'dark' ? 'Zapnout světlý motiv' : 'Zapnout tmavý motiv'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={20} aria-hidden /> : <Moon size={20} aria-hidden />}
         </button>
-        <AlertCenter obs={obs.state} />
+        <AlertCenter obs={obs.state} onNavigate={navigate} />
       </div>
     </header>
 

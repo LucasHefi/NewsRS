@@ -69,7 +69,7 @@ function parseSnapshot(value: unknown): Snapshot {
   return value as Snapshot
 }
 
-export function AlertCenter({ obs }: { obs: ObsState }) {
+export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (page: 'sources' | 'music' | 'stream') => boolean }) {
   const [open, setOpen] = useState(false)
   const [rawSnapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [rawState, setState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -182,6 +182,9 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
   const categories: Record<Issue['key'], string> = { disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU' }
   const details = [...(snapshot?.issues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`) ?? []), ...(obsMessage ? ['upozornění: sledování OBS'] : [])].join(', ')
   const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'stale' ? 'Upozornění: kontrola zastarala' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}${unknownObs ? ', stav sledování OBS na pozadí není známý' : ''}`
+  function openPage(page: 'sources' | 'music' | 'stream') {
+    if (onNavigate(page)) setOpen(false)
+  }
   return <div className="alerts-wrap" onKeyDown={event => { if (event.key === 'Escape' && open) { setOpen(false); button.current?.focus() } }}>
     <span className="sr-only" role="status">{label}</span>
     <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || state === 'stale' || unknownDisk || unknownGpu || unknownObs) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
@@ -192,7 +195,9 @@ export function AlertCenter({ obs }: { obs: ObsState }) {
       {count > 0 && <ul className="alerts-list">{snapshot?.issues.map(issue => <li key={issue.key}>
           <strong>{issue.severity === 'critical' ? 'Kritické' : 'Upozornění'}</strong>
           {issue.key === 'disk' ? <p>Na úložišti dat aplikace zbývá přibližně {((issue.available_bytes ?? 0) / 1024 ** 2).toLocaleString('cs-CZ', { maximumFractionDigits: 0 })} MiB. Uvolněte místo.</p> : issue.key === 'feeds' ? <p>Zapnuté zdroje s chybou obnovy nebo nerozhodnutými duplicitami: {issue.count}. Podrobnosti najdete ve Zprávách.</p> : issue.key === 'jobs' ? <p>Hudební úlohy se selháním nebo přerušením za posledních 24 hodin: {issue.count}. Podrobnosti najdete v Generování.</p> : <p>Teplota nejteplejší NVIDIA GPU: {issue.highest_celsius?.toLocaleString('cs-CZ')} °C. Počet karet nad prahem: {issue.count}. Zkontrolujte chlazení a zatížení.</p>}
-        </li>)}{obsMessage && <li><strong>Upozornění</strong><p>{obsMessage}</p></li>}</ul>}
+          {issue.key === 'feeds' && <button type="button" onClick={() => openPage('sources')}>Zobrazit zdroje</button>}
+          {issue.key === 'jobs' && <button type="button" onClick={() => openPage('music')}>Zobrazit hudební úlohy</button>}
+        </li>)}{obsMessage && <li><strong>Upozornění</strong><p>{obsMessage}</p><button type="button" onClick={() => openPage('stream')}>Zobrazit stav OBS</button></li>}</ul>}
       {snapshot?.checks.disk === 'unknown' && <p>Volné místo se nepodařilo zjistit.</p>}
       {unknownObs && <p>Stav sledování OBS na pozadí není známý.</p>}
       {snapshot?.checks.gpu === 'unknown' && <p>Teplota NVIDIA GPU není dostupná; jiné typy GPU se zatím nesledují.</p>}

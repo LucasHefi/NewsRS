@@ -101,3 +101,9 @@ Prohlížečová zkouška nad zdrojovou verzí a oddělenou databází propustil
 Oznámení nyní samostatně sledují stav kontroly OBS v otevřené kartě a kontroly na pozadí. Jejich přerušení nebo vypnutí představuje neznámý stav; běžný stav druhého sledování sám nevyvolá oznámení o odeznění prvního. Oznámení výslovně rozlišují sledování v kartě a na pozadí. Stav je nadále pouze v paměti dané karty a obnovení stránky začíná novým tichým výchozím stavem.
 
 Prohlížečová zkouška nad zdrojovou verzí s dočasnými daty, simulovaným OBS a simulovanými oznámeními ověřila výpadek a zastavení sledování v kartě při současném aktivním sledování na pozadí: nepravdivé oznámení o zotavení nevzniklo. Po opětovném spuštění a úspěšné kontrole přišlo oznámení o odeznění. Prošlo devět souvisejících kontrol oznámení a OBS a sestavení rozhraní. Zkouška neověřuje skutečné doručení systémového oznámení, OBS, Windows ani zabalenou aplikaci. NEWSRS-031 a 033 zůstávají otevřené.
+
+## 6. 11. 2026 — přechod z upozornění k řešení
+
+Centrum upozornění nabízí přímý přechod ke zdrojům při chybě RSS, k hudebním úlohám při jejich selhání a ke stavu OBS při upozornění sledování. Při přechodu se používá stejná ochrana neuloženého návrhu streamu jako u hlavní navigace. Po úspěšném přechodu se centrum zavře a zaměření přejde do hlavního obsahu; funguje i při přechodu na již otevřenou obrazovku. Pokud uživatel odchod odmítne, centrum i rozpracované hodnoty zůstanou zachované.
+
+Prohlížečová zkouška zdrojové verze s dočasnou databází a fiktivním RSS ověřila přechod ke zdrojům a při již otevřených zdrojích, dále se simulovaným upozorněním na úlohu přechod na Generování a odmítnutý i potvrzený odchod od upraveného návrhu streamu. Sestavení rozhraní prošlo. Přechod z upozornění OBS, skutečné OBS, zabalená aplikace a Windows se tímto během samostatně neověřily. NEWSRS-033 zůstává otevřený.
