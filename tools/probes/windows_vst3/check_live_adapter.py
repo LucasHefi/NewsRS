@@ -27,6 +27,7 @@ def main():
     from newsrs.windows_yue_inputs import ExpectedInput, InputError
     from newsrs.windows_vst3_process import WindowsVst3Process
     from newsrs.windows_live_vst3 import WindowsLiveEffect, LiveEffectError
+    from newsrs.windows_vst3_scan import scan_classes
     from newsrs.vst3_live_pcm import Vst3LivePCM
     from newsrs.vst3_process import Vst3Error
     def expected(path):
@@ -36,6 +37,13 @@ def main():
     listing = invoke(paths[0], paths[1], '--list')
     if listing.returncode: raise RuntimeError('Cannot inspect synthetic effect')
     class_id = classes(listing.stdout)['Synthetic fixed delay']
+    scanned = scan_classes(host, healthy)
+    if not any(item['name'] == 'Synthetic fixed delay' and item['class_id'] == class_id for item in scanned):
+        raise RuntimeError('Bounded Windows class scan missed the synthetic effect')
+    try: scan_classes(host, ExpectedInput(healthy.path, healthy.size, '0'*64))
+    except InputError: pass
+    else: raise RuntimeError('Windows class scan accepted a changed plugin')
+    print(json.dumps({'windows_bounded_synthetic_class_scan':True}), flush=True)
     pcm = struct.pack('<hh', 8192, -16384) * 1536
     with Vst3LivePCM(host, healthy, class_id, _effect_factory=WindowsVst3Process,
                      block_timeout=1, chunk_timeout=1) as effect:

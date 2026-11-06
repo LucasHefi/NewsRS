@@ -80,6 +80,17 @@ def main():
     if sys.platform != 'win32' or len(sys.argv) != 3:
         raise SystemExit('Run only on Windows with the freshly built host and verified test effect.')
     host, plugin = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'backend'))
+    from newsrs.windows_vst3_scan import scan_classes
+    from newsrs.windows_yue_inputs import ExpectedInput
+    binary = plugin/'Contents'/'x86_64-win'/(plugin.stem+'.vst3')
+    def expected(path):
+        with path.open('rb') as stream: digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        return ExpectedInput(path, path.stat().st_size, digest)
+    scanned = scan_classes(expected(host), expected(binary), plugin_bundle=plugin)
+    if not any(item['name'] == '3 Band EQ' and item['vendor'] == 'DISTRHO' for item in scanned):
+        raise RuntimeError('Bounded Windows class scan missed DISTRHO EQ')
+    print(json.dumps({'windows_bounded_real_class_scan':True}), flush=True)
     listing = invoke(host, plugin, '--list')
     if listing.returncode:
         raise RuntimeError(f'Plugin listing failed ({listing.returncode}): {listing.stderr.decode(errors="replace")}')
