@@ -34,21 +34,25 @@ export function ObsStreamControl() {
   async function check() {
     if (busy || !password || !validPort) return
     setBusy(true); reset()
+    const signal = AbortSignal.timeout(25000)
     try {
-      const response = await apiRequest('/api/v1/obs/stream-control/preview', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({port:Number(port),password,action})})
+      const response = await apiRequest('/api/v1/obs/stream-control/preview', {method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({port:Number(port),password,action})})
       const value: unknown = await response.json()
+      signal.throwIfAborted()
       if (!validPreview(value) || (action === 'start' && value.ticket && value.destination_checked !== true))
         throw new Error('Odpověď OBS není platná.')
       setPreview(value)
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Stav OBS nelze načíst.') }
+    } catch (error) { setMessage(error instanceof DOMException && error.name === 'TimeoutError' ? 'Kontrola OBS trvala příliš dlouho. Zkontrolujte spojení a zkuste nový náhled.' : error instanceof Error ? error.message : 'Stav OBS nelze načíst.') }
     finally { setBusy(false) }
   }
   async function execute() {
     if (busy || !confirmed || !preview?.ticket || !password) return
     setBusy(true); setMessage('')
+    const signal = AbortSignal.timeout(25000)
     try {
-      const response = await apiRequest('/api/v1/obs/stream-control/execute', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({port:Number(port),password,action,ticket:preview.ticket,confirmed:true})})
+      const response = await apiRequest('/api/v1/obs/stream-control/execute', {method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({port:Number(port),password,action,ticket:preview.ticket,confirmed:true})})
       const value: unknown = await response.json()
+      signal.throwIfAborted()
       if (!value || typeof value !== 'object' || !('outcome' in value) || typeof value.outcome !== 'string') throw new Error('unknown')
       setMessage(value.outcome === 'observed'
         ? action === 'start' ? 'OBS nyní hlásí aktivní vysílání. Příjem na cílové platformě není tímto ověřen.' : 'OBS nyní hlásí zastavené vysílání.'
