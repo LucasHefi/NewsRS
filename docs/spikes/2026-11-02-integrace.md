@@ -836,3 +836,9 @@ Oříznutí samo o sobě neříká, zda by bylo slyšitelné, a upozorňuje na p
 Prototyp Flatpaku `20261106.3` ze zdrojové revize `a6d9a45` předával syntetické stereo přes vlastní průběžný most se skutečným LSP Compressor Stereo do místního záznamu izolovaného OBS 33.0.1. Test efekt dočasně vyřadil a znovu zapojil. Mediány síly očekávaných tónů v levém/pravém kanálu byly pro tři nalezené skupiny půlsekundových oken 1290,81/1290,02, 4090,19/4083,82 a 1290,03/1289,83. Test potvrdil požadované pořadí změn, izolaci a ukončení; veřejný stream zůstal neaktivní. [Souhrn a otisky](evidence/2026-11-06-flatpak-obs-vst3-current-2.json).
 
 Skupiny měření nepředstavují přesný okamžik přepnutí a nevylučují kratší výpadky ani jiné zkreslení. Jde o jeden známý efekt a syntetický tón bez poslechu, fyzického zvuku, běžného OBS profilu, veřejného vysílání, Windows 11 nebo dlouhodobého provozu. NEWSRS-006 a 030 zůstávají otevřené.
+
+### 6. 11. 2026 — VST2 v OBS se současným Flatpakem
+
+Prototyp `20261106.3` ze zdrojové revize `a6d9a45` předával syntetické stereo do odděleného OBS 33.0.1 s ověřeným filtrem LSP Compressor Stereo VST2. API aplikace filtr postupně vypnulo, zapnulo a vypnulo; OBS všechny změny potvrdilo. Mediány měřených tónů vlevo byly 12 286,71 → 8 780,19 → 12 281,76 a vpravo 12 284,75 → 8 782,14 → 12 287,30. V samostatném kontrolním záznamu zůstal filtr vypnutý a mediány se pohybovaly od 12 275,56 do 12 287,84 v obou kanálech. Mapování pluginu, kontroly izolace a úklidu prošly; veřejný stream byl neaktivní. [Souhrn obou běhů](evidence/2026-11-06-flatpak-obs-vst2-current-2.json).
+
+Jde o dva krátké záznamy jednoho známého efektu a syntetického tónu; nepokrývají poslech, přesné načasování a latenci, veškeré krátké výpadky, fyzické audio, běžný profil OBS, veřejné vysílání, Windows 11 ani dlouhodobý provoz. NEWSRS-005, 006, 024 a 029 zůstávají otevřené.

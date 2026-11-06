@@ -1,0 +1,122 @@
+{
+  "source_revision": "a6d9a45",
+  "bundle_sha256": "dcd246c816763d83039821ad35e9ffe862934c4a5e3f13e4810e2a3c5bdc4ec2",
+  "probe_sha256": "136a514310c7aabe0e1bae47e60eefd4aa375c62615e5c528a4756065e88c56a",
+  "obs_version": "33.0.1",
+  "runs": [
+    {
+      "ok": true,
+      "control": false,
+      "toggles": [
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "changed"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": true,
+          "outcome": "changed"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "changed"
+        }
+      ],
+      "measurement": {
+        "low_level_windows": [
+          [],
+          [],
+          []
+        ],
+        "matched": true,
+        "median_magnitudes": [
+          [
+            12286.71,
+            0.43,
+            0.55,
+            12284.75
+          ],
+          [
+            8780.19,
+            1.44,
+            1.79,
+            8782.14
+          ],
+          [
+            12281.76,
+            0.08,
+            0.09,
+            12287.3
+          ]
+        ],
+        "stable_without_effect": false
+      },
+      "plugin_mapped": true,
+      "private_loopback_only": true,
+      "isolation_passed": true,
+      "stream_inactive": true,
+      "obs_exited_cleanly": true,
+      "listener_closed": true,
+      "source_revocation_refused": true
+    },
+    {
+      "ok": true,
+      "control": true,
+      "toggles": [
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "changed"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "unchanged"
+        },
+        {
+          "phase": "vst-toggled",
+          "enabled": false,
+          "outcome": "unchanged"
+        }
+      ],
+      "measurement": {
+        "low_level_windows": [
+          [],
+          [],
+          []
+        ],
+        "matched": false,
+        "median_magnitudes": [
+          [
+            12287.84,
+            0.61,
+            0.48,
+            12285.52
+          ],
+          [
+            12275.56,
+            0.12,
+            0.2,
+            12277.3
+          ],
+          [
+            12281.67,
+            0.06,
+            0.09,
+            12286.08
+          ]
+        ],
+        "stable_without_effect": true
+      },
+      "plugin_mapped": true,
+      "private_loopback_only": true,
+      "isolation_passed": true,
+      "stream_inactive": true,
+      "obs_exited_cleanly": true,
+      "listener_closed": true,
+      "source_revocation_refused": true
+    }
+  ]
+}
