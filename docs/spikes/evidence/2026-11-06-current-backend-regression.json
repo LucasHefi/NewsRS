@@ -1,0 +1,18 @@
+{
+  "source_revision": "8dd2f29",
+  "scope": "backend/tests",
+  "command": "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=backend:tools/probes .venv/bin/python -m pytest -q backend/tests",
+  "passed": 1557,
+  "skipped": 22,
+  "duration_seconds": 457.35,
+  "exit_code": 0,
+  "python": "3.14.4",
+  "platform": "Linux",
+  "machine": "x86_64",
+  "log_sha256": "59d867f67c4acb7e091c19ad6bcfe2f1de5e67591c960537faf724e45947066b",
+  "notes": [
+    "README-only edits were made during the run.",
+    "The summary does not include skip reasons.",
+    "Not a Windows 11, installation, user-account, GPU, or public-stream acceptance test."
+  ]
+}
