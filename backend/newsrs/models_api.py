@@ -239,11 +239,18 @@ def cancel_download():
 
 
 @router.post('/download/reset')
-def reset_download(data: ResetPartials):
+def reset_download(data: ResetPartials, request: Request, response: Response):
+    _local(request)
+    response.headers['Cache-Control'] = 'no-store'
     try:
-        removed = discard_partials(data.model)
+        if sys.platform == 'win32':
+            from newsrs.windows_model_removal import discard_partials as windows_discard_partials
+            removed = windows_discard_partials(default_database_path().parent, data.model)
+        else:
+            removed = discard_partials(data.model)
     except (DownloadError, OSError) as error:
-        raise HTTPException(409, str(error) if isinstance(error, DownloadError) else 'Úložiště modelů není dostupné.') from None
+        raise HTTPException(409, str(error) if isinstance(error, DownloadError) else
+                            'Úložiště modelů není dostupné; část souborů již mohla být odstraněna. Obnovte stav modelů.') from None
     manager.clear_failure()
     return {'removed_bytes': removed}
 

@@ -734,11 +734,33 @@ for part in ('models', 'yue2-gguf', REVISION):
     current /= part
 (current / sys.argv[3]).write_bytes(b'synthetic model')
 (current / sys.argv[4]).write_bytes(b'synthetic vae')
+(current / (sys.argv[3] + '.part')).write_bytes(b'model partial')
+(current / (sys.argv[4] + '.part')).write_bytes(b'vae partial')
 '''
                 subprocess.run([str(python), '-I', '-c', create_files, str(installed), str(data), variant, vae],
                                env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
                 browser.click('aside nav li:nth-child(4) button')
                 browser.click('aside nav li:nth-child(7) button')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const summary = [...document.querySelectorAll('summary')].find(x => x.textContent.includes('Začít přípravu souborů znovu'));
+if (!summary) return false; summary.click(); return true;
+''', 'args': []}))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const label = [...document.querySelectorAll('label')].find(x => x.textContent.includes('Chci odstranit rozpracované části.'));
+if (!label) return false; label.querySelector('input').click(); return true;
+''', 'args': []}))
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Odstranit rozpracované části');
+if (!button || button.disabled) return false; button.click(); return true;
+''', 'args': []}))
+                wait_for(lambda: 'Rozpracované části byly odstraněny' in browser.run('POST', '/execute/sync',
+                         {'script':'return document.body.textContent;', 'args': []}))
+                after_reset = json.loads(request(BASE+'/api/v1/models')[1])
+                if (not after_reset['variants'][0]['sources'][1]['present']
+                        or after_reset['variants'][0]['sources'][1]['partial_bytes'] is not None
+                        or not after_reset['sources'][1]['files'][1]['present']
+                        or after_reset['sources'][1]['files'][1]['partial_bytes'] is not None):
+                    raise RuntimeError('Browser reset did not preserve completed files')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const summary = [...document.querySelectorAll('summary')].find(x => x.textContent.includes('Odstranit tuto variantu z NewsRS'));
 if (!summary) return false; summary.click(); return true;

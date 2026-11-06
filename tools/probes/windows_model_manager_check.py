@@ -40,6 +40,7 @@ def main():
         module.MODEL_IDS = {model_id:first}
         models_api.MODEL_IDS = {model_id:first}
         removal.MODEL_IDS = {model_id:first}
+        removal.files_for_model = lambda _: (first, second)
         module.files_for_model = lambda _: (first, second)
         gate = Event(); started = Event(); calls = []
         class Partial(httpx.SyncByteStream):
@@ -71,6 +72,8 @@ def main():
                 while time.monotonic() < deadline and manager.status()['bytes'] < 1024*1024: time.sleep(.05)
                 if manager.status()['bytes'] != 1024*1024:
                     raise RuntimeError('Progress was not observable')
+                if client.post('/api/v1/models/download/reset', json={'confirm':True,'model':model_id}).status_code != 409:
+                    raise RuntimeError('Reset ignored an active download')
                 other = module.WindowsDownloadManager()
                 if not other.status()['external']:
                     raise RuntimeError('Other manager did not observe the lock')
@@ -95,6 +98,23 @@ def main():
                     raise RuntimeError('Prepared model bytes differ')
                 if (first.name, 'bytes=1048576-') not in calls:
                     raise RuntimeError('Resume did not request the expected range')
+                first_partial = directory/(first.name+'.part'); second_partial = directory/(second.name+'.part')
+                first_partial.write_bytes(b'partial'); second_partial.write_bytes(b'vae partial')
+                reset = lambda confirm: client.post('/api/v1/models/download/reset', json={'confirm':confirm,'model':model_id})
+                if reset(False).status_code != 422: raise RuntimeError('Reset confirmation was bypassed')
+                with hold_model_preparation_lock(directory):
+                    if reset(True).status_code != 409: raise RuntimeError('Reset ignored the preparation lock')
+                second_partial.unlink()
+                outside_partial = data/'outside-partial'; outside_partial.write_bytes(b'outside')
+                os.link(outside_partial, second_partial)
+                if reset(True).status_code != 409 or first_partial.read_bytes() != b'partial' or outside_partial.read_bytes() != b'outside':
+                    raise RuntimeError('Unsafe partial was accepted or earlier file was deleted')
+                second_partial.unlink(); second_partial.write_bytes(b'vae partial')
+                response = reset(True)
+                if (response.status_code != 200 or response.json()['removed_bytes'] != 18
+                        or first_partial.exists() or second_partial.exists()
+                        or any((directory/item.name).read_bytes() != payload for item in (first, second))):
+                    raise RuntimeError('Reset did not preserve completed files')
                 def token():
                     return client.get('/api/v1/models').json()['variants'][0]['sources'][1]['removal_identity']
                 def remove(identity, confirm=True):
@@ -128,7 +148,8 @@ def main():
                     raise RuntimeError('Removal did not preserve other files')
                 print(json.dumps({'consent_required':True, 'progress_observed':True,
                                   'other_manager_excluded':True, 'cancel_kept_partial':True,
-                                  'resumed_two_files_verified':True, 'safe_removal_verified':True}), flush=True)
+                                  'resumed_two_files_verified':True, 'safe_removal_verified':True,
+                                  'partial_reset_verified':True}), flush=True)
         finally:
             gate.set(); manager.close()
 
