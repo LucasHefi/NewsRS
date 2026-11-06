@@ -14,6 +14,7 @@ import { SettingsPanel } from './SettingsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
 import { OverviewGeneration, OverviewPlaylist, OverviewWorkflow } from './OverviewStatus'
 import { AlertCenter } from './AlertCenter'
+import { isObsSnapshotFresh } from './obsAlert'
 import { FeedConflicts } from './FeedConflicts'
 import { FeedSelectionRule } from './FeedSelectionRule'
 import type { ArticleHandoff } from './selectedArticles'
@@ -457,6 +458,14 @@ function App() {
   const initialPage = useRef(true)
   const obs = useObsMonitor()
   const obsSnapshot = obs.state.snapshot
+  const [obsClock, setObsClock] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setObsClock(Date.now()), 5000)
+    const refresh = () => setObsClock(Date.now())
+    window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
+  }, [])
+  const freshObs = obsSnapshot && isObsSnapshotFresh(obsSnapshot.checked_at, obsClock) ? obsSnapshot : null
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny nebo neověřený výsledek uložení ve vysílání. Chcete přesto odejít?')) return false
@@ -544,7 +553,7 @@ function App() {
       <div className="page-heading"><div><p className="eyebrow">VAŠE ZPRÁVY V HUDBĚ</p><h1>Přehled</h1><p>Od vybrané zprávy až k živému vysílání.</p></div></div>
       <div className="dashboard">
         <div className="primary-column">
-          <OverviewWorkflow obsActive={obsSnapshot?.active ?? null} open={index => navigate(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : index === 3 ? 'playlist' : 'stream')} />
+          <OverviewWorkflow obsActive={freshObs?.active ?? null} open={index => navigate(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : index === 3 ? 'playlist' : 'stream')} />
           <div className="content-grid">
             <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button enabled-button" onClick={() => navigate('sources')}>+ Přidat zdroj</button></div>
               <div className="article-content"><ArticleList version={0} selectedOnly onCreateText={openText} /></div>
@@ -555,8 +564,8 @@ function App() {
           </div>
         </div>
         <aside className="panel stream-panel" aria-labelledby="stream-title"><div className="panel-heading"><div className="heading-icon"><Radio size={21} aria-hidden /><h2 id="stream-title">Stav streamu</h2></div></div>
-          <div className="stream-status"><span className="status-icon"><CircleAlert size={20} aria-hidden /></span><div><strong>{obsSnapshot ? obsSnapshot.active ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo' : 'Stav není dostupný'}</strong><p>{obsSnapshot ? `Kontrola ${new Date(obsSnapshot.checked_at).toLocaleString('cs-CZ')}; ${obs.state.phase === 'watching' ? 'sledování je zapnuté.' : 'stav se sám neaktualizuje.'}` : obs.state.phase === 'retrying' ? 'Spojení se nezdařilo, další kontrola se připravuje.' : 'Sledování lze zapnout v části Stream.'}</p></div></div>
-          <dl className="metrics"><div><dt>Platforma</dt><dd>Nezjištěna</dd></div><div><dt>Nastavené rozlišení OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.width} × ${obsSnapshot.height}` : 'Nedostupné'}</dd></div><div><dt>Nastavená frekvence OBS</dt><dd>{obsSnapshot ? `${obsSnapshot.fps_numerator}/${obsSnapshot.fps_denominator}` : 'Nedostupné'}</dd></div><div><dt>Vykreslování OBS</dt><dd>{obsSnapshot?.render_stats ? `${obsSnapshot.render_stats.active_fps.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} sn./s` : 'Nedostupné'}</dd></div><div><dt>Celkový tok · odhad</dt><dd>{obs.state.bitrateKbps === null ? 'Nedostupný' : `${obs.state.bitrateKbps.toLocaleString('cs-CZ')} kb/s`}</dd></div></dl>
+          <div className="stream-status"><span className="status-icon"><CircleAlert size={20} aria-hidden /></span><div><strong>{freshObs ? freshObs.active ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo' : 'Stav není dostupný'}</strong><p>{obsSnapshot ? `Kontrola ${new Date(obsSnapshot.checked_at).toLocaleString('cs-CZ')}; ${!freshObs ? 'údaje již nejsou aktuální.' : obs.state.phase === 'watching' ? 'sledování je zapnuté.' : 'stav se sám neaktualizuje.'}` : obs.state.phase === 'retrying' ? 'Spojení se nezdařilo, další kontrola se připravuje.' : 'Sledování lze zapnout v části Stream.'}</p></div></div>
+          <dl className="metrics"><div><dt>Platforma</dt><dd>Nezjištěna</dd></div><div><dt>Nastavené rozlišení OBS</dt><dd>{freshObs ? `${freshObs.width} × ${freshObs.height}` : 'Nedostupné'}</dd></div><div><dt>Nastavená frekvence OBS</dt><dd>{freshObs ? `${freshObs.fps_numerator}/${freshObs.fps_denominator}` : 'Nedostupné'}</dd></div><div><dt>Vykreslování OBS</dt><dd>{freshObs?.render_stats ? `${freshObs.render_stats.active_fps.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} sn./s` : 'Nedostupné'}</dd></div><div><dt>Celkový tok · odhad</dt><dd>{!freshObs || obs.state.bitrateKbps === null ? 'Nedostupný' : `${obs.state.bitrateKbps.toLocaleString('cs-CZ')} kb/s`}</dd></div></dl>
           <HardwareStatus />
         </aside>
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>

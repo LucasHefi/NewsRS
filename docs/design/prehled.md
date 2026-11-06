@@ -71,3 +71,9 @@ Předchozí obecné předání fokusu mohlo po přímém otevření skladeb k te
 ### Automatizované ověření návazných změn — 5. 11. 2026
 
 Tři dříve doplněné prohlížečové scénáře nyní prošly nad zdrojovým backendem a sestaveným rozhraním v Chrome 157 s dočasnými daty. Ověřily fokus a titulek při navigaci, přímé zaměření souvisejících textů a skladeb, výběr skladby po odebrání a obnovení schválení a popisek „alespoň 20“ při simulovaném seznamu úloh. Další stavy a výpadky v těchto sondách se ověřovaly s fiktivními nebo simulovanými daty. Playwright 1.64.1 se připravil offline do dočasného adresáře. [Evidence a otisky](../spikes/evidence/2026-11-05-overview-playlist-browser.json). Nebyl spuštěn skutečný hudební model, OBS, instalátor, Windows 11 ani čtečka obrazovky.
+
+## 6. listopadu 2026 — čerstvost údajů OBS
+
+Přehled nyní sdílí hranici čerstvosti s upozorněním OBS: kontrolu starší než 35 sekund nebo více než pět sekund v budoucnosti nepovažuje za současnou. V takovém případě workflow uvádí neznámý stav, panel zobrazuje čas poslední kontroly a skrývá staré rozlišení, FPS a odhad toku. Čas se v otevřené aplikaci aktualizuje přibližně po pěti sekundách a při návratu do okna; uspání může vyhodnocení zpozdit.
+
+Prohlížeč se simulovanou odpovědí OBS a posunem času ověřil čerstvé údaje, zastarání i návrat. Prošly související testy monitoru a upozornění, sestavení UI a rozsáhlá zkouška Přehledu a přehrávače se syntetickými daty. První opakování starší zkoušky zůstalo na formuláři kvůli ochraně záměrně rozepsaného textu; po úpravě testu, který potvrdil opuštění, prošla. Skutečné OBS, Windows, instalátory, uspání a dlouhodobý provoz touto změnou ověřeny nebyly. Sonda `tools/probes/overview_obs_freshness_browser.cjs`.

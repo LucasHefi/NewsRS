@@ -77,6 +77,7 @@ async function main(){
   await page.unroute('**/api/v1/lyrics?*source_article_id=*',failLyrics)
   await manual.getByRole('button',{name:'Obnovit',exact:true}).click()
   await page.locator('#lyrics-list').getByText('Píseň',{exact:true}).waitFor()
+  page.once('dialog', dialog=>dialog.accept()) // Discard the deliberately unsaved test lyric.
   await page.getByRole('button',{name:'Přehled',exact:true}).first().click()
   await workflow.getByText('Vybraných zpráv: 1',{exact:true}).waitFor()
   await page.locator('.news-panel .article-list h3').first().waitFor()
