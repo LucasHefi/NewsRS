@@ -143,6 +143,8 @@ def test_old_backup_migrates_scene_history_without_inventing_origin(tmp_path, mo
     scene = ordinary.post('/api/v1/visual/scenes', json={'name': 'Starší scéna'}).json()
     engine.dispose()
     with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        db.execute('DROP TABLE live_alert_events')
+        db.execute('DROP TABLE live_alert_observation')
         db.execute('DROP TABLE visual_scene_agent_revisions')
         db.execute("UPDATE alembic_version SET version_num='0048_obs_alert_history'")
     archive = tmp_path / 'old-scene.zip'

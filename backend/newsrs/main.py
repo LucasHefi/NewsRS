@@ -47,6 +47,7 @@ from newsrs.visual_media import router as visual_media_router
 from newsrs.alerts import router as alerts_router
 from newsrs.alert_history import router as alert_history_router, start_alert_monitor
 from newsrs.obs_alert_history import router as obs_alert_history_router, start_obs_alert_monitor
+from newsrs.live_alert_history import router as live_alert_history_router, start_live_alert_monitor
 from newsrs.plugin_registry import router as plugin_registry_router
 from newsrs.activity import router as activity_router
 from newsrs.access_events import router as access_events_router
@@ -58,6 +59,7 @@ async def lifespan(_app):
     music_stop, music_thread = start_recovery()
     alert_stop, alert_thread = start_alert_monitor()
     obs_alert_stop, obs_alert_thread = start_obs_alert_monitor()
+    live_alert_stop, live_alert_thread = start_live_alert_monitor()
     try:
         yield
     finally:
@@ -65,6 +67,7 @@ async def lifespan(_app):
         music_stop.set()
         alert_stop.set()
         obs_alert_stop.set()
+        live_alert_stop.set()
         await asyncio.to_thread(hls_runtime_manager.close)
         await asyncio.to_thread(visual_runtime_manager.close)
         await asyncio.to_thread(model_download_manager.close)
@@ -72,6 +75,7 @@ async def lifespan(_app):
         await asyncio.to_thread(music_thread.join, 10)
         await asyncio.to_thread(alert_thread.join, 10)
         await asyncio.to_thread(obs_alert_thread.join, 15)
+        await asyncio.to_thread(live_alert_thread.join, 10)
 
 
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -112,6 +116,7 @@ app.include_router(visual_media_router)
 app.include_router(alerts_router)
 app.include_router(alert_history_router)
 app.include_router(obs_alert_history_router)
+app.include_router(live_alert_history_router)
 app.include_router(plugin_registry_router)
 app.include_router(activity_router)
 app.include_router(access_events_router)

@@ -5,6 +5,7 @@ from uuid import uuid4
 from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
+from newsrs.live_alert_history_schema import STATE_EXPRESSION
 
 
 def utc_now() -> datetime:
@@ -17,6 +18,25 @@ def new_id() -> str:
 
 class Base(DeclarativeBase):
     pass
+
+
+class LiveAlertObservation(Base):
+    __tablename__ = 'live_alert_observation'
+    __table_args__ = (CheckConstraint("key IN ('audio','effect')"), CheckConstraint(STATE_EXPRESSION))
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class LiveAlertEvent(Base):
+    __tablename__ = 'live_alert_events'
+    __table_args__ = (CheckConstraint('id BETWEEN 1 AND 9007199254740991'),
+                      CheckConstraint("key IN ('audio','effect')"), CheckConstraint(STATE_EXPRESSION),
+                      {'sqlite_autoincrement': True})
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_at: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class ObsAlertMonitor(Base):

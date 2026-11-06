@@ -8,6 +8,7 @@ import { AlertHistory } from './AlertHistory'
 import { ObsAlertHistory, parseObsHistory, type ObsHistoryPage } from './ObsAlertHistory'
 import { liveEffectMessage, parseLiveEffect, type LiveEffectObservation } from './liveEffectAlert'
 import { liveAudioMessage, parseLiveAudio, type LiveAudioObservation } from './liveAudioAlert'
+import { LiveAlertHistory } from './LiveAlertHistory'
 
 type Issue = { key: 'disk' | 'feeds' | 'jobs' | 'gpu_temperature'; severity: 'critical' | 'warning'; count: number; available_bytes?: number; highest_celsius?: number }
 type Thresholds = { revision: number; disk_warning_mib: number; disk_critical_mib: number; gpu_warning_c: number; gpu_critical_c: number }
@@ -272,6 +273,7 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
         {!editingThresholds && <button type="button" onClick={() => setEditingThresholds(snapshot.thresholds)}>Upravit prahy</button>}</>}
       {editingThresholds && <ThresholdForm initial={editingThresholds} onSaved={reloadThresholds} onClose={reloadThresholds} />}
       <AlertHistory />
+      <LiveAlertHistory />
       <ObsAlertHistory />
     </section>}
   </div>

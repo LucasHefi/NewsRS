@@ -56,14 +56,35 @@ async function main() {
     const warning=invalid?'Průběžný zvukový tok čeká: žádnou položku playlistu nyní nelze přehrát.':'Průběžný zvukový tok čeká na další skladbu a připravuje ticho.'
     await panel.getByText(warning).waitFor({timeout:15000})
     assert.match(await page.getByRole('button',{name:/^Upozornění:/}).getAttribute('aria-label'),/průběžný zvukový tok/)
+    async function waitForHistory(expected){
+      const until=Date.now()+25000
+      while(Date.now()<until){
+        const response=await page.request.get(origin+'/api/v1/live-alert-history')
+        if(!response.ok())throw Error('Live alert history unavailable')
+        const data=await response.json()
+        if(invalid)assert(!JSON.stringify(data).includes(trackId))
+        if(data.events.some(event=>event.key==='audio'&&event.state===expected))return
+        await new Promise(done=>setTimeout(done,200))
+      }
+      throw Error('Live history did not record '+expected)
+    }
     if(invalid){
+      await waitForHistory('waiting_invalid')
+      await panel.getByText('Historie průběžného zvuku',{exact:true}).click()
+      await panel.getByText('Zvukový tok: Nedostupné skladby',{exact:true}).waitFor()
+      await panel.getByRole('button',{name:'Zavřít',exact:true}).click()
       const approve=await page.request.post(origin+`/api/v1/tracks/${trackId}/decisions`,{data:{decision:'approved',expected_sequence:2}})
       assert.equal(approve.status(),201)
       const until=Date.now()+25000
       while(Date.now()<until){state=await (await page.request.get(origin+'/api/v1/obs/hls-bridge/live-status')).json();if(state.state==='ready'&&state.phase==='sending')break;await new Promise(done=>setTimeout(done,200))}
       assert.equal(state?.phase,'sending');assert.equal(state.entry_id!==null,true);assert(state.skipped>0)
+      await waitForHistory('skipped')
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+      await page.getByRole('button',{name:/^Upozornění:/}).click()
       await panel.getByText('Průběžný zvukový tok přeskočil nedostupné položky.',{exact:false}).waitFor({timeout:15000})
+      await panel.getByText('Historie průběžného zvuku',{exact:true}).click()
+      await panel.getByRole('button',{name:'Obnovit historii zvuku'}).click()
+      await panel.getByText('Zvukový tok: Přeskočené položky',{exact:true}).waitFor()
     }
     listener.destroy();listener=null
     const stop=await page.request.post(origin+'/api/v1/obs/hls-bridge/stop',{timeout:30000})
@@ -72,7 +93,7 @@ async function main() {
     await panel.getByText(invalid?'Průběžný zvukový tok přeskočil nedostupné položky.':warning,{exact:!invalid}).waitFor({state:'hidden',timeout:15000})
     assert.equal((await (await page.request.get(origin+'/api/v1/obs/hls-bridge/live-status')).json()).state,'stopped')
     console.log(JSON.stringify({ok:true,real_local_bridge:true,empty_disposable_playlist:!invalid,invalid_track_test:invalid,
-      invalid_track_reapproved_and_sent:invalid,listener_received_bytes:bytes,waiting_alert_shown:true,stopped_alert_cleared:true,
+      invalid_track_reapproved_and_sent:invalid,background_history_tested:invalid,listener_received_bytes:bytes,waiting_alert_shown:true,stopped_alert_cleared:true,
       synthetic_silence:true,obs_used:false,physical_audio_used:false}))
   } finally {
     if(listener)listener.destroy()

@@ -1,0 +1,21 @@
+{
+  "probe": "tools/probes/live_audio_alert_browser.cjs --run-disposable-browser --invalid-track",
+  "environment": "source application, disposable data, headless Chromium, local bridge and Flatpak runtime FFmpeg",
+  "database_schema": "0050_live_audio_alerts",
+  "synthetic_track": "silent",
+  "initially_rejected": true,
+  "bridge_reported_waiting_invalid": true,
+  "background_history_recorded_waiting_invalid": true,
+  "history_visible_in_browser": true,
+  "center_closed_while_reapproved_and_recorded": true,
+  "reapproved_track_reported_sending": true,
+  "background_history_recorded_skipped": true,
+  "track_identifier_absent_from_history": true,
+  "listener_received_bytes": 240452,
+  "bridge_stopped": true,
+  "obs_used": false,
+  "physical_audio_used": false,
+  "real_audio_decoded_or_heard": false,
+  "windows_tested": false,
+  "installed_package_tested": false
+}
