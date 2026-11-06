@@ -459,7 +459,7 @@ function App() {
   const obsSnapshot = obs.state.snapshot
   const player = usePlaylistPlayback()
   function navigate(next: typeof page) {
-    if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny profilu. Chcete odejít a zahodit je?')) return false
+    if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny nebo neověřený výsledek uložení ve vysílání. Chcete přesto odejít?')) return false
     if (page === 'prompts' && next !== 'prompts' && (lyricDirty || promptDirty) && !window.confirm(lyricDirty && promptDirty ? 'Máte neuložený text písně a prompt. Chcete odejít a zahodit změny?' : lyricDirty ? 'Máte neuložený text písně. Chcete odejít a zahodit ho?' : 'Máte neuložený prompt. Chcete odejít a zahodit změny?')) return false
     if (next !== 'prompts') setArticleHandoff(null)
     if (next !== 'music') { setMusicHandoff(null); setMusicModel(undefined) }

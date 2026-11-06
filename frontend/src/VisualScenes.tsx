@@ -47,7 +47,7 @@ export function VisualScenes({ onDirtyChange }: { onDirtyChange: (dirty: boolean
   const active = useRef(false)
   const requestNumber = useRef(0)
   const fingerprint = useMemo(() => JSON.stringify({ name, items: payloadItems(items), overlays: payloadOverlays(overlays), text_layers: textLayers, transition }), [name, items, overlays, textLayers, transition])
-  const dirty = fingerprint !== baseline || file !== null
+  const dirty = fingerprint !== baseline || file !== null || uncertain !== null
   const invalidOverlays = overlays.some(layer => ![layer.x_percent, layer.y_percent, layer.width_percent, layer.opacity_percent].every(Number.isInteger) || layer.x_percent < 0 || layer.x_percent > 100 || layer.y_percent < 0 || layer.y_percent > 100 || layer.width_percent < 1 || layer.width_percent > 100 || layer.opacity_percent < 1 || layer.opacity_percent > 100)
   const invalidTextLayers = textLayers.some(layer => !layer.content.trim() || Array.from(layer.content).length > 300 || layer.content.includes('\0') || !/^#[0-9a-f]{6}$/i.test(layer.color) || ![layer.x_percent, layer.y_percent, layer.width_percent, layer.size_percent, layer.opacity_percent].every(Number.isInteger) || layer.x_percent < 0 || layer.x_percent > 100 || layer.y_percent < 0 || layer.y_percent > 100 || layer.width_percent < 1 || layer.width_percent > 100 || layer.size_percent < 1 || layer.size_percent > 12 || layer.opacity_percent < 1 || layer.opacity_percent > 100)
   useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])

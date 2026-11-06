@@ -103,8 +103,22 @@ async function main() {
     await panel.getByRole('button', { name: 'Ověřit stav uložení' }).click()
     await panel.getByText('Aktuální uložená verze:').waitFor()
     assert.equal((await (await fetch(origin + '/api/v1/visual/scenes')).json()).find(x => x.name === 'Nejistá úprava').revision, 2)
+    await panel.getByRole('button', { name: 'Stav jsem zkontroloval(a)' }).click()
+    page.once('dialog', dialog => dialog.accept())
+    await panel.locator('li').filter({ hasText: 'Nejistá úprava' }).getByRole('button', { name: 'Načíst scénu' }).click()
+    // Even saving without changes can succeed while its response is lost.
+    await page.route('**/api/v1/visual/scenes/*', putRoute)
+    await panel.getByRole('button', { name: 'Uložit scénu' }).click()
+    await panel.getByText('Výsledek uložení není známý.', { exact: false }).waitFor()
+    assert.equal(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }), true)
+    let warned = false
+    page.once('dialog', async dialog => { warned = dialog.message().includes('neověřený výsledek'); await dialog.dismiss() })
+    await page.getByRole('button', { name: 'Zprávy', exact: true }).first().click()
+    assert.equal(warned, true)
+    assert.equal(await panel.getByLabel('Název scény').inputValue(), 'Nejistá úprava')
+    await page.unroute('**/api/v1/visual/scenes/*', putRoute)
     console.log(JSON.stringify({ ok: true, real_backend: true, synthetic_scene: true, text_and_image_layers: true, html_is_text: true,
-      proportional_preview_and_output: true, saved_order_and_live_output_update: true, lost_create_and_update_responses: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
+      proportional_preview_and_output: true, saved_order_and_live_output_update: true, lost_create_and_update_responses: true, uncertain_unchanged_save_navigation_guard: true, packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_BACKEND_ROOT && process.env.NEWSRS_TEST_WEB_ROOT) }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
