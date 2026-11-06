@@ -125,6 +125,7 @@ def build(wheelhouse: Path, output: Path) -> None:
         subprocess.run(['flatpak', 'build-finish', '--no-inherit-permissions',
                         '--command=newsrs-prototype', '--share=network', '--share=ipc',
                         '--socket=wayland', '--socket=fallback-x11',
+                        '--talk-name=org.freedesktop.secrets',
                         f'--filesystem={STUDIO_ENGINE}:ro', f'--filesystem={STUDIO_MODELS}:ro',
                         str(stage)], check=True)
         subprocess.run(['flatpak', 'build-export', str(repo), str(stage), BRANCH], check=True)
