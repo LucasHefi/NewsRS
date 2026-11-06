@@ -81,7 +81,7 @@ async function main() {
       await waitForHistory('skipped')
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
       await page.getByRole('button',{name:/^Upozornění:/}).click()
-      await panel.getByText('Průběžný zvukový tok přeskočil nedostupné položky.',{exact:false}).waitFor({timeout:15000})
+      await panel.getByText('Během tohoto připojení most přeskočil nedostupné položky.',{exact:false}).waitFor({timeout:15000})
       await panel.getByText('Historie průběžného zvuku',{exact:true}).click()
       await panel.getByRole('button',{name:'Obnovit historii zvuku'}).click()
       await panel.getByText('Zvukový tok: Přeskočené položky',{exact:true}).waitFor()
@@ -90,7 +90,7 @@ async function main() {
     const stop=await page.request.post(origin+'/api/v1/obs/hls-bridge/stop',{timeout:30000})
     assert.equal(stop.status(),200);assert.equal((await stop.json()).status,'stopped');started=false
     await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
-    await panel.getByText(invalid?'Průběžný zvukový tok přeskočil nedostupné položky.':warning,{exact:!invalid}).waitFor({state:'hidden',timeout:15000})
+    await panel.getByText(invalid?'Během tohoto připojení most přeskočil nedostupné položky.':warning,{exact:!invalid}).waitFor({state:'hidden',timeout:15000})
     assert.equal((await (await page.request.get(origin+'/api/v1/obs/hls-bridge/live-status')).json()).state,'stopped')
     console.log(JSON.stringify({ok:true,real_local_bridge:true,empty_disposable_playlist:!invalid,invalid_track_test:invalid,
       invalid_track_reapproved_and_sent:invalid,background_history_tested:invalid,listener_received_bytes:bytes,waiting_alert_shown:true,stopped_alert_cleared:true,

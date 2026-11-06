@@ -20,6 +20,6 @@ export function liveAudioMessage(value: LiveAudioObservation | null): string | n
   if (value.phase === 'busy') return 'Průběžný zvukový tok nemohl použít playlist, protože jej používá jiný přehrávač NewsRS.'
   if (value.phase === 'waiting_invalid') return 'Průběžný zvukový tok čeká: žádnou položku playlistu nyní nelze přehrát.'
   if (value.phase === 'waiting') return 'Průběžný zvukový tok čeká na další skladbu a připravuje ticho.'
-  if (value.skipped > 0 && value.phase === 'sending') return 'Průběžný zvukový tok přeskočil nedostupné položky. Zkontrolujte playlist.'
+  if (value.skipped > 0 && value.phase === 'sending') return 'Během tohoto připojení most přeskočil nedostupné položky. Jejich aktuální stav zkontrolujte v playlistu.'
   return null
 }

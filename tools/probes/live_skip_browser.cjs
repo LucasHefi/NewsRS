@@ -29,14 +29,15 @@ async function main() {
       window.setInterval = (handler, delay, ...args) => original(handler, delay === 30000 ? 1000 : delay, ...args)
     })
     const entry = '00000000-0000-4000-8000-000000000001'
-    let playback = 'a'.repeat(32), outcome = 'accepted', calls = 0, slowBridge = false, capabilityCalls = 0
+    const otherEntry = '00000000-0000-4000-8000-000000000002'
+    let playback = 'a'.repeat(32), outcome = 'accepted', calls = 0, slowBridge = false, capabilityCalls = 0, lastSkipped = otherEntry
     await page.route('**/api/v1/obs/hls-bridge**', async route => {
       const url = new URL(route.request().url()), path = url.pathname
       if (path.endsWith('/capabilities')) {
         capabilityCalls++
         return capabilityCalls === 1 ? route.abort('failed') : route.fulfill({ json: { available:true } })
       }
-      if (path.endsWith('/live-status')) return route.fulfill({ json: { state:'ready', phase:'sending', entry_id:entry, skipped:0, last_skipped_entry_id:null } })
+      if (path.endsWith('/live-status')) return route.fulfill({ json: { state:'ready', phase:'sending', entry_id:entry, skipped:1, last_skipped_entry_id:lastSkipped } })
       if (path.endsWith('/live-control')) return route.fulfill({ json: { state:'playing', entry_id:entry, playback_id:playback, skip_pending:false } })
       if (path.endsWith('/live-skip')) {
         calls++
@@ -73,6 +74,9 @@ async function main() {
     const button = panel.getByRole('button', { name:'Přeskočit aktuální skladbu v průběžném toku' })
     await button.waitFor()
     await page.getByText('Posluchač je připojen; most zpracovává skladbu „Zkušební skladba“.').waitFor()
+    await panel.getByText('Některé již mohou být znovu dostupné nebo přehrané.', { exact:false }).waitFor()
+    lastSkipped = entry
+    await panel.getByText('Most nyní tuto naposledy přeskočenou skladbu znovu zpracovává.', { exact:false }).waitFor({timeout:10000})
     await button.click()
     await panel.getByText('Požadavek na přeskočení byl přijat.', { exact:false }).waitFor()
     assert.equal(calls, 1)
@@ -105,7 +109,7 @@ async function main() {
     await panel.getByText('Stav místního mostu není dostupný.').waitFor({ state:'hidden', timeout:10000 })
     await page.waitForFunction(() => document.querySelector('#obs-audio-port')?.value === '12345', null, { timeout:5000 })
     await button.waitFor({ timeout:10000 })
-    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, reconnect_explained:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true, slow_skip_times_out_without_retry:true, slow_bridge_invalidated_and_recovered:true, capability_retry_after_failure:true }))
+    console.log(JSON.stringify({ ok:true, simulated_control:true, actual_ui:true, restored_skipped_explained:true, skip_history_explained:true, reconnect_explained:true, accepted_explained:true, stale_request_explained:true, uncertain_request_not_retried:true, slow_skip_times_out_without_retry:true, slow_bridge_invalidated_and_recovered:true, capability_retry_after_failure:true }))
   } finally {
     if (browser) await browser.close()
     server.kill('SIGTERM')
