@@ -126,6 +126,8 @@ def main():
     parser.add_argument('--deb',type=Path,required=True);parser.add_argument('--deb-sha256',required=True)
     parser.add_argument('--upstream',type=Path,required=True);parser.add_argument('--chromium',type=Path,required=True)
     parser.add_argument('--long-run',action='store_true',help='Use a longer synthetic task for concurrent integration measurements.')
+    parser.add_argument('--long-steps',type=int,choices=range(1,65),default=32,
+                        help='Number of steps for the longer synthetic task (default: 32).')
     parser.add_argument('--observe-phases',action='store_true',help='Observe ACE-Step phases in the packaged UI API.')
     parser.add_argument('--test-isolated-obs',action='store_true',help='Also use isolated OBS with a local-only receiver and synthetic data.')
     parser.add_argument('--test-flatpak-hls',action='store_true',help='Exercise the packaged HLS bridge and reject its synthetic source.')
@@ -136,6 +138,8 @@ def main():
         parser.error('OBS and source-revocation checks require separate synthetic runs.')
     if args.observe_phases and not args.long_run:
         parser.error('Phase observation requires --long-run.')
+    if args.long_steps != 32 and not args.long_run:
+        parser.error('A custom step count requires --long-run.')
     bundle=checked(args.bundle,args.bundle_sha256);deb=checked(args.deb,args.deb_sha256)
     real_home=Path.home()
     with tempfile.TemporaryDirectory(prefix='newsrs-flatpak-ace-') as temporary:
@@ -219,7 +223,7 @@ esac
                 settings=json.loads(line);settings.update({'chromium':str(args.chromium),'upstream':str(args.upstream),
                                                             'lyric_id':lyric['id'],'expected_mode':'external',
                                                             'duration':45 if args.long_run else 10,
-                                                            'steps':32 if args.long_run else 8,
+                                                            'steps':args.long_steps if args.long_run else 8,
                                                             'observe_phase':args.observe_phases})
                 browser=subprocess.Popen(['node',str(Path(__file__).with_name('acestep_music_browser.cjs')),json.dumps(settings)],
                                          stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
@@ -253,7 +257,7 @@ esac
                     host_checkout_hidden_from_flatpak=True,watcher_required_for_settings=True,invalid_host_path_rejected=True,
                     host_worker_separate=True,cuda_diffusion_marker_observed=True,watcher_stopped=True,
                     long_data_path=True,requested_duration_seconds=45 if args.long_run else 10,
-                    requested_steps=32 if args.long_run else 8,user_license_acknowledgment=False,
+                    requested_steps=args.long_steps if args.long_run else 8,user_license_acknowledgment=False,
                     isolated_obs_local_only=isolated_obs,packaged_flatpak_hls=flatpak_hls,real_obs_or_stream=bool(isolated_obs))
                 print(json.dumps(result,indent=2,ensure_ascii=False))
             finally:

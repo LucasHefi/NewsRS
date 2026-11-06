@@ -65,6 +65,8 @@ def main():
     parser.add_argument('--profile', choices=('360p30', '1080p30'), default='360p30')
     parser.add_argument('--observe-seconds', type=int, choices=range(4,31),
                         help='Duration of the OBS observation; defaults to 4 or 15 seconds by profile.')
+    parser.add_argument('--music-steps', type=int, choices=range(1,65), default=32,
+                        help='Inference steps for the 45-second synthetic music task.')
     args=parser.parse_args()
     if not args.run_synthetic_concurrency or not args.upstream.is_absolute() or not args.chromium.is_absolute():
         parser.error('Use --run-synthetic-concurrency and absolute upstream and Chromium paths.')
@@ -83,7 +85,7 @@ def main():
         music_env['PYTHONPATH']=str(ROOT/'backend')+os.pathsep+music_env.get('PYTHONPATH','')
         with tempfile.TemporaryFile(mode='w+t') as music_out,tempfile.TemporaryFile(mode='w+t') as obs_out:
             try:
-                music=subprocess.Popen([sys.executable,str(MUSIC),'--run-synthetic-gpu','--long-run',
+                music=subprocess.Popen([sys.executable,str(MUSIC),'--run-synthetic-gpu','--long-run','--long-steps',str(args.music_steps),
                     '--bundle',str(args.bundle),'--bundle-sha256',args.bundle_sha256,'--deb',str(args.deb),
                     '--deb-sha256',args.deb_sha256,'--upstream',str(args.upstream),'--chromium',str(args.chromium)],
                     stdin=subprocess.DEVNULL,stdout=music_out,env=music_env,close_fds=True)
