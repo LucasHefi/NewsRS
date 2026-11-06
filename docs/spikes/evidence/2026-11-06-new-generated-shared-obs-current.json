@@ -1,0 +1,35 @@
+{
+  "source_revision": "a6d9a45",
+  "probe_sha256": "9446f57bc732bab5727ce7f85732b4b7cdd81eee6e7f89b1a736e40d04e4ca0a",
+  "bundle_sha256": "dcd246c816763d83039821ad35e9ffe862934c4a5e3f13e4810e2a3c5bdc4ec2",
+  "ok": true,
+  "single_flatpak_dataset": true,
+  "just_generated_song_recorded": true,
+  "cuda_diffusion_marker_observed": true,
+  "generated_audio": {
+    "frames": 2160000,
+    "sample_rate": 48000,
+    "channels": 2,
+    "nonzero": true,
+    "sha256": "6f6dd546d58df04268b394f0df46c85501dbcb0680f8936f71f5d444075e950b"
+  },
+  "max_own_model_gpu_bytes_during_generation": 3644850176,
+  "gpu_memory_samples_during_confirmed_obs_recording": 0,
+  "recording_similarity": {
+    "capture_offset_seconds": 1.15,
+    "correlation": 0.9116,
+    "matched": true,
+    "overlap_seconds": 45.0
+  },
+  "unrelated_control_similarity": {
+    "capture_offset_seconds": 0.1,
+    "correlation": 0.0321,
+    "matched": false,
+    "overlap_seconds": 45.0
+  },
+  "stream_inactive": true,
+  "private_loopback_only": true,
+  "obs_exited_cleanly": true,
+  "listener_closed": true,
+  "source_revocation_refused": true
+}
