@@ -97,3 +97,12 @@ def create_experimental_app(verifier, *, issuer_url: str, resource_url: str):
                                      max_request_body_size=1024 * 1024, host='127.0.0.1')
     app.add_middleware(_SingleAuthorization)
     return app
+
+
+def create_pinned_jwt_experimental_app(public_key_pem: bytes, *, issuer_url: str, resource_url: str,
+                                       max_lifetime_seconds: int = 900):
+    """Bind the same configured issuer and resource to JWT checks and metadata."""
+    from newsrs.mcp_jwt_verifier import PinnedJWTVerifier
+    verifier = PinnedJWTVerifier(public_key_pem, issuer=issuer_url, audience=resource_url,
+                                 max_lifetime_seconds=max_lifetime_seconds)
+    return create_experimental_app(verifier, issuer_url=issuer_url, resource_url=resource_url)
