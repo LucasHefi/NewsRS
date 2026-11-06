@@ -79,6 +79,29 @@ async function main() {
     await library.getByLabel('Název skladby, zprávy, zdroje nebo modelu').press('Enter')
     await target.waitFor()
     assert.equal(await library.locator('ul.article-list > li').count(), 1)
+    let clippingMode='earlier'
+    const clippingFixture=async route=>{ try {
+      const response=await route.fetch(), items=await response.json()
+      const rows=items.map(item=>{
+        if(item.title!==title)return item
+        const step={artifact_id:item.id,source_artifact_id:item.id,source_decision_sequence:1,class_id:'a'.repeat(32),snapshot_signature:'b'.repeat(64),parameters:[],tail_seconds:0,latency_samples:0,clipped_samples:clippingMode==='last'?7:0,recovered:false}
+        return {...item,vst3_derivation:step,vst3_chain:clippingMode==='last'?null:[{...step,clipped_samples:clippingMode==='earlier'?12:0},step]}
+      })
+      await route.fulfill({response,json:rows})
+    } catch(error) { if (!/already handled|Target.*closed|Request.*aborted/i.test(String(error))) throw error } }
+    await page.route('**/api/v1/tracks?**',clippingFixture)
+    await library.getByRole('button',{name:'Hledat skladby'}).click()
+    await target.getByText('Při úpravě VST3 došlo k omezení příliš silného signálu',{exact:false}).waitFor()
+    await target.getByText('Původ upravené kopie').click()
+    await target.getByText('oříznutých vzorků: 12',{exact:false}).waitFor()
+    assert.equal(await target.getByRole('button',{name:'Schválit skladbu '+title}).isEnabled(),true)
+    clippingMode='last'
+    await library.getByRole('button',{name:'Hledat skladby'}).click()
+    await target.getByText('signálu. Skladba může být zkreslená',{exact:false}).waitFor()
+    clippingMode='none'
+    await library.getByRole('button',{name:'Hledat skladby'}).click()
+    await target.getByText('Při úpravě VST3 došlo k omezení příliš silného signálu',{exact:false}).waitFor({state:'hidden'})
+    await page.unroute('**/api/v1/tracks?**',clippingFixture)
     const [approved] = await Promise.all([
       page.waitForResponse(r => /\/api\/v1\/tracks\/[0-9a-f-]+\/decisions$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST'),
       target.getByRole('button', { name: 'Schválit skladbu ' + title }).click(),
