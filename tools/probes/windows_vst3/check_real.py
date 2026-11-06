@@ -91,7 +91,11 @@ def main():
     scanned = scan_classes(expected(host), expected(binary), plugin_bundle=plugin)
     if not any(item['name'] == '3 Band EQ' and item['vendor'] == 'DISTRHO' for item in scanned):
         raise RuntimeError('Bounded Windows class scan missed DISTRHO EQ')
+    resource_dir = plugin/'Contents'/'Resources'; resource_dir.mkdir()
+    resource = resource_dir/'synthetic-resource.txt'; resource.write_text('sample', encoding='utf-8')
     with inventory_bundle(host, plugin) as inventory:
+        if not any(item['path'] == 'Contents/Resources/synthetic-resource.txt' for item in inventory['manifest']['files']):
+            raise RuntimeError('Bundle resource was missing from inventory')
         if scan_classes(inventory['host'], inventory['plugin'], plugin_bundle=inventory['bundle']) != scanned:
             raise RuntimeError('Guarded bundle scan differs')
         inventory['verify_unchanged']()
@@ -121,6 +125,7 @@ def main():
         else: raise RuntimeError('Hard-linked plugin file was accepted')
     finally:
         hardlink.unlink()
+    resource.unlink(); resource_dir.rmdir()
     print(json.dumps({'windows_guarded_bundle_inventory':True, 'added_resource_detected':True}), flush=True)
     print(json.dumps({'windows_bounded_real_class_scan':True}), flush=True)
     listing = invoke(host, plugin, '--list')
