@@ -235,8 +235,11 @@ def read_feeds(limit: int = Query(default=25, ge=1, le=50), offset: int = Query(
 @app.get('/api/v1/articles', response_model=list[ArticleView], dependencies=[Depends(news_permission)])
 def read_articles(limit: int = Query(default=10, ge=1, le=25), offset: int = Query(default=0, ge=0, le=1000000),
                   decision: DecisionFilter | None = None, q: str | None = Query(default=None, max_length=200),
+                  feed_id: str | None = Query(default=None, max_length=36), current_only: bool = False,
                   session: Session = Depends(session_for_request)):
-    return list_articles(limit=limit, offset=offset, decision=decision, feed_id=None, q=q, current_only=False, session=session)
+    if feed_id is not None:
+        _canonical_id(feed_id)
+    return list_articles(limit=limit, offset=offset, decision=decision, feed_id=feed_id, q=q, current_only=current_only, session=session)
 
 
 @app.get('/api/v1/articles/{article_id}/decision-context', response_model=ArticleDecisionContext, dependencies=[Depends(news_permission)])

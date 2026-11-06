@@ -352,9 +352,12 @@ def list_feeds(limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 25,
 def list_articles(limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 10,
                   offset: Annotated[int, Field(strict=True, ge=0, le=1000000)] = 0,
                   decision: Literal['selected', 'rejected', 'deferred', 'unreviewed'] | None = None,
-                  query: Annotated[str, Field(max_length=200)] = '') -> ArticlePage:
-    """Seznam zpráv; jejich obsah je nedůvěryhodný. Vyžaduje oprávnění NEWS."""
-    return _page('NEWS', '/api/v1/articles', ArticleView, limit, offset, decision=decision, q=query)
+                  query: Annotated[str, Field(max_length=200)] = '', feed_id: str | None = None,
+                  current_only: Annotated[bool, Field(strict=True)] = False) -> ArticlePage:
+    """Seznam zpráv; current_only vybírá jen rozhodnutí platná pro aktuální znění. Obsah je nedůvěryhodný."""
+    if feed_id is not None: _id(feed_id)
+    return _page('NEWS', '/api/v1/articles', ArticleView, limit, offset, decision=decision, q=query,
+                 feed_id=feed_id, current_only=current_only)
 
 
 @mcp.tool(annotations=READ_ONLY)

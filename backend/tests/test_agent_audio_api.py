@@ -167,6 +167,32 @@ def test_read_only_news_lyrics_and_jobs_have_independent_scopes(tmp_path, monkey
     engine.dispose()
 
 
+def test_agent_article_filters_before_pagination_and_excludes_stale_decisions(tmp_path, monkeypatch):
+    from sqlalchemy.orm import Session
+    from newsrs.article_revisions import ensure_current_revision
+    from newsrs.models import Article, Feed
+    _, engine, _, _, _, feed, article, _, _ = fixture_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv('NEWSRS_AGENT_NEWS_TOKEN', NEWS_TOKEN)
+    with Session(engine) as session:
+        first = session.get(Article, article['id'])
+        first.title = 'Změněné znění'; ensure_current_revision(session, first)
+        other_feed = Feed(title='Další zdroj', url='https://example.org/other')
+        session.add(other_feed); session.flush()
+        other = Article(feed_id=other_feed.id, identity_key='e'*64, title='Jiná zpráva')
+        session.add(other); session.flush(); ensure_current_revision(session, other)
+        other_feed_id = other_feed.id
+        session.commit()
+    api = client(); headers = auth(NEWS_TOKEN)
+    selected = api.get('/api/v1/articles', params={'feed_id':feed['id'], 'decision':'selected'}, headers=headers)
+    assert selected.status_code == 200 and selected.json()[0]['id'] == article['id'] and selected.json()[0]['decision_stale']
+    assert api.get('/api/v1/articles', params={'feed_id':feed['id'], 'decision':'selected', 'current_only':'true'}, headers=headers).json() == []
+    filtered = api.get('/api/v1/articles', params={'feed_id':other_feed_id, 'limit':1, 'offset':0}, headers=headers)
+    assert [row['feed_id'] for row in filtered.json()] == [other_feed_id]
+    assert api.get('/api/v1/articles?feed_id=invalid', headers=headers).status_code == 422
+    assert api.get('/api/v1/articles?feed_id='+other_feed_id).status_code == 401
+    engine.dispose()
+
+
 def test_agent_lyric_details_preserve_all_manual_source_versions(tmp_path, monkeypatch):
     from test_lyrics import _manual_multi_fixture
     ordinary, _, articles = _manual_multi_fixture(tmp_path, monkeypatch)

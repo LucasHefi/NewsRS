@@ -385,6 +385,12 @@ def test_real_stdio_mcp_client_reassembles_approved_audio(tmp_path, monkeypatch,
                 assert not last_feed_page.is_error and last_feed_page.structured_content == {'items': [], 'next_offset': None}
                 articles = await mcp.call_tool('list_articles', {'decision': 'selected', 'query': 'Zprava'})
                 assert not articles.is_error and articles.structured_content['items'][0]['id'] == article['id']
+                filtered_articles = await mcp.call_tool('list_articles', {'decision':'selected', 'feed_id':feed['id'], 'current_only':True, 'query':'Zprava'})
+                assert not filtered_articles.is_error and [item['id'] for item in filtered_articles.structured_content['items']] == [article['id']]
+                other_feed = await mcp.call_tool('list_articles', {'feed_id':'00000000-0000-4000-8000-000000000001', 'current_only':True})
+                assert not other_feed.is_error and other_feed.structured_content['items'] == []
+                assert (await mcp.call_tool('list_articles', {'feed_id':'invalid'})).is_error
+                assert (await mcp.call_tool('list_articles', {'current_only':'yes'})).is_error
                 lyrics = await mcp.call_tool('list_lyrics', {})
                 assert not lyrics.is_error and lyrics.structured_content['items'][0]['id'] == lyric['id']
                 assert 'body' not in lyrics.structured_content['items'][0]
