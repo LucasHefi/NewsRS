@@ -11,6 +11,7 @@ export class PlaybackLease {
   private timer: Timer | null = null
   private controller: AbortController | null = null
   private closed = false
+  private recheck = false
   private readonly deps: Deps
   constructor(private readonly lost: (reason: 'not_playable' | 'unavailable') => void, deps?: Deps) {
     this.deps = deps ?? { request: (...args) => fetch(...args), schedule: (fn, ms) => setTimeout(fn, ms), cancel: timer => clearTimeout(timer) }
@@ -69,7 +70,10 @@ export class PlaybackLease {
       const body: unknown = await response.json()
       if (!body || typeof body !== 'object' || !('valid_for_seconds' in body) || !validDuration(body.valid_for_seconds)) throw new Error('invalid')
       if (!this.closed && this.token === token) {
-        if (reported !== this.entryId || playId !== this.playId) this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, 0)
+        if (this.recheck || reported !== this.entryId || playId !== this.playId) {
+          this.recheck = false
+          this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, 0)
+        }
         else this.queue(body.valid_for_seconds)
       }
     } catch (error) {
@@ -88,8 +92,17 @@ export class PlaybackLease {
     this.timer = null
     void this.heartbeat()
   }
+  /** Revalidate immediately after returning to a previously hidden tab. */
+  checkNow() {
+    if (this.closed || !this.token) return
+    if (this.controller) { this.recheck = true; return }
+    if (this.timer !== null) this.deps.cancel(this.timer)
+    this.timer = null
+    void this.heartbeat()
+  }
   close() {
     this.closed = true
+    this.recheck = false
     if (this.timer !== null) this.deps.cancel(this.timer)
     this.timer = null
     this.controller?.abort(); this.controller = null

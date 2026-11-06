@@ -118,3 +118,24 @@ test('restarting the same entry during a pending report creates a distinct playb
   assert.equal(JSON.parse(h.calls[3][1].body).play_id, second.play_id)
   h.lease.close()
 })
+
+test('returning to the tab checks the current lease immediately', async () => {
+  const h = harness([ok({ token, valid_for_seconds: 20 }), new Response('{}', { status: 409 }), ok({ released: false })])
+  await h.lease.acquire()
+  h.lease.checkNow(); await tick()
+  assert.equal(h.calls[1][0], '/api/v1/playback/lease/heartbeat')
+  assert.equal(h.lost(), 1); assert.equal(h.timers.length, 0)
+})
+
+test('returning during a pending check revalidates after that response', async () => {
+  let finish
+  const h = harness([ok({ token, valid_for_seconds: 20 }), () => new Promise(resolve => { finish = resolve }),
+    new Response('{}', { status: 409 }), ok({ released: false })])
+  await h.lease.acquire(); h.run()
+  h.lease.checkNow(); h.lease.checkNow()
+  assert.equal(h.calls.length, 2)
+  finish(ok({ valid_for_seconds: 20 })); await tick()
+  assert.equal(h.timers.length, 1); assert.equal(h.timers[0].ms, 0)
+  h.run(); await tick()
+  assert.equal(h.lost(), 1); assert.equal(h.timers.length, 0)
+})

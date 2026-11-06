@@ -42,16 +42,21 @@ async function main(){
   await releaseAfterNext
   assert.equal(await page.locator('audio').evaluate(audio=>audio.paused),true)
   await page.unroute('**/api/v1/playlist',invalid)
+  const playingReport=page.waitForResponse(response=>response.url().endsWith('/api/v1/playback/lease/heartbeat')&&JSON.parse(response.request().postData()||'{}').entry_id!==null)
   await player.getByRole('button',{name:'Přehrát playlist'}).click()
   await player.getByRole('button',{name:'Pozastavit'}).waitFor()
+  await playingReport
   const articles=await (await page.request.get(config.url+'/api/v1/articles')).json();assert.equal(articles.length,1)
   assert.equal((await page.request.post(config.url+`/api/v1/articles/${articles[0].id}/decision`,{data:{decision:'rejected'}})).status(),200)
+  const check=page.waitForResponse(response=>response.url().endsWith('/api/v1/playback/lease/heartbeat')&&response.status()===409,{timeout:4000})
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await check
   await player.getByText('Skladba, její text nebo zdroj již nejsou schválené či dostupné',{exact:false}).waitFor({timeout:15000})
   await player.getByRole('button',{name:'Přehrát playlist'}).waitFor()
   assert.equal(await page.locator('audio').evaluate(audio=>audio.paused),true)
   const list=await (await page.request.get(config.url+'/api/v1/playlist')).json();assert.equal(list.entries[0].source_current,false)
   assert.equal((await page.request.get(config.url+`/api/v1/playlist/entries/${list.entries[0].id}/audio`)).status(),409)
-  console.log(JSON.stringify({ok:true,actual_browser_and_backend:true,synthetic_muted_audio:true,invalid_playlist_refused_at_start_and_next:true,lease_released_and_recovered:true,source_revoked_during_playback:true,playback_stopped_and_explained:true,new_audio_request_denied:true,no_obs_or_stream:true}))
+  console.log(JSON.stringify({ok:true,actual_browser_and_backend:true,synthetic_muted_audio:true,invalid_playlist_refused_at_start_and_next:true,lease_released_and_recovered:true,source_revoked_during_playback:true,visible_event_rechecked_lease:true,playback_stopped_and_explained:true,new_audio_request_denied:true,no_obs_or_stream:true}))
  }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

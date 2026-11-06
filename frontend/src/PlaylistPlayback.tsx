@@ -155,6 +155,12 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   }, [])
 
   useEffect(() => {
+    const revalidate = () => { if (document.visibilityState === 'visible') serverLease.current?.checkNow() }
+    document.addEventListener('visibilitychange', revalidate)
+    return () => document.removeEventListener('visibilitychange', revalidate)
+  }, [])
+
+  useEffect(() => {
     if (phase !== 'playing' || !current) return
     const watchdog = new PlaybackWatchdog()
     const token = generation.current
