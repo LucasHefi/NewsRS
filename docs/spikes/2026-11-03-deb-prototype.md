@@ -85,3 +85,7 @@ Z aplikační revize `6787ec6` vznikl místní neinstalovaný balík `data/build
 
 ### 6. 11. 2026 — prototyp `.11`
 Z revize `e284650` vznikl offline neinstalovaný `data/build/newsrs-prototype_20261106.11_amd64.deb`, SHA-256 `ad0a7bedf97c0162c107f8846efcde298cdbbee9ba10ac987d60d43665d849c7`. Rozbalený balík s dočasnými daty prošel základním spuštěním a shodou UI; zdroje `prompts.py` a `opml_api.py` odpovídaly zdrojové revizi. Dialogy byly simulované. Tato zkouška neověřila běžnou instalaci, prohlížeč, migraci uživatelských dat, GPU, OBS ani Windows. [Evidence obou balíků](evidence/2026-11-06-current-packages-11.json); NEWSRS-039 OPEN.
+
+### 6. 11. 2026 — prototyp `.12` a poslední úpravy
+
+Z revize `17b52e3` vznikl offline neinstalovaný [DEB](../../data/build/newsrs-prototype_20261106.12_amd64.deb), verze `0.0.0~prototype20261106.12`, SHA-256 `ca3e7a9049ff73b86bf901901599447a7a2b1d11d5c95571a4b5853d30fa122f`. Rozbalený balík prošel základním spuštěním, shodou UI, vytvořením testovací databáze, odmítnutím cizího původu a další instance a uzavřením portu; dialogy byly simulované. Prohlížečové zkoušky s dočasnými daty a zabaleným backendem i UI ověřily aktualizaci ukázkového pluginu a následné izolované generování, vyhledávání zpráv včetně zrušení a limitu a obnovu scény při ztrátě odpovědi. Zdroje registru pluginů a obrazových médií měly shodné otisky s revizí. Nešlo o systémovou instalaci, migraci skutečných dat, GPU, OBS, Windows nebo vysílání. NEWSRS-039 zůstává OPEN.
