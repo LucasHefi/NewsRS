@@ -1,5 +1,6 @@
 """Check Windows artifact availability on a disposable hosted runner."""
 import json
+from hashlib import sha256
 import os
 from pathlib import Path
 import sys
@@ -13,7 +14,8 @@ def main():
             or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
         raise SystemExit('Requires a disposable hosted Windows runner.')
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'backend'))
-    from newsrs.tracks import _artifact_present
+    from newsrs.tracks import _artifact_present, _snapshot_artifact
+    from fastapi import HTTPException
     from newsrs.windows_files import create_private_directory, hold_directory
     runner = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix='newsrs-artifact-presence-', dir=runner) as temporary:
@@ -34,7 +36,22 @@ def main():
         assert not _artifact_present(artifact)
         link.unlink()
         assert _artifact_present(artifact)
-    print(json.dumps({'windows_artifact_presence':True, 'size_and_hardlink_checked':True}), flush=True)
+        artifact.sha256 = sha256(b'audio').hexdigest()
+        copied = _snapshot_artifact(artifact)
+        try:
+            audio.write_bytes(b'other')
+            os.lseek(copied, 0, os.SEEK_SET)
+            assert os.read(copied, 5) == b'audio'
+        finally:
+            os.close(copied)
+        try:
+            _snapshot_artifact(artifact)
+        except HTTPException as error:
+            assert error.status_code == 409
+        else:
+            raise AssertionError('Changed artifact accepted')
+    print(json.dumps({'windows_artifact_presence':True, 'size_and_hardlink_checked':True,
+                      'snapshot_survives_source_change':True, 'changed_source_rejected':True}), flush=True)
 
 
 if __name__ == '__main__': main()
