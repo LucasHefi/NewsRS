@@ -41,7 +41,8 @@ def finish_claim(engine, feed_id, token, now, error=None, *, conflict=False, exp
     with Session(engine) as session:
         session.execute(text("BEGIN IMMEDIATE"))
         feed = session.get(Feed, feed_id)
-        if feed is None or feed.refresh_lease_token != token:
+        if (feed is None or feed.refresh_lease_token != token
+                or feed.refresh_lease_until is None or feed.refresh_lease_until <= now):
             session.rollback()
             return
         feed.refresh_lease_until = feed.refresh_lease_token = None
@@ -70,7 +71,7 @@ def run_one(path: Path, clock=utc_now) -> bool:
         conflict = False
         try:
             with Session(engine) as session:
-                refresh_feed_with_lease(feed_id, session, token)
+                refresh_feed_with_lease(feed_id, session, token, clock=clock)
         except HTTPException as exc:
             conflict = exc.status_code in (404, 409)
             error = str(exc.detail) if isinstance(exc.detail, str) else "Načtení zdroje se nezdařilo."

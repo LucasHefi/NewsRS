@@ -154,6 +154,41 @@ def test_only_one_lease_is_granted_and_expired_or_revoked_claim_cannot_finish(tm
 
 
 @pytest.mark.parametrize('old_request_fails', [False, True])
+def test_expired_claim_without_replacement_cannot_write_or_finish(tmp_path, monkeypatch, old_request_fails):
+    path, client, feed_id = setup_feed(tmp_path, monkeypatch)
+    engine = create_sqlite_engine(path)
+    current = utc_now()
+    try:
+        with Session(engine) as session:
+            session.get(Feed, feed_id).next_refresh_at = current
+            session.commit()
+
+        def slow_fetch(url, **_kwargs):
+            nonlocal current
+            current += timedelta(seconds=scheduler.LEASE_SECONDS)
+            if old_request_fails:
+                raise FetchError('Opožděná chyba.')
+            return FeedResponse(200, b'<rss><channel><item><title>Opozdena zprava</title></item></channel></rss>', None, None, url)
+
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', slow_fetch)
+        assert run_one(path, clock=lambda: current)
+        with Session(engine) as session:
+            feed = session.get(Feed, feed_id)
+            assert feed.refresh_lease_token is not None
+            assert feed.last_refresh_error is None and feed.last_fetched_at is None
+            assert feed.refresh_failures == 0
+        assert client.get('/api/v1/articles').json() == []
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', lambda url, **_kwargs:
+                            FeedResponse(200, b'<rss><channel><item><title>Nova zprava</title></item></channel></rss>', None, None, url))
+        assert run_one(path, clock=lambda: current)
+        assert client.get('/api/v1/articles').json()[0]['title'] == 'Nova zprava'
+        with Session(engine) as session:
+            assert session.get(Feed, feed_id).refresh_lease_token is None
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize('old_request_fails', [False, True])
 def test_replaced_claim_cannot_write_observations_or_failure(tmp_path, monkeypatch, old_request_fails):
     path, client, feed_id = setup_feed(tmp_path, monkeypatch)
     engine = create_sqlite_engine(path)

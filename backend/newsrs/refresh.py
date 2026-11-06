@@ -89,7 +89,7 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     return refresh_feed_with_lease(feed_id, session)
 
 
-def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | None = None):
+def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | None = None, *, clock=utc_now):
     feed = get_feed(session, feed_id)
     if not feed.enabled:
         raise HTTPException(status_code=409, detail="Pozastavený zdroj nelze načíst.")
@@ -112,6 +112,7 @@ def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | N
             ]
             if lease_token is not None:
                 conditions.append(Feed.refresh_lease_token == lease_token)
+                conditions.append(Feed.refresh_lease_until > clock())
             session.execute(update(Feed).where(*conditions).values(
                 last_refresh_error=str(exc)[:500], updated_at=Feed.updated_at))
             session.commit()
@@ -123,8 +124,10 @@ def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | N
     feed = session.get(Feed, feed_id, populate_existing=True)
     if feed is None:
         raise HTTPException(status_code=404, detail="Zdroj byl během načítání smazán.")
-    if lease_token is not None and feed.refresh_lease_token != lease_token:
-        raise HTTPException(status_code=409, detail="Plánované načítání již převzal jiný proces.")
+    if lease_token is not None and (feed.refresh_lease_token != lease_token
+                                    or feed.refresh_lease_until is None
+                                    or feed.refresh_lease_until <= clock()):
+        raise HTTPException(status_code=409, detail="Platnost plánovaného načítání vypršela nebo je převzal jiný proces.")
     if not feed.enabled or feed.url != url or feed.updated_at != version:
         raise HTTPException(status_code=409, detail="Zdroj se během načítání změnil. Zkuste to znovu.")
     added = updated = conflicts = auto_selected = 0
