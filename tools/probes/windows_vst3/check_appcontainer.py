@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,19 @@ def main():
     if control.returncode:
         raise RuntimeError('Unrestricted host control failed')
     expected = classes(control.stdout)
+    samples = [(i % 127 - 63) / 128 for i in range(1536 * 2)]
+    payload = b''.join(struct.pack('<I', 512) + struct.pack('<1024f', *samples[i:i + 1024])
+                       for i in range(0, len(samples), 1024)) + struct.pack('<I', 0)
+    identifier = expected['Synthetic fixed delay']
+    rendered = invoke(host, plugin, identifier, payload)
+    if rendered.returncode:
+        raise RuntimeError('Unrestricted host audio control failed')
+    expected_audio = b'NRSV3\x02\x00\x00' + struct.pack('<I', 513)
+    delayed = [0.0] * (513 * 2) + samples[:(1536 - 513) * 2]
+    expected_audio += b''.join(struct.pack('<I', 512) + struct.pack('<1024f', *delayed[i:i + 1024])
+                               for i in range(0, len(delayed), 1024))
+    if rendered.stdout != expected_audio:
+        raise RuntimeError('Unrestricted host produced unexpected audio')
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'backend'))
     from newsrs.windows_files import create_private_directory, hold_directory
     with tempfile.TemporaryDirectory(prefix='newsrs-appcontainer-', dir=runner) as temporary:
@@ -37,21 +51,26 @@ def main():
         host_copy = app/'host.exe'; plugin_copy = app/'fixture.dll'
         shutil.copyfile(host, host_copy); shutil.copyfile(plugin, plugin_copy)
         secret = private/'synthetic-secret'; secret.write_bytes(b'synthetic-only')
+        audio_input = private/'audio-input'; audio_input.write_bytes(payload)
         with closing(socket.socket()) as listener:
             listener.bind(('127.0.0.1', 0)); listener.listen(4)
-            result = subprocess.run([str(executable), str(executable), str(app), str(secret), str(listener.getsockname()[1]),
-                                     str(host_copy), str(plugin_copy), str(private/'host-output')],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
-        if result.returncode:
-            raise RuntimeError(f'AppContainer probe failed ({result.returncode}): ' + result.stderr.decode(errors='replace')[-500:])
-        if json.loads(result.stdout) != {'appcontainer_file_network_negative_controls':True, 'profile_removed':True}:
-            raise RuntimeError('Unexpected AppContainer probe result')
+            for mode, input_path, output in [('--list', 'NUL', private/'host-output'),
+                                              (identifier, str(audio_input), private/'audio-output')]:
+                result = subprocess.run([str(executable), str(executable), str(app), str(secret), str(listener.getsockname()[1]),
+                                         str(host_copy), str(plugin_copy), str(output), mode, input_path],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
+                if result.returncode:
+                    raise RuntimeError(f'AppContainer probe failed ({result.returncode}): ' + result.stderr.decode(errors='replace')[-500:])
+                if json.loads(result.stdout) != {'appcontainer_file_network_negative_controls':True, 'profile_removed':True}:
+                    raise RuntimeError('Unexpected AppContainer probe result')
         if secret.read_bytes() != b'synthetic-only' or (app/'child-write-test').exists():
             raise RuntimeError('Probe unexpectedly changed test files')
         if classes((private/'host-output').read_bytes()) != expected:
             raise RuntimeError('Restricted host class listing differs from control')
+        if (private/'audio-output').read_bytes() != expected_audio:
+            raise RuntimeError('Restricted host audio differs from expected delayed stereo output')
     print(json.dumps({'appcontainer_disposable_isolation_probe':True, 'parent_controls_passed':True,
-                      'synthetic_vst3_classes_match':True}), flush=True)
+                      'synthetic_vst3_classes_match':True, 'synthetic_delayed_stereo_matches':True}), flush=True)
 
 
 if __name__ == '__main__': main()

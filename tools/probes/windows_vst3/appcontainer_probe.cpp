@@ -61,7 +61,7 @@ int wmain(int argc, wchar_t** argv) {
         int failures = (!own_read ? 1 : 0) | (secret_read ? 2 : 0) | (own_write ? 4 : 0) | (network ? 8 : 0);
         return failures ? 20 + failures : 0;
     }
-    if (argc != 8) return 2;
+    if (argc != 10) return 2;
     std::wstring executable = argv[1], folder = argv[2], secret = argv[3];
     int port = _wtoi(argv[4]);
     if (port < 1 || port > 65535 || !readable(executable) || !readable(secret) ||
@@ -94,11 +94,12 @@ int wmain(int argc, wchar_t** argv) {
                     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
                     HANDLE output = CreateFileW(argv[7], GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
                     HANDLE null_handle = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+                    HANDLE input = CreateFileW(argv[9], GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, nullptr);
                     result = 7;
-                    if (output != INVALID_HANDLE_VALUE && null_handle != INVALID_HANDLE_VALUE) {
+                    if (output != INVALID_HANDLE_VALUE && null_handle != INVALID_HANDLE_VALUE && input != INVALID_HANDLE_VALUE) {
                         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-                        startup.StartupInfo.hStdInput = null_handle; startup.StartupInfo.hStdOutput = output; startup.StartupInfo.hStdError = null_handle;
-                        std::wstring host_command = L"\"" + std::wstring(argv[5]) + L"\" \"" + argv[6] + L"\" --list";
+                        startup.StartupInfo.hStdInput = input; startup.StartupInfo.hStdOutput = output; startup.StartupInfo.hStdError = null_handle;
+                        std::wstring host_command = L"\"" + std::wstring(argv[5]) + L"\" \"" + argv[6] + L"\" \"" + argv[8] + L"\"";
                         PROCESS_INFORMATION host{};
                         if (CreateProcessW(argv[5], host_command.data(), nullptr, nullptr, TRUE,
                                            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, folder.c_str(),
@@ -113,6 +114,7 @@ int wmain(int argc, wchar_t** argv) {
                     }
                     if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
                     if (null_handle != INVALID_HANDLE_VALUE) CloseHandle(null_handle);
+                    if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
                 }
             }
             DeleteProcThreadAttributeList(attributes);
