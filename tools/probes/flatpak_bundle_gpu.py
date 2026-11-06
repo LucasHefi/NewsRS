@@ -762,7 +762,7 @@ esac
                             line = music_ui.stdout.readline()
                             if not line: raise RuntimeError('Zkušební UI obnovy skončilo: ' + music_ui.stderr.read()[-2000:])
                             config = json.loads(line)
-                            config.update({'chromium': str(args.chromium.resolve(strict=True)), 'job_id': job_id})
+                            config.update({'chromium': str(args.chromium.resolve(strict=True)), 'job_id': job_id, 'expect_prevent_early_end': args.prevent_early_end})
                             browser = subprocess.run(['node', str(Path(__file__).with_name('flatpak_recovery_gpu_browser.cjs'))],
                                                      input=json.dumps(config), capture_output=True, text=True, timeout=90)
                             if browser.returncode: raise RuntimeError('Prohlížeč obnovy selhal: ' + browser.stderr[-2000:])
@@ -773,6 +773,8 @@ esac
                             if music_ui.returncode: raise RuntimeError('Zkušební UI obnovy se neukončilo.')
                             summary['retry_in_packaged_browser'] = True
                             summary['retry_browser_writes'] = ui_result['writes']
+                            summary['retry_input_preserved'] = ui_result['input_preserved']
+                            summary['prevent_early_end_requested_and_preserved'] = ui_result['prevent_early_end']
                         else:
                             retried = subprocess.run([*base, RETRY_ENQUEUE, job_id, retry_key], env=flatpak_env,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
