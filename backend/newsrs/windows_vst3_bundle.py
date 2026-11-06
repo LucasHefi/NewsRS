@@ -93,10 +93,49 @@ def inventory_bundle(host, bundle):
                     current = tuple(sorted(current_names, key=str.casefold))
                     if _signature(path.stat()) != before or current != names:
                         raise Vst3Error('Obsah balíku efektu se změnil.')
+            def stage_to(destination):
+                """Copy into a caller-owned, empty private directory; never clean it here."""
+                from newsrs.windows_files import create_new_regular_file, create_private_directory, require_private_directory_acl
+                destination = Path(destination)
+                if (not destination.is_absolute() or '..' in destination.parts
+                        or destination.is_relative_to(bundle) or bundle.is_relative_to(destination)):
+                    raise Vst3Error('Neplatná cílová složka kopie.')
+                verify_unchanged()
+                with ExitStack() as target_stack:
+                    target_stack.enter_context(hold_directory_tree(Path(destination.anchor), destination))
+                    require_private_directory_acl(destination)
+                    if next(destination.iterdir(), None) is not None:
+                        raise Vst3Error('Cílová složka kopie není prázdná.')
+                    staged_bundle = destination / bundle.name
+                    for index, (source_directory, _, _) in enumerate(directory_records):
+                        relative = source_directory.relative_to(bundle)
+                        target = staged_bundle if index == 0 else staged_bundle / relative
+                        create_private_directory(target)
+                        target_stack.enter_context(hold_directory(target))
+                        require_private_directory_acl(target)
+                    for index, ((source_fd, expected_info), record) in enumerate(zip(descriptors, file_records)):
+                        target = destination/'vst3-host.exe' if index == 0 else staged_bundle/Path(record['path'])
+                        os.lseek(source_fd, 0, os.SEEK_SET)
+                        target_fd = create_new_regular_file(target)
+                        digest = hashlib.sha256(); copied = 0
+                        with os.fdopen(target_fd, 'wb') as output:
+                            while block := os.read(source_fd, 1024*1024):
+                                copied += len(block)
+                                if copied > record['size']: raise Vst3Error('Soubor efektu se změnil.')
+                                digest.update(block); output.write(block)
+                            output.flush(); os.fsync(output.fileno())
+                        if (copied != record['size'] or digest.hexdigest() != record['sha256']
+                                or _signature(os.fstat(source_fd)) != expected_info):
+                            raise Vst3Error('Kopii efektu nelze ověřit.')
+                    verify_unchanged()
+                    with inventory_bundle(destination/'vst3-host.exe', staged_bundle) as copied_inventory:
+                        if copied_inventory['signature'] != signature:
+                            raise Vst3Error('Kopie balíku neodpovídá soupisu.')
+                    return {'host':destination/'vst3-host.exe', 'bundle':staged_bundle, 'signature':signature}
             verify_unchanged()
             yield {'signature':signature, 'manifest':manifest,
                    'host':ExpectedInput(host, host_record['size'], host_record['sha256']),
                    'plugin':ExpectedInput(bundle/Path(binary['path']), binary['size'], binary['sha256']),
-                   'bundle':bundle, 'verify_unchanged':verify_unchanged}
+                   'bundle':bundle, 'verify_unchanged':verify_unchanged, 'stage_to':stage_to}
         except (OSError, ValueError, TypeError, UnicodeError):
             raise Vst3Error('Balík efektu nelze bezpečně zkontrolovat.') from None

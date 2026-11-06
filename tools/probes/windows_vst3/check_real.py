@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import struct
 import sys
+import tempfile
 
 from check import invoke
 
@@ -93,6 +94,33 @@ def main():
         raise RuntimeError('Bounded Windows class scan missed DISTRHO EQ')
     resource_dir = plugin/'Contents'/'Resources'; resource_dir.mkdir()
     resource = resource_dir/'synthetic-resource.txt'; resource.write_text('sample', encoding='utf-8')
+    from newsrs.windows_files import create_private_directory, hold_directory
+    with tempfile.TemporaryDirectory(prefix='newsrs-vst-stage-', dir=os.environ['RUNNER_TEMP']) as temporary:
+        parent = Path(temporary); staged_root = parent/'stage'; rejected_root = parent/'rejected'
+        with hold_directory(parent):
+            create_private_directory(staged_root); create_private_directory(rejected_root)
+        with inventory_bundle(host, plugin) as source:
+            added = plugin/'synthetic-stage-change.txt'; added.write_text('changed', encoding='utf-8')
+            try:
+                from newsrs.vst3_process import Vst3Error
+                try: source['stage_to'](rejected_root)
+                except Vst3Error: pass
+                else: raise RuntimeError('Changed source was staged')
+                if any(rejected_root.iterdir()): raise RuntimeError('Changed source left staged files')
+            finally: added.unlink()
+        with inventory_bundle(host, plugin) as source:
+            staged = source['stage_to'](staged_root)
+            if staged['signature'] != source['signature']:
+                raise RuntimeError('Staged signature differs from source')
+            if (staged['bundle']/'Contents'/'Resources'/'synthetic-resource.txt').read_text() != 'sample':
+                raise RuntimeError('Staged bundle resource differs')
+            with inventory_bundle(staged['host'], staged['bundle']) as copied:
+                if scan_classes(copied['host'], copied['plugin'], plugin_bundle=copied['bundle']) != scanned:
+                    raise RuntimeError('Staged effect did not scan')
+            try: source['stage_to'](staged_root)
+            except Vst3Error: pass
+            else: raise RuntimeError('Nonempty stage was accepted')
+    print(json.dumps({'windows_private_bundle_stage_verified':True, 'source_changes_rejected':True}), flush=True)
     with inventory_bundle(host, plugin) as inventory:
         if not any(item['path'] == 'Contents/Resources/synthetic-resource.txt' for item in inventory['manifest']['files']):
             raise RuntimeError('Bundle resource was missing from inventory')
