@@ -41,7 +41,7 @@ function TemplateHistory({ template }: { template: Template }) {
   </div>
 }
 
-export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: ArticleHandoff | null; onCreateMusic: (value: MusicHandoff) => void }) {
+export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange }: { handoff?: ArticleHandoff | null; onCreateMusic: (value: MusicHandoff) => void; onLyricDirtyChange: (dirty: boolean) => void }) {
   const [templates, setTemplates] = useState<Template[]>([])
   const [articles, setArticles] = useState<SelectedArticle[]>([])
   const [loading, setLoading] = useState(true)
@@ -179,7 +179,7 @@ export function PromptPanel({ handoff = null, onCreateMusic }: { handoff?: Artic
     {handoffState === 'ready' && <p role="status">Vybraná zpráva byla ověřena. Zkontrolujte její výběr v požadovaném formuláři; před uložením se znění ověří znovu. <a className="source-text-link" href="#lyrics-list">Zobrazit texty k této zprávě</a></p>}
     {handoffState === 'changed' && <p role="alert" className="error-message">Zpráva se změnila nebo už není vybraná. Zkontrolujte ji ve Zprávách a poté vyberte aktuální znění.</p>}
     {handoffState === 'unavailable' && <p role="alert" className="error-message">Vybranou zprávu se nepodařilo ověřit. Obnovte data nebo zkuste akci znovu.</p>}
-    <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} />
+    <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} onDirtyChange={onLyricDirtyChange} />
       <LocalTextGeneration articles={articles} templates={templates} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
     </div>
     <div className="sources-grid">
