@@ -706,3 +706,9 @@ Windows dohled průběžného zvukového mostu nyní umí pro důvěryhodného i
 [Běh 42141148486](https://github.com/LucasHefi/NewsRS/actions/runs/42141148486) na dočasném Windows Serveru 2025 spustil skutečný supervisor s výslovnou interní konfigurací zvlášť pro syntetický efekt a DISTRHO 3 Band EQ. V obou případech vrátil aktivní stav efektu a dekódované AAC obsahovalo dva syntetické stereo signály ve správném pořadí v obou kanálech; dohled se ukončil. Samostatná část téhož běhu ověřila změnu obou kanálů ekvalizérem oproti referenci s jiným datovým tokem (poměry 0,900 a 0,943). Devět souvisejících místních testů prošlo.
 
 Test nepoužil uživatelské ovládání, OBS, skutečnou hudbu, poslech, Windows 11 nebo veřejné vysílání; pád efektu v této konkrétní dohledované cestě a dlouhodobý provoz zůstávají neověřené. NEWSRS-006 a 030 OPEN.
+
+### 6. 11. 2026 — selhání VST3 v dohledovaném Windows mostu
+
+[Běh 42141828021](https://github.com/LucasHefi/NewsRS/actions/runs/42141828021) na dočasném Windows Serveru 2025 použil celý interní Windows supervisor a syntetické VST3 efekty, které se při zpracování úmyslně ukončily nebo zasekly. Při nastavení `stop` v obou případech přenos skončil a stav efektu byl `failed`. Při samostatně nastaveném `dry` přešel stav na `fallback` a ve vybraných jednosekundových částech dekódovaného zvuku byly přítomny oba syntetické stereo signály ve správném pořadí. Každý scénář používal nově spuštěný dohled a dočasná data.
+
+Zkouška neprokazuje bezvýpadkový nebo přesně časovaný přechod ani samostatné potvrzení ukončení nativního hostitele v této konkrétní cestě. Nepoužila skutečný vadný plugin, uživatelské ovládání, OBS, fyzický zvuk, poslech, Windows 11 ani živé vysílání. Interní spuštění nadále není připojené k běžnému Windows rozhraní; NEWSRS-006 a 030 OPEN.
