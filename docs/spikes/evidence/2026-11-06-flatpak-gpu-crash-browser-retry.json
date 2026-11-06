@@ -1,0 +1,38 @@
+{
+  "flatpak_source_revision": "ff68662",
+  "probe_note": "Browser recovery extension in this change. First run reached interruption but browser locator matched the filter option; repeat with corrected locator passed.",
+  "result": {
+    "ok": true,
+    "bundle_sha256": "bf205c5cc0030b74245ea126e42cbd90d9c8a6da37267d48b037b62d24d1e991",
+    "deb_sha256": "6d5aa7eeb786729eddbe18445eb801c5541ff7e9bab3b56a10d06ee8f7f2a262",
+    "flatpak_queued": true,
+    "host_worker_separate": true,
+    "companion_killed_during_engine": false,
+    "actual_watcher_killed_during_engine": true,
+    "owned_engine_exited": true,
+    "owned_worker_exited": true,
+    "vulkan_backend_observed": true,
+    "owned_gpu_memory_reported_mb_samples": [
+      9,
+      3109
+    ],
+    "job_status_at_stop": "running",
+    "job_status_after_recovery": "interrupted",
+    "watcher_state_after_recovery": "offline",
+    "track_published": false,
+    "recovery_seconds_after_kill": 31.53,
+    "elapsed_seconds": 114.11,
+    "retry_in_packaged_browser": true,
+    "retry_browser_writes": 1,
+    "explicit_retry_created": true,
+    "retry_link_preserved": true,
+    "retry_status": "succeeded",
+    "published_tracks": 1,
+    "retry_audio_sha256": "0ea0a705dea5860e43345e60f9e88a6c56cb8be9227f19645dfff01c070afd02",
+    "retry_audio_frames": 1710656,
+    "retry_audio_sample_rate": 48000,
+    "retry_audio_channels": 2,
+    "retry_audio_nonzero": true,
+    "companion_stopped": true
+  }
+}

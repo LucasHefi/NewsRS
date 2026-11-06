@@ -335,6 +335,7 @@ def main():
                         help='Prove cleanup after killing only this probe’s own companion process.')
     parser.add_argument('--kill-watcher-instead', action='store_true',
                         help='Kill the owned watcher itself instead of its launcher during the crash test.')
+    parser.add_argument('--verify-recovery-ui', action='store_true', help='Retry the interrupted task through the packaged browser UI.')
     parser.add_argument('--retry-after-recovery', action='store_true',
                         help='After crash recovery, explicitly retry with the real local GPU.')
     parser.add_argument('--reject-source-during-generation', action='store_true',
@@ -352,6 +353,8 @@ def main():
         parser.error('Non-Q8 test requires --download-variant-to-test-data; it is not used for Q8.')
     if args.retry_after_recovery and not args.kill_companion_during_generation:
         parser.error('Opakování vyžaduje zkoušku pádu --kill-companion-during-generation.')
+    if args.verify_recovery_ui and (not args.retry_after_recovery or args.chromium is None or not args.chromium.is_absolute()):
+        parser.error('Recovery UI needs --retry-after-recovery and an absolute --chromium path.')
     if args.kill_watcher_instead and not args.kill_companion_during_generation:
         parser.error('Pád dohledu vyžaduje zkoušku pádu.')
     if args.reject_source_during_generation and (args.kill_companion_during_generation or not args.long_run):
@@ -749,9 +752,31 @@ esac
                         if watcher.returncode != (1 if args.kill_watcher_instead else -signal.SIGKILL):
                             raise RuntimeError('Testovací spouštěč neskončil očekávaným signálem.')
                         retry_key = str(uuid4())
-                        retried = subprocess.run([*base, RETRY_ENQUEUE, job_id, retry_key], env=flatpak_env,
-                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
-                        child_id = json.loads(retried.stdout)['job_id']
+                        if args.verify_recovery_ui:
+                            ui_base = [arg for arg in base if arg != '--unshare=network']
+                            ui_base.insert(ui_base.index('--nodevice=all'), '--share=network')
+                            music_ui = subprocess.Popen([*ui_base, GPU_UI_SERVER], env=flatpak_env, stdin=subprocess.PIPE,
+                                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                            ready, _, _ = select.select([music_ui.stdout], [], [], 40)
+                            if not ready: raise RuntimeError('Zkušební UI obnovy se nespustilo.')
+                            line = music_ui.stdout.readline()
+                            if not line: raise RuntimeError('Zkušební UI obnovy skončilo: ' + music_ui.stderr.read()[-2000:])
+                            config = json.loads(line)
+                            config.update({'chromium': str(args.chromium.resolve(strict=True)), 'job_id': job_id})
+                            browser = subprocess.run(['node', str(Path(__file__).with_name('flatpak_recovery_gpu_browser.cjs'))],
+                                                     input=json.dumps(config), capture_output=True, text=True, timeout=90)
+                            if browser.returncode: raise RuntimeError('Prohlížeč obnovy selhal: ' + browser.stderr[-2000:])
+                            ui_result = json.loads(browser.stdout)
+                            if not ui_result.get('ok'): raise RuntimeError('Prohlížeč obnovu nepotvrdil.')
+                            child_id = ui_result['retry_id']
+                            music_ui.communicate(input='done\n', timeout=25)
+                            if music_ui.returncode: raise RuntimeError('Zkušební UI obnovy se neukončilo.')
+                            summary['retry_in_packaged_browser'] = True
+                            summary['retry_browser_writes'] = ui_result['writes']
+                        else:
+                            retried = subprocess.run([*base, RETRY_ENQUEUE, job_id, retry_key], env=flatpak_env,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=True)
+                            child_id = json.loads(retried.stdout)['job_id']
                         if child_id == job_id:
                             raise RuntimeError('Opakování musí mít nový identifikátor.')
                         (root / 'companion-ready').unlink(missing_ok=True)
