@@ -726,3 +726,11 @@ Zkouška nesrovnávala úseky zvuku před přepnutím, během něho a po něm, n
 [Běh 42143363372](https://github.com/LucasHefi/NewsRS/actions/runs/42143363372) na dočasném Windows Serveru 2025 doplnil zkoušku přepnutí v interním dohlíženém mostu o syntetický VST3 efekt se známým čtyřnásobným zeslabením a zpožděním 513 snímků. V dekódovaném AAC měřil sílu očekávaných tónů v jednosekundových úsecích začínajících v 1., 4. a 9. sekundě. Poměr prvního a třetího úseku ke střednímu byl v obou kanálech 0,331 a 0,331; zároveň se kontrolovalo přijetí přímé větve a návratu účinku, odmítnutí zastaralé relace a pořadí dvou syntetických skladeb. Časová okna nejsou synchronizovaným měřením přesného okamžiku přepnutí a naměřený poměr není přesnou charakteristikou samotného efektu či kodeku.
 
 Jde o jeden syntetický běh, nikoli poslech, důkaz bezvýpadkovosti nebo ověření všech krátkých výpadků. Nepoužil uživatelské zapnutí, skutečnou hudbu, OBS, Windows 11 ani veřejné vysílání. NEWSRS-006 a 030 zůstávají otevřené.
+
+### 6. 11. 2026 — interní Windows načítání VST3 tříd
+
+Přibyla interní cesta pro načtení seznamu tříd výslovně důvěryhodného hostitele a efektu s předem danou velikostí a SHA-256. Ověřené soubory a jejich cesty se při běhu drží otevřené; výstup má časový i velikostní limit a parser odmítá neúplné údaje, duplicitní identifikátory, neplatné texty a nadbytečná data. Při nepotvrzeném ukončení se ověřené vstupy ponechají držené do konce procesu aplikace. Výčet ani běžný Windows UI zatím tuto interní cestu nepoužívají.
+
+[Windows Server běh 42144611798](https://github.com/LucasHefi/NewsRS/actions/runs/42144611798) ověřil načtení syntetické třídy, odmítnutí chybného otisku a načtení skutečného DISTRHO 3 Band EQ. Devět místních souvisejících testů prošlo. Předchozí [běh 42144311440](https://github.com/LucasHefi/NewsRS/actions/runs/42144311440) prošel před doplněním čekání na ukončení čtecího vlákna; opakování ověřilo konečnou verzi. Nenastalo umělé zaseknutí při samotném výčtu ani test překročení limitu skutečným procesem.
+
+Windows Job objekt omezuje životní cyklus spolupracujících procesů, nikoli přístup pluginu k počítači; neověřují se všechny součásti balíku ani původ binárního kódu. Windows 11, uživatelské rozhraní, izolace nedůvěryhodného pluginu a skutečné vysílání zůstávají neověřené; NEWSRS-006 a 030 OPEN.
