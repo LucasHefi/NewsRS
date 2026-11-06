@@ -102,6 +102,7 @@ def scan_classes(host, plugin, *, plugin_bundle=None, timeout=20):
                 if child.poll() is None:
                     try: child.wait(timeout=5)
                     except subprocess.TimeoutExpired: pass
+                reader.join(timeout=2)
                 if child.stdin: child.stdin.close()
                 if child.stdout and not reader.is_alive(): child.stdout.close()
             except (OSError, ValueError, subprocess.SubprocessError):
