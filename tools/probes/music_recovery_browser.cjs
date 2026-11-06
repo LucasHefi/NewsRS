@@ -32,6 +32,22 @@ async function main() {
     const jobs = await (await page.request.get(config.origin+'/api/v1/music/jobs')).json()
     assert.equal(jobs.length,1); assert.equal(jobs[0].status,'interrupted'); assert.equal(jobs[0].retry_job_id,null)
     const original = await (await page.request.get(config.origin+`/api/v1/music/jobs/${config.job_id}/input`)).json()
+    if (process.argv.includes('--revoke-source')) {
+      const articles = await (await page.request.get(config.origin+'/api/v1/articles')).json()
+      assert.equal(articles.length,1)
+      assert.equal((await page.request.post(config.origin+`/api/v1/articles/${articles[0].id}/decision`,{data:{decision:'rejected'}})).status(),200)
+      const row = panel.locator('li').filter({hasText:'Přerušeno'})
+      await row.getByRole('button',{name:'Zobrazit zadání úlohy'}).click()
+      await row.getByText('Při poslední kontrole původní text nebo některý zdroj nebyl aktuálně schválený.',{exact:false}).waitFor()
+      let rejectedWrites=0
+      await page.route('**/api/v1/music/jobs/*/retry',route=>{rejectedWrites++;return route.continue()})
+      await row.getByRole('button',{name:'Opakovat úlohu Píseň'}).click()
+      await panel.getByText('Text nebo jeho zdroj již není aktuálně schválený.',{exact:false}).waitFor()
+      const remaining=await (await page.request.get(config.origin+'/api/v1/music/jobs')).json()
+      assert.equal(rejectedWrites,1); assert.equal(remaining.length,1); assert.equal(remaining[0].status,'interrupted'); assert.equal(remaining[0].retry_job_id,null)
+      console.log(JSON.stringify({ok:true,real_app_recovery:true,source_revoked_after_interruption:true,warning_visible:true,retry_rejected:true,no_retry_created:true,model_checks_simulated:true,no_model_started:true}))
+      return
+    }
     let writes = 0
     await page.route('**/api/v1/music/jobs/*/retry', route => { writes++; return route.continue() })
     await panel.getByRole('button',{name:'Opakovat úlohu Píseň'}).click()
