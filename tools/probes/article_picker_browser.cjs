@@ -82,8 +82,23 @@ async function main() {
     await ai.getByLabel('Prompt', { exact: true }).selectOption({ label: 'Zkusebni prompt · verze 1' })
     await ai.getByLabel('Název návrhu').fill('AI archiv')
     await ai.getByLabel('Název modelu ve službě').fill('fake')
+    let sent = 0, requestKey = '', savedId = ''
+    const loseReply = async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      sent++; requestKey = route.request().postDataJSON().request_key
+      const upstream = await route.fetch(); assert.equal(upstream.status(), 200)
+      savedId = (await upstream.json()).document_id
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{' })
+    }
+    await page.route('**/api/v1/lyric-generations', loseReply)
     await ai.getByRole('button', { name: 'Vytvořit návrh' }).click()
+    await ai.getByText('Výsledek požadavku není známý.', { exact: false }).waitFor()
+    assert.equal(sent, 1)
+    const generation = await (await fetch(origin + '/api/v1/lyric-generations/by-request/' + requestKey)).json()
+    assert.equal(generation.document_id, savedId)
+    await ai.getByRole('button', { name: 'Zjistit stav posledního pokusu' }).click()
     await ai.getByText('Návrh je uložený mezi texty písní.').waitFor()
+    assert.equal(sent, 1); await page.unroute('**/api/v1/lyric-generations', loseReply)
     lyrics = await (await fetch(origin + '/api/v1/lyrics')).json()
     item = lyrics.find(value => value.current.title === 'AI archiv')
     assert.deepEqual(item.sources.map(value => value.title), ['Archiv A starsi zdroj', 'Archiv B druhy zdroj'])
@@ -154,7 +169,7 @@ async function main() {
     assert.match(await section('Ručně napsat text').locator('#lyric-article option:checked').textContent(), /Archiv A/)
     assert.match(await section('Navrhnout text pomocí AI').locator('#local-gen-article option:checked').textContent(), /Archiv A/)
     console.log(JSON.stringify({ ok: true, real_backend: true, synthetic_articles: 260,
-      manual_and_mock_ai_sources_preserved: true, old_article_prompt_preview: true,
+      manual_and_mock_ai_sources_preserved: true, uncertain_ai_reply_recovered_by_key: true, old_article_prompt_preview: true,
       selection_survives_refresh: true, stale_additional_blocked: true,
       draft_preserved_during_source_outage:true, source_changed_during_outage_blocked:true,
       reselected_source_revision_requires_explicit_reselection: true, stale_ai_source_blocked: true,

@@ -12,6 +12,7 @@
     "test:notifications": "node --experimental-transform-types tests/localNotifications.test.mjs",
     "test:music-submission": "node --experimental-transform-types tests/musicJobSubmission.test.mjs",
     "test:scene-track": "node --experimental-transform-types tests/sceneTrackReport.test.mjs",
+    "test:text-submission": "node --experimental-transform-types tests/textGenerationRequest.test.mjs",
     "test:playlist-rules": "node --experimental-transform-types tests/playlistRules.test.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test:playback-lease": "node --experimental-transform-types tests/playbackLease.test.mjs",

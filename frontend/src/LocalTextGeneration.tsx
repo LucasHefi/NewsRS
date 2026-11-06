@@ -6,10 +6,10 @@ import { GenerationHistory } from './GenerationHistory'
 import { AdditionalSources } from './AdditionalSources'
 import { ArticleSearch } from './ArticleSearch'
 import type { ArticleHandoff } from './selectedArticles'
+import { parseGeneration, sendTextGeneration, textGenerationUncertain, type Generation } from './textGenerationRequest'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
 type Template = { id: string; name: string; enabled: boolean; current: { id: string; sequence: number } }
-type Generation = { id: string; status: 'running' | 'uncertain' | 'completed' | 'failed' | 'interrupted'; failure_code: string | null; document_id: string | null }
 type Plugin = { plugin_id: string; version: string; manifest_sha256: string; entrypoint_sha256: string; permissions: string[]; runtime_verified: false }
 type PluginCatalog = { plugins: Plugin[]; reason: null | 'not_configured' | 'invalid_configuration' | 'unavailable'; runtime: 'unchecked' | 'unavailable' }
 function validCatalog(value: unknown): value is PluginCatalog {
@@ -109,27 +109,26 @@ export function LocalTextGeneration({ articles, templates, handoff = null, onCre
     if (provider === 'plugin' && (!selectedPlugin || pluginCatalog?.runtime !== 'unchecked')) return
     inFlight.current = true; setBusy(true); setResult(null); setError(''); remember(key); setConfirmExternal(false)
     try {
-      const response = await apiRequest(provider === 'local' ? '/api/v1/lyric-generations' : provider === 'plugin' ? '/api/v1/lyric-generations/plugin' : '/api/v1/lyric-generations/cloud', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ request_key: key, article_id: article.id, article_revision_id: article.current_revision_id,
+      const data = await sendTextGeneration(provider === 'local' ? '/api/v1/lyric-generations' : provider === 'plugin' ? '/api/v1/lyric-generations/plugin' : '/api/v1/lyric-generations/cloud',
+        { request_key: key, article_id: article.id, article_revision_id: article.current_revision_id,
           additional_sources: additional.map(item => ({ article_id: item!.id, article_revision_id: item!.current_revision_id })),
           prompt_id: template.id, prompt_revision_id: template.current.id, title, model, style,
           ...(provider === 'local' ? { endpoint } : provider === 'plugin' && selectedPlugin ?
             { plugin_id: selectedPlugin.plugin_id, plugin_version: selectedPlugin.version, manifest_sha256: selectedPlugin.manifest_sha256, confirm_plugin: true } :
             { provider, confirm_external: true }),
-          output_limit: Number(limit), timeout_seconds: 120 }) })
-      const data = await response.json() as Generation
+          output_limit: Number(limit), timeout_seconds: 120 })
       setResult(data)
       if (data.status === 'completed') onCreated()
-    } catch (err) { setError(err instanceof TypeError ? 'Spojení s aplikací selhalo. Pomocí identifikátoru níže zkontrolujte stav; požadavek se sám neopakuje.' : err instanceof Error ? err.message : 'Generování se nezdařilo.') }
+    } catch (err) { setError(textGenerationUncertain(err) ? 'Výsledek požadavku není známý. Pomocí identifikátoru níže zkontrolujte stav; požadavek se sám neopakuje.' : err instanceof Error ? err.message : 'Generování se nezdařilo.') }
     finally { inFlight.current = false; setBusy(false) }
   }
 
   async function checkStatus() {
     if (!lastKey || inFlight.current) return
-    inFlight.current = true; setBusy(true); setError('')
+    inFlight.current = true; setBusy(true); setError(''); setResult(null)
     try {
-      const response = await apiRequest(`/api/v1/lyric-generations/by-request/${encodeURIComponent(lastKey)}`)
-      const data = await response.json() as Generation
+      const response = await apiRequest(`/api/v1/lyric-generations/by-request/${encodeURIComponent(lastKey)}`, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
+      const data = parseGeneration(await response.json())
       setResult(data)
       if (data.status === 'completed') onCreated()
     } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Stav nelze zjistit.') }
