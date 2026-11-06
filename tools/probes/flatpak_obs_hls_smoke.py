@@ -461,7 +461,7 @@ def summarize_soak(windows, seconds):
             'within_test_threshold':len(bad) <= max(1, int(count * .05)) and longest <= 2}
 
 
-def add_soak_recording(experiment, seconds):
+def add_soak_recording(experiment, seconds, visual_port=None):
     if type(seconds) is not int or not 60 <= seconds <= 300 or seconds % 10:
         raise ValueError('Invalid soak duration')
     anchor='   await asyncio.sleep(12)'
@@ -483,9 +483,38 @@ def add_soak_recording(experiment, seconds):
    if any(b['record_duration_ms']<=a['record_duration_ms'] or b['record_bytes']<=a['record_bytes'] for a,b in zip(samples,samples[1:])):
     raise RuntimeError('OBS recording stopped advancing')
 """.replace('STEPS',str(seconds//10))
+    visual_output = ''
+    visual_analysis = ''
+    if visual_port is not None:
+        if (type(visual_port) is not int or not 1 <= visual_port <= 65535 or
+                "'visual_red_pixels':visual_red," not in experiment or '  pcm=subprocess.run(' not in experiment):
+            raise ValueError('Invalid visual soak fixture')
+        anchor_sample="   if any(type(x['record_duration_ms'])"
+        observation="""    with urllib.request.urlopen('http://127.0.0.1:VISUAL_PORT/api/v1/playback/lease/current',timeout=5) as response: report=json.loads(response.read()).get('reported')
+    screenshot=await call('GetSourceScreenshot',{'sourceName':'Synthetic visual','imageFormat':'png','imageWidth':64,'imageHeight':36})
+    encoded=base64.b64decode(screenshot['imageData'].split(',',1)[1],validate=True)
+    pixels=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-f','image2pipe','-i','pipe:0','-frames:v','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],input=encoded,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10,check=True).stdout
+    if len(pixels)!=64*36*4:raise RuntimeError('Visual soak screenshot missing')
+    red=sum(1 for i in range(0,len(pixels),4) if pixels[i]>200 and pixels[i+1]<70 and pixels[i+2]<70 and pixels[i+3]>200)
+    age=round(time.time()-report['reported_at'],2) if report else None
+    samples[-1].update({'visual_red_pixels':red,'title_reported':bool(report and report.get('title')),'report_age_seconds':age})
+    if not report or not report.get('title') or age is None or not -1<=age<9 or red<1900 or red>=visual_red-10:raise RuntimeError('Visual title missing during soak')
+""".replace('VISUAL_PORT',str(visual_port))
+        monitor=monitor.replace(anchor_sample,observation+anchor_sample,1)
+        points=sorted(set([6,*range(60,seconds,60),seconds-1]))
+        visual_analysis=f"""  recorded_visual=[]
+  for point in {points!r}:
+   frame=subprocess.run(['/usr/bin/ffmpeg','-nostdin','-v','error','-ss',str(point),'-i',str(path),'-map','0:v:0','-frames:v','1','-vf','scale=64:36','-f','rawvideo','-pix_fmt','rgba','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=True).stdout
+   if len(frame)!=64*36*4:raise RuntimeError('Recorded visual soak frame missing')
+   red=sum(1 for i in range(0,len(frame),4) if frame[i]>180 and frame[i+1]<90 and frame[i+2]<90 and frame[i+3]>200)
+   if red<1900 or red>=2294:raise RuntimeError('Visual scene or title missing in recorded frame')
+   recorded_visual.append({{'seconds':point,'red_pixels':red}})
+"""
+        visual_output="'recorded_visual':recorded_visual,"
     analyze=textwrap.indent(inspect.getsource(summarize_soak),'  ')+f"  soak=summarize_soak(windows,{seconds})\n"
     return ('NEWSRS_SOAK_MARKER=True\n'+experiment.replace(anchor,monitor,1).replace(check,check+'\n'+analyze,1)
-            .replace(output,"'soak':soak,'soak_samples':samples,"+output,1)
+            .replace('  pcm=subprocess.run(',visual_analysis+'  pcm=subprocess.run(',1)
+            .replace(output,visual_output+"'soak':soak,'soak_samples':samples,"+output,1)
             .replace('run(),timeout=35',f'run(),timeout={seconds+70}',1))
 
 
@@ -592,8 +621,8 @@ def arguments():
     if args.repeat and not args.live_audio:
         parser.error('Repeat experiment requires live audio.')
     if args.soak_seconds is not None and (not 60 <= args.soak_seconds <= 300 or args.soak_seconds % 10 or not args.live_audio or not args.repeat
-                                          or any((args.skip,args.manual_skip,args.reconnect,args.edit,args.visual,args.vst2_product,args.generated_audio))):
-        parser.error('Soak requires 60–300 seconds in steps of 10, repeated live audio and no other scenario.')
+                                          or any((args.skip,args.manual_skip,args.reconnect,args.edit,args.vst2_product,args.generated_audio,args.slideshow,args.visual_recovery))):
+        parser.error('Soak requires 60–300 seconds in steps of 10, repeated live audio and an optional static visual scene.')
     args.soak_seconds = args.soak_seconds or 0
     if args.skip and (not args.live_audio or args.repeat):
         parser.error('Skip experiment requires live audio and excludes repeat.')
@@ -1110,7 +1139,7 @@ def inner(args):
                         if '   await asyncio.sleep(12)' not in experiment:raise RuntimeError('Video stability timing fixture mismatch.')
                         experiment=experiment.replace('   await asyncio.sleep(12)','   await asyncio.sleep(25)',1)
                     if args.soak_seconds:
-                        experiment=add_soak_recording(experiment,args.soak_seconds)
+                        experiment=add_soak_recording(experiment,args.soak_seconds,visual_port if args.visual else None)
                 if args.vst2_product:
                     old='   await asyncio.sleep(8)'
                     timeline='   await asyncio.sleep(6)\n   product_vst(True)\n   await asyncio.sleep(7)\n   product_vst(False)\n   await asyncio.sleep(7)'
@@ -1127,7 +1156,7 @@ def inner(args):
                     experiment=experiment.replace(old,new,1).replace(old_good,new_good,1).replace("'matching_stereo_windows':good,", "'matching_stereo_windows':good,'live_status':live_status,",1)
                 if args.visual_diagnostic:
                     experiment=add_visual_diagnostic(experiment,visual_port)
-                if args.visual and not args.slideshow and not args.visual_recovery and not args.visual_diagnostic:
+                if args.visual and not args.slideshow and not args.visual_recovery and not args.visual_diagnostic and not args.soak_seconds:
                     if args.generated_audio:
                         expected_title=ready.get('live_title')
                         if not isinstance(expected_title,str) or not expected_title or len(expected_title)>200:

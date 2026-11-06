@@ -82,7 +82,7 @@ def test_shared_dataset_requires_dedicated_direct_tmp_directory(probe, tmp_path,
     ['--live-audio','--repeat','--soak-seconds','59'],
     ['--live-audio','--repeat','--soak-seconds','301'],
     ['--live-audio','--repeat','--soak-seconds','65'],
-    ['--live-audio','--repeat','--soak-seconds','60','--visual'],
+    ['--live-audio','--repeat','--soak-seconds','60','--visual','--slideshow'],
     ['--live-audio','--repeat','--soak-seconds','60','--vst2-product'],
 ])
 def test_soak_guards_reject_unsupported_scenarios_before_start(probe,tmp_path,monkeypatch,options):
@@ -139,6 +139,19 @@ def test_visual_diagnostic_instrumentation_compiles(probe):
     assert 'range(18)' in instrumented and 'timeout=100' in instrumented
     with pytest.raises(ValueError):probe.add_visual_diagnostic(original,0)
     with pytest.raises(RuntimeError):probe.add_visual_diagnostic('pass',12345)
+
+
+def test_visual_soak_instruments_live_and_recorded_frames(probe):
+    original=probe.OBS_EXPERIMENT.replace('   await asyncio.sleep(8)',
+        "   import urllib.request\n   await asyncio.sleep(12)",1)
+    original=original.replace("  if not good:raise RuntimeError('stereo tones missing from recording')",
+        "  if not good or not any(i>=18 for i in good):raise RuntimeError('repeat stereo tones missing from recording')",1)
+    original=original.replace("'matching_stereo_windows':good,", "'visual_red_pixels':visual_red,'matching_stereo_windows':good,",1)
+    instrumented=probe.add_soak_recording(original,300,12345)
+    compile(instrumented,'<visual soak>','exec')
+    assert 'for point in [6, 60, 120, 180, 240, 299]' in instrumented
+    assert "'recorded_visual':recorded_visual" in instrumented
+    assert "'title_reported':bool" in instrumented
 
 
 def test_obs_child_keeps_experiment_as_final_argument(probe):
