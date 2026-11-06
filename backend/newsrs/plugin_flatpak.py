@@ -111,7 +111,20 @@ async def stop(process):
     if process.returncode is None:
         try: os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError: pass
-        await process.wait()
+        # Do not abandon a child or release its temporary files while its
+        # asynchronous wait is interrupted by repeated cancellation.
+        waiting = asyncio.create_task(process.wait())
+        cancelled = False
+        while True:
+            try:
+                await asyncio.shield(waiting)
+                break
+            except asyncio.CancelledError:
+                if waiting.cancelled():
+                    raise
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError
 
 
 async def negative_controls(source: Path, marker: Path, digest: str, port: int):

@@ -82,3 +82,42 @@ def test_portal_preflight_requires_portal_inside_flatpak(monkeypatch):
     assert plugin_host.runtime_available() is False
     monkeypatch.setattr(plugin_flatpak,'available',lambda:True)
     assert plugin_host.runtime_available() is True
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Unix process groups required')
+def test_repeated_cancellation_waits_for_stopped_process():
+    async def scenario():
+        process = await asyncio.create_subprocess_exec(sys.executable, '-c', 'import time; time.sleep(30)',
+                                                       start_new_session=True)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class DelayedWait:
+            pid = process.pid
+
+            @property
+            def returncode(self):
+                return process.returncode
+
+            async def wait(self):
+                started.set()
+                await release.wait()
+                return await process.wait()
+
+        task = asyncio.create_task(plugin_flatpak.stop(DelayedWait()))
+        try:
+            await asyncio.wait_for(started.wait(), 5)
+            for _ in range(2):
+                task.cancel()
+                await asyncio.sleep(.02)
+                assert not task.done()
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert await asyncio.wait_for(process.wait(), 5) != 0
+        finally:
+            release.set()
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+
+    asyncio.run(scenario())
