@@ -540,6 +540,7 @@ function TrackRow({ track, busy, decide, addToPlaylist }: { track: Track; busy: 
     {track.file_present ? <audio controls preload="none" onError={() => setAudioError(true)} onCanPlay={() => setAudioError(false)} aria-label={`Přehrát skladbu ${track.title}`} src={`/api/v1/tracks/${encodeURIComponent(track.id)}/audio`} /> : <p className="error-message">Zvukový soubor není dostupný.</p>}
     {audioError && <p className="error-message">Zvuk nelze přehrát nebo ověřit.</p>}
     <div className="article-actions">
+      {track.file_present && <a className="subtle-button enabled-button" href={`/api/v1/tracks/${encodeURIComponent(track.id)}/audio`} download={`newsrs-${track.id}.wav`} aria-label={`Stáhnout skladbu ${track.title} jako WAV`}>Stáhnout WAV</a>}
       {track.status === 'approved' && <button type="button" className="subtle-button enabled-button" disabled={busy || !track.file_present || !track.source_current || !track.lyric_current} aria-label={'Přidat skladbu ' + track.title + ' do playlistu'} onClick={addToPlaylist}>Přidat do playlistu</button>}
       {track.status !== 'approved' && <button type="button" className="subtle-button enabled-button" disabled={busy || !track.file_present || !track.source_current || !track.lyric_current} aria-label={`Schválit skladbu ${track.title}`} onClick={() => decide('approved')}>Schválit</button>}
       {track.status !== 'rejected' && <button type="button" className="subtle-button enabled-button" disabled={busy} aria-label={`Zamítnout skladbu ${track.title}`} onClick={() => decide('rejected')}>Zamítnout</button>}

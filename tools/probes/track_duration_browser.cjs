@@ -2,7 +2,7 @@
 // Verify duration labels using simulated track data and a disposable UI server.
 const { chromium } = require('playwright')
 const { spawn } = require('node:child_process')
-const { mkdtempSync, rmSync } = require('node:fs')
+const { mkdtempSync, rmSync, readFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const assert = require('node:assert/strict')
@@ -44,10 +44,15 @@ async function main() {
       assert.doesNotMatch(await row('Téměř shodná').innerText(), /Oproti zadání/)
       assert.doesNotMatch(await row('Upravená kopie').innerText(), /požadováno|Oproti zadání/)
     } else {
-      assert.equal((await (await fetch(origin + '/api/v1/tracks')).json())[0].requested_duration_seconds, 45)
+      const track = (await (await fetch(origin + '/api/v1/tracks')).json())[0]
+      assert.equal(track.requested_duration_seconds, 45)
+      const [download] = await Promise.all([page.waitForEvent('download'), short.getByRole('link', { name: 'Stáhnout skladbu Píseň jako WAV' }).click()])
+      assert.equal(download.suggestedFilename(), `newsrs-${track.id}.wav`)
+      assert.deepEqual(readFileSync(await download.path()), Buffer.from(await (await fetch(origin + `/api/v1/tracks/${track.id}/audio`)).arrayBuffer()))
+      assert.equal((await (await fetch(origin + '/api/v1/tracks')).json())[0].status, track.status)
     }
     console.log(JSON.stringify({ ok: true, synthetic_track: true, real_api: realApi, shorter_visible: true,
-      longer_visible: !realApi, small_difference_not_flagged: !realApi, vst3_not_mislabeled: !realApi,
+      longer_visible: !realApi, small_difference_not_flagged: !realApi, vst3_not_mislabeled: !realApi, track_downloaded_and_matched: realApi,
       packaged_backend_and_ui: Boolean(process.env.NEWSRS_TEST_WEB_ROOT && process.env.NEWSRS_TEST_BACKEND_ROOT) }))
   } finally {
     if (browser) await browser.close()

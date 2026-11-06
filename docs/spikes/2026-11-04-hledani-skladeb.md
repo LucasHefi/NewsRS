@@ -17,3 +17,8 @@ U každého uloženého textu vede **Zobrazit skladby** do knihovny filtrované 
 Ve zdrojové verzi, z rozbaleného DEB a v dočasném Flatpaku `.48` skutečný prohlížeč na fiktivní knihovně ověřil dohledání skladby mimo první stránku, oba přechody z textu, klávesový fokus, zapnutí a zrušení filtru, výpadek a obnovení a neaktuální text s nepřístupným přidáním do playlistu. Cílené backendové testy ověřily i starší revize, skládání filtrů a všechny čtyři kroky zkušebního VST3 řetězce; celkem prošlo 34 testů a sestavení rozhraní. [Strojová evidence](evidence/2026-11-04-lyric-track-handoff.json).
 
 Jde o propojení jednoho textového dokumentu s uloženými skladbami, nikoli automatické určení průchodu celé zprávy. Test nepoužil fyzické audio, OBS, skutečné vysílání, systémovou instalaci ani Windows; souběžné změny mohou položky mezi stránkami přesunout. NEWSRS-017 a 022 zůstávají OPEN.
+# 6. 11. 2026 — stažení skladby z knihovny
+
+U dostupné skladby lze v knihovně výslovně stáhnout WAV pod názvem s jejím identifikátorem. Používá se stejná kontrola a zvuková cesta jako při místním poslechu, i pro návrhy a zamítnuté skladby; stažení nemění rozhodnutí ani playlist a samo neověřuje práva či kvalitu. Stav dostupnosti se může změnit před požadavkem a jiný proces může po kontrole obsah souboru změnit během přenosu. Staženou kopii aplikace dále nespravuje ani neodvolává.
+
+Prohlížeč s dočasnou databází stáhl syntetický WAV, porovnal jej se zvukem vydaným API a ověřil zachování stavu skladby. Sestavení rozhraní prošlo. Nešlo o skutečnou skladbu, poslech, Windows ani nový balík; NEWSRS-022 zůstává otevřený.
