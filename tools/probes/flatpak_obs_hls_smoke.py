@@ -577,6 +577,7 @@ def arguments():
     parser.add_argument('--skip', action='store_true', help='Reject one synthetic track and record a different following track.')
     parser.add_argument('--manual-skip', action='store_true', help='Request skipping the playing synthetic track and record the next one.')
     parser.add_argument('--revoke-source-during-live', action='store_true', help='Reject the source after synthetic live playback starts.')
+    parser.add_argument('--revoke-source-control', action='store_true', help='Record the same long synthetic tone without revoking it during recording.')
     parser.add_argument('--manual-skip-after', type=int, default=2, help='Seconds to wait before the synthetic manual skip (2–5).')
     parser.add_argument('--reconnect', action='store_true', help='Reconnect the OBS source during the second synthetic track.')
     parser.add_argument('--edit', action='store_true', help='Reorder and remove upcoming synthetic tracks while recording live audio.')
@@ -589,7 +590,7 @@ def arguments():
     parser.add_argument('--vst2-product', action='store_true', help='Toggle a verified VST2 filter through the packaged application while recording.')
     parser.add_argument('--vst2-control', action='store_true', help='Keep the VST2 filter disabled in all three measurement intervals.')
     parser.add_argument('--vst2-diagnostic', action='store_true', help='Compare direct live audio and OBS recordings with 50 ms tone measurements.')
-    parser.add_argument('--tone-long', action='store_true', help='Use a 30-second synthetic tone to avoid track boundaries during capture.')
+    parser.add_argument('--tone-long', action='store_true', help='Use a 30-second synthetic tone to avoid track boundaries during capture or source revocation.')
     parser.add_argument('--observe-transport', action='store_true', help='Relay synthetic audio to OBS and inspect its timing and timestamps.')
     parser.add_argument('--generated-audio', type=Path, help='Previously generated synthetic WAV under data/spikes, copied read-only into this test.')
     parser.add_argument('--expected-audio-sha256', help='Required SHA-256 of the generated synthetic WAV.')
@@ -600,6 +601,8 @@ def arguments():
     args=parser.parse_args()
     if args.revoke_source_during_live and (not args.live_audio or any((args.control_audio,args.repeat,args.soak_seconds,args.skip,args.manual_skip,args.reconnect,args.edit,args.visual,args.vst2_product,args.generated_audio,args.shared_test_parent))):
         parser.error('Live source revocation requires the single synthetic live-audio scenario.')
+    if args.revoke_source_control and (not args.live_audio or not args.tone_long or any((args.revoke_source_during_live,args.control_audio,args.repeat,args.soak_seconds,args.skip,args.manual_skip,args.reconnect,args.edit,args.visual,args.vst2_product,args.generated_audio,args.shared_test_parent))):
+        parser.error('Revocation control requires only the long synthetic live-audio scenario.')
     if bool(args.shared_test_parent) != bool(args.synthetic_acestep_root):
         parser.error('Shared data and synthetic ACE-Step root must be supplied together.')
     if args.record_new_generated and not args.shared_test_parent:
@@ -658,8 +661,8 @@ def arguments():
         parser.error('VST2 diagnostic requires the disabled-filter product control.')
     if args.observe_transport and not (args.vst2_control and args.vst2_product and not args.vst2_diagnostic):
         parser.error('Transport observation requires the disabled-filter control without direct capture.')
-    if args.tone_long and not (args.vst2_diagnostic or args.observe_transport):
-        parser.error('Long tone requires a VST2 diagnostic or transport observation.')
+    if args.tone_long and not (args.vst2_diagnostic or args.observe_transport or args.revoke_source_during_live or args.revoke_source_control):
+        parser.error('Long tone requires a VST2 diagnostic, transport observation, or live source revocation.')
     if bool(args.generated_audio) != bool(args.expected_audio_sha256):
         parser.error('Generated audio and its expected SHA-256 must be provided together.')
     if args.full_track and not (args.generated_audio and args.live_audio):
@@ -1317,6 +1320,8 @@ def inner(args):
                     obs.get('host_test_listener_reachable') is not True or trial.get('audio_test_ok') is not True or
                     trial.get('recording_inactive_confirmed') is not True or trial.get('stream_inactive') is not True):raise RuntimeError('OBS evidence incomplete.')
                 revoke_audio=None
+                if args.revoke_source_control and len([i for i in trial['matching_stereo_windows'] if i>=12])<2:
+                    raise RuntimeError('Long-tone control did not continue through the end of recording.')
                 if args.revoke_source_during_live:
                     if trial.get('time_namespace')!=os.stat('/proc/self/ns/time').st_ino or len(revoke_times)!=1:
                         raise RuntimeError('Source revocation clock cannot be aligned.')
@@ -1386,6 +1391,7 @@ def inner(args):
                     'ffmpeg_version':ready['ffmpeg_version'],'segment_sha256':ready['segment_sha256'],
                     'source_revocation_refused':True,'listener_closed':True,
                     'source_revoked_during_live':args.revoke_source_during_live,
+                    'source_revocation_control':args.revoke_source_control,
                     'source_revocation_recording':revoke_audio,
                     'obs_exited_cleanly':obs.get('obs_smoke',{}).get('obs_exit_code')==0,'obs':obs},ensure_ascii=False,indent=2))
                 if not passed:return 1
@@ -1415,6 +1421,7 @@ def main():
         if args.skip:command.append('--skip')
         if args.manual_skip:command.append('--manual-skip')
         if args.revoke_source_during_live:command.append('--revoke-source-during-live')
+        if args.revoke_source_control:command.append('--revoke-source-control')
         if args.manual_skip_after != 2:command.extend(['--manual-skip-after',str(args.manual_skip_after)])
         if args.reconnect:command.append('--reconnect')
         if args.edit:command.append('--edit')

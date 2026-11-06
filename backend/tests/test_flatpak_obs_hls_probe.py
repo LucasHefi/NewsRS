@@ -52,6 +52,25 @@ def test_full_track_requires_generated_live_mode_before_any_process(probe, tmp_p
     assert error.value.code == 2
 
 
+@pytest.mark.parametrize('options', [
+    ['--revoke-source-during-live'],
+    ['--live-audio', '--revoke-source-during-live', '--skip'],
+    ['--live-audio', '--revoke-source-during-live', '--repeat'],
+    ['--live-audio', '--revoke-source-control'],
+    ['--live-audio', '--revoke-source-control', '--tone-long', '--revoke-source-during-live'],
+    ['--live-audio', '--revoke-source-control', '--tone-long', '--visual'],
+])
+def test_revocation_scenarios_reject_incompatible_options_before_start(probe, tmp_path, monkeypatch, options):
+    bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
+    monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256',
+        hashlib.sha256(bundle.read_bytes()).hexdigest(), '--run-synthetic-recording', *options])
+    monkeypatch.setattr(probe.subprocess, 'run', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    monkeypatch.setattr(probe.subprocess, 'Popen', lambda *_a, **_k: pytest.fail('Unexpected subprocess'))
+    with pytest.raises(SystemExit) as error:
+        probe.main()
+    assert error.value.code == 2
+
+
 def test_overlay_stability_requires_video_stability_before_any_process(probe, tmp_path, monkeypatch):
     bundle = tmp_path / 'bundle.flatpak'; bundle.write_bytes(b'bundle')
     monkeypatch.setattr(sys, 'argv', ['probe', '--bundle', str(bundle), '--expected-sha256',
