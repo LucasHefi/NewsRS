@@ -279,7 +279,8 @@ export function SettingsPanel() {
     const request = ++sequence.current
     if (!quiet) setLoading(true)
     try {
-      const response = await fetch('/api/v1/backups', { signal, cache: 'no-store' })
+      const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000)
+      const response = await fetch('/api/v1/backups', { signal: requestSignal, cache: 'no-store' })
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null)
         const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : null
@@ -294,37 +295,47 @@ export function SettingsPanel() {
       if (!signal?.aborted && request === sequence.current) { setData(result as BackupList); setPollError(false); if (!quiet) setError('') }
     } catch (err) {
       if (!signal?.aborted && request === sequence.current) {
-        if (quiet) setPollError(true)
-        else setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zálohy nelze načíst.')
+        setPollError(true)
+        if (!quiet) setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání záloh trvalo příliš dlouho.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zálohy nelze načíst.')
       }
     } finally { if (!signal?.aborted && request === sequence.current) setLoading(false) }
   }, [])
-  useEffect(() => { if (unsupported) return; const controller = new AbortController(); void load(controller.signal); const timer = window.setInterval(() => void load(controller.signal, true), 3000); return () => { controller.abort(); window.clearInterval(timer) } }, [load, unsupported])
+  useEffect(() => {
+    if (unsupported) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    async function poll(quiet = false) {
+      if (!active.current) await load(controller.signal, quiet)
+      if (!controller.signal.aborted) timer = window.setTimeout(() => void poll(true), 3000)
+    }
+    void poll()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [load, unsupported])
   async function create() {
-    if (active.current) return
-    active.current = true; setBusy(true); setError(''); setMessage('')
-    try { await apiRequest('/api/v1/backups', { method: 'POST' }); setMessage('Požadavek na vytvoření zálohy byl přijat.'); await load(undefined, true) }
-    catch (err) { setError(err instanceof TypeError ? 'Spojení selhalo; před opakováním obnovte seznam.' : err instanceof Error ? err.message : 'Zálohu nelze vytvořit.') }
+    if (active.current || pollError) return
+    active.current = true; sequence.current++; setBusy(true); setError(''); setMessage('')
+    try { await apiRequest('/api/v1/backups', { method: 'POST', signal: AbortSignal.timeout(10000) }); setMessage('Požadavek na vytvoření zálohy byl přijat.'); await load(undefined, true) }
+    catch (err) { setPollError(true); setError(err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError') ? 'Výsledek požadavku není známý; před opakováním obnovte seznam.' : err instanceof Error ? err.message : 'Zálohu nelze vytvořit.') }
     finally { active.current = false; setBusy(false) }
   }
   async function restore(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!file || active.current) return
+    if (!file || active.current || pollError) return
     if (file.size > maxUpload) { setError('Pro obnovu v rozhraní zvolte soubor do 100 GiB.'); return }
-    active.current = true; setBusy(true); setError(''); setMessage(''); setRestored(null)
+    active.current = true; sequence.current++; setBusy(true); setError(''); setMessage(''); setRestored(null)
     try {
       const response = await apiRequest('/api/v1/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file })
       const result: unknown = await response.json()
       if (!result || typeof result !== 'object' || !('directory' in result) || typeof result.directory !== 'string') throw new Error('Odpověď serveru není platná.')
       setRestored(result as RestoreResult); setMessage('Obnova do nové složky je dokončena.'); await load(undefined, true)
-    } catch (err) { setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnova mohla pokračovat; před opakováním zkontrolujte složku restores.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.') }
+    } catch (err) { setPollError(true); setError(err instanceof TypeError ? 'Spojení se přerušilo. Obnova mohla pokračovat; před opakováním zkontrolujte složku restores.' : err instanceof Error ? err.message : 'Zálohu nelze obnovit.') }
     finally { active.current = false; setBusy(false) }
   }
   async function verify(id: string) {
-    if (active.current) return
-    active.current=true;setBusy(true);setError('');setMessage('')
-    try { await apiRequest(`/api/v1/backups/${encodeURIComponent(id)}/verify`,{method:'POST'});await load(undefined,true) }
-    catch (err) { setError(err instanceof TypeError ? 'Spojení se přerušilo; kontrola mohla začít. Obnovte seznam.' : err instanceof Error ? err.message : 'Kontrolu zálohy nelze spustit.') }
+    if (active.current || pollError) return
+    active.current=true;sequence.current++;setBusy(true);setError('');setMessage('')
+    try { await apiRequest(`/api/v1/backups/${encodeURIComponent(id)}/verify`,{method:'POST',signal:AbortSignal.timeout(10000)});await load(undefined,true) }
+    catch (err) { setPollError(true);setError(err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError') ? 'Spojení se přerušilo nebo vypršel čas; kontrola mohla začít. Obnovte seznam.' : err instanceof Error ? err.message : 'Kontrolu zálohy nelze spustit.') }
     finally {active.current=false;setBusy(false)}
   }
   return <>
@@ -336,23 +347,23 @@ export function SettingsPanel() {
     <ActivityPanel />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div>{!unsupported && <button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button>}</div>
       <div className="article-content">{unsupported ? <p role="status">Zálohování a obnova nejsou v tomto sestavení dostupné. Podpora pro Windows se připravuje.</p> : <>
-        {error && <p role="alert" className="error-message">{error}</p>}{pollError && <p role="alert" className="error-message">Stav záloh se nyní nedaří aktualizovat.</p>}{loading && !data && <p role="status">Načítání záloh…</p>}
+        {error && <p role="alert" className="error-message">{error}</p>}{pollError && <p role="alert" className="error-message">Stav záloh se nyní nedaří aktualizovat. Vytvoření, kontrola a obnova záloh jsou pozastaveny do obnovení stavu.</p>}{loading && !data && <p role="status">Načítání záloh…</p>}
         {data && <><p>Záloha obsahuje databázi, texty, zaznamenané skladby a importované obrázky a videa. Neobsahuje systémovou klíčenku, stažené modely, engine ani rozpracované soubory. Není šifrovaná a může obsahovat soukromý obsah; uložte ji na vhodné místo.</p>
         <p>Záloha se nejdříve uloží do místní datové složky aplikace. Odtud si ji můžete stáhnout jinam; aplikace je zatím automaticky nemaže. {data.restore_available ? 'Obnovení vytvoří novou složku a nepřepíše běžící data.' : 'Obnova záloh není zatím dostupná.'} {!data.verification_available && 'Automatická kontrola záloh zatím není dostupná.'} {!data.selection_available && 'Přepnutí aplikace na obnovená data zatím není dostupné.'}</p>
         {message && <p role="status">{message}</p>}
-        <button type="button" className="primary-button" disabled={busy || loading || Boolean(data?.status?.running)} onClick={() => void create()}>Vytvořit zálohu</button>
+        <button type="button" className="primary-button" disabled={busy || loading || pollError || Boolean(data?.status?.running)} onClick={() => void create()}>Vytvořit zálohu</button>
         {data?.status?.running && <p role="status">Záloha se vytváří; při ukončení aplikace může být nutné ji spustit znovu.</p>}{!data?.status?.running && data?.status?.state === 'complete' && <p role="status">Poslední záloha byla vytvořena.</p>}{!data?.status?.running && data?.status?.state === 'failed' && <p role="alert" className="error-message">{data.status.error || 'Zálohu nelze vytvořit.'}</p>}
         <h3>Místní zálohy</h3>{data.verification_available && <p>Kontrola zkusí obnovit zálohu do dočasné složky a potom ji odstraní. Může trvat dlouho a potřebuje dost volného místa pro rozbalená data. Při pádu nebo násilném ukončení aplikace může dočasná složka obsahující data zůstat ve složce záloh. {!data.verification_cleanup_available && 'Případné zbytky je nutné zkontrolovat a odstranit ručně.'} Kontrola neověřuje klíčenku, modely ani kopie uložené jinde.</p>}
         {data?.verification?.running && <p role="status">Probíhá kontrola zálohy {data.verification.backup_id?.slice(0,8)}…</p>}
         {!data?.verification?.running && data?.verification?.state==='complete' && <p role="status">Zkušební obnova zálohy {data.verification.backup_id?.slice(0,8)} byla úspěšná. Výsledek platí pro soubor v době kontroly.</p>}
         {!data?.verification?.running && data?.verification?.state==='failed' && <p role="alert" className="error-message">Kontrola zálohy {data.verification.backup_id?.slice(0,8)} se nezdařila: {data.verification.error || 'Zálohu nelze ověřit.'}</p>}
-        {loading && !data ? <p>Načítání…</p> : !data?.backups?.length ? <p>Zatím nejsou žádné zálohy.</p> : <><ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> {data.verification_available && <button type="button" disabled={busy || Boolean(data.verification?.running)} onClick={() => void verify(item.id)} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button>}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních místních záloh.</p></>}
+        {loading && !data ? <p>Načítání…</p> : !data?.backups?.length ? <p>Zatím nejsou žádné zálohy.</p> : <><ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> {data.verification_available && <button type="button" disabled={busy || pollError || Boolean(data.verification?.running)} onClick={() => void verify(item.id)} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button>}</li>)}</ul><p>Zobrazuje se nejvýše 200 posledních místních záloh.</p></>}
         {data.restore_available && <>
-        {data.verification_cleanup_available && <BackupVerificationLeftovers disabled={busy || Boolean(data?.verification?.running)} />}
+        {data.verification_cleanup_available && <BackupVerificationLeftovers disabled={busy || pollError || Boolean(data?.verification?.running)} />}
         <h3>Obnovit zálohu</h3><p>Vyberte soubor ZIP do 100 GiB. Databáze, skladby a obrazová média se zkontrolují; načítání i obnova mohou trvat. Rozpracované úlohy budou v obnovených datech označeny jako přerušené. Klíče a modely je třeba připravit zvlášť.</p>
-        <form className="feed-form" onSubmit={event => void restore(event)}><label htmlFor="restore-file">Soubor zálohy NewsRS</label><input id="restore-file" type="file" accept=".zip,application/zip" disabled={busy} onChange={event => setFile(event.target.files?.[0] ?? null)} /><button type="submit" className="subtle-button enabled-button" disabled={busy || !file}>Obnovit do nové složky</button></form>
+        <form className="feed-form" onSubmit={event => void restore(event)}><label htmlFor="restore-file">Soubor zálohy NewsRS</label><input id="restore-file" type="file" accept=".zip,application/zip" disabled={busy || pollError} onChange={event => setFile(event.target.files?.[0] ?? null)} /><button type="submit" className="subtle-button enabled-button" disabled={busy || pollError || !file}>Obnovit do nové složky</button></form>
         {busy && <p role="status">Probíhá načítání nebo ověřování, vyčkejte…</p>}{restored && <div><p>Obnovená data: <code className="dataset-path">{restored.directory}</code></p><p>Skladby: {restored.artifacts} · obrázky a videa: {restored.visual_assets} · přerušené hudební úlohy: {restored.music_jobs_interrupted} · přerušené textové požadavky: {restored.lyric_requests_interrupted}.</p></div>}
-        {data.selection_available && <DatasetSelection restores={data?.restores ?? []} disabled={busy} />}
+        {data.selection_available && <DatasetSelection restores={data?.restores ?? []} disabled={busy || pollError} />}
         {!data.selection_available && data.restores.length > 0 && <><h3>Obnovené složky</h3><ul className="article-list">{data.restores.map(item => <li key={item.id}><code className="dataset-path">{item.directory}</code></li>)}</ul></>}
         </>}
         <p>Další provozní nastavení se připravuje.</p>

@@ -18,6 +18,22 @@ async function main(){
   assert.equal(await panel.getByRole('button',{name:'Vytvořit zálohu'}).count(),0)
   await page.unroute('**/api/v1/backups',listUnavailable)
   await panel.getByRole('button',{name:'Obnovit seznam'}).click()
+  await panel.getByRole('button',{name:`Zkontrolovat zálohu ${config.good.slice(0,8)}`}).waitFor()
+  let requests=0, releaseSlow, observedSlow
+  const slowReady=new Promise(done=>{observedSlow=done}), heldSlow=new Promise(done=>{releaseSlow=done})
+  const slowList=async route=>{requests++;observedSlow();await heldSlow;await route.continue().catch(()=>{})}
+  await page.route('**/api/v1/backups',slowList)
+  await slowReady
+  await page.waitForTimeout(4000)
+  assert.equal(requests,1,'background requests must not overlap')
+  await panel.getByText('Stav záloh se nyní nedaří aktualizovat.',{exact:false}).waitFor({timeout:10000})
+  assert.equal(await panel.getByRole('button',{name:'Vytvořit zálohu'}).isDisabled(),true)
+  assert.equal(await panel.getByRole('button',{name:`Zkontrolovat zálohu ${config.good.slice(0,8)}`}).isDisabled(),true)
+  assert.equal(await panel.getByLabel('Soubor zálohy NewsRS').isDisabled(),true)
+  releaseSlow();await page.unroute('**/api/v1/backups',slowList)
+  await panel.getByRole('button',{name:'Obnovit seznam'}).click()
+  await panel.getByText('Stav záloh se nyní nedaří aktualizovat.',{exact:false}).waitFor({state:'hidden'})
+  assert.equal(await panel.getByRole('button',{name:'Vytvořit zálohu'}).isEnabled(),true)
   await panel.getByRole('button',{name:`Zkontrolovat zálohu ${config.good.slice(0,8)}`}).click()
   await panel.getByText(`Zkušební obnova zálohy ${config.good.slice(0,8)} byla úspěšná.`,{exact:false}).waitFor({timeout:30000})
   assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores.length,0)
@@ -41,7 +57,7 @@ async function main(){
   const remaining=await (await page.request.get(config.origin+'/api/v1/backups/verification/leftovers')).json()
   assert.equal(remaining.items.length,1);assert.equal(remaining.items[0].state,'manual')
   assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).backups.length,2)
-  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,no_user_restore_published:true,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
