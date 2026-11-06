@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from newsrs.backup_bundle import BackupError, create_backup, restore_backup
 from newsrs.db import create_sqlite_engine
-from newsrs.job_queue import JobQueue
+from newsrs.job_queue import JobQueue, JobSpec
 from newsrs.main import app
 from test_job_queue import fixture_queue
 from test_playlist import make_track
@@ -79,6 +79,28 @@ def test_restored_playlist_preserves_provenance_and_rechecks_revocation(tmp_path
         assert recovered.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'rejected'}).status_code == 200
         assert recovered.get(f'/api/v1/playlist/entries/{entry}/audio').status_code == 409
         assert recovered.get('/api/v1/playlist').json()['entries'][0]['source_current'] is False
+        assert recovered.post(f"/api/v1/articles/{article['id']}/decision", json={'decision': 'selected'}).status_code == 200
+        assert recovered.get(f'/api/v1/playlist/entries/{entry}/audio').status_code == 409
+        new_lyric = recovered.post('/api/v1/lyrics', json={
+            'article_id': article['id'], 'article_revision_id': article['current_revision_id'],
+            'title': 'Nový text', 'body': 'Nová sloka',
+        })
+        assert new_lyric.status_code == 201 and new_lyric.json()['sources_current'] is True
+        revision = new_lyric.json()['current']['id']
+        approval = recovered.post(f"/api/v1/lyrics/{new_lyric.json()['id']}/approval", json={'expected_revision_id': revision})
+        assert approval.status_code == 200
+        revision = approval.json()['current']['id']
+        restored_engine = create_sqlite_engine(restored / 'newsrs.sqlite3')
+        try:
+            new_artifact = make_track(restored, JobQueue(restored_engine), JobSpec(revision, 'yue2', 'model', 10, 42), 'restored-new-source')
+        finally:
+            restored_engine.dispose()
+        assert recovered.post(f'/api/v1/tracks/{new_artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        updated = recovered.post('/api/v1/playlist/entries', json={'artifact_id': new_artifact, 'expected_revision': 1})
+        assert updated.status_code == 201
+        new_entry = updated.json()['entries'][1]['id']
+        assert recovered.get(f'/api/v1/playlist/entries/{new_entry}/audio').status_code == 200
+        assert recovered.get(f'/api/v1/playlist/entries/{entry}/audio').status_code == 409
         monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
         assert client.get(f'/api/v1/playlist/entries/{entry}/audio').status_code == 200
     finally:
