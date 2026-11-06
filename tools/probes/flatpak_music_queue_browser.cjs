@@ -52,6 +52,12 @@ async function main() {
   await panel.getByText('Další podporovaná čekající úloha při poslední kontrole:',{exact:false}).waitFor({timeout:12000})
   await panel.getByLabel('Stav úlohy').selectOption('queued')
   await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor()
+  const malformedQueue=route=>route.fulfill({status:200,json:[null]})
+  await page.route('**/api/v1/music/jobs?**',malformedQueue)
+  await panel.getByText('Frontu úloh se nepodařilo načíst.',{exact:false}).waitFor({timeout:15000})
+  assert.equal(await panel.getByText('Na této stránce nejsou žádné úlohy.').count(),0)
+  await page.unroute('**/api/v1/music/jobs?**',malformedQueue)
+  await panel.getByText('Čeká ve frontě · agentní API',{exact:true}).waitFor({timeout:15000})
   const failQueue=route=>route.fulfill({status:503,json:{detail:'synthetic queue outage'}})
   await page.route('**/api/v1/music/jobs?**',failQueue)
   await panel.getByText('Frontu úloh se nepodařilo načíst.',{exact:false}).waitFor({timeout:15000})
@@ -94,7 +100,7 @@ async function main() {
   }
   console.log(JSON.stringify({ok:true,packaged_flatpak_backend_and_ui:true,external_worker_mode:true,old_job_found_beyond_first_page:true,
    eligible_lyric_search:true,lyric_outage_blocks_and_recovers_with_simulated_runtime:true,
-   filter_and_cancel:true,original_job_input_and_stale_warning:true,stale_state_dropped_and_recovered:true,queue_error_distinct_from_empty:true,queue_visible_during_runtime_failure:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
+   filter_and_cancel:true,original_job_input_and_stale_warning:true,stale_state_dropped_and_recovered:true,queue_error_distinct_from_empty:true,invalid_queue_rows_fail_closed:true,queue_visible_during_runtime_failure:true,no_model_started:true,ace_unavailable_ui_checked:!!config.expect_ace_unavailable}))
  } finally { await browser.close() }
 }
 main().catch(error=>{console.error(error);process.exitCode=1})
