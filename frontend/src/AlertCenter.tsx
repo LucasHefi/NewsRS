@@ -84,6 +84,9 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
   const staleSnapshot = rawState === 'ready' && rawSnapshot !== null && (obsClock - Date.parse(rawSnapshot.observed_at) > 90000 || Date.parse(rawSnapshot.observed_at) - obsClock > 5000)
   const state = staleSnapshot ? 'stale' : rawState
   const snapshot = staleSnapshot ? null : rawSnapshot
+  // GPU samples have their own shorter lifetime than the overall alert snapshot.
+  const gpuStale = !!snapshot && snapshot.checks.gpu !== 'unknown' && (!snapshot.gpu_observed_at || obsClock - Date.parse(snapshot.gpu_observed_at) > 12000 || Date.parse(snapshot.gpu_observed_at) - obsClock > 2000)
+  const currentIssues = snapshot?.issues.filter(issue => issue.key !== 'gpu_temperature' || !gpuStale) ?? []
   const previousLevels = useRef<AlertLevels | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const alertGeneration = useRef(0)
@@ -110,7 +113,7 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
       } catch {
         if (!controller.signal.aborted && generation === alertGeneration.current) { setSnapshot(null); setState('error') }
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(poll, 30000)
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, 8000)
       }
     }
     void poll()
@@ -143,14 +146,14 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       setNotifications(false); setNotificationError('Oprávnění k systémovým upozorněním není dostupné.'); return
     }
-    const issueLevel = (key: Issue['key']) => snapshot?.issues.find(issue => issue.key === key)?.severity ?? 'ok'
+    const issueLevel = (key: Issue['key']) => currentIssues.find(issue => issue.key === key)?.severity ?? 'ok'
     const gpuLevel = issueLevel('gpu_temperature')
     const current: AlertLevels = {
       backend: state === 'loading' || state === 'stale' ? 'unknown' : state === 'error' ? 'warning' : 'ok',
       disk: state !== 'ready' || !snapshot || snapshot.checks.disk !== 'available' ? 'unknown' : issueLevel('disk'),
       feeds: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('feeds'),
       jobs: state !== 'ready' || !snapshot ? 'unknown' : issueLevel('jobs'),
-      gpu_temperature: state !== 'ready' || !snapshot ? 'unknown' : snapshot.issues.some(issue => issue.key === 'gpu_temperature') ? (snapshot.checks.gpu === 'partial' && gpuLevel === 'warning' && previousLevels.current?.gpu_temperature === 'critical' ? 'unknown' : gpuLevel) : snapshot.checks.gpu !== 'available' ? 'unknown' : 'ok',
+      gpu_temperature: state !== 'ready' || !snapshot || gpuStale ? 'unknown' : currentIssues.some(issue => issue.key === 'gpu_temperature') ? (snapshot.checks.gpu === 'partial' && gpuLevel === 'warning' && previousLevels.current?.gpu_temperature === 'critical' ? 'unknown' : gpuLevel) : snapshot.checks.gpu !== 'available' ? 'unknown' : 'ok',
       obs_direct: directObsMessage ? 'warning' : (obs.phase === 'watching' || obs.phase === 'snapshot') && obs.snapshot ? 'ok' : 'unknown',
       obs_background: backgroundMessage ? 'warning' : backgroundObs?.enabled && !backgroundUnavailable && !staleObs && (backgroundObs.state === 'active' || backgroundObs.state === 'inactive') ? 'ok' : 'unknown',
     }
@@ -161,7 +164,7 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
       try { const notice = notificationText(changes); new Notification(notice.title, { body: notice.body, tag: 'newsrs-sledovane-stavy' }) }
       catch { setNotifications(false); setNotificationError('Systémové upozornění se nepodařilo zobrazit. Zkontrolujte nastavení prohlížeče.') }
     }
-  }, [notifications, snapshot, state, directObsMessage, backgroundMessage, staleObs, obs.phase, obs.snapshot, backgroundObs, backgroundUnavailable])
+  }, [notifications, snapshot, state, gpuStale, directObsMessage, backgroundMessage, staleObs, obs.phase, obs.snapshot, backgroundObs, backgroundUnavailable])
   async function enableNotifications() {
     if (!window.isSecureContext || typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
       setNotificationError('Systémová upozornění nejsou v tomto prohlížeči dostupná.'); return
@@ -174,13 +177,13 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
     } catch { setNotificationError('Oprávnění se nepodařilo získat. Zkontrolujte nastavení prohlížeče.') }
     finally { setNotificationBusy(false) }
   }
-  const count = (snapshot?.issues.length ?? 0) + (obsMessage ? 1 : 0)
+  const count = currentIssues.length + (obsMessage ? 1 : 0)
   const unknownDisk = state === 'ready' && snapshot?.checks.disk === 'unknown'
-  const unknownGpu = state === 'ready' && snapshot?.checks.gpu !== 'available'
+  const unknownGpu = state === 'ready' && (gpuStale || snapshot?.checks.gpu !== 'available')
   const unknownObs = (backgroundUnavailable && !backgroundObs?.enabled) || (backgroundObs?.enabled && backgroundObs.state === 'starting' && !backgroundMessage)
-  const critical = snapshot?.issues.some(issue => issue.severity === 'critical') ?? false
+  const critical = currentIssues.some(issue => issue.severity === 'critical')
   const categories: Record<Issue['key'], string> = { disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU' }
-  const details = [...(snapshot?.issues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`) ?? []), ...(obsMessage ? ['upozornění: sledování OBS'] : [])].join(', ')
+  const details = [...currentIssues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`), ...(obsMessage ? ['upozornění: sledování OBS'] : [])].join(', ')
   const label = `${state === 'loading' ? 'Upozornění: načítání' : state === 'stale' ? 'Upozornění: kontrola zastarala' : state === 'error' ? 'Upozornění: stav aplikace nedostupný' : `Upozornění: počet druhů ${count}`}${details ? `, ${details}` : ''}${unknownDisk ? ', stav úložiště není známý' : ''}${unknownGpu ? ', teplota GPU není plně dostupná' : ''}${unknownObs ? ', stav sledování OBS na pozadí není známý' : ''}`
   function openPage(page: 'sources' | 'music' | 'stream') {
     if (onNavigate(page)) setOpen(false)
@@ -190,9 +193,9 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
     <button ref={button} className="icon-button alerts-button" type="button" aria-label={label} aria-expanded={open} aria-controls={open ? 'alert-center' : undefined} onClick={() => setOpen(current => !current)}><Bell size={20} aria-hidden />{count > 0 && <span className={`alerts-count${critical ? ' critical' : ''}`} aria-hidden>{count}</span>}{(state === 'error' || state === 'stale' || unknownDisk || unknownGpu || unknownObs) && count === 0 && <span className="alerts-unknown" aria-hidden>?</span>}</button>
     {(open || editingThresholds) && <section hidden={!open} className="alerts-popover" id="alert-center" aria-label="Centrum upozornění">
       <div className="alerts-heading"><h2>Upozornění</h2><button type="button" className="subtle-button enabled-button" onClick={() => { setOpen(false); button.current?.focus() }}>Zavřít</button></div>
-      {state === 'loading' ? <p role="status">Načítám sledované stavy…</p> : state === 'stale' ? <p role="status">Poslední kontrola zastarala nebo má neplatný čas. Aktuální stav není známý.</p> : state === 'error' ? <p role="status">Stav aplikace není dostupný. Zkuste zkontrolovat připojení.</p> : snapshot && <p className="alerts-meta">Kontrola {new Date(snapshot.observed_at).toLocaleString('cs-CZ')} · obnova přibližně po 30 sekundách</p>}
+      {state === 'loading' ? <p role="status">Načítám sledované stavy…</p> : state === 'stale' ? <p role="status">Poslední kontrola zastarala nebo má neplatný čas. Aktuální stav není známý.</p> : state === 'error' ? <p role="status">Stav aplikace není dostupný. Zkuste zkontrolovat připojení.</p> : snapshot && <p className="alerts-meta">Kontrola {new Date(snapshot.observed_at).toLocaleString('cs-CZ')} · obnova přibližně po 8 sekundách</p>}
       {state === 'ready' && !count && <p>Ve sledovaných oblastech nejsou aktuální upozornění.</p>}
-      {count > 0 && <ul className="alerts-list">{snapshot?.issues.map(issue => <li key={issue.key}>
+      {count > 0 && <ul className="alerts-list">{currentIssues.map(issue => <li key={issue.key}>
           <strong>{issue.severity === 'critical' ? 'Kritické' : 'Upozornění'}</strong>
           {issue.key === 'disk' ? <p>Na úložišti dat aplikace zbývá přibližně {((issue.available_bytes ?? 0) / 1024 ** 2).toLocaleString('cs-CZ', { maximumFractionDigits: 0 })} MiB. Uvolněte místo.</p> : issue.key === 'feeds' ? <p>Zapnuté zdroje s chybou obnovy nebo nerozhodnutými duplicitami: {issue.count}. Podrobnosti najdete ve Zprávách.</p> : issue.key === 'jobs' ? <p>Hudební úlohy se selháním nebo přerušením za posledních 24 hodin: {issue.count}. Podrobnosti najdete v Generování.</p> : <p>Teplota nejteplejší NVIDIA GPU: {issue.highest_celsius?.toLocaleString('cs-CZ')} °C. Počet karet nad prahem: {issue.count}. Zkontrolujte chlazení a zatížení.</p>}
           {issue.key === 'feeds' && <button type="button" onClick={() => openPage('sources')}>Zobrazit zdroje</button>}
@@ -200,8 +203,9 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
         </li>)}{obsMessage && <li><strong>Upozornění</strong><p>{obsMessage}</p><button type="button" onClick={() => openPage('stream')}>Zobrazit stav OBS</button></li>}</ul>}
       {snapshot?.checks.disk === 'unknown' && <p>Volné místo se nepodařilo zjistit.</p>}
       {unknownObs && <p>Stav sledování OBS na pozadí není známý.</p>}
-      {snapshot?.checks.gpu === 'unknown' && <p>Teplota NVIDIA GPU není dostupná; jiné typy GPU se zatím nesledují.</p>}
-      {snapshot?.checks.gpu === 'partial' && <p>Některé teploty NVIDIA GPU nejsou dostupné.</p>}
+      {gpuStale && <p>Poslední měření teploty NVIDIA GPU není aktuální; současná teplota není známá.</p>}
+      {!gpuStale && snapshot?.checks.gpu === 'unknown' && <p>Teplota NVIDIA GPU není dostupná; jiné typy GPU se zatím nesledují.</p>}
+      {!gpuStale && snapshot?.checks.gpu === 'partial' && <p>Některé teploty NVIDIA GPU nejsou dostupné.</p>}
       {snapshot?.gpu_observed_at && <p className="alerts-meta">Měření GPU: {new Date(snapshot.gpu_observed_at).toLocaleString('cs-CZ')}.</p>}
       <h3>Systémová upozornění</h3>
       <p>Volitelně zobrazovat změny v prohlížeči. Fungují pouze při otevřené této kartě a povolených oznámeních; počáteční stav se neoznamuje. Upozornění obsahují jen druh stavu, nikoli názvy zdrojů nebo údaje ze zpráv. Doručení řídí prohlížeč a operační systém.</p>
