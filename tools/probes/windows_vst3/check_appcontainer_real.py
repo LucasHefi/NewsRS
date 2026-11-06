@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from check import invoke
+from appcontainer_stream import exercise as exercise_stream
 
 
 def main():
@@ -78,11 +79,14 @@ def main():
                     raise RuntimeError(f'AppContainer probe failed ({result.returncode}): ' + result.stderr.decode(errors='replace')[-500:])
                 if json.loads(result.stdout) != {'appcontainer_file_network_negative_controls':True, 'profile_removed':True}:
                     raise RuntimeError('Unexpected probe result')
+            incremental_blocks = exercise_stream(executable, app, secret, listener.getsockname()[1], host_copy,
+                bundle_copy, private/'streamed-audio', '--realtime='+identifier, payload, control.stdout)
         if (private/'listing').read_bytes() != data or (private/'audio').read_bytes() != control.stdout:
             raise RuntimeError('Restricted effect output differs from unrestricted control')
         if secret.read_bytes() != b'synthetic-only' or (app/'child-write-test').exists():
             raise RuntimeError('Probe unexpectedly changed test files')
-    print(json.dumps({'pinned_third_party_vst3_appcontainer_matches_control':True, 'frames':frames}), flush=True)
+    print(json.dumps({'pinned_third_party_vst3_appcontainer_matches_control':True, 'frames':frames,
+        'incremental_blocks_observed_before_input_end':incremental_blocks}), flush=True)
 
 
 if __name__ == '__main__': main()
