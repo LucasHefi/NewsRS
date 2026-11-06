@@ -312,6 +312,14 @@ def test_manual_lyric_history_approval_and_source_change(tmp_path, monkeypatch):
                                                          "title": "Nový název", "body": "Upravená sloka"}).json()
     assert edited_again["current"]["status"] == "draft" and edited_again["current"]["sequence"] == 4
     assert [x["status"] for x in client.get(f"{path}/revisions").json()] == ["draft", "approved", "draft", "draft"]
+    first_page = client.get(f"{path}/revisions", params={'limit': 2}).json()
+    assert [row['sequence'] for row in first_page] == [4, 3]
+    later = client.post(f"{path}/revisions", json={"expected_revision_id": edited_again['current']['id'],
+                         "title": "Další znění", "body": "Nová sloka"}).json()
+    older = client.get(f"{path}/revisions", params={'limit': 2, 'before': first_page[-1]['sequence']}).json()
+    assert [row['sequence'] for row in older] == [2, 1]
+    assert client.get(f"{path}/revisions", params={'limit': 0}).status_code == 422
+    assert client.get(f"{path}/revisions", params={'before': 0}).status_code == 422
     assert client.patch(f"/api/v1/feeds/{feed['id']}", json={"title": "Přejmenovaný zdroj"}).status_code == 200
     xml[0] = b'<rss><channel><item><guid>1</guid><title>Druhe zneni</title></item></channel></rss>'
     assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 200
@@ -320,7 +328,7 @@ def test_manual_lyric_history_approval_and_source_change(tmp_path, monkeypatch):
     assert not stored["source"]["confirmed_current"] and stored["source"]["title"] == "Prvni zneni"
     assert client.get(path).json()["sources_current"] is False
     assert stored["source"]["feed_title"] == "Původní zdroj" and stored["source"]["summary"] == "Souhrn"
-    assert client.post(f"{path}/approval", json={"expected_revision_id": edited_again['current']['id']}).status_code == 409
+    assert client.post(f"{path}/approval", json={"expected_revision_id": later['current']['id']}).status_code == 409
 
 
 def test_source_revision_must_belong_to_selected_article(tmp_path, monkeypatch):

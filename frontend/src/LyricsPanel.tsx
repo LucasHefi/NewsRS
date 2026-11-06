@@ -50,16 +50,29 @@ function LyricHistory({ lyric }: { lyric: Lyric }) {
   const [open, setOpen] = useState(false)
   const [versions, setVersions] = useState<Revision[] | null>(null)
   const [error, setError] = useState('')
+  const [cursors, setCursors] = useState<(number | null)[]>([null])
+  const [page, setPage] = useState(0)
+  useEffect(() => { setCursors([null]); setPage(0) }, [lyric.id, lyric.current.id])
   useEffect(() => {
     if (!open) return
     const controller = new AbortController(); setVersions(null); setError('')
-    apiRequest(`/api/v1/lyrics/${encodeURIComponent(lyric.id)}/revisions`, { signal: controller.signal })
-      .then(response => response.json()).then((data: Revision[]) => setVersions(data))
+    const params = new URLSearchParams({ limit: '21' })
+    if (cursors[page] !== null) params.set('before', String(cursors[page]))
+    apiRequest(`/api/v1/lyrics/${encodeURIComponent(lyric.id)}/revisions?${params}`, { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.json()).then((data: unknown) => {
+        if (!Array.isArray(data) || data.length > 21 || data.some((item, index) => !item ||
+            typeof item.id !== 'string' || !Number.isSafeInteger(item.sequence) || item.sequence < 1 ||
+            (cursors[page] !== null && item.sequence >= cursors[page]!) || (index > 0 && item.sequence >= data[index - 1].sequence) ||
+            typeof item.title !== 'string' || typeof item.body !== 'string' || !['draft', 'approved'].includes(item.status) ||
+            !['agent', 'unknown'].includes(item.editor) || typeof item.created_at !== 'string' || !Number.isFinite(Date.parse(item.created_at))))
+          throw new Error('Odpověď historie není platná.')
+        if (!controller.signal.aborted) setVersions(data as Revision[])
+      })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Historii nelze načíst.') })
     return () => controller.abort()
-  }, [open, lyric.id, lyric.current.id])
+  }, [open, lyric.id, lyric.current.id, page, cursors])
   return <div className="article-history"><button className="subtle-button enabled-button" type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt historii textu' : 'Historie textu'}</button>
-    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(item => <li key={item.id}><strong>Verze {item.sequence} · {item.status === 'approved' ? 'Schváleno' : 'Návrh'} · {item.title}</strong>{item.editor === 'agent' && ' · přes agentní API'} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('cs-CZ')}</time><p className="prompt-instruction">{item.body}</p></li>)}</ol>)}
+    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <><ol className="prompt-history">{versions.slice(0, 20).map(item => <li key={item.id}><strong>Verze {item.sequence} · {item.status === 'approved' ? 'Schváleno' : 'Návrh'} · {item.title}</strong>{item.editor === 'agent' && ' · přes agentní API'} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('cs-CZ')}</time><p className="prompt-instruction">{item.body}</p></li>)}</ol><div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Novější verze</button><span>Strana {page + 1}</span><button type="button" className="subtle-button enabled-button" disabled={versions.length <= 20} onClick={() => { setCursors(value => [...value.slice(0, page + 1), versions[19].sequence]); setPage(value => value + 1) }}>Starší verze</button></div></>)}
   </div>
 }
 

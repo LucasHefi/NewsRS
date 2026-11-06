@@ -47,6 +47,9 @@ async function main() {
     assert.equal(await filter.isChecked(), true)
     await lyrics.getByText('K této zprávě zatím nejsou uložené žádné texty.').waitFor()
     const original = await request('/api/v1/lyrics', 'POST', { ...source(first), title: 'Dva zdroje', body: 'Sloka', additional_sources: [source(second)] })
+    let newest = original
+    for (let i = 2; i <= 23; i++) newest = await request(`/api/v1/lyrics/${original.id}/revisions`, 'POST',
+      { expected_revision_id: newest.current.id, title: 'Dva zdroje', body: `Znění ${i}` })
     const agentLyric = await request('/__synthetic_test__/agent-lyric/' + encodeURIComponent(second.id), 'POST')
     const prompt = (await request('/api/v1/prompts'))[0]
     const generated = await request('/api/v1/lyric-generations', 'POST', { request_key: randomUUID(), ...source(second),
@@ -58,6 +61,19 @@ async function main() {
     const manual = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Ručně napsat text' }) })
     await manual.getByRole('button', { name: 'Obnovit', exact: true }).click()
     await lyrics.getByText('Dva zdroje', { exact: true }).waitFor()
+    const originalCard = lyrics.locator('li').filter({has: page.getByText('Dva zdroje', {exact:true})}).first()
+    await originalCard.getByRole('button', {name:'Historie textu'}).click()
+    await originalCard.getByText('Verze 23 · Návrh · Dva zdroje').waitFor()
+    assert.equal(await originalCard.locator('.prompt-history li').count(), 20)
+    await originalCard.getByRole('button', {name:'Starší verze'}).click()
+    await originalCard.getByText('Verze 3 · Návrh · Dva zdroje').waitFor()
+    assert.equal(await originalCard.locator('.prompt-history li').count(), 3)
+    newest = await request(`/api/v1/lyrics/${original.id}/revisions`, 'POST',
+      { expected_revision_id: newest.current.id, title: 'Dva zdroje', body: 'Znění 24' })
+    assert.equal(await originalCard.getByText('Verze 1 · Návrh · Dva zdroje').count(), 1)
+    await originalCard.getByRole('button', {name:'Novější verze'}).click()
+    await originalCard.getByText('Verze 24 · Návrh · Dva zdroje').waitFor()
+    await originalCard.getByRole('button', {name:'Skrýt historii textu'}).click()
     await lyrics.getByLabel('Hledat podle názvu textu').fill('PÍSEŇ S PŮVODNÍM')
     await lyrics.getByRole('button',{name:'Hledat texty'}).click()
     await lyrics.getByText('Dva zdroje',{exact:true}).waitFor({state:'hidden'})

@@ -116,3 +116,11 @@ Uložení, kontrola a odstranění přes API se nyní pro každého poskytovatel
 
 Řízená zkouška s pozdrženou fiktivní klíčenkou ověřila odmítnutí souběžného uložení, odstranění i kontroly, průchod jiného poskytovatele a následnou kontrolu výsledku; prošlo 13 souvisejících testů. Zámek nekoordinuje jiné procesy, přímou manipulaci s klíčenkou ani již zahájené generování; po dokončení kontroly se stav může znovu změnit. Skutečná klíčenka, dialogy, různé instance aplikace, balíky a Windows nebyly touto změnou ověřeny. NEWSRS-014 zůstává OPEN.
 **Ověření ve dvou kartách:** Skutečný prohlížeč a místní aplikace s pozdrženou fiktivní klíčenkou ověřily zkrácený časový limit první karty. Dokud její požadavek v serveru dál běžel, druhá karta dostala odmítnutí kontroly i uložení a po nejisté změně zůstala zablokovaná. Po uvolnění a dokončení prvního požadavku druhá karta stav ověřila a odblokovala se; první karta musela svůj stav ověřit samostatně. Použity byly pouze syntetické klíče a dočasná data, žádná uživatelská klíčenka. Časový limit v prohlížeči byl pro test zkrácen; skutečný systémový dialog, oddělené procesy aplikace, balíky a Windows se nezkoušely. Opakovací sonda `tools/probes/credential_concurrency_browser.cjs` vyžaduje výslovné spuštění a Chromium.
+
+### 6. 11. 2026 — stránkování historie textu
+
+Historie konkrétního textu se v rozhraní načítá po 20 verzích od nejnovější; přechod ke starším používá číslo poslední zobrazené verze, takže vložení novější verze neposune již načítanou starší stránku. Po změně otevřeného textu nebo jeho aktuální verze se historie vrací na začátek. Odpověď se před zobrazením kontroluje. Při návratu na novější stránku se data načítají znovu a mohou obsahovat nové verze.
+
+Běžné API historie přijímá `limit` 1–200 a volitelné `before` (výhradní číslo verze); bez parametrů vrací nejvýše 100 nejnovějších verzí. To mění dosavadní neomezenou odpověď pro přímé klienty, kteří musí pro starší data stránkovat. Agentní API má vlastní existující stránkování.
+
+Prošlo 43 testů textů, agentních textů a generování a sestavení rozhraní. Skutečný prohlížeč nad místním backendem a fiktivními daty načetl historii 23 verzí, přešel ke třem starším, mezitím vytvořil další verzi a při návratu ji zobrazil. Nezkoušely se balíky, Windows ani skuteční poskytovatelé. NEWSRS-017 zůstává OPEN.

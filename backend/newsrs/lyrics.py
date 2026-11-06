@@ -341,11 +341,16 @@ def _create_lyric(data: LyricCreate, session: Session, *, agent_key: str | None 
 
 
 @router.get("/{document_id}/revisions", response_model=list[LyricRevisionView])
-def lyric_history(document_id: str, session: Session = Depends(session_for_request)):
+def lyric_history(document_id: str, limit: int = Query(default=100, ge=1, le=200),
+                  before: int | None = Query(default=None, ge=1),
+                  session: Session = Depends(session_for_request)):
     session.execute(text('BEGIN'))
     _document(session, document_id)
-    return [_revision_view(session, revision) for revision in session.scalars(select(LyricRevision).where(LyricRevision.document_id == document_id)
-                                .order_by(LyricRevision.sequence.desc()))]
+    query = select(LyricRevision).where(LyricRevision.document_id == document_id)
+    if before is not None:
+        query = query.where(LyricRevision.sequence < before)
+    return [_revision_view(session, revision) for revision in session.scalars(
+        query.order_by(LyricRevision.sequence.desc()).limit(limit))]
 
 
 @router.post("/{document_id}/revisions", response_model=LyricView)
