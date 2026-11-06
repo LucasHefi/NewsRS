@@ -734,3 +734,9 @@ Přibyla interní cesta pro načtení seznamu tříd výslovně důvěryhodného
 [Windows Server běh 42144611798](https://github.com/LucasHefi/NewsRS/actions/runs/42144611798) ověřil načtení syntetické třídy, odmítnutí chybného otisku a načtení skutečného DISTRHO 3 Band EQ. Devět místních souvisejících testů prošlo. Předchozí [běh 42144311440](https://github.com/LucasHefi/NewsRS/actions/runs/42144311440) prošel před doplněním čekání na ukončení čtecího vlákna; opakování ověřilo konečnou verzi. Nenastalo umělé zaseknutí při samotném výčtu ani test překročení limitu skutečným procesem.
 
 Windows Job objekt omezuje životní cyklus spolupracujících procesů, nikoli přístup pluginu k počítači; neověřují se všechny součásti balíku ani původ binárního kódu. Windows 11, uživatelské rozhraní, izolace nedůvěryhodného pluginu a skutečné vysílání zůstávají neověřené; NEWSRS-006 a 030 OPEN.
+
+#### Doplňující zkouška chyb výčtu
+
+[Běh 42145063553](https://github.com/LucasHefi/NewsRS/actions/runs/42145063553) na Windows Serveru 2025 použil vlastní zkušební hostitel, který vytvořil další proces a poté se buď zasekl, nebo produkoval nadměrný výstup. Interní výčet oba případy v časovém limitu odmítl; test si předem otevřel samostatné procesové handly a potvrdil ukončení obou sledovaných procesů. Testovací soubor šel následně odstranit a po každé chybě prošlo další načtení zdravého syntetického efektu. V témže běhu prošel i výčet DISTRHO 3 Band EQ.
+
+Jde o dva scénáře se spolupracujícím zkušebním programem, nikoli důkaz ukončení libovolného procesního stromu či izolace nedůvěryhodného pluginu. Uživatelské rozhraní, všechny součásti balíku, Windows 11 a OBS zůstávají neověřené; NEWSRS-006 a 030 OPEN.
