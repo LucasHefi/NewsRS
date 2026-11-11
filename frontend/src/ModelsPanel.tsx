@@ -1,3 +1,4 @@
+import { SectionJump } from './SectionJump'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box } from 'lucide-react'
 import { apiRequest } from './api'
@@ -163,6 +164,7 @@ export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
     ? { value: download.bytes, max: activeFileSize } : null
   return <>
     <div className="page-heading"><p className="eyebrow">HUDEBNÍ ENGINE</p><h1>Modely</h1><p>Ověřte dostupnost hudebních modelů a připravte soubory pro generování.</p></div>
+    <SectionJump />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Box size={20} aria-hidden /><h2>YuE2 3B</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load(undefined, false, true)}>Obnovit</button></div><div className="article-content">
       {loading && !catalog && <p role="status">Načítání modelu…</p>}{busy && <p role="status">Probíhá kontrola nebo ukládání…</p>}{pollError && <p role="alert" className="error-message">Stav se nyní nedaří aktualizovat; zobrazené údaje mohou být zastaralé.</p>}{loadError && <p role="alert" className="error-message">{loadError}</p>}{error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
       {catalog && <>

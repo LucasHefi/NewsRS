@@ -1,3 +1,4 @@
+import { SectionJump } from './SectionJump'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BarChart3 } from 'lucide-react'
 import { ActivityPanel } from './ActivityPanel'
@@ -39,6 +40,7 @@ export function StatisticsPanel() {
 
   return <>
     <div className="page-heading"><div><p className="eyebrow">PŘEHLED PROVOZU</p><h1>Statistiky</h1><p>Souhrn uložených záznamů a stav počítače.</p></div></div>
+    <SectionJump />
     <section className="panel articles-panel" aria-labelledby="statistics-summary">
       <div className="panel-heading"><div className="heading-icon"><BarChart3 size={20} aria-hidden /><h2 id="statistics-summary">Souhrn knihovny</h2></div><button type="button" className="subtle-button enabled-button" disabled={loading} onClick={refresh}>Obnovit souhrn</button></div>
       <div className="article-content">

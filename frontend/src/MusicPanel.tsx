@@ -1,3 +1,4 @@
+import { SectionJump } from './SectionJump'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AudioLines, ListMusic, Music2 } from 'lucide-react'
 import { apiRequest } from './api'
@@ -433,6 +434,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   const modelAcknowledged = isAce ? runtime?.acestep?.license_acknowledged : runtime?.license_acknowledged
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA HUDBY</p><h1>Generování a skladby</h1><p>Vytvořte hudební návrh ze schváleného textu a poslechněte si výsledek.</p></div>
+    <SectionJump />
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><Music2 size={20} aria-hidden /><h2>Nová hudební úloha</h2></div><button className="subtle-button enabled-button" type="button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
       <form className="feed-form" onSubmit={event => void create(event)}>
         {loading ? <p>Ověřuji dostupnost místní instalace…</p> : !runtime ? <p>Stav enginu není dostupný.</p> : selectedModel?.detected ? <p>Engine a vybrané modelové soubory byly nalezeny{isAce ? ' v připraveném prostředí ACE-Step' : `; váhy jsou ${runtime.source === 'managed' ? 'v úložišti NewsRS' : 'v Local Recording Studio'}`}. Přesné soubory se ověří při spuštění. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Engine nebo soubory vybrané varianty zatím nebyly nalezeny. {isAce ? 'Vyberte předem připravené místní prostředí ACE-Step.' : 'Zkontrolujte obrazovku Modely.'}</p>}

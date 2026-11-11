@@ -1,3 +1,4 @@
+import { SectionJump } from './SectionJump'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AudioLines, BarChart3, Box, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
@@ -415,6 +416,7 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
 
   return <>
     <div className="page-heading"><p className="eyebrow">SPRÁVA OBSAHU</p><h1>Zprávy</h1><p>Přidejte zdroj, načtěte zprávy a vyberte témata k dalšímu zpracování.</p></div>
+    <SectionJump />
     <div className="sources-grid">
       <section className="panel" aria-labelledby="add-feed-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="add-feed-title">Přidat RSS nebo Atom zdroj</h2></div></div>
         <form className="feed-form" onSubmit={add}>
@@ -426,8 +428,10 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
       </section>
       <section className="panel" aria-labelledby="feeds-title"><div className="panel-heading"><div className="heading-icon"><Newspaper size={20} aria-hidden /><h2 id="feeds-title">Uložené zdroje</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => { if (confirmDiscardRule()) void refresh() }}>Obnovit seznam</button></div>
         <div className="feed-list">
-          <label htmlFor="feed-search">Hledat zdroj podle názvu nebo adresy</label><input id="feed-search" type="search" maxLength={300} value={feedQuery} disabled={busy} onChange={event => { setFeedQuery(event.target.value); setFeedPage(0) }} />
-          <label htmlFor="feed-filter">Stav zdroje</label><select id="feed-filter" value={feedFilter} disabled={busy} onChange={event => { setFeedFilter(event.target.value as typeof feedFilter); setFeedPage(0) }}><option value="all">Všechny zdroje</option><option value="paused">Pozastavené</option><option value="problem">Chyby a nejasné položky</option></select>
+          <div className="article-filters">
+            <label htmlFor="feed-search">Hledat zdroj podle názvu nebo adresy<input id="feed-search" type="search" maxLength={300} value={feedQuery} disabled={busy} onChange={event => { setFeedQuery(event.target.value); setFeedPage(0) }} /></label>
+            <label htmlFor="feed-filter">Stav zdroje<select id="feed-filter" value={feedFilter} disabled={busy} onChange={event => { setFeedFilter(event.target.value as typeof feedFilter); setFeedPage(0) }}><option value="all">Všechny zdroje</option><option value="paused">Pozastavené</option><option value="problem">Chyby a nejasné položky</option></select></label>
+          </div>
           {!loading && !error && <><p>Filtru odpovídá {matchingFeeds.length} z {feeds.length} zdrojů. Hledání rozlišuje diakritiku.{(editing || confirmDelete) && ' Rozpracovaná úprava nebo potvrzení zůstává viditelné.'}</p><div className="article-pagination"><button type="button" disabled={busy || currentFeedPage === 0} onClick={() => setFeedPage(currentFeedPage - 1)}>Předchozí zdroje</button><span>Strana {currentFeedPage + 1} z {maxFeedPage + 1}</span><button type="button" disabled={busy || currentFeedPage >= maxFeedPage} onClick={() => setFeedPage(currentFeedPage + 1)}>Další zdroje</button></div></>}
           {error && <p role="alert" className="error-message">{error}</p>}
           {notice && <p role="status">{notice}</p>}
@@ -527,7 +531,10 @@ function App() {
     if (page === 'prompts' && next !== 'prompts' && (lyricDirty || promptDirty) && !window.confirm(lyricDirty && promptDirty ? 'Máte neuložený text písně a prompt. Chcete odejít a zahodit změny?' : lyricDirty ? 'Máte neuložený text písně. Chcete odejít a zahodit ho?' : 'Máte neuložený prompt. Chcete odejít a zahodit změny?')) return false
     if (next !== 'prompts') setArticleHandoff(null)
     if (next !== 'music') { setMusicHandoff(null); setMusicModel(undefined) }
-    if (next === page) mainRef.current?.focus()
+    if (next === page) {
+      mainRef.current?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    }
     setPage(next)
     return true
   }
@@ -543,7 +550,8 @@ function App() {
     const titles: Record<typeof page, string> = { overview: 'Přehled', sources: 'Zprávy', prompts: 'Texty a prompty', music: 'Generování a skladby', playlist: 'Playlist', stream: 'Stream a kvalita', models: 'Modely', statistics: 'Statistiky', settings: 'Nastavení' }
     document.title = `${titles[page]} — NewsRS`
     if (initialPage.current) { initialPage.current = false; return }
-    mainRef.current?.focus()
+    mainRef.current?.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
   }, [page])
 
   useEffect(() => {

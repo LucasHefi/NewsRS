@@ -77,7 +77,7 @@ export function OverviewWorkflow({ open, obsActive }: { open: (index: number) =>
     { label: 'Stream', icon: Radio, description: obsActive === null ? 'Stav OBS není známý' : obsActive ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo', action: 'Navrhnout kvalitu' },
   ]
   return <section aria-labelledby="workflow-title">
-    <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p id="workflow-suggestion">{recommendation && <>Možný další krok: {recommendation.text} </>}Souhrnné počty nemusí patřit k jedné zprávě; platnost zdrojů a souborů se ověřuje zvlášť.</p></div></div>
+    <div className="section-heading"><div><h2 id="workflow-title">Průběh tvorby</h2><p id="workflow-suggestion">{recommendation && <>{recommendation.text} </>}Počty mohou zahrnovat různé zprávy. Zdroje a soubory se ověřují zvlášť.</p></div></div>
     <div className="workflow">{stages.map(({ label, icon: StageIcon, description, action }, index) => <div className="stage-wrap" key={label}>
       <div className={`stage ${index === recommendation?.index ? 'stage-first' : ''}`}><div className="stage-title"><StageIcon size={21} aria-hidden /><h3>{label}</h3></div><p><span className="mini-dot" />{description}</p><button type="button" className="stage-action" aria-describedby={index === recommendation?.index ? 'workflow-suggestion' : undefined} onClick={() => open(index)}>{action}</button></div>
       {index < stages.length - 1 && <ChevronRight className="stage-arrow" size={18} aria-hidden />}

@@ -1,3 +1,4 @@
+import { SectionJump } from './SectionJump'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { FileText, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
@@ -208,6 +209,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
 
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA OBSAHU</p><h1>Texty a prompty</h1><p>Pište texty ke zprávám, spravujte pokyny a vytvářejte návrhy.</p></div>
+    <SectionJump />
     {handoffState === 'loading' && <p role="status">Ověřuji vybranou zprávu…</p>}
     {handoffState === 'ready' && <p role="status">Vybraná zpráva byla ověřena. Zkontrolujte její výběr v požadovaném formuláři; před uložením se znění ověří znovu. <a className="source-text-link" href="#lyrics-list">Zobrazit texty k této zprávě</a></p>}
     {handoffState === 'changed' && <p role="alert" className="error-message">Zpráva se změnila nebo už není vybraná. Zkontrolujte ji ve Zprávách a poté vyberte aktuální znění.</p>}

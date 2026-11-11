@@ -33,3 +33,6 @@ cache/
 .agents/
 .aws/
 .codex/
+
+# Dream Loop working files
+.dream-loop/

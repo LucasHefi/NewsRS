@@ -1,3 +1,4 @@
+import { SectionJump } from './SectionJump'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Radio } from 'lucide-react'
 import { apiRequest } from './api'
@@ -110,6 +111,7 @@ export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boo
 
   return <>
     <div className="page-heading"><p className="eyebrow">VYSÍLÁNÍ</p><h1>Stream a kvalita</h1><p>Připravte si návrhy kvality pro jednotlivé cíle.</p></div>
+    <SectionJump />
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Ovládání i čtení stavu OBS jsou experimentální. Profily níže neověřují účet, enkodér ani skutečný přenos; obrazové hodnoty lze v OBS změnit samostatně po kontrole.</p></div></section>
     <ObsStatus {...obs} />
     <ObsStreamControl />

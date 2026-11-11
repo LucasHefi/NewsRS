@@ -1,3 +1,4 @@
+import { SectionJump } from './SectionJump'
 import { ActivityPanel } from './ActivityPanel'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Archive } from 'lucide-react'
@@ -365,6 +366,7 @@ export function SettingsPanel() {
   }
   return <>
     <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Spravujte přístup ke službám a zálohy dat.</p></div>
+    <SectionJump />
     <LocalSession />
     <AccessHistory />
     <ProviderCredentials />
