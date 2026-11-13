@@ -26,6 +26,7 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
     await page.goto(origin)
     await page.getByRole('button', { name: 'Stream', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Scény a zvuk', exact: true }).click()
     const panel = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Obrázky, videa a návrhy scén' }) })
     await panel.getByLabel('Název scény').fill('Zkušební scéna')
     await panel.getByLabel('Médium v knihovně').selectOption({ label: 'Testovaci-logo · image/png' })

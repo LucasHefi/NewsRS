@@ -9,6 +9,8 @@ import { ObsVideoApply } from './ObsVideoApply'
 import { ObsOutputInspect } from './ObsOutputInspect'
 import { ObsVstPanel } from './ObsVstPanel'
 import { ObsStreamControl } from './ObsStreamControl'
+import { StreamDashboard } from './StreamDashboard'
+import { StreamMetricsHistory } from './StreamMetricsHistory'
 
 type Draft = {
   name: string; account_label: string; platform: 'youtube' | 'twitch' | 'kick' | 'custom'; protocol: 'rtmp' | 'rtmps'
@@ -32,7 +34,7 @@ function datetimeLocal(value: string | null) {
   return local.toISOString().slice(0, 16)
 }
 
-export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boolean) => void; obs: ReturnType<typeof useObsMonitor> }) {
+export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: { onDirtyChange: (dirty: boolean) => void; obs: ReturnType<typeof useObsMonitor>; initialArea?: 'operation' | 'profiles' }) {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [draft, setDraft] = useState<Draft>({ ...empty })
   const [baseline, setBaseline] = useState<Draft>({ ...empty })
@@ -44,6 +46,7 @@ export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boo
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [visualDirty, setVisualDirty] = useState(false)
+  const [area, setArea] = useState<'operation' | 'scenes' | 'profiles'>(initialArea)
   const active = useRef(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline)
   const snapshot = obs.state.snapshot
@@ -111,14 +114,25 @@ export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boo
 
   return <>
     <div className="page-heading"><p className="eyebrow">VYSÍLÁNÍ</p><h1>Stream a kvalita</h1><p>Připravte si návrhy kvality pro jednotlivé cíle.</p></div>
-    <SectionJump />
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Ovládání i čtení stavu OBS jsou experimentální. Profily níže neověřují účet, enkodér ani skutečný přenos; obrazové hodnoty lze v OBS změnit samostatně po kontrole.</p></div></section>
+    <nav className="stream-areas" aria-label="Oblasti vysílání">
+      <button type="button" className="subtle-button enabled-button" aria-pressed={area === 'operation'} onClick={() => setArea('operation')}>Provoz</button>
+      <button type="button" className="subtle-button enabled-button" aria-pressed={area === 'scenes'} onClick={() => setArea('scenes')}>Scény a zvuk{visualDirty ? ' · neuloženo' : ''}</button>
+      <button type="button" className="subtle-button enabled-button" aria-pressed={area === 'profiles'} onClick={() => setArea('profiles')}>Profily{dirty ? ' · neuloženo' : ''}</button>
+    </nav>
+    <div data-section-scope hidden={area !== 'operation'}><SectionJump />
+    <StreamDashboard state={obs.state} />
+    <StreamMetricsHistory />
+    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Ovládání i čtení stavu OBS jsou experimentální. Profily v samostatné části neověřují účet, enkodér ani skutečný přenos; obrazové hodnoty lze v OBS změnit samostatně po kontrole.</p></div></section>
     <ObsStatus {...obs} />
     <ObsStreamControl />
-    <ObsOutputInspect target={draft} initialPort={obs.state.port ?? 4455} />
-    <ObsVideoApply target={{ width: draft.width, height: draft.height, fps_numerator: draft.fps_numerator, fps_denominator: draft.fps_denominator }} initialPort={obs.state.port ?? 4455} />
+    </div>
+    <div data-section-scope hidden={area !== 'scenes'}><SectionJump />
     <ObsVstPanel />
     <VisualScenes onDirtyChange={setVisualDirty} />
+    </div>
+    <div data-section-scope hidden={area !== 'profiles'}><SectionJump />
+    <ObsOutputInspect target={draft} initialPort={obs.state.port ?? 4455} />
+    <ObsVideoApply target={{ width: draft.width, height: draft.height, fps_numerator: draft.fps_numerator, fps_denominator: draft.fps_denominator }} initialPort={obs.state.port ?? 4455} />
     <section className="panel articles-panel"><div className="panel-heading"><h2>Uložené návrhy</h2><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div><div className="article-content">
       <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => switchTo(null)}>Nový návrh</button>
       {loading ? <p>Načítání…</p> : !profiles.length ? <p>Zatím nejsou uložené žádné profily.</p> : <><ul className="article-list">{profiles.map(profile => <li key={profile.id}><strong>{profile.draft.name}</strong> · {platformNames[profile.draft.platform]}{profile.draft.account_label ? ` · ${profile.draft.account_label}` : ''} · verze {profile.revision} <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => switchTo(profile)}>Načíst návrh</button></li>)}</ul><p>Zobrazuje se nejvýše 100 naposledy změněných profilů.</p></>}
@@ -167,5 +181,6 @@ export function StreamPanel({ onDirtyChange, obs }: { onDirtyChange: (dirty: boo
         {history && <div><h3>Historie verzí</h3><p>Zobrazuje se nejvýše 200 posledních verzí.</p><ul>{history.map(item => <li key={item.revision}>Verze {item.revision} · {new Date(item.created_at).toLocaleString('cs-CZ')} · {item.draft.width} × {item.draft.height} · video {item.draft.video_kbps} kb/s</li>)}</ul></div>}
       </form>
     </section>
+    </div>
   </>
 }

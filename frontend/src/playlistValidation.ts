@@ -1,6 +1,11 @@
 export type Entry = { id: string; artifact_id: string; title: string; source_title: string; article_title: string; duration_seconds: number; approved: boolean; file_present: boolean; source_current: boolean; lyric_current: boolean }
 export type Playlist = { revision: number; entries: Entry[] }
 
+export function entryNeedsReview(entry: Pick<Entry, 'approved' | 'file_present' | 'source_current' | 'lyric_current' | 'duration_seconds'>): boolean {
+  return !entry.approved || !entry.file_present || !entry.source_current || !entry.lyric_current ||
+    !Number.isFinite(entry.duration_seconds) || entry.duration_seconds <= 0
+}
+
 export const canonicalId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value)
 
 export function isPlaylist(value: unknown): value is Playlist {

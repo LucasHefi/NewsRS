@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from websockets.asyncio.client import connect
@@ -18,7 +18,7 @@ from websockets.exceptions import ConnectionClosed
 
 from newsrs.feeds import session_for_request
 from newsrs.models import PlaylistRules
-from newsrs.obs_status import CheckInput, MAX_MESSAGE, MESSAGES, ObsProblem, _dictionary, _integer, _log, _receive, _send, _string, _token
+from newsrs.obs_status import CheckInput, MAX_MESSAGE, MESSAGES, ObsProblem, _boolean, _dictionary, _integer, _log, _receive, _send, _string, _token
 from newsrs.tracks import _canonical
 from newsrs.visual_media import _scene
 from newsrs.playlist import _state as _playlist_state, _view as _playlist_view
@@ -26,7 +26,8 @@ from newsrs.playlist import _state as _playlist_state, _view as _playlist_view
 router = APIRouter(prefix='/api/v1/obs', tags=['obs'])
 _TIMEOUT = 12
 _READ_REQUESTS = frozenset({'GetInputKindList', 'GetVideoSettings', 'GetSceneList', 'GetInputList',
-                            'GetInputSettings', 'GetSourceActive', 'GetMediaInputStatus'})
+                            'GetInputSettings', 'GetSourceActive', 'GetMediaInputStatus',
+                            'GetProfileList', 'GetSceneCollectionList', 'GetStreamStatus', 'GetRecordStatus'})
 _WRITE_REQUESTS = frozenset({'CreateScene', 'CreateInput', 'SetInputSettings'})
 
 
@@ -60,6 +61,28 @@ class RequestRejected(Exception):
     pass
 
 
+class SceneObservation(BaseModel):
+    """Bounded, non-secret OBS state for a reviewed scene-creation request."""
+    model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
+    profile: str = Field(min_length=1, max_length=500)
+    collection: str = Field(min_length=1, max_length=500)
+    current_scene: str | None = Field(max_length=500)
+    stream_active: bool
+    recording_active: bool
+    width: int = Field(ge=1, le=8192)
+    height: int = Field(ge=1, le=8192)
+
+
+async def _observation(socket, width, height, current_scene):
+    return SceneObservation(
+        profile=_string((await _call(socket, 'GetProfileList')).get('currentProfileName'), 500),
+        collection=_string((await _call(socket, 'GetSceneCollectionList')).get('currentSceneCollectionName'), 500),
+        current_scene=current_scene,
+        stream_active=_boolean((await _call(socket, 'GetStreamStatus')).get('outputActive')),
+        recording_active=_boolean((await _call(socket, 'GetRecordStatus')).get('outputActive')),
+        width=width, height=height)
+
+
 async def _call(socket, kind, payload=None):
     if kind not in _READ_REQUESTS | _WRITE_REQUESTS:
         raise ObsProblem('invalid_response')
@@ -87,7 +110,53 @@ def _names(data, key, field):
     return [_string(_dictionary(row).get(field), 500) for row in rows]
 
 
-async def create_scene(data: SceneInput, playlist: dict | None = None):
+async def _identify(socket, password):
+    hello = await _receive(socket); hello_data = _dictionary(hello.get('d'))
+    if hello.get('op') != 0 or type(hello_data.get('rpcVersion')) is not int or hello_data['rpcVersion'] < 1:
+        raise ObsProblem('invalid_response')
+    auth = hello_data.get('authentication')
+    if auth is None: raise ObsProblem('authentication_required')
+    auth = _dictionary(auth)
+    token = _token(password.get_secret_value(), _string(auth.get('salt'), 512), _string(auth.get('challenge'), 512))
+    await _send(socket, {'op': 1, 'd': {'rpcVersion': 1, 'authentication': token, 'eventSubscriptions': 0}})
+    try: identified = await _receive(socket)
+    except ConnectionClosed: raise ObsProblem('authentication') from None
+    if identified.get('op') != 2 or _dictionary(identified.get('d')).get('negotiatedRpcVersion') != 1:
+        raise ObsProblem('authentication')
+
+
+async def _input_kinds(socket):
+    kinds = (await _call(socket, 'GetInputKindList')).get('inputKinds')
+    if not isinstance(kinds, list) or len(kinds) > 10000 or not all(isinstance(x, str) and len(x) <= 500 for x in kinds):
+        raise ObsProblem('invalid_response')
+    return kinds
+
+
+async def scene_capabilities(data: CheckInput):
+    """Read only supported source kinds; no scene or source is created."""
+    try:
+        async with asyncio.timeout(_TIMEOUT):
+            async with connect(f'ws://127.0.0.1:{data.port}', proxy=None, compression=None, logger=_log,
+                               max_size=MAX_MESSAGE, max_queue=4, open_timeout=3, close_timeout=1,
+                               ping_interval=None) as socket:
+                await _identify(socket, data.password)
+                kinds = await _input_kinds(socket)
+                return {'browser_source': 'browser_source' in kinds, 'vlc_source': 'vlc_source' in kinds,
+                        'ffmpeg_source': 'ffmpeg_source' in kinds}
+    except RequestRejected:
+        raise ObsProblem('request_failed') from None
+    except ObsProblem:
+        raise
+    except TimeoutError:
+        raise ObsProblem('timeout') from None
+    except (OSError, ConnectionClosed):
+        raise ObsProblem('unavailable') from None
+    except Exception:
+        raise ObsProblem('invalid_response') from None
+
+
+async def create_scene(data: SceneInput, playlist: dict | None = None, *,
+                       preview: bool = False, expected: SceneObservation | None = None):
     # Deterministic names make a repeated operation detectable without deleting
     # any existing OBS source. They do not prove ownership of a matching name.
     suffix = data.operation_id.replace('-', '')
@@ -103,21 +172,8 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
             async with connect(f'ws://127.0.0.1:{data.port}', proxy=None, compression=None, logger=_log,
                                max_size=MAX_MESSAGE, max_queue=4, open_timeout=3, close_timeout=1,
                                ping_interval=None) as socket:
-                hello = await _receive(socket); hello_data = _dictionary(hello.get('d'))
-                if hello.get('op') != 0 or type(hello_data.get('rpcVersion')) is not int or hello_data['rpcVersion'] < 1:
-                    raise ObsProblem('invalid_response')
-                auth = hello_data.get('authentication')
-                if auth is None: raise ObsProblem('authentication_required')
-                auth = _dictionary(auth)
-                token = _token(data.password.get_secret_value(), _string(auth.get('salt'), 512), _string(auth.get('challenge'), 512))
-                await _send(socket, {'op': 1, 'd': {'rpcVersion': 1, 'authentication': token, 'eventSubscriptions': 0}})
-                try: identified = await _receive(socket)
-                except ConnectionClosed: raise ObsProblem('authentication') from None
-                if identified.get('op') != 2 or _dictionary(identified.get('d')).get('negotiatedRpcVersion') != 1:
-                    raise ObsProblem('authentication')
-                kinds = (await _call(socket, 'GetInputKindList')).get('inputKinds')
-                if not isinstance(kinds, list) or len(kinds) > 10000 or not all(isinstance(x, str) and len(x) <= 500 for x in kinds):
-                    raise ObsProblem('invalid_response')
+                await _identify(socket, data.password)
+                kinds = await _input_kinds(socket)
                 if 'browser_source' not in kinds:
                     return {'outcome': 'unsupported', **details}
                 audio_source_kind = 'vlc_source' if data.audio_kind == 'vlc' else 'ffmpeg_source'
@@ -126,10 +182,22 @@ async def create_scene(data: SceneInput, playlist: dict | None = None):
                 video = await _call(socket, 'GetVideoSettings')
                 width = _integer(video.get('baseWidth'), 8192); height = _integer(video.get('baseHeight'), 8192)
                 if not width or not height: raise ObsProblem('invalid_response')
-                scenes = _names(await _call(socket, 'GetSceneList'), 'scenes', 'sceneName')
+                scene_list = await _call(socket, 'GetSceneList')
+                scenes = _names(scene_list, 'scenes', 'sceneName')
                 inputs = _names(await _call(socket, 'GetInputList'), 'inputs', 'inputName')
                 if scene_name in scenes or input_name in inputs or (playlist is not None and audio_name in inputs):
                     return {'outcome': 'already_exists', **details}
+                if preview or expected is not None:
+                    if 'currentProgramSceneName' not in scene_list:
+                        raise ObsProblem('invalid_response')
+                    current_scene = scene_list.get('currentProgramSceneName')
+                    if current_scene is not None:
+                        current_scene = _string(current_scene, 500)
+                    observed = await _observation(socket, width, height, current_scene)
+                    if expected is not None and observed != expected:
+                        return {'outcome': 'conflict', **details}
+                    if preview:
+                        return {'outcome': 'preview', **details, 'observation': observed.model_dump()}
                 phase = 'scene_sent'
                 try: await _call(socket, 'CreateScene', {'sceneName': scene_name})
                 except RequestRejected:

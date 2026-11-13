@@ -72,7 +72,7 @@ export function ObsVideoApply({ target, initialPort }: { target: Target; initial
 
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Použít obrazové nastavení v OBS</h2></div>
     <div className="feed-form">
-      <p>Experimentální přímé připojení změní pouze výstupní rozlišení a snímkovou frekvenci aktuálního OBS profilu. Kodek, datový tok, zvuk, cíl ani klíč nemění. Je-li aktivní vysílání nebo nahrávání, změnu neodešle; OBS může změnu odmítnout i při jiném aktivním výstupu.</p>
+      <p>Experimentální přímé připojení změní pouze výstupní rozlišení a snímkovou frekvenci aktuálního OBS profilu. Základní plátno OBS, kodek, datový tok, zvuk, cíl ani klíč nemění. Je-li aktivní vysílání nebo nahrávání, změnu neodešle; OBS může změnu odmítnout i při jiném aktivním výstupu.</p>
       <p>Ověřte, že port patří vašemu OBS. Heslo zůstává do dokončení nebo zrušení v paměti této obrazovky a přechodně se předá místnímu backendu; aplikace jej trvale neukládá.</p>
       <label htmlFor="obs-video-port">Port OBS pro změnu obrazu</label><input id="obs-video-port" type="number" min={1} max={65535} value={port} disabled={busy} onChange={event => { reset(); setPort(event.target.value) }} />
       <label htmlFor="obs-video-password">Heslo OBS pro změnu obrazu</label><input id="obs-video-password" type="password" value={password} autoComplete="off" maxLength={1024} disabled={busy} onChange={event => { reset(); setPassword(event.target.value) }} />

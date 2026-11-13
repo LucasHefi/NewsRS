@@ -1,5 +1,7 @@
 """Explicit cleanup of recognised Flatpak VST3 snapshots after a crash."""
 import os
+import hashlib
+import json
 from pathlib import Path
 import re
 import shutil
@@ -51,10 +53,11 @@ def _marker(folder):
         os.close(fd)
 
 
-def _tree(folder, device, *, make_writable=False):
+def _tree(folder, device, *, make_writable=False, include_identity=False):
     """Bound and validate all entries before making a private tree removable."""
     totals = {'entries': 0, 'bytes': 0}
-    def walk(fd, depth):
+    records=[]
+    def walk(fd, depth, parts):
         if depth > MAX_DEPTH:
             raise SnapshotUnsafe()
         if make_writable:
@@ -65,6 +68,8 @@ def _tree(folder, device, *, make_writable=False):
                 if totals['entries'] > MAX_ENTRIES:
                     raise SnapshotUnsafe()
                 info = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
+                if include_identity:
+                    records.append(([*parts,entry.name],info.st_dev,info.st_ino,info.st_mode,info.st_uid,info.st_nlink,info.st_size,info.st_mtime_ns,info.st_ctime_ns))
                 if info.st_uid != os.getuid() or info.st_dev != device:
                     raise SnapshotUnsafe()
                 if stat.S_ISREG(info.st_mode):
@@ -80,16 +85,21 @@ def _tree(folder, device, *, make_writable=False):
                     try:
                         if not _same(info, os.fstat(child)):
                             raise SnapshotUnsafe()
-                        walk(child, depth + 1)
+                        walk(child, depth + 1, [*parts,entry.name])
                     finally:
                         os.close(child)
                 else:
                     raise SnapshotUnsafe()
-    walk(folder, 0)
+    walk(folder, 0, [])
+    if include_identity:
+        root=os.fstat(folder)
+        payload={'root':(root.st_dev,root.st_ino,root.st_mode,root.st_uid,root.st_nlink,root.st_mtime_ns,root.st_ctime_ns),
+                 'entries':sorted(records,key=lambda item:item[0])}
+        totals['identity']=hashlib.sha256(json.dumps(payload,ensure_ascii=True,separators=(',',':')).encode('ascii')).hexdigest()
     return totals
 
 
-def _inspect(parent, name):
+def _inspect(parent, name, *, include_identity=False):
     folder, info = _open_directory(parent, name)
     try:
         if info.st_dev != os.fstat(parent).st_dev:
@@ -111,7 +121,10 @@ def _inspect(parent, name):
         if (not stat.S_ISREG(marker.st_mode) or marker.st_uid != os.getuid() or marker.st_mode & 0o077
                 or marker.st_nlink != 1 or marker.st_size != 0):
             raise SnapshotUnsafe()
-        totals = _tree(folder, info.st_dev)
+        totals = _tree(folder, info.st_dev, include_identity=include_identity)
+        if include_identity:
+            after=os.fstat(folder)
+            if (info.st_dev,info.st_ino,info.st_mode,info.st_mtime_ns,info.st_ctime_ns)!=(after.st_dev,after.st_ino,after.st_mode,after.st_mtime_ns,after.st_ctime_ns):raise SnapshotUnsafe()
         return folder, info, token, totals
     except BaseException:
         os.close(folder)
@@ -148,24 +161,48 @@ def list_snapshots():
         return {'supported': True, 'busy': True, 'items': [], 'truncated': False}
 
 
-def remove_snapshot(name, token):
+def inspect_snapshot(name,token):
+    if not vst3_flatpak.in_flatpak() or not NAME.fullmatch(name) or not TOKEN.fullmatch(token):raise SnapshotUnsafe()
+    root=vst3_flatpak.snapshot_parent()
+    with vst3_flatpak.snapshot_lock(root):
+        parent=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            folder,_,current,totals=_inspect(parent,name,include_identity=True)
+            try:
+                if current!=token:raise SnapshotUnsafe()
+                return {'name':name,'token':token,'identity':totals['identity'],'size_bytes':totals['bytes']}
+            finally:os.close(folder)
+        finally:os.close(parent)
+
+
+def remove_snapshot(name, token, *, expected_identity=None, expected_size_bytes=None, deadline=None, mutation_guard=None):
     if not vst3_flatpak.in_flatpak() or not NAME.fullmatch(name) or not TOKEN.fullmatch(token):
         raise SnapshotUnsafe()
     root = vst3_flatpak.snapshot_parent()
     with vst3_flatpak.snapshot_lock(root):
         parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            folder, info, current, _ = _inspect(parent, name)
+            guarded=expected_identity is not None or expected_size_bytes is not None
+            if guarded and (not isinstance(expected_identity,str) or not re.fullmatch(r'[0-9a-f]{64}',expected_identity)
+                            or type(expected_size_bytes) is not int or not 0<=expected_size_bytes<=MAX_BYTES):raise SnapshotUnsafe()
+            folder, info, current, totals = _inspect(parent, name, include_identity=guarded)
             try:
                 if current != token:
                     raise SnapshotUnsafe()
-                _tree(folder, info.st_dev, make_writable=True)
-                if not _same(os.fstat(folder), os.stat(name, dir_fd=parent, follow_symlinks=False)):
-                    raise SnapshotUnsafe()
-                # CPython's fd-based implementation does not follow symlinks.
-                if not shutil.rmtree.avoids_symlink_attacks:
-                    raise SnapshotUnsafe()
-                shutil.rmtree(name, dir_fd=parent)
+                if guarded and (totals['identity']!=expected_identity or totals['bytes']!=expected_size_bytes):raise SnapshotUnsafe()
+                from contextlib import nullcontext
+                import time
+                with mutation_guard() if mutation_guard is not None else nullcontext():
+                    if deadline is not None and time.time()>=deadline:raise SnapshotUnsafe()
+                    _tree(folder, info.st_dev, make_writable=True)
+                    if deadline is not None and time.time()>=deadline:raise SnapshotUnsafe()
+                    if not _same(os.fstat(folder), os.stat(name, dir_fd=parent, follow_symlinks=False)):
+                        raise SnapshotUnsafe()
+                    # CPython's fd-based implementation does not follow symlinks.
+                    if not shutil.rmtree.avoids_symlink_attacks:
+                        raise SnapshotUnsafe()
+                    shutil.rmtree(name, dir_fd=parent)
+                    os.fsync(parent)
             finally:
                 os.close(folder)
         finally:

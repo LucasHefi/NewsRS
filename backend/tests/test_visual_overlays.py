@@ -49,7 +49,7 @@ def test_previous_schema_upgrade_and_backup_restore_keep_scene(visual_client, tm
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
-        db.execute("UPDATE alembic_version SET version_num='0021_plugin_generation'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0021_plugin_generation'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0021_plugin_generation')
     archive = tmp_path / 'old21.zip'; backup_bundle.create_backup(tmp_path, archive)

@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+// Real local API with synthetic prompts and articles; no generation or external services.
+const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{mkdtempSync,rmSync}=require('node:fs'),{tmpdir}=require('node:os'),{join,resolve}=require('node:path'),assert=require('node:assert/strict')
+async function main(){
+ const i=process.argv.indexOf('--chromium'),chrome=process.argv[i+1]
+ if(!process.argv.includes('--run-disposable-browser')||i<0||!chrome?.startsWith('/'))throw Error('Expected disposable browser and Chromium')
+ const root=resolve(__dirname,'../..'),dir=mkdtempSync(join(tmpdir(),'newsrs-remaining-')),server=spawn(join(root,'.venv/bin/python'),[join(__dirname,'playlist_remaining_server.py'),'--disposable-test-data',dir]);let browser
+ try{
+  const config=await new Promise((ok,bad)=>{let output='';const timer=setTimeout(()=>bad(Error('Fixture timeout')),60000);server.stdout.on('data',data=>{output+=data;const line=output.split('\n')[0];if(line.startsWith('{')){clearTimeout(timer);ok(JSON.parse(line))}});server.stderr.on('data',data=>process.stderr.write(data));server.on('exit',code=>{clearTimeout(timer);bad(Error('Fixture exited '+code))})})
+  const create=await fetch(config.url+'/api/v1/prompts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Syntetický náhled',instruction:'První syntetické pokyny'})})
+  assert.equal(create.status,201);let prompt=await create.json()
+  browser=await chromium.launch({headless:true,executablePath:chrome,args:['--no-sandbox','--mute-audio']})
+  const page=await browser.newPage({viewport:{width:390,height:850}})
+  await page.goto(config.url);await page.getByRole('button',{name:'Texty',exact:true}).first().click()
+  const previewPanel=page.locator('section').filter({has:page.getByRole('heading',{name:'Náhled vstupu',exact:true})})
+  const article=previewPanel.getByLabel('Potvrzená zpráva');await page.waitForFunction(()=>document.querySelector('#prompt-article')?.options.length>1)
+  await article.selectOption({index:1});const articleId=await article.inputValue()
+  const row=page.locator('li').filter({hasText:'Syntetický náhled'}).filter({has:page.getByRole('button',{name:'Náhled',exact:true})})
+  await row.getByText('První syntetické pokyny').waitFor()
+  const revise=async text=>{const r=await fetch(config.url+'/api/v1/prompts/'+prompt.id+'/revisions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision_id:prompt.current.id,instruction:text})});assert.equal(r.status,200);prompt=await r.json()}
+  await revise('Druhé syntetické pokyny')
+  await row.getByRole('button',{name:'Náhled',exact:true}).click()
+  await page.getByRole('alert').filter({hasText:'Prompt se mezitím změnil.'}).waitFor()
+  assert.equal(await row.locator('.prompt-preview').count(),0)
+  await previewPanel.getByRole('button',{name:'Obnovit',exact:true}).click();await row.getByText('Druhé syntetické pokyny').waitFor()
+  let release,intercepted=false
+  const route=async request=>{intercepted=true;const response=await request.fetch();await new Promise(resolve=>{release=resolve});await request.fulfill({response})}
+  await page.route('**/api/v1/prompts/*/preview',route)
+  await row.getByRole('button',{name:'Náhled',exact:true}).click()
+  for(let n=0;n<100&&!intercepted;n++)await new Promise(resolve=>setTimeout(resolve,20))
+  assert(intercepted);assert(await previewPanel.getByLabel('Požadovaný styl (volitelné)').isDisabled())
+  for(let n=0;n<100&&!release;n++)await new Promise(resolve=>setTimeout(resolve,20))
+  assert(release);release();await row.locator('.prompt-preview').waitFor();await page.unroute('**/api/v1/prompts/*/preview',route)
+  assert((await row.locator('.prompt-preview').innerText()).includes('Druhé syntetické pokyny'))
+  await revise('Třetí syntetické pokyny')
+  await previewPanel.getByRole('button',{name:'Obnovit',exact:true}).click();await row.getByText('Třetí syntetické pokyny').waitFor()
+  assert.equal(await row.locator('.prompt-preview').count(),0)
+  await page.route('**/api/v1/prompts/*/preview',route=>route.fulfill({status:200,json:{prompt_revision_id:prompt.current.id,article_revision_id:'bad',system_instruction:42,source_message:'bad'}}))
+  await row.getByRole('button',{name:'Náhled',exact:true}).click();await page.getByRole('alert').filter({hasText:'Odpověď náhledu není platná.'}).waitFor()
+  assert.equal(await row.locator('.prompt-preview').count(),0)
+  await page.unroute('**/api/v1/prompts/*/preview')
+  await page.route('**/api/v1/prompts/*/preview',route=>route.fulfill({status:200,json:{prompt_revision_id:prompt.current.id,article_revision_id:'00000000-0000-0000-0000-000000000001',system_instruction:'test',source_message:'test'}}))
+  await row.getByRole('button',{name:'Náhled',exact:true}).click();await page.getByRole('alert').filter({hasText:'Zpráva se mezitím změnila.'}).waitFor()
+  assert.equal(await article.inputValue(),'');assert.equal(await row.locator('.prompt-preview').count(),0)
+  await page.unroute('**/api/v1/prompts/*/preview');await article.selectOption(articleId)
+  const reject=await fetch(config.url+'/api/v1/articles/'+articleId+'/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'rejected'})})
+  assert.equal(reject.status,200)
+  await previewPanel.getByRole('button',{name:'Obnovit',exact:true}).click()
+  await previewPanel.getByText('Vybraná zpráva se změnila nebo již není potvrzená.',{exact:false}).waitFor()
+  assert.equal(await article.inputValue(),'');assert(await row.getByRole('button',{name:'Náhled',exact:true}).isDisabled())
+  const selected=await fetch(config.url+'/api/v1/articles/'+articleId+'/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'selected'})})
+  assert.equal(selected.status,200)
+  await previewPanel.getByRole('button',{name:'Obnovit',exact:true}).click();await page.waitForFunction(id=>[...document.querySelector('#prompt-article').options].some(x=>x.value===id),articleId)
+  assert.equal(await article.inputValue(),'');await article.selectOption(articleId)
+  assert.equal(await previewPanel.getByText('Vybraná zpráva se změnila nebo již není potvrzená.',{exact:false}).count(),0)
+  let releaseTimeout
+  const hanging=route=>new Promise(resolve=>{releaseTimeout=()=>{route.abort().catch(()=>{}).finally(resolve)}})
+  await page.route('**/api/v1/prompts/*/preview',hanging)
+  await row.getByRole('button',{name:'Náhled',exact:true}).click()
+  await page.getByRole('alert').filter({hasText:'Načítání náhledu trvalo příliš dlouho.'}).waitFor({timeout:15000})
+  assert.equal(await row.locator('.prompt-preview').count(),0)
+  assert(await previewPanel.getByLabel('Požadovaný styl (volitelné)').isEnabled())
+  assert(releaseTimeout);releaseTimeout();await page.unroute('**/api/v1/prompts/*/preview',hanging)
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+  console.log(JSON.stringify({ok:true,real_local_api:true,synthetic_article_and_prompt:true,concurrent_revision_rejected:true,matching_revision_preview:true,editing_style_blocked_during_preview:true,refresh_clears_old_preview:true,malformed_response_rejected:true,wrong_article_revision_clears_selection:true,revoked_article_clears_selection:true,explicit_reselection:true,preview_timeout:true,viewport_width:390}))
+ }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});rmSync(dir,{recursive:true,force:true})}
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

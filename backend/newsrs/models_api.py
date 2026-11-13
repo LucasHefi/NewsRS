@@ -5,6 +5,7 @@ import os
 import shutil
 import stat
 import sys
+import time
 from threading import Lock
 from typing import Literal
 
@@ -259,6 +260,12 @@ def reset_download(data: ResetPartials, request: Request, response: Response):
 def remove_model(data: RemoveModel, request: Request, response: Response, session: Session = Depends(session_for_request)):
     _local(request)
     response.headers['Cache-Control'] = 'no-store'
+    return _remove_model(data, session)
+
+
+def _remove_model(data: RemoveModel, session: Session, *, expected_dataset_tag: str | None = None, deadline: float | None = None,
+                  agent_request_id: str | None = None, expected_policy_revision: int | None = None):
+    """Shared guarded operation; agent dispatch also checks dataset and deadline under the lock."""
     try:
         from contextlib import ExitStack
         with ExitStack() as stack:
@@ -270,6 +277,19 @@ def remove_model(data: RemoveModel, request: Request, response: Response, sessio
                 stack.enter_context(model_operation_lock(base, exclusive=True))
                 stack.enter_context(quiet_music(base))
             session.execute(text('BEGIN IMMEDIATE'))
+            if expected_dataset_tag is not None:
+                from newsrs.agent_hls_status import _dataset_tag
+                db_rows = session.execute(text('PRAGMA database_list')).mappings().all()
+                main = next((row['file'] for row in db_rows if row['name'] == 'main'), '')
+                if (not main or not os.path.samefile(main, default_database_path()) or _dataset_tag() != expected_dataset_tag
+                        or deadline is None or time.time() >= deadline):
+                    raise HTTPException(409, 'Datová složka nebo platnost žádosti se změnila.')
+                row = session.execute(text('SELECT status,policy_revision FROM agent_model_removal_requests WHERE id=:id'),
+                                      {'id':agent_request_id}).mappings().one_or_none()
+                setting = session.execute(text('SELECT revision FROM agent_model_removal_policy WHERE id=1')).scalar_one_or_none()
+                if (row is None or row['status'] != 'executing' or type(expected_policy_revision) is not int
+                        or row['policy_revision'] != expected_policy_revision or (setting or 0) != expected_policy_revision):
+                    raise HTTPException(409, 'Žádost nebo pravidlo odstranění se změnilo.')
             pending = session.scalar(select(GenerationJob.id).where(
                 GenerationJob.engine.in_(['yue2', 'yue2_len']), GenerationJob.model == data.model,
                 GenerationJob.status.in_(['queued', 'running', 'cancel_requested'])).limit(1))

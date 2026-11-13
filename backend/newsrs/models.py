@@ -328,6 +328,53 @@ class PromptRevision(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
 
+class MusicStyle(Base):
+    __tablename__ = 'music_styles'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class MusicStyleRevision(Base):
+    __tablename__ = 'music_style_revisions'
+    __table_args__ = (UniqueConstraint('style_id', 'sequence'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    style_id: Mapped[str] = mapped_column(ForeignKey('music_styles.id', ondelete='RESTRICT'), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(String(1000), nullable=False)
+    instruction: Mapped[str] = mapped_column(String(500), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class CreationSet(Base):
+    __tablename__ = 'creation_sets'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class CreationSetRevision(Base):
+    __tablename__ = 'creation_set_revisions'
+    __table_args__ = (UniqueConstraint('set_id', 'sequence'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    set_id: Mapped[str] = mapped_column(ForeignKey('creation_sets.id', ondelete='RESTRICT'), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(String(1000), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    prompt_revision_id: Mapped[str] = mapped_column(ForeignKey('prompt_revisions.id', ondelete='RESTRICT'), nullable=False)
+    style_revision_id: Mapped[str] = mapped_column(ForeignKey('music_style_revisions.id', ondelete='RESTRICT'), nullable=False)
+    lyric_style: Mapped[str] = mapped_column(String(500), nullable=False)
+    output_limit: Mapped[int] = mapped_column(Integer, nullable=False)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    model: Mapped[str] = mapped_column(String(32), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    steps: Mapped[int] = mapped_column(Integer, nullable=False)
+    seed: Mapped[int] = mapped_column(Integer, nullable=False)
+    prevent_early_end: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
 class LyricDocument(Base):
     __tablename__ = "lyric_documents"
 
@@ -408,6 +455,8 @@ class GenerationJob(Base):
     engine: Mapped[str] = mapped_column(String(16), nullable=False)
     model: Mapped[str] = mapped_column(String(200), nullable=False)
     style: Mapped[str] = mapped_column(String(500), nullable=False, default="", server_default="")
+    style_revision_id: Mapped[str | None] = mapped_column(ForeignKey('music_style_revisions.id', ondelete='RESTRICT'), nullable=True)
+    creation_set_revision_id: Mapped[str | None] = mapped_column(ForeignKey('creation_set_revisions.id', ondelete='RESTRICT'), nullable=True)
     steps: Mapped[int] = mapped_column(Integer, nullable=False, default=8, server_default="8")
     prevent_early_end: Mapped[bool] = mapped_column(Boolean, CheckConstraint('prevent_early_end IN (0,1)'), nullable=False, default=False, server_default=text('0'))
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -487,6 +536,7 @@ class LyricGeneration(Base):
     article_revision_id: Mapped[str] = mapped_column(ForeignKey("article_revisions.id", ondelete="RESTRICT"), nullable=False)
     selection_decision_id: Mapped[str] = mapped_column(ForeignKey("article_decisions.id", ondelete="RESTRICT"), nullable=False)
     prompt_revision_id: Mapped[str] = mapped_column(ForeignKey("prompt_revisions.id", ondelete="RESTRICT"), nullable=False)
+    creation_set_revision_id: Mapped[str | None] = mapped_column(ForeignKey('creation_set_revisions.id', ondelete='RESTRICT'), nullable=True)
     prompt_name: Mapped[str] = mapped_column(String(160), nullable=False)
     document_id: Mapped[str | None] = mapped_column(ForeignKey("lyric_documents.id", ondelete="RESTRICT"), unique=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)

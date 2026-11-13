@@ -29,13 +29,15 @@ function parseSnapshot(value: unknown, port: number | null): ObsSnapshot {
       !['width', 'height', 'fps_numerator', 'fps_denominator'].every(key => positive(data[key])) ||
       (data.current_scene !== null && typeof data.current_scene !== 'string') || !Array.isArray(data.scenes) || data.scenes.length > 200 || !data.scenes.every(name => typeof name === 'string') ||
       typeof data.checked_at !== 'string' || !Number.isFinite(Date.parse(data.checked_at))) throw new Failure('invalid_response')
+  if (Number(data.skipped_frames) > Number(data.total_frames)) throw new Failure('invalid_response')
   const raw = data.render_stats
   let render_stats: ObsRenderStats | null = null
   if (raw && typeof raw === 'object') {
     const stats = raw as Record<string, unknown>
     if (typeof stats.active_fps === 'number' && Number.isFinite(stats.active_fps) && stats.active_fps >= 0 && stats.active_fps <= 1000 &&
         typeof stats.average_render_ms === 'number' && Number.isFinite(stats.average_render_ms) && stats.average_render_ms >= 0 && stats.average_render_ms <= 60000 &&
-        ['render_skipped_frames', 'render_total_frames', 'output_skipped_frames', 'output_total_frames'].every(key => Number.isSafeInteger(stats[key]) && Number(stats[key]) >= 0)) {
+        ['render_skipped_frames', 'render_total_frames', 'output_skipped_frames', 'output_total_frames'].every(key => Number.isSafeInteger(stats[key]) && Number(stats[key]) >= 0) &&
+        Number(stats.render_skipped_frames) <= Number(stats.render_total_frames) && Number(stats.output_skipped_frames) <= Number(stats.output_total_frames)) {
       render_stats = { active_fps:stats.active_fps, average_render_ms:stats.average_render_ms,
         render_skipped_frames:Number(stats.render_skipped_frames), render_total_frames:Number(stats.render_total_frames),
         output_skipped_frames:Number(stats.output_skipped_frames), output_total_frames:Number(stats.output_total_frames) }
@@ -110,13 +112,18 @@ export class ObsMonitor {
       let bitrateKbps: number | null = null
       if (credentials.repeat && prior && Number.isFinite(now) && Number.isFinite(prior.received)) {
         const elapsed = now - prior.received
+        const sourceElapsed = Date.parse(snapshot.checked_at) - Date.parse(prior.snapshot.checked_at)
         const played = snapshot.duration_ms - prior.snapshot.duration_ms
         const bytes = snapshot.output_bytes - prior.snapshot.output_bytes
+        const frames = snapshot.total_frames - prior.snapshot.total_frames
+        const skipped = snapshot.skipped_frames - prior.snapshot.skipped_frames
         if (snapshot.active && prior.snapshot.active && !snapshot.reconnecting && !prior.snapshot.reconnecting &&
-            elapsed >= 1000 && elapsed <= 15000 && played >= elapsed * 0.5 && played <= elapsed * 2 &&
-            snapshot.total_frames >= prior.snapshot.total_frames && bytes >= 0) bitrateKbps = Math.round(bytes * 8 / elapsed)
+            elapsed >= 1000 && elapsed <= 15000 && sourceElapsed >= 1000 && sourceElapsed <= 15000 &&
+            Math.abs(sourceElapsed - elapsed) <= 5000 && played >= sourceElapsed * 0.5 && played <= sourceElapsed * 2 &&
+            frames >= 0 && frames <= 30000 && skipped >= 0 && skipped <= frames && bytes >= 0) bitrateKbps = Math.round(bytes * 8 / sourceElapsed)
       }
-      this.previous = credentials.repeat ? { snapshot, received: now } : null
+      const reused = prior && Date.parse(snapshot.checked_at) <= Date.parse(prior.snapshot.checked_at)
+      this.previous = credentials.repeat && !reused ? { snapshot, received: now } : null
       this.failures = 0
       const inactiveAfterActive = credentials.repeat && !snapshot.active && (this.lastActive === true || this.state.inactiveAfterActive)
       if (credentials.repeat) this.lastActive = snapshot.active

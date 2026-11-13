@@ -93,7 +93,7 @@ def _artifact_present(artifact: MusicArtifact) -> bool:
             os.close(fd)
 
 
-def _open_artifact(artifact: MusicArtifact) -> int:
+def _open_artifact(artifact: MusicArtifact, *, with_signature: bool = False):
     directory = default_database_path().parent / "music-artifacts"
     try:
         if sys.platform == 'win32':
@@ -145,7 +145,7 @@ def _open_artifact(artifact: MusicArtifact) -> int:
                 with _verified_lock:
                     _verified_files[signature] = None; _verified_files.move_to_end(signature)
                     while len(_verified_files) > 128: _verified_files.popitem(last=False)
-        return fd
+        return (fd, signature[:5]) if with_signature else fd
     except Exception:
         os.close(fd)
         raise
@@ -351,7 +351,7 @@ def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depen
     return _decide_track(artifact_id, data, session)
 
 
-def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, agent: bool = False, expected_sha256: str | None = None):
+def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, agent: bool = False, expected_sha256: str | None = None, review_id: str | None = None, submit_request: bool = False):
     # Verify bytes before acquiring the database write lock. Keep the descriptor
     # open to detect ordinary in-place writes until the decision is committed.
     artifact, _ = _track(session, artifact_id)
@@ -366,6 +366,11 @@ def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, ag
         artifact, job = _track(session, artifact_id)
         if (artifact.id, artifact.sha256, artifact.size_bytes) != expected_file:
             raise HTTPException(status_code=409, detail="Záznam skladby se během kontroly změnil.")
+        if agent:
+            from newsrs.agent_review import require_track_execution
+            prior_result = require_track_execution(session, artifact_id, data.decision, data.expected_sequence, expected_sha256, review_id, submit_request)
+            if prior_result is not None:
+                session.commit(); return prior_result
         previous = _latest_decision(session, artifact.id)
         sequence = previous.sequence if previous else 0
         if data.expected_sequence != sequence:
@@ -411,6 +416,9 @@ def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, ag
                     session.add(PlaylistEntry(artifact_id=artifact.id, position=entries[-1].position + 1 if entries else 0))
                     playlist._record(session, state, 'added', artifact.id, origin='approval')
                     playlist_result = 'added'
+        if review_id is not None:
+            from newsrs.agent_review import accept_in_transaction
+            accept_in_transaction(session, review_id, decision.sequence, playlist_result)
         session.commit()
         return {"sequence": decision.sequence, "decision": decision.decision, "created_at": decision.created_at,
                 "playlist_result": playlist_result}

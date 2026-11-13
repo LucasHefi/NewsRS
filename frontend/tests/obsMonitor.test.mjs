@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ObsMonitor } from '../src/obsMonitor.ts'
+import { updateLiveSamples } from '../src/streamChartData.ts'
 
 const tick = async () => { for (let n = 0; n < 4; n++) await new Promise(resolve => setImmediate(resolve)) }
 const snapshot = { port: 4455, obs_version: '33', websocket_version: '5', active: true, reconnecting: false, duration_ms: 1,
@@ -130,8 +131,9 @@ test('broker monitoring sends no credentials, clears stale data and retries', as
   h.monitor.stop(); assert.equal(h.current().source, null)
 })
 
-test('total bitrate uses monotonic sample time and rejects resets, reconnects and long gaps', async () => {
-  const answer = overrides => new Response(JSON.stringify({ ...snapshot, ...overrides }), { status: 200 })
+test('total bitrate uses source time and rejects resets, reconnects and long gaps', async () => {
+  let index=0
+  const answer = overrides => new Response(JSON.stringify({ ...snapshot, checked_at:new Date(Date.parse(snapshot.checked_at)+5000*index++).toISOString(), ...overrides }), { status: 200 })
   const h = harness([
     answer({ duration_ms: 1000, output_bytes: 10, total_frames: 30 }),
     answer({ duration_ms: 6000, output_bytes: 500010, total_frames: 180 }),
@@ -151,6 +153,23 @@ test('total bitrate uses monotonic sample time and rejects resets, reconnects an
   h.monitor.stop()
 })
 
+test('live bitrate and chart break continuity on independent skipped-frame resets and impossible deltas', async () => {
+  let index = 0
+  const answer = (skipped, total) => new Response(JSON.stringify({ ...snapshot,
+    checked_at:new Date(Date.parse(snapshot.checked_at)+5000*index).toISOString(),
+    duration_ms:1000+5000*index, output_bytes:10+500000*index++, skipped_frames:skipped, total_frames:total }), {status:200})
+  const h = harness([answer(5,100),answer(6,250),answer(1,400),answer(2,550),answer(202,700),answer(203,30701),answer(204,30851)])
+  h.monitor.start(4455, 'secret', true); await tick()
+  let chart=[]
+  chart=updateLiveSamples(chart,h.current(),Date.parse(h.current().snapshot.checked_at),true)
+  for (let i=0;i<6;i++) {
+    h.run(); await tick()
+    chart=updateLiveSamples(chart,h.current(),Date.parse(h.current().snapshot.checked_at),true)
+  }
+  assert.deepEqual(chart.map(sample=>sample.bitrate),[null,800,null,800,null,null,800])
+  h.monitor.stop()
+})
+
 test('optional render stats are retained only when valid and never fabricated', async () => {
   const stats = { active_fps: 29.97, average_render_ms: 4.5, render_skipped_frames: 2, render_total_frames: 1500, output_skipped_frames: 1, output_total_frames: 1499 }
   const reply = render_stats => new Response(JSON.stringify({ ...snapshot, render_stats }), { status: 200 })
@@ -160,4 +179,25 @@ test('optional render stats are retained only when valid and never fabricated', 
   h.run(); await tick(); assert.equal(h.current().snapshot.render_stats, null)
   h.run(); await tick(); assert.equal(h.current().snapshot, null); assert.equal(h.current().phase, 'retrying')
   h.monitor.stop()
+})
+
+test('delayed and duplicated broker observations do not invent a bitrate', async () => {
+  const base=Date.parse(snapshot.checked_at)
+  const answer=(time,duration,bytes)=>new Response(JSON.stringify({...snapshot,checked_at:new Date(base+time).toISOString(),duration_ms:duration,output_bytes:bytes}),{status:200})
+  const h=harness([answer(0,10000,100000),answer(3000,13000,130000),answer(3000,18000,180000),answer(8000,23000,230000)])
+  h.monitor.startBroker(true);await tick()
+  h.run();await tick();assert.equal(h.current().bitrateKbps,80)
+  h.run();await tick();assert.equal(h.current().bitrateKbps,null)
+  h.run();await tick();assert.equal(h.current().bitrateKbps,null)
+  h.monitor.stop()
+})
+
+test('impossible frame totals are unknown rather than displayed', async () => {
+  const invalid = new Response(JSON.stringify({ ...snapshot, skipped_frames: 31, total_frames: 30 }), { status: 200 })
+  const h = harness([invalid]); h.monitor.start(4455, 'secret', true); await tick()
+  assert.equal(h.current().phase, 'error'); assert.equal(h.current().snapshot, null)
+  const stats = { active_fps:30, average_render_ms:2, render_skipped_frames:2, render_total_frames:1, output_skipped_frames:0, output_total_frames:1 }
+  const j = harness([new Response(JSON.stringify({...snapshot,render_stats:stats}),{status:200}), new Response(JSON.stringify({...snapshot,render_stats:{...stats,render_skipped_frames:1,output_skipped_frames:2}}),{status:200})])
+  j.monitor.start(4455,'secret',true); await tick(); assert.equal(j.current().snapshot.render_stats,null)
+  j.run(); await tick(); assert.equal(j.current().snapshot.render_stats,null); j.monitor.stop()
 })

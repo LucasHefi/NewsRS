@@ -22,6 +22,7 @@ async function main() {
     browser=await chromium.launch({headless:true,executablePath:process.argv[index+1],args:['--no-sandbox']})
     const page=await browser.newPage();await page.goto(origin)
     await page.getByRole('button',{name:'Stream',exact:true}).first().click()
+    await page.getByRole('button',{name:'Scény a zvuk',exact:true}).click()
     const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Obrázky, videa a návrhy scén'})})
     await panel.locator('li').filter({hasText:'Agentní test'}).getByRole('button',{name:'Načíst scénu'}).click()
     await panel.getByRole('button',{name:'Historie scény'}).click()

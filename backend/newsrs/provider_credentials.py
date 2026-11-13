@@ -11,6 +11,18 @@ from newsrs.credential_store import CredentialError, CredentialFailure, Credenti
 router = APIRouter(prefix='/api/v1/provider-credentials', tags=['provider-credentials'])
 Provider = Literal['openai', 'anthropic']
 _provider_locks = {provider: threading.Lock() for provider in ('openai', 'anthropic')}
+_provider_revisions = {provider: 0 for provider in ('openai', 'anthropic')}
+
+
+def _credential_revision(provider: Provider) -> int:
+    # Caller holds the matching provider lock.
+    return _provider_revisions[provider]
+
+
+def _credential_changed(provider: Provider) -> None:
+    # Caller holds the matching provider lock. Count even a write of the same
+    # value, so an intervening local change back to the old value is visible.
+    _provider_revisions[provider] += 1
 
 
 @contextmanager
@@ -44,6 +56,7 @@ def save_credential(provider: Provider, data: CredentialInput, response: Respons
     try:
         with _credential_operation(provider):
             CredentialStore.system().put(provider, data.key.get_secret_value())
+            _credential_changed(provider)
     except CredentialError as exc:
         raise _error(exc) from None
     return {'saved': True}
@@ -66,6 +79,7 @@ def delete_credential(provider: Provider, response: Response):
     try:
         with _credential_operation(provider):
             removed = CredentialStore.system().delete(provider)
+            if removed: _credential_changed(provider)
     except CredentialError as exc:
         raise _error(exc) from None
     return {'removed': removed}

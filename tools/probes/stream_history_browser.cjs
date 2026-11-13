@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// Synthetic metric aggregates and disposable local UI; no OBS or transmission.
+const {chromium}=require('playwright'),{spawn}=require('node:child_process'),assert=require('node:assert/strict')
+const {mkdtempSync,rmSync,writeFileSync}=require('node:fs'),{tmpdir}=require('node:os'),{join,resolve}=require('node:path')
+async function main(){
+ const i=process.argv.indexOf('--chromium'),chrome=process.argv[i+1]
+ if(!process.argv.includes('--run-disposable-browser')||i<0||!chrome?.startsWith('/'))throw Error('Expected disposable browser and Chromium')
+ const root=resolve(__dirname,'../..'),dir=mkdtempSync(join(tmpdir(),'newsrs-remaining-')),zoom=process.argv.includes('--zoom-200')
+ const ext=zoom?mkdtempSync(join(tmpdir(),'newsrs-zoom-extension-')):null,profile=zoom?mkdtempSync(join(tmpdir(),'newsrs-zoom-profile-')):null
+ if(ext){writeFileSync(join(ext,'manifest.json'),JSON.stringify({manifest_version:3,name:'NewsRS test zoom',version:'1.0',permissions:['tabs'],background:{service_worker:'worker.js'}}));writeFileSync(join(ext,'worker.js'),'chrome.runtime.onInstalled.addListener(() => {});')}
+ const server=spawn(join(root,'.venv/bin/python'),[join(__dirname,'playlist_remaining_server.py'),'--disposable-test-data',dir]);let browser
+ try{
+  const config=await new Promise((ok,bad)=>{let output='';const timer=setTimeout(()=>bad(Error('Fixture timeout')),60000)
+   server.stdout.on('data',data=>{output+=data;const line=output.split('\n')[0];if(line.startsWith('{')){clearTimeout(timer);ok(JSON.parse(line))}})
+   server.stderr.on('data',data=>process.stderr.write(data));server.on('exit',code=>{clearTimeout(timer);bad(Error('Fixture exited '+code))})})
+  browser=zoom?await chromium.launchPersistentContext(profile,{headless:true,executablePath:chrome,viewport:{width:1280,height:850},ignoreDefaultArgs:['--disable-extensions'],args:['--no-sandbox','--mute-audio','--disable-extensions-except='+ext,'--load-extension='+ext]}):await chromium.launch({headless:true,executablePath:chrome,args:['--no-sandbox','--mute-audio']})
+  const worker=zoom?(browser.serviceWorkers()[0]||await browser.waitForEvent('serviceworker',{timeout:15000})):null
+  const page=zoom?await browser.newPage():await browser.newPage({viewport:{width:390,height:850}})
+  await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(callback,delay,...args){if(delay===30000)window.__newsrsHistoryRefresh=callback;return original(callback,delay,...args)}})
+  let failHistory=false,holdHistory=false,releaseHistory=null,requests=0,corruptCoverage=false,wrongBucket=false,missingSource=false,badSegment=false,fractionalCounter=false,smallMax=false,historyOffset=0,outsideWindow=0
+  await page.route('**/api/v1/obs-metrics?*',async route=>{
+   requests++
+   if(failHistory)return route.fulfill({status:503,json:{detail:'synthetic outage'}})
+   if(holdHistory)await new Promise(resolve=>{releaseHistory=resolve})
+   const now=Date.now(),base=Math.floor(now/60000)*60000
+   const sample=(offset,segment,value)=>({start:new Date(base+offset*60000).toISOString(),segment:`00000000-0000-0000-0000-${segment.padStart(12,'0')}`,state:'active',samples:2,bitrate_kbps:value,fps:30,skipped_delta:0,frames_delta:300,cpu_percent:12,memory_percent:30,gpu_percent:null,gpu_memory_percent:null,coverage:{bitrate_kbps:1,fps:2,frame_deltas:1,cpu_percent:2,memory_percent:2,gpu_percent:0,gpu_memory_percent:0}})
+   const first=sample(outsideWindow||-5,'1',1000);if(corruptCoverage)first.coverage.bitrate_kbps=3
+   if(badSegment)first.segment='invalid';if(fractionalCounter)first.frames_delta=300.5
+   return route.fulfill({status:200,json:{retention_days:7,max_samples:smallMax?4:65000,bucket_seconds:wrongBucket?300:60,observed_until:new Date(now+historyOffset).toISOString(),source:missingSource?'':'OBS broker a místní systém',samples:[first,sample(-2,'2',1200),sample(-2,'3',1500)]}})
+  })
+  await page.goto(config.url)
+  if(worker){await worker.evaluate(async origin=>{const tabs=await chrome.tabs.query({url:origin+'/*'});if(tabs.length!==1)throw Error('Unexpected tabs');await chrome.tabs.setZoom(tabs[0].id,2)},config.url);await page.waitForFunction(()=>devicePixelRatio===2&&innerWidth===640)}
+  await page.getByRole('button',{name:'Stream',exact:true}).first().click()
+  const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Historie provozu',exact:true})})
+  await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  await panel.getByText('Limit historie je 65', {exact:false}).waitFor()
+  const chart=panel.locator('.metric-history-chart').first();assert.equal(await chart.locator('svg circle').count(),1)
+  assert.equal(await chart.locator('svg circle.metric-history-partial').count(),1)
+  assert.equal(await chart.locator('svg rect').count(),0);assert.equal(await chart.locator('svg .metric-history-ambiguous').count(),1)
+  await chart.getByText('Čárkovaná značka:',{exact:false}).waitFor();await chart.getByText('interval od',{exact:false}).waitFor()
+  const details=panel.locator('details');await details.locator('summary').focus();await page.keyboard.press('Enter')
+  assert.equal(await details.locator('tbody tr').count(),3)
+  assert((await details.locator('tbody tr').first().innerText()).includes('1000 (1/2)'))
+  const region=details.getByRole('region',{name:'Vodorovně posouvatelná tabulka historie provozu'});await region.focus();assert(await region.evaluate(el=>el===document.activeElement))
+  assert(await region.evaluate(el=>el.scrollWidth>el.clientWidth));await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(el=>el.scrollLeft>0,await region.elementHandle())
+  const accessibility=await page.context().newCDPSession(page)
+  const tree=await accessibility.send('Accessibility.getFullAXTree')
+  const node=(role,name)=>tree.nodes.some(item=>item.role?.value===role&&item.name?.value?.includes(name))
+  assert(node('region','Vodorovně posouvatelná tabulka historie provozu'))
+  assert(node('table','Hodnoty intervalů'))
+  assert(node('image','Datový tok OBS'))
+  failHistory=true
+  await region.focus();await page.evaluate(()=>window.__newsrsHistoryRefresh())
+  await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor()
+  const retry=panel.getByRole('button',{name:'Načíst historii znovu'})
+  await page.waitForFunction(el=>el===document.activeElement,await retry.elementHandle())
+  failHistory=false;holdHistory=true;await page.keyboard.press('Enter')
+  await page.waitForFunction(el=>el.getAttribute('aria-disabled')==='true',await retry.elementHandle())
+  assert(await retry.evaluate(el=>el===document.activeElement))
+  for(let i=0;i<100&&!releaseHistory;i++)await new Promise(resolve=>setTimeout(resolve,20))
+  assert(releaseHistory);const pendingRequests=requests;await page.keyboard.press('Enter');assert.equal(requests,pendingRequests)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));assert.equal(requests,pendingRequests)
+  holdHistory=false;releaseHistory()
+  for(let i=0;i<100&&requests===pendingRequests;i++)await new Promise(resolve=>setTimeout(resolve,20))
+  assert.equal(requests,pendingRequests+1,'Focus during an in-flight refresh must schedule one follow-up')
+  await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  assert(await retry.evaluate(el=>el===document.activeElement))
+  assert(await details.evaluate(el=>el.open),'Open table must remain open after outage and retry')
+  assert.equal(await details.locator('tbody tr').count(),3)
+  const outside=page.getByRole('button',{name:'Zapnout světlý motiv'})
+  await outside.focus();failHistory=true;await page.evaluate(()=>window.__newsrsHistoryRefresh())
+  await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor()
+  assert(await outside.evaluate(el=>el===document.activeElement))
+  failHistory=false;await retry.focus();await page.keyboard.press('Enter')
+  await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  assert(await details.evaluate(el=>el.open),'Open table must remain open when focus was elsewhere')
+  await details.locator('summary').focus();await page.keyboard.press('Enter')
+  assert.equal(await details.evaluate(el=>el.open),false)
+  await retry.focus();await page.keyboard.press('Enter')
+  await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  assert.equal(await details.evaluate(el=>el.open),false,'Closed table must remain closed after retry')
+  corruptCoverage=true;await page.evaluate(()=>window.__newsrsHistoryRefresh())
+  await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor()
+  corruptCoverage=false;await retry.focus();await page.keyboard.press('Enter')
+  await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  wrongBucket=true;await page.evaluate(()=>window.__newsrsHistoryRefresh());await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor();assert.equal(await panel.locator('.metric-history-chart').count(),0)
+  wrongBucket=false;await retry.focus();await page.keyboard.press('Enter');await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  missingSource=true;await page.evaluate(()=>window.__newsrsHistoryRefresh());await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor();assert.equal(await panel.locator('.metric-history-chart').count(),0)
+  missingSource=false;await retry.focus();await page.keyboard.press('Enter');await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  badSegment=true;await page.evaluate(()=>window.__newsrsHistoryRefresh());await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor();assert.equal(await panel.locator('.metric-history-chart').count(),0)
+  badSegment=false;await retry.focus();await page.keyboard.press('Enter');await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  fractionalCounter=true;await page.evaluate(()=>window.__newsrsHistoryRefresh());await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor();assert.equal(await panel.locator('.metric-history-chart').count(),0)
+  fractionalCounter=false;await retry.focus();await page.keyboard.press('Enter');await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  smallMax=true;await page.evaluate(()=>window.__newsrsHistoryRefresh());await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor();assert.equal(await panel.locator('.metric-history-chart').count(),0)
+  smallMax=false;await retry.focus();await page.keyboard.press('Enter');await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  for(const offset of [-62,2]){
+   outsideWindow=offset;await page.evaluate(()=>window.__newsrsHistoryRefresh());await panel.getByRole('alert').getByText('Historii se nepodařilo načíst',{exact:false}).waitFor();assert.equal(await panel.locator('.metric-history-chart').count(),0)
+   outsideWindow=0;await retry.focus();await page.keyboard.press('Enter');await panel.getByText('Bod představuje dostupný agregát intervalu',{exact:false}).waitFor()
+  }
+  historyOffset=-120000;await Promise.all([page.waitForResponse(r=>r.url().includes('/api/v1/obs-metrics?')),page.evaluate(()=>window.dispatchEvent(new Event('focus')))])
+  const stale=panel.getByRole('alert').filter({hasText:'Zobrazený časový rozsah historie je zastaralý'})
+  await stale.waitFor();assert.equal(await panel.locator('.metric-history-chart').count(),7)
+  historyOffset=5000;const futureResponse=page.waitForResponse(r=>r.url().includes('/api/v1/obs-metrics?'));await page.evaluate(()=>window.__newsrsHistoryRefresh());const future=await(await futureResponse).json()
+  const futureLabel=await page.evaluate(stamp=>new Date(stamp).toLocaleString('cs-CZ'),future.observed_until)
+  await panel.getByText(`stav načten ${futureLabel}`,{exact:false}).waitFor();assert(await stale.isVisible())
+  historyOffset=0;await Promise.all([page.waitForResponse(r=>r.url().includes('/api/v1/obs-metrics?')),page.evaluate(()=>window.dispatchEvent(new Event('focus')))]);await stale.waitFor({state:'hidden'})
+  for(const theme of ['light','dark']){
+   const toggle=page.getByRole('button',{name:theme==='light'?'Zapnout světlý motiv':'Zapnout tmavý motiv'})
+   await toggle.focus();await page.keyboard.press('Enter')
+   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),theme)
+   assert.equal(await panel.locator('.metric-history-chart').count(),7)
+   assert.equal(await panel.locator('.metric-history-chart svg[role="img"]').count(),5)
+   assert.equal(await panel.getByText('V tomto období nejsou dostupná měření.',{exact:true}).count(),2)
+   const dims=await panel.evaluate(el=>({width:el.getBoundingClientRect().width,scroll:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}))
+   assert(dims.width<=dims.viewport && dims.scroll<=dims.viewport+1,`Unexpected horizontal overflow in ${theme}: ${JSON.stringify(dims)}`)
+  }
+  console.log(JSON.stringify({ok:true,synthetic_aggregates:true,point_no_continuity:true,ambiguous_bucket:true,keyboard_table:true,keyboard_scroll:true,accessibility_tree:true,background_outage_focus:true,unrelated_focus_preserved:true,keyboard_retry:true,pending_retry_guard:true,invalid_aggregates_rejected:true,outside_window_rejected:true,stale_and_future_ranges_marked:true,both_themes:true,no_document_overflow:true,viewport_width:zoom?640:390,browser_zoom:zoom?200:100}))
+ }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});for(const path of [dir,ext,profile])if(path)rmSync(path,{recursive:true,force:true})}
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

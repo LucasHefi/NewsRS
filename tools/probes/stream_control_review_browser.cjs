@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// Disposable browser and synthetic request/response data; no OBS commands.
+const {chromium}=require('playwright'),{spawn}=require('node:child_process'),assert=require('node:assert/strict')
+const {mkdtempSync,rmSync}=require('node:fs'),{tmpdir}=require('node:os'),{join,resolve}=require('node:path')
+async function main(){
+ const i=process.argv.indexOf('--chromium'),chrome=process.argv[i+1]
+ if(!process.argv.includes('--run-disposable-browser')||!chrome?.startsWith('/'))throw Error('Expected disposable browser')
+ const root=resolve(__dirname,'../..'),dir=mkdtempSync(join(tmpdir(),'newsrs-text-set-'))
+ const server=spawn(join(root,'.venv/bin/python'),[join(__dirname,'text_set_draft_browser_server.py'),'--disposable-test-data',dir]);let browser
+ try{
+  const config=await new Promise((ok,bad)=>{let out='';const timer=setTimeout(()=>bad(Error('fixture timeout')),60000);server.stdout.on('data',b=>{out+=b;const line=out.split('\n')[0];if(line.startsWith('{')){clearTimeout(timer);ok(JSON.parse(line))}});server.stderr.on('data',b=>process.stderr.write(b));server.on('exit',code=>{clearTimeout(timer);bad(Error('fixture exit '+code))})})
+  browser=await chromium.launch({headless:true,executablePath:chrome,args:['--no-sandbox']})
+  const page=await browser.newPage({viewport:{width:390,height:850}})
+  const id='61ddf658-8a88-4f26-a4b7-df6843e0d320',now=Date.now()
+  const item={id,action:'start',snapshot:{profile:'Test',collection:'Test',scene:'Scéna',supported:true,destination_checked:true,active:false,reconnecting:false,duration_ms:0,output_bytes:0},policy_revision:1,status:'pending',result:null,created_at:new Date(now-1000).toISOString(),expires_at:new Date(now+600000).toISOString(),started_at:null,resolved_at:null}
+  let state='pending',posts=0,lookupMode='pending',releaseLookup=null,duplicate=false
+  await page.route('**/api/v1/agent-stream-control/settings',route=>route.fulfill({json:{revision:1,mode:'review'}}))
+  await page.route('**/api/v1/agent-stream-control/requests?limit=100',route=>route.fulfill({json:state==='pending'?(duplicate?[item,item]:[item]):[]}))
+  await page.route(`**/api/v1/agent-stream-control/requests/${id}/accept`,route=>{posts++;state='approved';return route.fulfill({json:{...item,id:'a56e8c2f-03da-4d20-9fb8-1ac4e21ef41c',status:'approved'}})})
+  await page.route(`**/api/v1/agent-stream-control/requests/${id}`,async route=>{if(lookupMode==='delayed'){await new Promise(resolve=>{releaseLookup=resolve});return route.fulfill({json:{...item,status:'approved'}})}if(lookupMode==='completed')return route.fulfill({json:{...item,status:'completed',result:{outcome:'observed',status:{active:true,reconnecting:false,duration_ms:1,output_bytes:1}},started_at:item.created_at,resolved_at:item.created_at}});return lookupMode==='404'?route.fulfill({status:404,json:{detail:'missing'}}):route.fulfill({json:{...item,status:lookupMode}})})
+  async function panel(){await page.getByRole('button',{name:'Nastavení',exact:true}).first().click();await page.locator('details.agent-review-group > summary').filter({hasText:'Vysílání a OBS'}).click();return page.locator('section').filter({has:page.getByRole('heading',{name:'Agentní ovládání přenosu OBS'})})}
+  await page.goto(config.url);let section=await panel()
+  const accept=section.getByRole('button',{name:'Povolit agentovi spuštění'})
+  await accept.waitFor()
+  duplicate=true;await section.getByRole('button',{name:'Obnovit stav'}).click()
+  await section.getByRole('alert').filter({hasText:'Neplatná odpověď serveru.'}).waitFor()
+  assert.equal(await accept.count(),0);assert.equal(posts,0)
+  duplicate=false;await section.getByRole('button',{name:'Obnovit stav'}).click();await accept.waitFor()
+  await page.evaluate(()=>{const original=Storage.prototype.setItem;window.__storageFail=true;Storage.prototype.setItem=function(key,value){if(key==='newsrs-stream-control-uncertain-v1'&&window.__storageFail)throw Error('synthetic failure');return original.call(this,key,value)}})
+  page.once('dialog',d=>d.accept());await accept.click();await section.getByText('Sledování nelze uložit a ověřit; rozhodnutí nebylo odesláno.').waitFor();assert.equal(posts,0)
+  await page.evaluate(()=>window.__storageFail=false);page.once('dialog',d=>d.accept());await section.getByRole('button',{name:'Odstranit nečitelný záznam'}).click()
+  page.once('dialog',d=>d.accept());await accept.click()
+  await section.locator('p').filter({hasText:'Výsledek žádosti'}).waitFor();assert.equal(posts,1)
+  await page.reload();section=await panel();await section.locator('p').filter({hasText:'Výsledek žádosti'}).waitFor()
+  const check=section.getByRole('button',{name:'Ověřit výsledek žádosti'})
+  lookupMode='404';await check.click();await section.getByText('Stav žádosti zůstává neznámý.',{exact:false}).waitFor()
+  lookupMode='pending';await check.click();await section.getByText('Sledování pokračuje.',{exact:false}).waitFor()
+  assert.equal(await section.getByRole('button',{name:'Uložit pravidlo'}).isDisabled(),true)
+  lookupMode='delayed';await check.focus();await page.keyboard.press('Enter')
+  for(let n=0;n<100&&!releaseLookup;n++)await page.waitForTimeout(20)
+  assert(releaseLookup,'Expected delayed lookup')
+  const elsewhere=page.getByRole('button',{name:'Přehled',exact:true}).first();await elsewhere.focus();releaseLookup()
+  await section.getByText('schválena; agent ji musí provést',{exact:false}).waitFor()
+  assert(await elsewhere.evaluate(el=>el===document.activeElement),'Focus should remain where user moved it')
+  assert.equal(await section.locator('p').filter({hasText:'Výsledek žádosti'}).count(),0)
+  await page.evaluate(()=>sessionStorage.setItem('newsrs-stream-control-uncertain-v1','poškozený záznam'))
+  await page.reload();section=await panel();await section.getByText('Uložené sledování nelze přečíst',{exact:false}).waitFor()
+  assert.equal(await section.getByRole('combobox',{name:'Ovládání přenosu agentem'}).isDisabled(),true)
+  page.once('dialog',d=>d.dismiss());await section.getByRole('button',{name:'Odstranit nečitelný záznam'}).click()
+  await section.getByText('Uložené sledování nelze přečíst',{exact:false}).waitFor()
+  page.once('dialog',d=>d.accept());await section.getByRole('button',{name:'Odstranit nečitelný záznam'}).click()
+  assert.equal(await section.getByText('Uložené sledování nelze přečíst',{exact:false}).count(),0)
+  await page.evaluate(item=>sessionStorage.setItem('newsrs-stream-control-uncertain-v1',JSON.stringify(item)),item)
+  lookupMode='completed';await page.reload();section=await panel()
+  await section.getByRole('button',{name:'Ověřit výsledek žádosti'}).click()
+  await section.getByText('OBS potvrdilo požadovaný stav',{exact:false}).waitFor()
+  console.log(JSON.stringify({storage_failure_no_post:true,ok:true,wrong_response_rejected:true,reload_recovery:true,missing_and_pending_remain_uncertain:true,approved_recovered:true,corrupt_tracking_guarded:true,synthetic_data:true,no_obs:true,viewport_width:390}))
+ }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});rmSync(dir,{recursive:true,force:true})}
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

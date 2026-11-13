@@ -83,6 +83,12 @@ def test_agent_queue_scopes_replay_context_and_cancel(tmp_path, monkeypatch):
     assert api.get(f'{url}/{job_id}', headers=auth(WRITE)).status_code == 403
     assert api.get(f'{url}/{job_id}', headers=auth(READ)).json()['queue_origin'] == 'agent'
     assert ordinary.get(f"/api/v1/music/jobs/by-request/{data['request_key']}").json()['queue_origin'] == 'agent'
+    lookup=f"{url}/by-request/{data['request_key']}"
+    assert api.get(lookup,headers=auth(WRITE)).status_code==403
+    found=api.get(lookup,headers=auth(READ));assert found.status_code==200 and found.headers['cache-control']=='private, no-store'
+    assert found.json()['request_key']==data['request_key'] and found.json()['job']['id']==job_id
+    assert api.get(f'{url}/by-request/{uuid4()}',headers=auth(READ)).status_code==404
+    assert api.get(f'{url}/by-request/not-a-uuid',headers=auth(READ)).status_code==422
     assert any(e['action']=='agent_queued' for e in ordinary.get('/api/v1/activity?category=music').json()['events'])
     context_url = f'{url}/{job_id}/control-context'; cancel_url = f'{url}/{job_id}/cancel'
     context = api.get(context_url, headers=auth(READ)).json()
@@ -92,6 +98,11 @@ def test_agent_queue_scopes_replay_context_and_cancel(tmp_path, monkeypatch):
     assert api.post(cancel_url, headers=auth(READ), json=request).status_code == 403
     cancelled = api.post(cancel_url, headers=auth(CANCEL), json=request).json()
     assert cancelled == {'job_id':job_id,'status':'cancelled','sequence':2,'changed':True}
+    event_url = f'{url}/{job_id}/events/2'
+    assert api.get(event_url, headers=auth(READ)).json() == {'job_id':job_id,'sequence':2,'event':'cancelled','agent_origin':True}
+    assert api.get(event_url, headers=auth(CANCEL)).status_code == 403
+    assert api.get(f'{url}/{job_id}/events/3', headers=auth(READ)).status_code == 404
+    assert api.get(f'{url}/{job_id}/events/0', headers=auth(READ)).status_code == 422
     assert api.post(cancel_url, headers=auth(CANCEL), json=request).status_code == 409
     repeated = api.post(cancel_url, headers=auth(CANCEL), json={'expected_status':'cancelled','expected_sequence':2}).json()
     assert repeated == {'job_id':job_id,'status':'cancelled','sequence':2,'changed':False}
@@ -102,6 +113,8 @@ def test_agent_queue_scopes_replay_context_and_cancel(tmp_path, monkeypatch):
     target = tmp_path/'restored'; restore_backup(archive,target)
     monkeypatch.setenv('NEWSRS_DATA_DIR',str(target))
     assert api.get(f'{url}/{job_id}',headers=auth(READ)).json()['queue_origin']=='agent'
+    assert api.get(lookup,headers=auth(READ)).json()['job']['status']=='cancelled'
+    assert api.get(event_url,headers=auth(READ)).json()['agent_origin'] is True
     assert any(e['action']=='agent_cancelled' for e in ordinary.get('/api/v1/activity?category=music').json()['events'])
     engine.dispose()
 
@@ -118,6 +131,7 @@ def test_agent_running_job_requires_current_context_and_records_request(tmp_path
     assert result == {'job_id':job_id,'status':'cancel_requested','sequence':3,'changed':True}
     assert any(e['action']=='agent_cancel_requested' for e in ordinary.get('/api/v1/activity?category=music').json()['events'])
     assert queue.acknowledge_cancel(job_id, lease.token).status == 'cancelled'
+    assert api.get(url+'/events/4', headers=auth(READ)).json() == {'job_id':job_id,'sequence':4,'event':'cancelled','agent_origin':False}
     assert api.get(url+'/control-context',headers=auth(READ)).json()['sequence'] == 4
     events=ordinary.get('/api/v1/activity?category=music').json()['events']
     assert any(e['action']=='cancelled' and e['sequence']==4 for e in events)
@@ -165,6 +179,7 @@ def test_agent_requires_license_runtime_and_supported_job(tmp_path, monkeypatch)
     unsupported, _ = queue.enqueue('unsupported-model', JobSpec(data['lyric_revision_id'],'yue2','test-model',10,42))
     url=f'/api/v1/jobs/{unsupported.id}'
     assert api.get(url+'/control-context', headers=auth(READ)).status_code == 404
+    assert api.get(url+'/events/1', headers=auth(READ)).status_code == 404
     assert api.post(url+'/cancel', headers=auth(CANCEL), json={'expected_status':'queued','expected_sequence':1}).status_code == 404
     assert queue.get(unsupported.id).status == 'queued'
     monkeypatch.setenv('NEWSRS_AGENT_JOBS_CANCEL_TOKEN', WRITE)

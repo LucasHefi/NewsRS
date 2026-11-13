@@ -139,3 +139,26 @@ test('returning during a pending check revalidates after that response', async (
   h.run(); await tick()
   assert.equal(h.lost(), 1); assert.equal(h.timers.length, 0)
 })
+
+test('heartbeat sends a consistent local pause sample without exposing a playing report', async () => {
+  const calls = [], timers = [], entry = '01234567-89ab-cdef-0123-456789abcdef'
+  let sample = { player_id: '11234567-89ab-cdef-0123-456789abcdef', phase: 'paused', entry_id: entry, transition: 2, position_seconds: 3, duration_seconds: null }
+  const deps = { request: (...args) => { calls.push(args); return Promise.resolve(ok({ token, valid_for_seconds: 20 })) }, schedule: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t }, cancel: () => {} }
+  const lease = new PlaybackLease(() => {}, deps, () => sample)
+  await lease.acquire(); timers.shift().fn(); await tick()
+  assert.deepEqual(JSON.parse(calls[1][1].body).local_player, sample)
+  sample = { ...sample, phase: 'playing', transition: 3 }
+  timers.shift().fn(); await tick()
+  assert.equal(JSON.parse(calls[2][1].body).local_player, undefined)
+  lease.close()
+})
+
+test('a delivered command is passed only to the lease owner', async () => {
+  const seen = [], timers = [], entry = '01234567-89ab-cdef-0123-456789abcdef'
+  const sample = { player_id: '11234567-89ab-cdef-0123-456789abcdef', phase: 'paused', entry_id: entry, transition: 2, position_seconds: 3, duration_seconds: 10 }
+  const command = { request_id:'21234567-89ab-cdef-0123-456789abcdef',claim:'b'.repeat(43),action:'resume',player_id:sample.player_id,entry_id:entry,phase:'paused',transition:2,playlist_revision:1,rules_revision:0,seek_seconds:null }
+  const answers=[ok({ token, valid_for_seconds:20 }),ok({ valid_for_seconds:20, command }),ok({ released:true })]
+  const deps={request:()=>Promise.resolve(answers.shift()),schedule:(fn,ms)=>{const t={fn,ms};timers.push(t);return t},cancel:()=>{}}
+  const lease=new PlaybackLease(()=>{},deps,()=>sample,value=>seen.push(value))
+  await lease.acquire();timers.shift().fn();await tick();assert.deepEqual(seen,[command]);lease.close()
+})

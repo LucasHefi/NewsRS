@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import wave
+from uuid import uuid4
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -33,6 +34,27 @@ PLAYBACK_TOKEN = 'g' * 43
 SCENES_TOKEN = 'h' * 43
 SCENES_WRITE_TOKEN = 'i' * 43
 PROMPTS_TOKEN = 'r' * 43
+PROMPTS_WRITE_TOKEN = 's' * 43
+
+
+def test_text_generation_scopes_are_separate(tmp_path, monkeypatch):
+    from newsrs.migrate import upgrade_database
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path)); upgrade_database(tmp_path/'newsrs.sqlite3')
+    for scope, token in [('READ','8'),('INPUT','9'),('LOCAL','A'),('CLOUD','B'),('PLUGIN','C'),('PLUGIN_READ','D')]:
+        monkeypatch.setenv('NEWSRS_AGENT_TEXT_GENERATION_' + scope + '_TOKEN', token * 43)
+    api = client(); identifier = str(uuid4())
+    assert api.get('/api/v1/text-generations', headers=auth('A'*43)).status_code == 403
+    assert api.get('/api/v1/text-generations/' + identifier + '/input', headers=auth('8'*43)).status_code == 403
+    assert api.get('/api/v1/text-generations', headers=auth('8'*43)).status_code == 200
+    assert api.get('/api/v1/text-generation-plugins', headers=auth('C'*43)).status_code == 403
+    payload = {'request_key':str(uuid4()),'article_id':identifier,'article_revision_id':identifier,
+        'prompt_id':identifier,'prompt_revision_id':identifier,'title':'T','model':'test','endpoint':'http://127.0.0.1:1234'}
+    assert api.post('/api/v1/text-generations/local', headers=auth('8'*43), json=payload).status_code == 403
+    cloud = {key:value for key,value in payload.items() if key != 'endpoint'}
+    assert api.post('/api/v1/text-generations/cloud', headers=auth('A'*43), json={**cloud,'provider':'openai','confirm_external':True}).status_code == 403
+    assert api.post('/api/v1/text-generations/cloud', headers=auth('B'*43), json={**cloud,'provider':'openai','confirm_external':False}).status_code == 422
+    plugin = {**cloud, 'plugin_id':'test-plugin','plugin_version':'1.0.0','manifest_sha256':'a'*64,'confirm_plugin':False}
+    assert api.post('/api/v1/text-generations/plugin', headers=auth('C'*43), json=plugin).status_code == 422
 
 
 def client(peer='127.0.0.1'):
@@ -91,6 +113,41 @@ def test_agent_prompt_read_has_separate_scope_and_paginated_history(tmp_path, mo
     engine.dispose()
 
 
+def test_agent_prompt_create_and_revision_are_scoped_and_conflict_safe(tmp_path, monkeypatch):
+    import asyncio
+    import httpx
+    from newsrs.migrate import upgrade_database
+    monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))
+    upgrade_database(tmp_path / 'newsrs.sqlite3')
+    monkeypatch.setenv('NEWSRS_AGENT_PROMPTS_TOKEN', PROMPTS_TOKEN)
+    monkeypatch.setenv('NEWSRS_AGENT_PROMPTS_WRITE_TOKEN', PROMPTS_WRITE_TOKEN)
+    async def exercise():
+        transport = httpx.ASGITransport(app=app, client=('127.0.0.1', 1234))
+        async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1:18766') as api:
+            identifier = str(uuid4()); path = '/api/v1/prompts/' + identifier
+            payload = {'name': 'Agentní', 'instruction': 'První verze'}
+            assert (await api.post(path, headers=auth(PROMPTS_TOKEN), json=payload)).status_code == 403
+            created = await api.post(path, headers=auth(PROMPTS_WRITE_TOKEN), json=payload)
+            assert created.status_code == 201
+            first = created.json()
+            assert first['id'] == identifier and first['current']['sequence'] == 1
+            assert (await api.post(path, headers=auth(PROMPTS_WRITE_TOKEN), json=payload)).status_code == 409
+            assert (await api.get(path, headers=auth(PROMPTS_TOKEN))).json() == first
+            revision = {'expected_revision_id': first['current']['id'], 'instruction': 'Druhá verze'}
+            changed = await api.post(path + '/revisions', headers=auth(PROMPTS_WRITE_TOKEN), json=revision)
+            assert changed.status_code == 200 and changed.json()['current']['sequence'] == 2
+            assert (await api.post(path + '/revisions', headers=auth(PROMPTS_WRITE_TOKEN), json=revision)).status_code == 409
+            history = (await api.get(path + '/revisions', headers=auth(PROMPTS_TOKEN))).json()
+            assert [item['instruction'] for item in history] == ['Druhá verze', 'První verze']
+            current_id = changed.json()['current']['id']
+            concurrent = await asyncio.gather(*[api.post(path + '/revisions', headers=auth(PROMPTS_WRITE_TOKEN),
+                json={'expected_revision_id': current_id, 'instruction': content}) for content in ('Třetí A', 'Třetí B')])
+            assert sorted(response.status_code for response in concurrent) == [200, 409]
+            history = (await api.get(path + '/revisions', headers=auth(PROMPTS_TOKEN))).json()
+            assert len(history) == 3 and history[0]['instruction'] in ('Třetí A', 'Třetí B')
+    asyncio.run(exercise())
+
+
 def test_scene_read_scope_is_separate_from_visual_bridge(tmp_path, monkeypatch):
     from test_visual_media import upload
     _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
@@ -119,6 +176,7 @@ def test_scene_write_requires_separate_scope_full_document_and_revision(tmp_path
     import sqlite3
     from newsrs import backup_bundle
     _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    assert ordinary.put('/api/v1/agent-scene-library/settings',json={'mode':'direct','expected_revision':0}).status_code == 200
     monkeypatch.setenv('NEWSRS_AGENT_SCENES_TOKEN', SCENES_TOKEN)
     monkeypatch.setenv('NEWSRS_AGENT_SCENES_WRITE_TOKEN', SCENES_WRITE_TOKEN)
     api = client(); scene_id = str(uuid4()); url = '/api/v1/scenes/' + scene_id
@@ -166,15 +224,17 @@ def test_scene_write_requires_separate_scope_full_document_and_revision(tmp_path
 
 def test_old_backup_migrates_scene_history_without_inventing_origin(tmp_path, monkeypatch):
     import sqlite3
+    from previous_schema import remove_music_style_schema
     from newsrs import backup_bundle
     _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
     scene = ordinary.post('/api/v1/visual/scenes', json={'name': 'Starší scéna'}).json()
     engine.dispose()
     with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
+        remove_music_style_schema(db)
         db.execute('DROP TABLE live_alert_events')
         db.execute('DROP TABLE live_alert_observation')
         db.execute('DROP TABLE visual_scene_agent_revisions')
-        db.execute("UPDATE alembic_version SET version_num='0048_obs_alert_history'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0048_obs_alert_history'")
     archive = tmp_path / 'old-scene.zip'
     current = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0048_obs_alert_history')
@@ -194,6 +254,7 @@ def test_failed_origin_record_rolls_back_scene_change(tmp_path, monkeypatch):
     from sqlalchemy.exc import IntegrityError
     from uuid import uuid4
     _, engine, _, _, ordinary, *_ = fixture_queue(tmp_path, monkeypatch)
+    assert ordinary.put('/api/v1/agent-scene-library/settings',json={'mode':'direct','expected_revision':0}).status_code == 200
     monkeypatch.setenv('NEWSRS_AGENT_SCENES_WRITE_TOKEN', SCENES_WRITE_TOKEN)
     scene_id = str(uuid4())
     existing = ordinary.post('/api/v1/visual/scenes', json={'name': 'Původní'}).json()

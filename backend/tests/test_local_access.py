@@ -109,6 +109,46 @@ def test_session_revocation_survives_audit_failure_and_unauthorized_is_denied(pr
     assert client.post('/auth/sessions/revoke', headers={'Cookie':f'{_COOKIE}={second}', 'Origin':'http://newsrs.localhost:18765'}, json={'id':other}).status_code == 401
 
 
+def test_agent_snapshot_guard_rejects_stale_membership_and_restart(tmp_path):
+    control = AccessControl(b'salt', b'verifier', database=tmp_path/'unused.sqlite3')
+    first, own = control.issue(0)
+    second, other = control.issue(0)
+    snapshot = control.agent_snapshot(first)
+    assert snapshot is not None
+    assert first not in repr(snapshot) and second not in repr(snapshot)
+    assert {item['id'] for item in snapshot['sessions']} == {own, other}
+    assert control.agent_snapshot('invalid') is None
+    version = (snapshot['instance_id'], snapshot['revision'])
+    assert control.agent_revoke_other(first, own, *version) == 'current'
+    assert control.agent_revoke_other(first, other, *version) == 'revoked'
+    assert control.agent_revoke_other(first, other, *version) == 'stale'
+    assert not control.authorized(second)
+    replacement = AccessControl(b'salt', b'verifier', database=tmp_path/'unused.sqlite3')
+    replacement_token, replacement_ref = replacement.issue(0)
+    assert replacement.agent_revoke_other(replacement_token, replacement_ref, *version) == 'stale'
+
+
+def test_agent_snapshot_guard_invalidates_on_expiry_or_concurrent_change(tmp_path, monkeypatch):
+    import newsrs.local_access as access
+    clock = [100.0]
+    monkeypatch.setattr(access.time, 'monotonic', lambda: clock[0])
+    control = AccessControl(b'salt', b'verifier', database=tmp_path/'unused.sqlite3')
+    first, _ = control.issue(0)
+    second, other = control.issue(0)
+    snapshot = control.agent_snapshot(first)
+    version = (snapshot['instance_id'], snapshot['revision'])
+    third, _ = control.issue(0)
+    assert control.agent_revoke_other(first, other, *version) == 'stale'
+    assert control.authorized(second)
+    current = control.agent_snapshot(first)
+    clock[0] += 1799
+    assert control.authorized(first, touch=True)
+    clock[0] += 2
+    assert control.agent_revoke_other(first, other, current['instance_id'], current['revision']) == 'stale'
+    assert not control.authorized(second) and not control.authorized(third)
+    assert control.agent_revoke_other(first, other, current['instance_id'], True) == 'invalid'
+
+
 @pytest.mark.parametrize('operation', ['authorized', 'sessions', 'issue'])
 def test_waiting_session_operations_do_not_expire_newer_sessions(tmp_path, monkeypatch, operation):
     from threading import Event, Lock, Thread, current_thread
@@ -272,6 +312,11 @@ def test_requires_login_for_app_and_api_and_restricts_origin_and_host(protected)
     assert client.get('/api/v1/alert-history').status_code == 401
     assert client.get('/api/v1/live-alert-history').status_code == 401
     assert client.get('/api/v1/backups/verification').status_code == 401
+    assert client.get('/api/v1/backups/agent-uploads').status_code == 401
+    assert client.get('/api/v1/backups/agent-uploads/00000000-0000-0000-0000-000000000000/evidence').status_code == 401
+    assert client.post('/api/v1/backups/agent-uploads/00000000-0000-0000-0000-000000000000/cancel').status_code == 401
+    assert client.get('/api/v1/agent-work-link-cleanup/settings').status_code == 401
+    assert client.post('/api/v1/agent-work-link-cleanup/requests/00000000-0000-0000-0000-000000000000/accept').status_code == 401
     assert client.get('/api/v1/backups/verification/leftovers').status_code == 401
     assert client.post('/api/v1/backups/verification/leftovers/remove',json={'name':'.newsrs-verify-12345678','token':'a'*32,'revision':'b'*64,'confirmed':True}).status_code == 401
     assert client.post('/api/v1/backups/00000000-0000-0000-0000-000000000000/verify').status_code == 401

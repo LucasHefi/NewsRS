@@ -118,5 +118,8 @@ def remove_candidate(root: Path,name: str,token: str,revision: str):
             try:
                 if current!=token or not compare_digest(total['revision'],revision) or not same(os.fstat(folder),os.stat(name,dir_fd=parent,follow_symlinks=False)) or not shutil.rmtree.avoids_symlink_attacks:raise Unsafe()
                 shutil.rmtree(name,dir_fd=parent)
+                # A successful result must also persist the directory entry removal.
+                # An fsync failure is intentionally reported as uncertain by callers.
+                os.fsync(parent)
             finally:os.close(folder)
         finally:os.close(parent)

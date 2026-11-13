@@ -52,6 +52,13 @@ def get_rule(feed_id: str, response: Response, session: Session = Depends(sessio
 def put_rule(feed_id: str, data: SelectionRuleInput, response: Response, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN IMMEDIATE'))
+    result = put_rule_locked(feed_id, data, session)
+    session.commit()
+    return result
+
+
+def put_rule_locked(feed_id: str, data: SelectionRuleInput, session: Session):
+    """Apply selection validation within the caller's existing write transaction."""
     get_feed(session, feed_id)
     rule = session.get(FeedSelectionRule, feed_id)
     if (rule.revision if rule else 0) != data.expected_revision:
@@ -67,9 +74,7 @@ def put_rule(feed_id: str, data: SelectionRuleInput, response: Response, session
         rule.enabled = data.enabled; rule.terms_json = encoded; rule.max_age_hours = data.max_age_hours
         rule.revision += 1; rule.updated_at = utc_now()
     session.flush()
-    result = view(rule)
-    session.commit()
-    return result
+    return view(rule)
 
 
 def select_new_article(session: Session, rule: FeedSelectionRule | None, article: Article,

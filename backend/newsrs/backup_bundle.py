@@ -59,11 +59,103 @@ from newsrs.agent_track_schema import STATEMENTS as AGENT_TRACK_SCHEMA
 from newsrs.obs_alert_history_schema import STATEMENTS as OBS_ALERT_SCHEMA
 from newsrs.agent_scene_schema import STATEMENTS as AGENT_SCENE_SCHEMA
 from newsrs.live_alert_history_schema import STATEMENTS as LIVE_ALERT_SCHEMA
+from newsrs.music_style_schema import STATEMENTS as MUSIC_STYLE_SCHEMA
+from newsrs.obs_metrics_schema import STATEMENTS as OBS_METRICS_SCHEMA
+from newsrs.creation_set_schema import STATEMENTS as CREATION_SET_SCHEMA
+from newsrs.agent_review_schema import STATEMENTS as AGENT_REVIEW_SCHEMA
+from newsrs.agent_playlist_rules_schema import STATEMENTS as AGENT_PLAYLIST_RULE_SCHEMA
+from newsrs.agent_prompt_metadata_schema import STATEMENTS as AGENT_PROMPT_METADATA_SCHEMA
+from newsrs.agent_article_review_schema import STATEMENTS as AGENT_ARTICLE_REVIEW_SCHEMA
+from newsrs.agent_playlist_changes_schema import STATEMENTS as AGENT_PLAYLIST_CHANGES_SCHEMA
+from newsrs.agent_lyric_review_schema import STATEMENTS as AGENT_LYRIC_REVIEW_SCHEMA
+from newsrs.agent_obs_video_review_schema import STATEMENTS as AGENT_OBS_VIDEO_REVIEW_SCHEMA
+from newsrs.agent_stream_control_schema import STATEMENTS as AGENT_STREAM_CONTROL_SCHEMA
+from newsrs.agent_scene_control_schema import STATEMENTS as AGENT_SCENE_CONTROL_SCHEMA
+from newsrs.agent_obs_sync_schema import STATEMENTS as AGENT_OBS_SYNC_SCHEMA
+from newsrs.agent_alert_settings_schema import STATEMENTS as AGENT_ALERT_SETTINGS_SCHEMA
+from newsrs.agent_feed_create_schema import STATEMENTS as AGENT_FEED_CREATE_SCHEMA
+from newsrs.agent_feed_update_schema import STATEMENTS as AGENT_FEED_UPDATE_SCHEMA
+from newsrs.agent_feed_rule_schema import STATEMENTS as AGENT_FEED_RULE_SCHEMA
+from newsrs.agent_prompt_transfer_schema import STATEMENTS as AGENT_PROMPT_TRANSFER_SCHEMA
+from newsrs.gpu_metric_schema import STATEMENTS as GPU_METRIC_SCHEMA
+from newsrs.agent_feed_refresh_schema import STATEMENTS as AGENT_FEED_REFRESH_SCHEMA
+from newsrs.agent_feed_delete_schema import STATEMENTS as AGENT_FEED_DELETE_SCHEMA
+from newsrs.agent_opml_schema import STATEMENTS as AGENT_OPML_SCHEMA
+from newsrs.agent_feed_conflict_schema import STATEMENTS as AGENT_FEED_CONFLICT_SCHEMA
+from newsrs.local_player_report_schema import STATEMENTS as LOCAL_PLAYER_REPORT_SCHEMA
+from newsrs.agent_local_control_schema import STATEMENTS as AGENT_LOCAL_CONTROL_SCHEMA
+from newsrs.agent_local_start_schema import STATEMENTS as AGENT_LOCAL_START_SCHEMA
+from newsrs.agent_hls_control_schema import STATEMENTS as AGENT_HLS_CONTROL_SCHEMA
+from newsrs.agent_model_selection_schema import STATEMENTS as AGENT_MODEL_SELECTION_SCHEMA
+from newsrs.agent_model_verify_schema import STATEMENTS as AGENT_MODEL_VERIFY_SCHEMA
+from newsrs.agent_music_start_schema import STATEMENTS as AGENT_MUSIC_START_SCHEMA
 from newsrs.vst3_chain import MAX_EFFECTS
 
-SCHEMA = '0050_live_audio_alerts'
+from newsrs.agent_visual_import_schema import STATEMENTS as AGENT_VISUAL_IMPORT_SCHEMA
+
+from newsrs.agent_visual_delete_schema import STATEMENTS as AGENT_VISUAL_DELETE_SCHEMA
+
+from newsrs.agent_vst3_settings_schema import STATEMENTS as AGENT_VST3_SETTINGS_SCHEMA
+
+from newsrs.agent_vst3_scan_schema import STATEMENTS as AGENT_VST3_SCAN_SCHEMA
+
+from newsrs.agent_vst3_render_schema import STATEMENTS as AGENT_VST3_RENDER_SCHEMA
+
+from newsrs.agent_vst3_recovery_schema import STATEMENTS as AGENT_VST3_RECOVERY_SCHEMA
+
+from newsrs.agent_vst3_preview_schema import STATEMENTS as AGENT_VST3_PREVIEW_SCHEMA
+from newsrs.agent_backup_create_schema import STATEMENTS as AGENT_BACKUP_CREATE_SCHEMA
+from newsrs.agent_backup_verify_schema import STATEMENTS as AGENT_BACKUP_VERIFY_SCHEMA
+from newsrs.agent_backup_restore_schema import STATEMENTS as AGENT_BACKUP_RESTORE_SCHEMA
+from newsrs.agent_model_license_schema import STATEMENTS as AGENT_MODEL_LICENSE_SCHEMA
+from newsrs.agent_visual_control_schema import STATEMENTS as AGENT_VISUAL_CONTROL_SCHEMA
+from newsrs.agent_model_removal_schema import STATEMENTS as AGENT_MODEL_REMOVAL_SCHEMA
+from newsrs.agent_sessions_schema import STATEMENTS as AGENT_SESSIONS_SCHEMA
+from newsrs.agent_provider_changes_schema import STATEMENTS as AGENT_PROVIDER_CHANGES_SCHEMA
+from newsrs.agent_manual_transfer_cancel_schema import STATEMENTS as AGENT_MANUAL_TRANSFER_CANCEL_SCHEMA
+from newsrs.agent_model_partial_discard_schema import STATEMENTS as AGENT_MODEL_PARTIAL_DISCARD_SCHEMA
+from newsrs.agent_engine_import_schema import STATEMENTS as AGENT_ENGINE_IMPORT_SCHEMA
+
+from newsrs.agent_vst3_snapshot_delete_schema import STATEMENTS as AGENT_VST3_SNAPSHOT_DELETE_SCHEMA
+
+from newsrs.agent_vst3_live_check_schema import STATEMENTS as AGENT_VST3_LIVE_CHECK_SCHEMA
+from newsrs.creation_set_import_schema import STATEMENTS as CREATION_SET_IMPORT_SCHEMA
+from newsrs.agent_library_creation_schema import STATEMENTS as AGENT_LIBRARY_CREATION_SCHEMA
+from newsrs.agent_scene_library_schema import STATEMENTS as AGENT_SCENE_LIBRARY_SCHEMA
+from newsrs.agent_lyric_edit_schema import STATEMENTS as AGENT_LYRIC_EDIT_SCHEMA
+from newsrs.agent_library_edit_schema import STATEMENTS as AGENT_LIBRARY_EDIT_SCHEMA, PROMPT_STATEMENTS as AGENT_PROMPT_EDIT_SCHEMA
+from newsrs.agent_backup_cleanup_schema import STATEMENTS as AGENT_BACKUP_CLEANUP_SCHEMA
+from newsrs.agent_backup_upload_schema import STATEMENTS as AGENT_BACKUP_UPLOAD_SCHEMA
+from newsrs.agent_work_link_cleanup_schema import STATEMENTS as AGENT_WORK_LINK_CLEANUP_SCHEMA
+from newsrs.agent_stream_edit_schema import STATEMENTS as AGENT_STREAM_EDIT_SCHEMA
+from newsrs.agent_prompt_creation_schema import STATEMENTS as AGENT_PROMPT_CREATION_SCHEMA
+from newsrs.agent_job_cancellation_schema import STATEMENTS as AGENT_JOB_CANCELLATION_SCHEMA
+from newsrs.agent_obs_vst_control_schema import STATEMENTS as AGENT_OBS_VST_CONTROL_SCHEMA
+from newsrs.agent_obs_vst_dialog_schema import STATEMENTS as AGENT_OBS_VST_DIALOG_SCHEMA
+from newsrs.agent_obs_scene_create_schema import STATEMENTS as AGENT_OBS_SCENE_CREATE_SCHEMA
+
+SCHEMA = '0116_agent_work_link_cleanup'
+VISUAL_PREVIOUS_0098 = '0098_agent_engine_import'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
+VISUAL_SCHEMAS.add('0115_agent_backup_upload')
+VISUAL_SCHEMAS.add('0114_agent_backup_cleanup')
+VISUAL_SCHEMAS.add('0113_agent_prompt_edits')
+VISUAL_SCHEMAS.add('0112_agent_library_edits')
+VISUAL_SCHEMAS.add('0111_local_player_buffering')
+VISUAL_SCHEMAS.add('0110_agent_obs_scene_create')
+VISUAL_SCHEMAS.add('0109_agent_obs_vst_dialog')
+VISUAL_SCHEMAS.add('0108_agent_obs_vst_control')
+VISUAL_SCHEMAS.add('0107_agent_job_cancellations')
+VISUAL_SCHEMAS.add('0106_agent_prompt_creation')
+VISUAL_SCHEMAS.add('0105_agent_stream_edits')
+VISUAL_SCHEMAS.add('0104_agent_lyric_edits')
+VISUAL_SCHEMAS.add('0103_agent_scene_library')
+VISUAL_SCHEMAS.add('0102_agent_library_creations')
+VISUAL_SCHEMAS.add('0101_creation_set_imports')
+VISUAL_SCHEMAS.add('0100_vst3_live_check')
+VISUAL_SCHEMAS.add('0099_vst3_snapshot_delete')
+VISUAL_SCHEMAS.add(VISUAL_PREVIOUS_0098)
 VISUAL_SCHEMAS.add('0036_vst3_settings')
 VISUAL_SCHEMAS.add('0037_selection_rules')
 VISUAL_SCHEMAS.add('0038_agent_decisions')
@@ -78,6 +170,54 @@ VISUAL_SCHEMAS.add('0046_agent_job_events')
 VISUAL_SCHEMAS.add('0047_agent_track_decisions')
 VISUAL_SCHEMAS.add('0048_obs_alert_history')
 VISUAL_SCHEMAS.add('0049_agent_scene_revisions')
+VISUAL_SCHEMAS.add('0050_live_audio_alerts')
+VISUAL_SCHEMAS.add('0051_music_styles')
+VISUAL_SCHEMAS.add('0052_obs_metrics')
+VISUAL_SCHEMAS.add('0053_creation_sets')
+VISUAL_SCHEMAS.add('0054_agent_reviews')
+VISUAL_SCHEMAS.add('0055_agent_playlist_rules')
+VISUAL_SCHEMAS.add('0056_agent_prompt_metadata')
+VISUAL_SCHEMAS.add('0057_agent_article_review')
+VISUAL_SCHEMAS.add('0058_agent_playlist_changes')
+VISUAL_SCHEMAS.add('0059_agent_lyric_review')
+VISUAL_SCHEMAS.add('0060_agent_obs_video_review')
+VISUAL_SCHEMAS.add('0061_agent_stream_control')
+VISUAL_SCHEMAS.add('0062_agent_scene_control')
+VISUAL_SCHEMAS.add('0063_agent_obs_sync')
+VISUAL_SCHEMAS.add('0064_agent_alert_settings')
+VISUAL_SCHEMAS.add('0065_agent_feed_creations')
+VISUAL_SCHEMAS.add('0066_agent_feed_updates')
+VISUAL_SCHEMAS.add('0067_agent_feed_rules')
+VISUAL_SCHEMAS.add('0068_agent_prompt_imports')
+VISUAL_SCHEMAS.add('0069_gpu_metrics')
+VISUAL_SCHEMAS.add('0070_agent_feed_refresh')
+VISUAL_SCHEMAS.add('0071_agent_feed_delete')
+VISUAL_SCHEMAS.add('0072_agent_opml')
+VISUAL_SCHEMAS.add('0073_agent_feed_conflict')
+VISUAL_SCHEMAS.add('0074_local_player_report')
+VISUAL_SCHEMAS.add('0075_agent_local_control')
+VISUAL_SCHEMAS.add('0076_agent_local_start')
+VISUAL_SCHEMAS.add('0077_agent_hls_control')
+VISUAL_SCHEMAS.add('0078_agent_model_selection')
+VISUAL_SCHEMAS.add('0079_agent_model_verify')
+VISUAL_SCHEMAS.add('0080_agent_music_start')
+VISUAL_SCHEMAS.add('0081_agent_visual_import')
+VISUAL_SCHEMAS.add('0082_agent_visual_delete')
+VISUAL_SCHEMAS.add('0083_agent_vst3_settings')
+VISUAL_SCHEMAS.add('0084_agent_vst3_scan')
+VISUAL_SCHEMAS.add('0085_agent_vst3_render')
+VISUAL_SCHEMAS.add('0086_agent_vst3_recovery')
+VISUAL_SCHEMAS.add('0087_agent_vst3_preview')
+VISUAL_SCHEMAS.add('0088_agent_backup_create')
+VISUAL_SCHEMAS.add('0089_agent_backup_verify')
+VISUAL_SCHEMAS.add('0090_agent_backup_restore')
+VISUAL_SCHEMAS.add('0091_agent_model_license')
+VISUAL_SCHEMAS.add('0092_agent_visual_control')
+VISUAL_SCHEMAS.add('0093_agent_model_removal')
+VISUAL_SCHEMAS.add('0094_agent_sessions')
+VISUAL_SCHEMAS.add('0095_agent_provider_changes')
+VISUAL_SCHEMAS.add('0096_manual_transfer_cancel')
+VISUAL_SCHEMAS.add('0097_model_partial_discard')
 RESTORE_SCHEMAS = {'0013_model_settings', '0014_lyric_providers', '0015_stream_profiles', *VISUAL_SCHEMAS}
 BUFFER = 1024 * 1024
 MAX_DB = 2 * 1024**3
@@ -114,6 +254,517 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 116:
+                from newsrs.agent_work_link_cleanup import validate_backup
+                db.row_factory = sqlite3.Row
+                try: validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o úklid pracovních odkazů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 115:
+                from newsrs.agent_backup_upload import validate_backup
+                db.row_factory = sqlite3.Row
+                try: validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Záznamy nahrávání záloh nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 114:
+                from newsrs.agent_backup_cleanup import validate_backup
+                db.row_factory = sqlite3.Row
+                try: validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o úklid dočasných kopií nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 112:
+                from newsrs.agent_library_edit import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db,include_prompt=int(expected_schema[:4])>=113)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení úprav promptů, stylů nebo sad nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 110:
+                from newsrs.agent_obs_scene_create_review import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o vytvoření OBS scény nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 108:
+                from newsrs.agent_obs_vst_control import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db,include_dialog=int(expected_schema[:4])>=109)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o změnu VST2 filtrů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 107:
+                from newsrs.agent_jobs import validate_cancellation_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_cancellation_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení storen hudebních úloh nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 106:
+                from newsrs.agent_prompt_creation import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení vytvoření promptů nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 105:
+                from newsrs.agent_stream_history import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení úprav streamovacích profilů nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 104:
+                from newsrs.agent_lyric_edit import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení úprav textů nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 103:
+                from newsrs.agent_scene_library import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti změn scén nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 102:
+                from newsrs.agent_library_creation import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení vytvoření stylů a sad nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 101:
+                from newsrs.creation_set_import import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení importu sad nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 100:
+                from newsrs.agent_vst3_live_check import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o VST3 zkoušku nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 99:
+                from newsrs.agent_vst3_snapshot_delete import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o odstranění VST3 kopií nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 98:
+                from newsrs.agent_engine_import import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o převzetí enginu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 97:
+                from newsrs.agent_model_partial_discard import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o odstranění rozpracovaných souborů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 96:
+                from newsrs.agent_manual_transfer_cancel import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o zastavení přenosu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 95:
+                from newsrs.agent_provider_changes import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o změnu klíče nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 94:
+                from newsrs.agent_sessions import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o správu relací nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 93:
+                from newsrs.agent_model_removal import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o odstranění modelu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 92:
+                from newsrs.agent_visual_control import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti obrazového mostu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 91:
+                from newsrs.agent_model_license import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o modelové podmínky nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 90:
+                from newsrs.agent_backup_restore import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o obnovu záloh nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 89:
+                from newsrs.agent_backup_verify import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Kontroly záloh nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 88:
+                from newsrs.agent_backup_create import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o zálohu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 87:
+                from newsrs.agent_vst3_preview import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o VST3 náhled nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 86:
+                from newsrs.agent_vst3_recovery import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o obnovu VST3 nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 85:
+                from newsrs.agent_vst3_render import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o VST3 zpracování nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 84:
+                from newsrs.agent_vst3_scan import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o sken VST3 nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 83:
+                from newsrs.agent_vst3_settings import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Agentní změny VST3 nastavení nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 82:
+                from newsrs.agent_visual_delete import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o odstranění médií nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 81:
+                from newsrs.agent_visual_import import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o import médií nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 80:
+                from newsrs.agent_music_start import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o spuštění hudby nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 79:
+                from newsrs.agent_model_verify import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Kontroly modelů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 78:
+                from newsrs.agent_model_selection import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti výběru modelu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 77:
+                from newsrs.agent_hls_control import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti HLS mostu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 76:
+                from newsrs.agent_local_start import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o spuštění přehrávače nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 75:
+                from newsrs.agent_local_control import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti místního přehrávače nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 73:
+                from newsrs.agent_feed_conflict import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti o řešení sporných položek nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 72:
+                from newsrs.agent_opml import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti importu OPML nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 71:
+                from newsrs.agent_feed_delete import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti odstranění zdrojů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 70:
+                from newsrs.agent_feed_refresh import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti načítání zdrojů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 68:
+                from newsrs.agent_prompt_transfer import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení importu promptů nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 67:
+                from newsrs.agent_feed_rule import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti pravidel výběru zdrojů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 66:
+                from newsrs.agent_feed_update import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti změn zdrojů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 65:
+                from newsrs.agent_feed_create import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Potvrzení založení zdrojů nejsou platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 64:
+                from newsrs.agent_alert_settings import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Žádosti nastavení upozornění nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 63:
+                from newsrs.agent_obs_sync import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti synchronizace OBS nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 62:
+                from newsrs.agent_scene_control import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti řízení scén nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 61:
+                from newsrs.agent_stream_control import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti řízení přenosu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 60:
+                from newsrs.agent_obs_video_review import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti OBS nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 59:
+                from newsrs.agent_lyric_review import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti schvalování textů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 58:
+                from newsrs.agent_playlist_changes import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti změn playlistu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 57:
+                from newsrs.agent_article_review import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti pro zprávy nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 56:
+                from newsrs.agent_prompt_metadata import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Verze nebo žádosti metadat promptů nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 55:
+                from newsrs.agent_playlist_rules import validate_backup
+                db.row_factory = sqlite3.Row
+                try:
+                    validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti agenta o změnu playlistu nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 54:
+                from newsrs.agent_review import valid_backup_policy, valid_backup_review, MAX_REVIEWS
+                db.row_factory = sqlite3.Row
+                try:
+                    policies = db.execute('SELECT * FROM agent_review_policy LIMIT 2').fetchall()
+                    reviews = db.execute('SELECT * FROM agent_track_reviews LIMIT ?', (MAX_REVIEWS + 1,)).fetchall()
+                    if len(policies) > 1 or len(reviews) > MAX_REVIEWS: raise ValueError
+                    for row in policies: valid_backup_policy(dict(row))
+                    for row in reviews: valid_backup_review(dict(row))
+                    if reviews and not policies: raise ValueError
+                    if db.execute('''SELECT 1 FROM agent_track_reviews r
+                        LEFT JOIN track_decisions d ON d.artifact_id=r.artifact_id AND d.sequence=r.result_sequence AND d.decision=r.decision
+                        LEFT JOIN track_agent_decisions a ON a.decision_id=d.id
+                        WHERE r.status='accepted' AND (d.id IS NULL OR a.decision_id IS NULL) LIMIT 1''').fetchone(): raise ValueError
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Pravidla nebo žádosti agentních rozhodnutí nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 53:
+                from newsrs.creation_sets import SetContent
+                db.row_factory = sqlite3.Row
+                sets = db.execute('SELECT id FROM creation_sets').fetchall()
+                try:
+                    for item in sets:
+                        identifier = item['id']
+                        rows = db.execute('SELECT * FROM creation_set_revisions WHERE set_id=? ORDER BY sequence', (identifier,)).fetchall()
+                        if not _uuid(identifier) or not rows: raise ValueError
+                        for sequence, row in enumerate(rows, 1):
+                            if not _uuid(row['id']) or row['sequence'] != sequence or row['enabled'] not in (0,1) or row['prevent_early_end'] not in (0,1): raise ValueError
+                            content = {field: row[field] for field in SetContent.model_fields}
+                            content['enabled'] = bool(content['enabled']); content['prevent_early_end'] = bool(content['prevent_early_end'])
+                            parsed = SetContent.model_validate(content)
+                            if parsed.model_dump() != content: raise ValueError
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Knihovna sad není platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 52:
+                from newsrs.obs_metrics import valid_sample, MAX_SAMPLES
+                db.row_factory = sqlite3.Row
+                rows = db.execute('SELECT * FROM obs_metric_samples ORDER BY id DESC LIMIT ?', (MAX_SAMPLES + 1,)).fetchall()
+                try:
+                    if len(rows) > MAX_SAMPLES: raise ValueError
+                    for row in rows: valid_sample(dict(row))
+                except (TypeError, ValueError, OverflowError):
+                    raise BackupError('Historie metrik OBS není platná.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 51:
+                styles = db.execute('SELECT id FROM music_styles').fetchall()
+                for (style_id,) in styles:
+                    revisions = db.execute('SELECT id, sequence, name, description, instruction, enabled FROM music_style_revisions WHERE style_id=? ORDER BY sequence', (style_id,)).fetchall()
+                    if not _uuid(style_id) or not revisions:
+                        raise BackupError('Knihovna hudebních stylů není platná.')
+                    for sequence, (revision_id, actual, name, description, instruction, enabled) in enumerate(revisions, 1):
+                        if (not _uuid(revision_id) or actual != sequence or enabled not in (0, 1)
+                                or not isinstance(name, str) or not 1 <= len(name) <= 160 or name != name.strip()
+                                or not isinstance(description, str) or len(description) > 1000 or description != description.strip()
+                                or not isinstance(instruction, str) or not 1 <= len(instruction) <= 500 or instruction != instruction.strip()
+                                or any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in name + description + instruction)):
+                            raise BackupError('Verze hudebního stylu není platná.')
             if int(expected_schema[:4]) >= 50:
                 from newsrs.live_alert_history import valid_row as valid_live_row, MAX_EVENTS as LIVE_MAX_EVENTS
                 db.row_factory = sqlite3.Row
@@ -616,6 +1267,10 @@ def _create_backup_from_verified_source(data_dir: Path, destination: Path, *, so
                 with closing(sqlite3.connect(db_snapshot)) as db:
                     db.execute('PRAGMA secure_delete=ON')
                     db.execute('DELETE FROM playlist_playback_lease')
+                    if int(schema[:4]) >= 74:
+                        db.execute('DELETE FROM local_player_report')
+                    if int(schema[:4]) >= 76:
+                        db.execute('DELETE FROM idle_player_presence')
                     db.commit()
             db_size = db_snapshot.stat().st_size
             if not 0 < db_size <= MAX_DB:
@@ -804,6 +1459,138 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         for statement in LIVE_ALERT_SCHEMA if version < 50 else ():
             db.execute(statement)
+        for statement in MUSIC_STYLE_SCHEMA if version < 51 else ():
+            db.execute(statement)
+        for statement in OBS_METRICS_SCHEMA if version < 52 else ():
+            db.execute(statement)
+        for statement in CREATION_SET_SCHEMA if version < 53 else ():
+            db.execute(statement)
+        for statement in AGENT_MODEL_REMOVAL_SCHEMA if version < 93 else ():
+            db.execute(statement)
+        for statement in AGENT_SESSIONS_SCHEMA if version < 94 else ():
+            db.execute(statement)
+        for statement in AGENT_PROVIDER_CHANGES_SCHEMA if version < 95 else ():
+            db.execute(statement)
+        for statement in AGENT_MANUAL_TRANSFER_CANCEL_SCHEMA if version < 96 else ():
+            db.execute(statement)
+        for statement in AGENT_MODEL_PARTIAL_DISCARD_SCHEMA if version < 97 else ():
+            db.execute(statement)
+        for statement in CREATION_SET_IMPORT_SCHEMA if version < 101 else ():
+            db.execute(statement)
+        for statement in AGENT_LIBRARY_CREATION_SCHEMA if version < 102 else ():
+            db.execute(statement)
+        for statement in AGENT_SCENE_LIBRARY_SCHEMA if version < 103 else ():
+            db.execute(statement)
+        for statement in AGENT_PROMPT_CREATION_SCHEMA if version < 106 else ():
+            db.execute(statement)
+        for statement in AGENT_JOB_CANCELLATION_SCHEMA if version < 107 else ():
+            db.execute(statement)
+        for statement in AGENT_OBS_VST_CONTROL_SCHEMA if version < 108 else ():
+            db.execute(statement)
+        for statement in AGENT_OBS_VST_DIALOG_SCHEMA if version < 109 else ():
+            db.execute(statement)
+        for statement in AGENT_PROMPT_EDIT_SCHEMA if version < 113 else ():
+            db.execute(statement)
+        for statement in AGENT_BACKUP_CLEANUP_SCHEMA if version < 114 else ():
+            db.execute(statement)
+        for statement in AGENT_BACKUP_UPLOAD_SCHEMA if version < 115 else ():
+            db.execute(statement)
+        for statement in AGENT_WORK_LINK_CLEANUP_SCHEMA if version < 116 else ():
+            db.execute(statement)
+        for statement in AGENT_LIBRARY_EDIT_SCHEMA if version < 112 else ():
+            db.execute(statement)
+        for statement in AGENT_OBS_SCENE_CREATE_SCHEMA if version < 110 else ():
+            db.execute(statement)
+        for statement in AGENT_STREAM_EDIT_SCHEMA if version < 105 else ():
+            db.execute(statement)
+        for statement in AGENT_LYRIC_EDIT_SCHEMA if version < 104 else ():
+            db.execute(statement)
+        for statement in AGENT_VST3_LIVE_CHECK_SCHEMA if version < 100 else ():
+            db.execute(statement)
+        for statement in AGENT_VST3_SNAPSHOT_DELETE_SCHEMA if version < 99 else ():
+            db.execute(statement)
+        for statement in AGENT_ENGINE_IMPORT_SCHEMA if version < 98 else ():
+            db.execute(statement)
+        for statement in AGENT_VISUAL_CONTROL_SCHEMA if version < 92 else ():
+            db.execute(statement)
+        for statement in AGENT_MODEL_LICENSE_SCHEMA if version < 91 else ():
+            db.execute(statement)
+        for statement in AGENT_BACKUP_RESTORE_SCHEMA if version < 90 else ():
+            db.execute(statement)
+        for statement in AGENT_BACKUP_VERIFY_SCHEMA if version < 89 else ():
+            db.execute(statement)
+        for statement in AGENT_BACKUP_CREATE_SCHEMA if version < 88 else ():
+            db.execute(statement)
+        for statement in AGENT_VST3_PREVIEW_SCHEMA if version < 87 else ():
+            db.execute(statement)
+        for statement in AGENT_VST3_RECOVERY_SCHEMA if version < 86 else ():
+            db.execute(statement)
+        for statement in AGENT_VST3_RENDER_SCHEMA if version < 85 else ():
+            db.execute(statement)
+        for statement in AGENT_VST3_SCAN_SCHEMA if version < 84 else ():
+            db.execute(statement)
+        for statement in AGENT_VST3_SETTINGS_SCHEMA if version < 83 else ():
+            db.execute(statement)
+        for statement in AGENT_VISUAL_DELETE_SCHEMA if version < 82 else ():
+            db.execute(statement)
+        for statement in AGENT_VISUAL_IMPORT_SCHEMA if version < 81 else ():
+            db.execute(statement)
+        for statement in AGENT_MUSIC_START_SCHEMA if version < 80 else ():
+            db.execute(statement)
+        for statement in AGENT_MODEL_VERIFY_SCHEMA if version < 79 else ():
+            db.execute(statement)
+        for statement in AGENT_MODEL_SELECTION_SCHEMA if version < 78 else ():
+            db.execute(statement)
+        for statement in AGENT_HLS_CONTROL_SCHEMA if version < 77 else ():
+            db.execute(statement)
+        for statement in AGENT_LOCAL_START_SCHEMA if version < 76 else ():
+            db.execute(statement)
+        for statement in AGENT_LOCAL_CONTROL_SCHEMA if version < 75 else ():
+            db.execute(statement)
+        for statement in LOCAL_PLAYER_REPORT_SCHEMA if version < 74 else ():
+            db.execute(statement)
+        if version < 111:
+            db.execute('ALTER TABLE local_player_report ADD COLUMN buffering INTEGER CHECK (buffering IS NULL OR buffering IN (0,1))')
+        for statement in AGENT_FEED_CONFLICT_SCHEMA if version < 73 else ():
+            db.execute(statement)
+        for statement in AGENT_OPML_SCHEMA if version < 72 else ():
+            db.execute(statement)
+        for statement in AGENT_FEED_DELETE_SCHEMA if version < 71 else ():
+            db.execute(statement)
+        for statement in AGENT_FEED_REFRESH_SCHEMA if version < 70 else ():
+            db.execute(statement)
+        for statement in GPU_METRIC_SCHEMA if version < 69 else ():
+            db.execute(statement)
+        for statement in AGENT_PROMPT_TRANSFER_SCHEMA if version < 68 else ():
+            db.execute(statement)
+        for statement in AGENT_FEED_RULE_SCHEMA if version < 67 else ():
+            db.execute(statement)
+        for statement in AGENT_FEED_UPDATE_SCHEMA if version < 66 else ():
+            db.execute(statement)
+        for statement in AGENT_FEED_CREATE_SCHEMA if version < 65 else ():
+            db.execute(statement)
+        for statement in AGENT_ALERT_SETTINGS_SCHEMA if version < 64 else ():
+            db.execute(statement)
+        for statement in AGENT_OBS_SYNC_SCHEMA if version < 63 else ():
+            db.execute(statement)
+        for statement in AGENT_SCENE_CONTROL_SCHEMA if version < 62 else ():
+            db.execute(statement)
+        for statement in AGENT_STREAM_CONTROL_SCHEMA if version < 61 else ():
+            db.execute(statement)
+        for statement in AGENT_OBS_VIDEO_REVIEW_SCHEMA if version < 60 else ():
+            db.execute(statement)
+        for statement in AGENT_LYRIC_REVIEW_SCHEMA if version < 59 else ():
+            db.execute(statement)
+        for statement in AGENT_PLAYLIST_CHANGES_SCHEMA if version < 58 else ():
+            db.execute(statement)
+        for statement in AGENT_ARTICLE_REVIEW_SCHEMA if version < 57 else ():
+            db.execute(statement)
+        for statement in AGENT_PROMPT_METADATA_SCHEMA if version < 56 else ():
+            db.execute(statement)
+        for statement in AGENT_PLAYLIST_RULE_SCHEMA if version < 55 else ():
+            db.execute(statement)
+        for statement in AGENT_REVIEW_SCHEMA if version < 54 else ():
+            db.execute(statement)
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 
@@ -822,8 +1609,76 @@ def _interrupt_restored_work(path: Path):
             db.execute('INSERT INTO generation_job_events (id, job_id, sequence, event, attempt, created_at) VALUES (?, ?, ?, ?, ?, ?)',
                        (str(uuid4()), job_id, sequence, 'restored_interrupted', attempt, now))
         lyric_requests = db.execute("UPDATE lyric_generations SET status='interrupted', failure_code='restore_interrupted', updated_at=? WHERE status='running'", (now,)).rowcount
+        # Restored copies must not replay externally acting agent approvals or
+        # present an interrupted request as still running in the new process.
+        from newsrs.alert_history import timestamp
+        stamp = timestamp(now)
+        db.execute("UPDATE agent_obs_scene_create_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (stamp,))
+        db.execute("UPDATE agent_obs_scene_create_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='running'", (stamp,))
+        db.execute("UPDATE agent_obs_vst_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (stamp,))
+        db.execute("UPDATE agent_obs_vst_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='running'", (stamp,))
+        db.execute("UPDATE agent_feed_refresh_requests SET status='expired',resolved_at=? WHERE status IN ('pending','approved')", (stamp,))
+        db.execute("UPDATE agent_feed_refresh_requests SET status='uncertain',resolved_at=? WHERE status='running'", (stamp,))
         db.execute('UPDATE feeds SET refresh_lease_token=NULL, refresh_lease_until=NULL WHERE refresh_lease_token IS NOT NULL OR refresh_lease_until IS NOT NULL')
         db.execute('DELETE FROM playlist_playback_lease')
+        db.execute('DELETE FROM local_player_report')
+        db.execute('DELETE FROM idle_player_presence')
+        import time
+        db.execute("UPDATE agent_model_selection_requests SET status='rejected',resolved_at=? WHERE status='pending'",(stamp,))
+        db.execute("UPDATE agent_vst3_preview_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (time.time(),))
+        db.execute("UPDATE agent_vst3_preview_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='running'", (time.time(),))
+        db.execute("UPDATE agent_vst3_preview_requests SET status='expired',cleanup_status='pending' WHERE status='ready'")
+        db.execute("UPDATE agent_vst3_recovery_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (time.time(),))
+        db.execute("UPDATE agent_vst3_recovery_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='running'", (time.time(),))
+        db.execute("UPDATE agent_vst3_render_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (time.time(),))
+        db.execute("UPDATE agent_vst3_render_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='running'", (time.time(),))
+        db.execute("UPDATE agent_vst3_scan_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (time.time(),))
+        db.execute("UPDATE agent_vst3_scan_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='running'", (time.time(),))
+        db.execute("UPDATE agent_visual_delete_requests SET status='rejected',resolved_at=? WHERE status='pending'", (now,))
+        db.execute("UPDATE agent_visual_delete_requests SET status='uncertain',resolved_at=? WHERE status='removing'", (now,))
+        db.execute("UPDATE agent_backup_cleanup_requests SET status='rejected',resolved_at=MAX(?,created_at) WHERE status='pending'", (now,))
+        db.execute("UPDATE agent_backup_cleanup_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='removing'", (now,))
+        db.execute("UPDATE agent_backup_uploads SET status='expired',updated_at=MAX(?,updated_at) WHERE status='receiving'", (now,))
+        db.execute("UPDATE agent_backup_uploads SET status='uncertain',updated_at=MAX(?,updated_at) WHERE status IN ('publishing','cancelling')", (now,))
+        db.execute("UPDATE agent_work_link_cleanup_requests SET status='rejected',resolved_at=MAX(?,created_at) WHERE status='pending'", (now,))
+        db.execute("UPDATE agent_work_link_cleanup_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='removing'", (now,))
+        db.execute("UPDATE agent_visual_imports SET status='expired',updated_at=? WHERE status='receiving'", (now,))
+        restored_at=time.time()
+        db.execute("UPDATE agent_vst3_live_check_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_vst3_live_check_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='running'", (restored_at,))
+        db.execute("UPDATE agent_vst3_snapshot_delete_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_vst3_snapshot_delete_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status IN ('executing','applying')", (restored_at,))
+        db.execute("UPDATE agent_engine_import_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_engine_import_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status IN ('executing','applying')", (restored_at,))
+        db.execute("UPDATE agent_model_partial_discard_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_model_partial_discard_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status IN ('executing','applying')", (restored_at,))
+        db.execute("UPDATE agent_manual_transfer_cancel_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_manual_transfer_cancel_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status IN ('executing','applying')", (restored_at,))
+        db.execute("UPDATE agent_provider_change_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_provider_change_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status IN ('executing','applying')", (restored_at,))
+        db.execute("UPDATE agent_session_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_session_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status='executing'", (restored_at,))
+        # A restored snapshot is never evidence of the live process or sessions.
+        db.execute("UPDATE agent_session_requests SET status='uncertain',output_json=NULL,resolved_at=MAX(?,started_at) WHERE status='completed' AND json_extract(input_json,'$.action')='observe'", (restored_at,))
+        db.execute("UPDATE agent_model_removal_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_model_removal_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status IN ('running','executing')", (restored_at,))
+        db.execute("UPDATE agent_visual_control_requests SET status='expired',resolved_at=MAX(?,created_at) WHERE status IN ('pending','approved')", (restored_at,))
+        db.execute("UPDATE agent_visual_control_requests SET status='uncertain',resolved_at=MAX(?,started_at) WHERE status IN ('running','executing')", (restored_at,))
+        db.execute("UPDATE agent_model_license_requests SET status='rejected',resolved_at=MAX(?,created_at) WHERE status='pending'", (restored_at,))
+        db.execute("UPDATE agent_backup_restores SET status='uncertain',finished_at=MAX(?,started_at) WHERE status='running'", (restored_at,))
+        db.execute("UPDATE agent_backup_verifications SET status='uncertain',finished_at=MAX(?,started_at) WHERE status='running'", (restored_at,))
+        db.execute("UPDATE agent_backup_creations SET status='uncertain',finished_at=MAX(?,started_at) WHERE status='running'", (restored_at,))
+        db.execute("UPDATE agent_music_start_requests SET status='expired',resolved_at=? WHERE status IN ('pending','approved')",(restored_at,))
+        db.execute("UPDATE agent_music_start_requests SET status='uncertain',resolved_at=? WHERE status='dispatching'",(restored_at,))
+        # Model files are not in this archive, so the restored copy cannot
+        # assert that a formerly verified file set is still present.
+        db.execute("UPDATE agent_model_verify_requests SET status='uncertain',finished_at=? WHERE status IN ('running','verified')",(restored_at,))
+        db.execute("UPDATE agent_hls_control_requests SET status='expired',resolved_at=? WHERE status IN ('pending','approved')",(restored_at,))
+        db.execute("UPDATE agent_hls_control_requests SET status='uncertain',resolved_at=? WHERE status IN ('running','executing')",(restored_at,))
+        db.execute("UPDATE agent_local_control_requests SET status='expired',resolved_at=? WHERE status IN ('pending','ready')",(restored_at,))
+        db.execute("UPDATE agent_local_control_requests SET status='uncertain',resolved_at=?,claim_hash=NULL WHERE status='delivered'",(restored_at,))
+        db.execute("UPDATE agent_local_start_requests SET status='expired',resolved_at=? WHERE status IN ('pending','ready')",(restored_at,))
+        db.execute("UPDATE agent_local_start_requests SET status='uncertain',resolved_at=?,claim_hash=NULL WHERE status='delivered'",(restored_at,))
         db.commit()
     # Windows FlushFileBuffers requires a handle opened for writing.
     with path.open('r+b' if sys.platform == 'win32' else 'rb') as file:

@@ -17,10 +17,15 @@ const server = spawn(root+'/.venv/bin/python', [root+'/tools/probes/model_remova
       server.on('exit', code => reject(Error('server exited '+code)))
     })
     browser = await chromium.launch({executablePath:process.argv[index + 1], headless:true, args:['--no-sandbox']})
-    const page = await browser.newPage(); let slowGet = true, slowPut = true, writes = 0
+    const page = await browser.newPage(); let slowGet = true, slowPut = true, writes = 0, holdGet = false, releaseGet = null
+    await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=(fn,delay,...args)=>delay===10000?0:original(fn,delay,...args)})
     await page.route('**/api/v1/playlist/rules', async route => { try {
       if (route.request().method() === 'GET' && slowGet) {
         slowGet = false; await new Promise(resolve => setTimeout(resolve, 12000))
+        return route.continue().catch(() => {})
+      }
+      if (route.request().method() === 'GET' && holdGet) {
+        await new Promise(resolve => {releaseGet=resolve})
         return route.continue().catch(() => {})
       }
       if (route.request().method() === 'PUT' && slowPut) {
@@ -40,11 +45,18 @@ const server = spawn(root+'/.venv/bin/python', [root+'/tools/probes/model_remova
     assert.equal(await repeat.isChecked(), false)
     await repeat.click()
     await page.getByText('Uložení pravidel trvá příliš dlouho a jeho výsledek není znám.', {exact:false}).waitFor({timeout:16000})
-    assert.equal(await repeat.isDisabled(), true)
+    assert.equal(await repeat.getAttribute('aria-disabled'), 'true')
     await page.getByRole('button', {name:'Načíst pravidla znovu'}).first().click()
     await page.waitForFunction(() => [...document.querySelectorAll('label')].some(x => x.textContent.includes('Opakovat playlist') && x.querySelector('input')?.checked && !x.querySelector('input')?.disabled))
     assert.equal(writes, 1)
-    console.log(JSON.stringify({get_timeout_and_retry:true, put_committed_but_response_timed_out:true, no_automatic_retry:true, actual_state_reloaded:true}))
+    await repeat.focus();holdGet=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+    for(let n=0;n<100&&!releaseGet;n++)await page.waitForTimeout(20)
+    assert(releaseGet);await page.waitForFunction(el=>el.getAttribute('aria-disabled')==='true',await repeat.elementHandle())
+    assert(await repeat.evaluate(el=>el===document.activeElement))
+    await page.keyboard.press('Space');assert.equal(await repeat.isChecked(),true);assert.equal(writes,1)
+    holdGet=false;releaseGet();await page.waitForFunction(el=>el.getAttribute('aria-disabled')==='false',await repeat.elementHandle())
+    assert(await repeat.evaluate(el=>el===document.activeElement))
+    console.log(JSON.stringify({get_timeout_and_retry:true, put_committed_but_response_timed_out:true, no_automatic_retry:true, actual_state_reloaded:true,focus_preserved_during_refresh:true,disabled_keyboard_change_blocked:true}))
   } finally {
     if (browser) { for (const context of browser.contexts()) for (const page of context.pages()) await page.unrouteAll({behavior:'ignoreErrors'}); await browser.close() }
     server.kill('SIGTERM'); await new Promise(resolve => { if (server.exitCode !== null) return resolve(); server.once('exit', resolve); setTimeout(resolve, 3000) })

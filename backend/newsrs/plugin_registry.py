@@ -4,7 +4,7 @@ The registry belongs to the active data directory and is intentionally not
 part of a backup. Registered files stay where their owner put them. This is
 not a security boundary against processes running as the same user.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 import re
@@ -196,11 +196,13 @@ def managed_plugins(state=None):
     return valid, invalid
 
 
-def change(operation, data):
+def change(operation, data, *, request_id=None, locked_parent=None):
     from newsrs.plugin_host import _environment_plugins
     root = _root()
+    if request_id is not None and (not _uuid(request_id) or request_id == data.expected_revision):
+        raise RegistryError('Identifikátor změny seznamu není platný.')
     try:
-        with _locked(root) as parent:
+        with (_locked(root) if locked_parent is None else nullcontext(locked_parent)) as parent:
             state = _read_at(parent)
             if state['revision'] != data.expected_revision:
                 raise RegistryError('Seznam pluginů mezitím změnilo jiné okno. Obnovte jej.')
@@ -239,7 +241,7 @@ def change(operation, data):
                     raise RegistryError('Plugin již v seznamu není. Obnovte seznam.')
             else:
                 raise RegistryError('Neznámá změna seznamu pluginů.')
-            state['revision'] = str(uuid4())
+            state['revision'] = request_id if request_id is not None else str(uuid4())
             _write(root, state)
         return state
     except RegistryError:

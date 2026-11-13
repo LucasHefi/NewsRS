@@ -1,0 +1,27 @@
+// Exercise stale review context against a disposable real API and synthetic player report.
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),{spawn}=require('node:child_process'),{mkdtempSync,rmSync}=require('node:fs'),{tmpdir}=require('node:os'),path=require('node:path'),readline=require('node:readline')
+async function main(){
+ if(process.argv[2]!=='--run-disposable-browser')throw Error('Expected explicit disposable run')
+ const dir=mkdtempSync(path.join(tmpdir(),'newsrs-start-fresh-')),server=spawn(path.resolve('.venv/bin/python'),['tools/probes/agent_local_start_freshness_server.py','--disposable-test-data',dir],{stdio:['ignore','pipe','pipe']});let stderr='';server.stderr.on('data',x=>stderr+=x);let browser
+ try{
+  const config=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Fixture timeout: '+stderr)),30000);readline.createInterface({input:server.stdout}).once('line',line=>{clearTimeout(timer);try{resolve(JSON.parse(line))}catch(e){reject(e)}});server.once('exit',()=>{clearTimeout(timer);reject(Error('Fixture exited: '+stderr))})})
+  browser=await chromium.launch({headless:true,executablePath:'/opt/google/chrome/google-chrome',args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:390,height:850}})
+  await page.goto(config.origin);await page.getByRole('button',{name:'Nastavení',exact:true}).first().click();await page.locator('details.agent-review-group > summary').filter({hasText:'Playlist a místní přehrávání'}).click()
+  const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Agentní spuštění místního přehrávače',exact:true})}),row=panel.locator('li').filter({has:page.locator('code').filter({hasText:config.id})})
+  const heartbeat=async()=>{const r=await page.request.post(config.origin+'/api/v1/agent-local-start/presence',{data:config.sample});assert.equal(r.status(),200)}
+  const refresh=async()=>{await heartbeat();await panel.getByRole('button',{name:'Obnovit stav'}).click();await row.getByRole('button',{name:'Povolit spuštění'}).waitFor();await page.waitForFunction(el=>!el.disabled&&el.getAttribute('aria-disabled')!=='true',await row.getByRole('button',{name:'Povolit spuštění'}).elementHandle())}
+  await refresh()
+  for(const theme of ['Zapnout světlý motiv','Zapnout tmavý motiv']){await page.getByRole('button',{name:theme}).click();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1))}
+  await row.getByRole('button',{name:'Povolit spuštění'}).focus();await page.keyboard.press('Enter');const confirm=row.getByRole('button',{name:'Potvrdit spuštění'});await confirm.waitFor();assert(await confirm.isEnabled());await confirm.focus()
+  await page.evaluate(()=>{window.__realNow=Date.now;Date.now=()=>window.__realNow()+10000});await page.waitForFunction(el=>el.getAttribute('aria-disabled')==='true',await confirm.elementHandle());await row.getByText('Stav přehrávače není aktuální',{exact:false}).waitFor();await page.evaluate(()=>{Date.now=window.__realNow;delete window.__realNow});assert.equal(await confirm.getAttribute('aria-disabled'),'true');assert(await confirm.evaluate(el=>el===document.activeElement));await page.keyboard.press('Enter');assert(await confirm.evaluate(el=>el===document.activeElement))
+  await row.getByRole('button',{name:'Zpět k návrhu'}).click();await refresh()
+  let release,started,finished;const began=new Promise(r=>started=r),done=new Promise(r=>finished=r);const hold=async route=>{started();await new Promise(r=>release=r);await route.continue();finished()}
+  await page.route('**/api/v1/agent-local-start/context',hold);await panel.getByRole('button',{name:'Obnovit stav'}).click();await began;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));release();await done;await page.unroute('**/api/v1/agent-local-start/context',hold)
+  await page.waitForFunction(el=>el.getAttribute('aria-disabled')==='true',await row.getByRole('button',{name:'Povolit spuštění'}).elementHandle());await row.getByText('Stav přehrávače není aktuální',{exact:false}).waitFor()
+  const forged=async route=>{const response=await route.fetch(),body=await response.json();body.reported_at=Date.now()/1000+60;await route.fulfill({json:body})}
+  await heartbeat();await page.route('**/api/v1/agent-local-start/context',forged);await panel.getByRole('button',{name:'Obnovit stav'}).click();await page.waitForFunction(el=>el.getAttribute('aria-disabled')==='true',await row.getByRole('button',{name:'Povolit spuštění'}).elementHandle());await page.waitForFunction(el=>!el.disabled,await panel.getByRole('button',{name:'Obnovit stav'}).elementHandle());await page.unroute('**/api/v1/agent-local-start/context',forged)
+  await refresh();await row.getByRole('button',{name:'Povolit spuštění'}).click();await row.getByRole('button',{name:'Potvrdit spuštění'}).click();await panel.getByText('Spuštění je povoleno k jednorázovému předání.',{exact:false}).waitFor()
+  console.log(JSON.stringify({ok:true,real_api:true,synthetic_presence:true,expired_confirmation_disabled:true,clock_reversal_not_reenabled:true,late_focus_response_rejected:true,future_report_rejected:true,confirmed_fresh:true,viewport:390,both_themes:true}))
+ }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(resolve=>server.once('exit',resolve));rmSync(dir,{recursive:true,force:true})}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

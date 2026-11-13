@@ -99,6 +99,28 @@ def test_local_authenticated_snapshot_is_strictly_read_only_and_filtered(tmp_pat
     assert not list(tmp_path.iterdir())
 
 
+def test_obs_protocol_logger_stays_silent_after_global_logging_reconfiguration(tmp_path,monkeypatch,caplog):
+    import subprocess,sys
+    from newsrs import obs_status
+    code = '''import logging.config
+from newsrs import obs_status
+logging.config.dictConfig({'version':1,'disable_existing_loggers':False})
+assert obs_status._log.disabled and not obs_status._log.isEnabledFor(logging.DEBUG)
+assert obs_status._log is not logging.getLogger('newsrs.obs.websocket.silent')
+'''
+    result=subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,timeout=10)
+    assert result.returncode==0,result.stderr
+    monkeypatch.setenv('NEWSRS_DATA_DIR',str(tmp_path));caplog.set_level('DEBUG')
+    monkeypatch.setattr(logging.getLogger('websockets.server'),'disabled',True)
+    registered=logging.getLogger('newsrs.obs.websocket.silent')
+    monkeypatch.setattr(registered,'disabled',False)
+    assert registered is not obs_status._log
+    with FakeObs() as obs:
+        response=TestClient(app).post('/api/v1/obs/check',json={'port':obs.port,'password':'test-password'})
+        assert response.status_code==200
+    assert 'test-password' not in caplog.text and 'never-return-me' not in caplog.text
+
+
 def test_optional_render_stats_are_filtered_and_failure_preserves_stream_snapshot():
     with FakeObs(with_stats=True) as obs:
         response = TestClient(app).post('/api/v1/obs/check', json={'port':obs.port,'password':'test-password'})
@@ -169,3 +191,15 @@ def test_slow_local_server_times_out_without_retry(monkeypatch):
         response = TestClient(app).post('/api/v1/obs/check', json={'port': obs.port, 'password': 'test-password'})
         assert response.status_code == 502 and 'časovém limitu' in response.json()['detail']
         assert obs.requests == []
+
+
+def test_impossible_frame_counts_are_not_reported():
+    version={'obsVersion':'33','obsWebSocketVersion':'5'}
+    status={'outputActive':True,'outputReconnecting':False,'outputDuration':10,'outputBytes':100,'outputSkippedFrames':2,'outputTotalFrames':1}
+    scenes={'currentProgramSceneName':'Studio','scenes':[{'sceneName':'Studio'}]}
+    video={'outputWidth':1920,'outputHeight':1080,'fpsNumerator':30,'fpsDenominator':1}
+    with pytest.raises(ObsProblem) as error:_summarize(version,status,scenes,video)
+    assert error.value.code=='invalid_response'
+    stats={'activeFps':30,'averageFrameRenderTime':2,'renderSkippedFrames':2,'renderTotalFrames':1,'outputSkippedFrames':0,'outputTotalFrames':1}
+    assert _render_stats(stats) is None
+    assert _render_stats({**stats,'renderSkippedFrames':1,'outputSkippedFrames':2}) is None

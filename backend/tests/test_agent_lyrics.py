@@ -87,6 +87,12 @@ def test_agent_lyric_scopes_provenance_replay_and_backup(tmp_path, monkeypatch):
     first = api.post(endpoint, headers=auth(WRITE), json=data)
     assert first.status_code == 200 and first.headers['cache-control'] == 'private, no-store'
     result = first.json(); identifier = result['document_id']; original = result['original_revision_id']
+    receipt_url = '/api/v1/lyric-creation-receipts/' + data['request_key']
+    receipt = {'request_key': data['request_key'], 'document_id': identifier, 'original_revision_id': original}
+    assert api.get(receipt_url, headers=auth(READ)).json() == receipt
+    assert api.get(receipt_url, headers=auth(WRITE)).status_code == 403
+    assert api.get('/api/v1/lyric-creation-receipts/invalid', headers=auth(READ)).status_code == 422
+    assert api.get('/api/v1/lyric-creation-receipts/' + str(uuid4()), headers=auth(READ)).status_code == 404
     assert result['created'] and result['original_revision_id'] == original
     assert set(result) == {'created','document_id','original_revision_id','current_revision_id'}
     lyric = api.get(f'{endpoint}/{identifier}', headers=auth(READ)).json()
@@ -101,6 +107,7 @@ def test_agent_lyric_scopes_provenance_replay_and_backup(tmp_path, monkeypatch):
     changed = api.post(edit_url, headers=auth(WRITE), json=edit).json()
     assert changed['changed'] and set(changed) == {'changed','document_id','revision_id','status'}
     updated = changed['revision_id']
+    assert api.get(receipt_url, headers=auth(READ)).json() == receipt
     assert api.get(f'{endpoint}/{identifier}', headers=auth(READ)).json()['current']['editor'] == 'agent'
     assert api.post(edit_url, headers=auth(WRITE), json=edit).status_code == 409
     unchanged = api.post(edit_url, headers=auth(WRITE), json={**edit,'expected_revision_id':updated}).json()
@@ -119,6 +126,7 @@ def test_agent_lyric_scopes_provenance_replay_and_backup(tmp_path, monkeypatch):
     archive = tmp_path / 'lyrics.zip'; create_backup(tmp_path, archive)
     target = tmp_path / 'restored'; restore_backup(archive, target)
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(target))
+    assert api.get(receipt_url, headers=auth(READ)).json() == receipt
     assert [row['editor'] for row in ordinary.get(edit_url).json()] == ['agent','unknown','agent','agent']
     assert not api.post(endpoint, headers=auth(WRITE), json=data).json()['created']
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path))

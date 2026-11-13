@@ -58,10 +58,10 @@ def test_http_auth_and_request_scopes_are_separate(monkeypatch):
         assert news.status_code == 200
         assert news.headers['cache-control'] == 'no-store' and news.headers['x-content-type-options'] == 'nosniff'
         names = {tool['name'] for tool in news.json()['result']['tools']}
-        assert 'list_articles' in names and 'decide_article' not in names and 'playlist_remove' not in names
+        assert 'list_articles' in names and not ({'decide_article','request_article_review','request_article_reviews','playlist_remove'} & names)
         write = request(client, 'tools/list', 'write')
         names = {tool['name'] for tool in write.json()['result']['tools']}
-        assert names == {'decide_article'}
+        assert names == {'decide_article','request_article_review','request_article_reviews'}
         hidden = request(client, 'tools/call', 'news', {'name':'decide_article', 'arguments':{}})
         assert hidden.status_code == 200 and hidden.json()['result']['isError'] is True
         assert 'povoluje' in str(hidden.json())

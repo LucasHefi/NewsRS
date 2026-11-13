@@ -89,10 +89,11 @@ def refresh_feed(feed_id: str, session: Session = Depends(session_for_request)):
     return refresh_feed_with_lease(feed_id, session)
 
 
-def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | None = None, *, clock=utc_now):
+def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | None = None, *, clock=utc_now, pre_fetch=None, pre_apply=None, before_commit=None):
     feed = get_feed(session, feed_id)
     if not feed.enabled:
         raise HTTPException(status_code=409, detail="Pozastavený zdroj nelze načíst.")
+    if pre_fetch is not None: pre_fetch(session)
     url, etag, last_modified, version = feed.url, feed.etag, feed.last_modified, feed.updated_at
     # Release the read transaction while the untrusted server is contacted.
     session.rollback()
@@ -130,6 +131,7 @@ def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | N
         raise HTTPException(status_code=409, detail="Platnost plánovaného načítání vypršela nebo je převzal jiný proces.")
     if not feed.enabled or feed.url != url or feed.updated_at != version:
         raise HTTPException(status_code=409, detail="Zdroj se během načítání změnil. Zkuste to znovu.")
+    if pre_apply is not None: pre_apply(session)
     added = updated = conflicts = auto_selected = 0
     new_ids: set[str] = set()
     changed_ids: set[str] = set()
@@ -214,6 +216,8 @@ def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | N
     if lease_token is not None and (feed.refresh_lease_until is None or feed.refresh_lease_until <= clock()):
         session.rollback()
         raise HTTPException(status_code=409, detail="Platnost plánovaného načítání během zpracování vypršela.")
+    result = RefreshResult(added=added, auto_selected=auto_selected, updated=updated, changed=len(changed_ids), selections_stale=len(stale_ids),
+                           conflicts=conflicts, unchanged=response.status == 304)
+    if before_commit is not None: before_commit(session, result)
     session.commit()
-    return RefreshResult(added=added, auto_selected=auto_selected, updated=updated, changed=len(changed_ids), selections_stale=len(stale_ids),
-                         conflicts=conflicts, unchanged=response.status == 304)
+    return result

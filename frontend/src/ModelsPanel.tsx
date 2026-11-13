@@ -2,6 +2,11 @@ import { SectionJump } from './SectionJump'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box } from 'lucide-react'
 import { apiRequest } from './api'
+import { AgentModelLicensePanel } from './AgentModelLicensePanel'
+import { AgentModelTransferPanel } from './AgentModelTransferPanel'
+import { AgentManualTransferCancelPanel } from './AgentManualTransferCancelPanel'
+import { AgentModelPartialDiscardPanel } from './AgentModelPartialDiscardPanel'
+import { AgentEngineImportPanel } from './AgentEngineImportPanel'
 
 type SourceId = 'local_studio' | 'managed'
 type ModelId = 'yue2-3b-q8_0' | 'yue2-3b-q5_k_m' | 'yue2-3b-q6_k'
@@ -202,5 +207,10 @@ export function ModelsPanel({ onOpenAce }: { onOpenAce: () => void }) {
       </>}
       <div className="feed-actions"><button type="button" className="subtle-button enabled-button" onClick={() => setAceRefresh(value => value + 1)}>Znovu ověřit ACE-Step</button><button type="button" className="primary-button" onClick={onOpenAce}>Nastavit ACE-Step v Generování</button></div>
     </div></section>
+    <AgentModelLicensePanel />
+    <AgentModelTransferPanel />
+    <AgentManualTransferCancelPanel />
+    <AgentModelPartialDiscardPanel />
+    <AgentEngineImportPanel />
   </>
 }

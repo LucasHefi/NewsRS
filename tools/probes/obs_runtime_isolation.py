@@ -1077,7 +1077,7 @@ config=Path(env['XDG_CONFIG_HOME'])/'obs-studio/plugin_config/obs-websocket/conf
 config.parent.mkdir(parents=True,mode=0o700)
 if env.get('RUN_BROWSER_SOFTWARE')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/global.ini').write_text('[General]\nBrowserHWAccel=false\n')
-if env.get('RUN_NEWSRS_BROKER')=='1' or env.get('RUN_NEWSRS_DIRECT_BRIDGE')=='1':
+if env.get('RUN_NEWSRS_INTEGRATION')=='1' or env.get('RUN_NEWSRS_BROKER')=='1' or env.get('RUN_NEWSRS_DIRECT_BRIDGE')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')
 if env.get('RUN_NEWSRS_AUDIO')=='1' or env.get('RUN_NEWSRS_STREAM_CONTROL')=='1':
  (Path(env['XDG_CONFIG_HOME'])/'obs-studio/user.ini').write_text('[General]\nFirstRun=true\n')

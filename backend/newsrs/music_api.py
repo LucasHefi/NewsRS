@@ -1,5 +1,6 @@
 """Local, explicit queueing of independently verified music runtimes."""
 import os
+from datetime import datetime,timedelta,timezone
 from pathlib import Path
 import subprocess
 import sys
@@ -8,7 +9,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
@@ -37,6 +38,8 @@ class MusicRequest(BaseModel):
     lyric_document_id: str = Field(min_length=36, max_length=36)
     lyric_revision_id: str = Field(min_length=36, max_length=36)
     style: str = Field(default="", max_length=500)
+    style_revision_id: str | None = Field(default=None, min_length=36, max_length=36)
+    creation_set_revision_id: str | None = Field(default=None, min_length=36, max_length=36)
     duration_seconds: int = Field(default=45, ge=5, le=120)
     steps: int = Field(default=32, ge=1, le=64)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
@@ -60,6 +63,11 @@ class MusicRequest(BaseModel):
             raise ValueError("Neplatný styl.")
         return value.strip()
 
+    @field_validator('style_revision_id', 'creation_set_revision_id')
+    @classmethod
+    def valid_style_revision(cls, value):
+        return cls.canonical_id(value) if value is not None else None
+
 
 class MusicJobView(BaseModel):
     id: str
@@ -81,6 +89,42 @@ class MusicJobView(BaseModel):
     queue_origin: Literal['agent', 'unknown'] = 'unknown'
 
 
+class MusicQueueActiveView(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    active: list[MusicJobView] = Field(max_length=20)
+    waiting: int = Field(ge=0, le=2**53-1)
+
+    @model_validator(mode='after')
+    def valid_active_jobs(self):
+        identifiers = set()
+        for job in self.active:
+            if str(UUID(job.id)) != job.id or job.id in identifiers or job.status not in ('running','cancel_requested'):
+                raise ValueError('Neplatný souhrn fronty.')
+            identifiers.add(job.id)
+        return self
+
+
+class MusicQueueNextView(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    job: MusicJobView | None
+
+    @model_validator(mode='after')
+    def valid_next_job(self):
+        if self.job is not None:
+            job = self.job
+            supported = ((job.engine in ('yue2','yue2_len') and job.model in MODEL_IDS) or
+                         (job.engine == 'acestep' and job.model == acestep_worker.MODEL_ID))
+            if str(UUID(job.id)) != job.id or job.status != 'queued' or not supported:
+                raise ValueError('Neplatná další úloha.')
+        return self
+
+
+class MusicJobRequestLookup(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    request_key: str
+    job: MusicJobView
+
+
 class MusicJobInputView(BaseModel):
     job_id: str
     lyric_revision_id: str
@@ -89,6 +133,8 @@ class MusicJobInputView(BaseModel):
     lyric_current: bool
     sources_current: bool
     style: str
+    style_revision_id: str | None
+    creation_set_revision_id: str | None
     seed: int
     duration_seconds: int
     steps: int
@@ -260,11 +306,15 @@ def save_acestep_settings(data: AceSettingsInput, request: Request, response: Re
 
 @router.get("/jobs", response_model=list[MusicJobView])
 def list_jobs(limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1000000),
-              status: JobStatus | None = None, lyric_document_id: str | None = None,
+              status: JobStatus | None = None, lyric_document_id: str | None = None, attention_only:bool=False,
               session: Session = Depends(session_for_request)):
     query = select(GenerationJob)
     if status is not None:
         query = query.where(GenerationJob.status == status)
+    if attention_only:
+        now=datetime.now(timezone.utc)
+        query=query.where(GenerationJob.status.in_(('failed','interrupted')),
+                          GenerationJob.updated_at >= now-timedelta(hours=24),GenerationJob.updated_at <= now)
     if lyric_document_id is not None:
         try:
             MusicRequest.canonical_id(lyric_document_id)
@@ -308,6 +358,14 @@ def get_job_by_request(request_key: str, session: Session = Depends(session_for_
     return _view(session, job, child)
 
 
+@router.get('/jobs/request-receipts/{request_key}', response_model=MusicJobRequestLookup)
+def get_job_request_receipt(request_key: str, response: Response, session: Session = Depends(session_for_request)):
+    try: identifier=MusicRequest.canonical_id(request_key)
+    except ValueError: raise HTTPException(422, 'Neplatný identifikátor.') from None
+    response.headers['Cache-Control']='private, no-store'
+    return MusicJobRequestLookup(request_key=identifier,job=get_job_by_request(identifier,session))
+
+
 @router.get('/jobs/{job_id}/input', response_model=MusicJobInputView)
 def job_input(job_id: str, response: Response, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'private, no-store'
@@ -321,7 +379,7 @@ def job_input(job_id: str, response: Response, session: Session = Depends(sessio
     document = session.get(LyricDocument, lyric.document_id)
     return MusicJobInputView(job_id=job.id, lyric_revision_id=lyric.id, lyric_title=lyric.title, lyric_body=lyric.body,
         lyric_current=lyric.status == 'approved' and _current(session, document.id).id == lyric.id,
-        sources_current=_document_sources_confirmed(session, document), style=job.style, seed=job.seed,
+        sources_current=_document_sources_confirmed(session, document), style=job.style, style_revision_id=job.style_revision_id, creation_set_revision_id=job.creation_set_revision_id, seed=job.seed,
         duration_seconds=job.duration_seconds, steps=job.steps, model=job.model, prevent_early_end=job.prevent_early_end)
 
 
@@ -340,7 +398,7 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
         raise HTTPException(422, 'Potlačení předčasného ukončení je dostupné pouze pro YuE2.')
     job_engine = 'acestep' if data.model == acestep_worker.MODEL_ID else 'yue2'
     spec = JobSpec(data.lyric_revision_id, job_engine, data.model, data.duration_seconds,
-                   data.seed, style=data.style, steps=data.steps, retry_of_job_id=retry_of_job_id, prevent_early_end=data.prevent_early_end)
+                   data.seed, style=data.style, style_revision_id=data.style_revision_id, creation_set_revision_id=data.creation_set_revision_id, steps=data.steps, retry_of_job_id=retry_of_job_id, prevent_early_end=data.prevent_early_end)
     existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
     if existing:
         if existing.request_hash != spec.fingerprint() or (agent and not _agent_queued(session, existing.id)):
@@ -419,7 +477,7 @@ def _retry_job(job_id: str, data: RetryRequest, session: Session, *, agent: bool
         raise HTTPException(409, "Tato úloha už má opakování; najdete jej ve frontě.")
     try:
         request = MusicRequest(request_key=data.request_key, lyric_document_id=lyric.document_id,
-                               lyric_revision_id=lyric.id, style=parent.style, duration_seconds=parent.duration_seconds,
+                               lyric_revision_id=lyric.id, style=parent.style, style_revision_id=parent.style_revision_id, creation_set_revision_id=parent.creation_set_revision_id, duration_seconds=parent.duration_seconds,
                                steps=parent.steps, seed=parent.seed, model=parent.model, prevent_early_end=parent.prevent_early_end)
     except ValidationError:
         raise HTTPException(409, "Původní zadání už není podporované.") from None

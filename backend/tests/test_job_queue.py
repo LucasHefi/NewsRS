@@ -555,6 +555,11 @@ def test_music_api_enqueues_once_and_can_cancel(tmp_path, monkeypatch):
     job_id = response.json()["job_id"]
     duplicate = client.post("/api/v1/music/jobs", json=payload).json()
     assert duplicate["job_id"] == job_id and not duplicate["created"] and len(launches) == 1
+    receipt=client.get('/api/v1/music/jobs/request-receipts/'+payload['request_key'])
+    assert receipt.status_code==200 and receipt.json()['request_key']==payload['request_key'] and receipt.json()['job']['id']==job_id
+    assert 'no-store' in receipt.headers['cache-control']
+    assert client.get('/api/v1/music/jobs/request-receipts/'+str(uuid4())).status_code==404
+    assert client.get('/api/v1/music/jobs/request-receipts/not-an-id').status_code==422
     assert client.post("/api/v1/music/jobs", json={**payload, "steps": 9}).status_code == 409
     assert client.get("/api/v1/music/jobs").json()[0]["title"] == "Píseň"
     assert client.post(f"/api/v1/music/jobs/{job_id}/cancel").json()["status"] == "cancelled"

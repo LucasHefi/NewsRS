@@ -77,7 +77,7 @@ def test_backup_restores_saved_rules_and_old_database_upgrades(tmp_path, monkeyp
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
         db.execute('DROP TABLE playlist_playback_events')
         db.execute('DROP TABLE playlist_rules')
-        db.execute("UPDATE alembic_version SET version_num='0027_feed_creations'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0027_feed_creations'")
     old_archive = tmp_path / 'old.zip'
     backup_bundle.create_backup(tmp_path, old_archive, source_schema='0027_feed_creations')
     old_restored = tmp_path / 'old-restored'
@@ -119,7 +119,7 @@ def test_desktop_upgrade_from_0027_backs_up_before_creating_defaults(tmp_path, m
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
         db.execute('DROP TABLE playlist_playback_events')
         db.execute('DROP TABLE playlist_rules')
-        db.execute("UPDATE alembic_version SET version_num='0027_feed_creations'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0027_feed_creations'")
     monkeypatch.setattr(desktop_launcher, 'dialog', lambda *_a, **_k: True)
     monkeypatch.setattr(desktop_upgrade, 'progress_dialog', nullcontext)
     with desktop_lock(database):
@@ -149,7 +149,7 @@ def test_downgrade_refuses_to_discard_saved_rules(tmp_path, monkeypatch):
         db.execute('DROP TABLE visual_scene_text_layers')
         db.execute('DROP TABLE vst3_publications')
         db.execute('DROP TABLE vst3_derivations')
-        db.execute("UPDATE alembic_version SET version_num='0030_playlist_autofill'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0030_playlist_autofill'")
     config = Config()
     config.set_main_option('script_location', str(Path(migrations.__file__).parent / 'migrations'))
     with engine.begin() as connection:

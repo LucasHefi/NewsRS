@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// Disposable local API, including a real concurrent playlist revision.
+const {chromium}=require('playwright'),{spawn}=require('node:child_process'),assert=require('node:assert/strict')
+const {mkdtempSync,rmSync}=require('node:fs'),{tmpdir}=require('node:os'),{join,resolve}=require('node:path')
+async function main(){
+ const i=process.argv.indexOf('--chromium'),chrome=process.argv[i+1]
+ if(!process.argv.includes('--run-disposable-browser')||i<0||!chrome?.startsWith('/'))throw Error('Expected disposable browser')
+ const root=resolve(__dirname,'../..'),dir=mkdtempSync(join(tmpdir(),'newsrs-remaining-'))
+ const server=spawn(join(root,'.venv/bin/python'),[join(__dirname,'playlist_remaining_server.py'),'--disposable-test-data',dir]);let browser
+ try{
+  const config=await new Promise((ok,bad)=>{let out='';const timer=setTimeout(()=>bad(Error('fixture timeout')),60000)
+   server.stdout.on('data',chunk=>{out+=chunk;const line=out.split('\n')[0];if(line.startsWith('{')){clearTimeout(timer);ok(JSON.parse(line))}})
+   server.on('exit',code=>{clearTimeout(timer);bad(Error('fixture exit '+code))})})
+  browser=await chromium.launch({headless:true,executablePath:chrome,args:['--no-sandbox']})
+  const page=await browser.newPage({viewport:{width:390,height:850}});await page.goto(config.url)
+  const priority=page.locator('section.overview-priority')
+  await page.waitForFunction(()=>document.querySelector('section.overview-priority')?.textContent?.includes('Položky playlistu vyžadující kontrolu: 1'))
+  const initial=await (await page.request.get(config.url+'/api/v1/playlist')).json(),invalid=initial.entries.find(x=>!x.file_present)
+  assert(invalid)
+  const review=priority.getByRole('button',{name:'Zkontrolovat playlist'});await review.focus()
+  const removed=await page.request.post(config.url+'/api/v1/playlist/entries/'+invalid.id+'/remove',{data:{expected_revision:initial.revision}})
+  assert.equal(removed.status(),200)
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await priority.getByRole('status').filter({hasText:'Stav se změnil nebo jej nelze ověřit.'}).waitFor()
+  assert(await review.evaluate(el=>el===document.activeElement))
+  assert.equal(await review.getAttribute('aria-describedby'),'priority-playlist-invalid-status')
+  await page.keyboard.press('Enter')
+  const order=page.locator('section').filter({has:page.getByRole('heading',{name:'Pořadí skladeb'})})
+  const filter=order.getByRole('checkbox',{name:'Zobrazit jen položky vyžadující kontrolu'})
+  await order.getByText('Žádná položka nevyžaduje kontrolu.').waitFor();assert(await filter.isChecked())
+  assert(await filter.evaluate(el=>el===document.activeElement));assert.equal(await order.locator('[data-playlist-entry]').count(),0)
+  await page.getByRole('button',{name:'Přehled',exact:true}).first().click()
+  const simulated=route=>route.fulfill({status:200,json:initial})
+  await page.route('**/api/v1/playlist',simulated);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await review.waitFor();await review.focus()
+  await page.unroute('**/api/v1/playlist',simulated);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await priority.getByRole('status').filter({hasText:'Stav se změnil nebo jej nelze ověřit.'}).waitFor()
+  assert(await review.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Tab');await review.waitFor({state:'detached'})
+  await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
+  const plain=page.getByRole('checkbox',{name:'Zobrazit jen položky vyžadující kontrolu'});assert.equal(await plain.isChecked(),false)
+  console.log(JSON.stringify({ok:true,focused_changed_priority_retained:true,removed_after_blur:true,accessible_status:true,stale_overview_resolved_safely:true,focused_review_filter:true,normal_navigation_unfiltered:true,real_local_api:true,viewport_width:390}))
+ }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});rmSync(dir,{recursive:true,force:true})}
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

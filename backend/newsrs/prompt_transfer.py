@@ -1,7 +1,7 @@
 """Explicit, bounded transfer of versioned prompts; never contacts providers."""
 import json
 from io import BytesIO
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -88,14 +88,21 @@ async def preview_transfer(request: Request):
 async def import_transfer(request: Request, session: Session = Depends(session_for_request)):
     bundle = await _parse(request)
     session.execute(text("BEGIN IMMEDIATE"))
+    import_bundle_locked(bundle, session)
+    session.commit()
+    return {"added": len(bundle.prompts), "revisions": sum(len(p.revisions) for p in bundle.prompts)}
+
+
+def import_bundle_locked(bundle: TransferBundle, session: Session) -> list[str]:
+    """Insert a validated bundle in the transaction owned by the caller."""
+    ids = []
     for item in bundle.prompts:
         template = PromptTemplate(name=item.name, enabled=item.enabled)
-        session.add(template); session.flush()
+        session.add(template); session.flush(); ids.append(template.id)
         for sequence, revision in enumerate(item.revisions, 1):
             session.add(PromptRevision(template_id=template.id, sequence=sequence,
                                        instruction=revision.instruction, origin="imported"))
-    session.commit()
-    return {"added": len(bundle.prompts), "revisions": sum(len(p.revisions) for p in bundle.prompts)}
+    return ids
 
 
 @router.get("/export")
@@ -138,7 +145,9 @@ def export_transfer_parts(session: Session = Depends(session_for_request)):
         def flush():
             nonlocal chunks, revisions_in_chunk, size, parts
             parts += 1
-            zipped.writestr(f'newsrs-prompty-{parts:04d}.json', prefix + b','.join(chunks) + suffix)
+            info = ZipInfo(f'newsrs-prompty-{parts:04d}.json', date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = ZIP_DEFLATED
+            zipped.writestr(info, prefix + b','.join(chunks) + suffix)
             chunks, revisions_in_chunk, size = [], 0, len(prefix) + len(suffix)
         for index, template in enumerate(templates, 1):
             if index > MAX_SPLIT_PROMPTS:

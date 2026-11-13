@@ -170,3 +170,28 @@ def test_agent_review_reports_clipping_and_unverifiable_ancestry(prepared, tmp_p
     assert response.status_code == 200
     assert response.json()['vst3_clipped_samples'] is None
     assert response.json()['source_current'] is False
+
+
+def test_playlist_checks_each_vst3_chain_when_lyrics_are_shared(prepared):
+    local, setup, original, base, *_ = prepared
+    first, _ = create_copy(local, original, base, 1); approve(setup, first)
+    second, _ = create_copy(local, first, base, 2); approve(setup, second)
+    for revision, artifact in enumerate((first, second)):
+        response = setup.post('/api/v1/playlist/entries', json={'artifact_id':artifact,'expected_revision':revision})
+        assert response.status_code == 201, response.text
+    assert setup.post(f'/api/v1/tracks/{first}/decisions', json={'decision':'rejected','expected_sequence':1}).status_code == 201
+    response = setup.get('/api/v1/playlist')
+    assert response.status_code == 200
+    first_entry, second_entry = response.json()['entries']
+    assert first_entry['artifact_id'] == first and first_entry['source_current'] and not first_entry['approved']
+    assert second_entry['artifact_id'] == second and not second_entry['source_current'] and second_entry['approved']
+    # Reapproval cannot revive the old derivation: it references the previous
+    # approval sequence even though the parent is approved again.
+    assert setup.post(f'/api/v1/tracks/{first}/decisions',json={'decision':'approved','expected_sequence':2}).status_code == 201
+    first_entry,second_entry=setup.get('/api/v1/playlist').json()['entries']
+    assert first_entry['approved'] and first_entry['source_current']
+    assert second_entry['approved'] and not second_entry['source_current']
+    # Both copies share the original, so revoking it invalidates each chain.
+    assert setup.post(f'/api/v1/tracks/{original}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code == 201
+    first_entry,second_entry=setup.get('/api/v1/playlist').json()['entries']
+    assert not first_entry['source_current'] and not second_entry['source_current']

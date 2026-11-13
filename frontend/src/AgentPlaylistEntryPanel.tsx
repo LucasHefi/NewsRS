@@ -1,0 +1,63 @@
+import { storeReview } from './verifiedSessionTracking'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { apiRequest } from './api'
+import { canonicalId, isPlaylist, type Playlist } from './playlistValidation'
+
+type Policy = { revision:number; mode:'direct'|'review' }
+type Item = { request_id:string; expected_revision:number; action:'add'|'remove'|'reorder'; artifact_id:string|null; expected_sha256:string|null; entry_id:string|null; entry_ids:string[]|null; policy_revision:number; status:'pending'|'accepted'|'rejected'; result_revision:number|null; changed:boolean|null; created_at:string; resolved_at:string|null }
+const label={add:'Přidat skladbu',remove:'Odebrat skladbu',reorder:'Změnit pořadí'}
+function policyValid(v:unknown):v is Policy {const x=v as Policy;return !!x&&Number.isSafeInteger(x.revision)&&x.revision>=0&&(x.mode==='direct'||x.mode==='review')}
+function itemValid(v:unknown):v is Item {if(!v||typeof v!=='object'||Array.isArray(v))return false;const x=v as Item
+ if(!canonicalId(x.request_id)||!Number.isSafeInteger(x.expected_revision)||x.expected_revision<0||x.expected_revision>=2147483647||!Number.isSafeInteger(x.policy_revision)||x.policy_revision<0||x.policy_revision>2147483647||!Object.hasOwn(label,x.action)||typeof x.created_at!=='string'||!Number.isFinite(Date.parse(x.created_at)))return false
+ if(!((x.action==='add'&&canonicalId(x.artifact_id)&&typeof x.expected_sha256==='string'&&/^[a-f0-9]{64}$/.test(x.expected_sha256)&&x.entry_id===null&&x.entry_ids===null)||(x.action==='remove'&&canonicalId(x.entry_id)&&x.artifact_id===null&&x.expected_sha256===null&&x.entry_ids===null)||(x.action==='reorder'&&x.entry_id===null&&x.artifact_id===null&&x.expected_sha256===null&&Array.isArray(x.entry_ids)&&x.entry_ids.length<=1000&&x.entry_ids.every(canonicalId)&&new Set(x.entry_ids).size===x.entry_ids.length)))return false
+ if(x.status==='pending'||x.status==='rejected')return x.result_revision===null&&x.changed===null&&(x.status==='pending'?x.resolved_at===null:typeof x.resolved_at==='string'&&Number.isFinite(Date.parse(x.resolved_at)))
+ return x.status==='accepted'&&typeof x.changed==='boolean'&&(x.changed||x.action==='reorder')&&x.result_revision===x.expected_revision+Number(x.changed)&&typeof x.resolved_at==='string'&&Number.isFinite(Date.parse(x.resolved_at))
+}
+function itemsValid(v:unknown):v is Item[]{return Array.isArray(v)&&v.length<=100&&new Set(v.map((x:Item|null)=>x?.request_id)).size===v.length&&v.every(x=>itemValid(x)&&x.status==='pending')}
+const trackingKey='newsrs-playlist-entry-review-v1'
+function same(a:Item,b:Item){return a.request_id===b.request_id&&a.expected_revision===b.expected_revision&&a.action===b.action&&a.artifact_id===b.artifact_id&&a.expected_sha256===b.expected_sha256&&a.entry_id===b.entry_id&&JSON.stringify(a.entry_ids)===JSON.stringify(b.entry_ids)&&a.policy_revision===b.policy_revision&&a.created_at===b.created_at}
+function stored():{item:Item|null;invalid:boolean}{try{const raw=sessionStorage.getItem(trackingKey);if(raw===null)return {item:null,invalid:false};const x:unknown=JSON.parse(raw);return itemValid(x)&&x.status==='pending'?{item:x,invalid:false}:{item:null,invalid:true}}catch{return {item:null,invalid:true}}}
+function store(item:Item|null){return storeReview(trackingKey,item)}
+function TargetTrack({id,onReady}:{id:string;onReady:(ready:boolean)=>void}) {
+  const [title,setTitle]=useState(''),[error,setError]=useState(false)
+  useEffect(()=>{const c=new AbortController();void apiRequest(`/api/v1/tracks?artifact_id=${id}`,{cache:'no-store',signal:AbortSignal.any([c.signal,AbortSignal.timeout(10000)])}).then(r=>r.json()).then((value:unknown)=>{if(!Array.isArray(value)||value.length!==1||value[0].id!==id||typeof value[0].title!=='string'||typeof value[0].source_title!=='string')throw new Error();setTitle(`${value[0].title} · ${value[0].source_title}`);onReady(true)}).catch(()=>{if(!c.signal.aborted){setError(true);onReady(false)}});return()=>c.abort()},[id,onReady])
+  return <>{title?<p>{title}</p>:error?<p role="alert">Podrobnosti skladby nelze načíst; před potvrzením ověřte knihovnu.</p>:<p>Načítání skladby…</p>}<audio controls preload="none" aria-label={`Poslechnout skladbu ${id}`} src={`/api/v1/tracks/${id}/audio`}/></>
+}
+function RequestDetails({item,playlist,onReady}:{item:Item;playlist:Playlist;onReady:(ready:boolean)=>void}) {
+  const names=new Map(playlist.entries.map((e,index)=>[e.id,`${index+1}. ${e.title} · ${e.source_title}`]))
+  if(item.action==='add'&&item.artifact_id)return <><TargetTrack id={item.artifact_id} onReady={onReady}/><p>Otisk SHA-256: <code>{item.expected_sha256}</code></p></>
+  if(item.action==='remove'&&item.entry_id)return <p>{names.get(item.entry_id) ?? 'Položka již není v playlistu'} · <code>{item.entry_id}</code></p>
+  return <ol>{item.entry_ids?.map(id=><li key={id}>{names.get(id) ?? 'Neznámá položka'} · <code>{id}</code></li>)}</ol>
+}
+function RequestCard({item,playlist,policy,busy,current,resolve}:{item:Item;playlist:Playlist;policy:Policy|null;busy:boolean;current:boolean;resolve:(item:Item,accept:boolean)=>void}) {
+  const [ready,setReady]=useState(item.action!=='add')
+  const stale=playlist.revision!==item.expected_revision||policy?.revision!==item.policy_revision||policy?.mode!=='review'
+  return <li><strong>{label[item.action]}</strong><RequestDetails item={item} playlist={playlist} onReady={setReady}/><p>Žádost: <code>{item.request_id}</code> · očekávaná verze playlistu: {item.expected_revision} · aktuální verze: {playlist.revision}</p>{stale&&<p role="status">Playlist nebo pravidlo se změnily; návrh nelze potvrdit.</p>}<button type="button" disabled={busy||!current||stale||!ready} onClick={()=>resolve(item,true)}>Provést návrh</button>{' '}<button type="button" disabled={busy||!current} onClick={()=>resolve(item,false)}>Zamítnout návrh</button></li>
+}
+export function AgentPlaylistEntryPanel() {
+  const [initial]=useState(stored),[tracking,setTracking]=useState<Item|null>(initial.item),[invalid,setInvalid]=useState(initial.invalid),[saved,setSaved]=useState(!!initial.item)
+  const [policy,setPolicy]=useState<Policy|null>(null),[mode,setMode]=useState<Policy['mode']>('direct'),[playlist,setPlaylist]=useState<Playlist|null>(null)
+  const [items,setItems]=useState<Item[]>([]),[busy,setBusy]=useState(false),[current,setCurrent]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+  const heading=useRef<HTMLHeadingElement>(null),restore=useRef(false)
+  useEffect(()=>{if(!busy&&restore.current){restore.current=false;if(document.activeElement===document.body)heading.current?.focus()}},[busy])
+  const load=useCallback(async()=>{setBusy(true);setCurrent(false);setError('');setItems([])
+    try{const [p,list,req]:unknown[]=await Promise.all(['/api/v1/agent-playlist-entries/settings','/api/v1/playlist','/api/v1/agent-playlist-entries/requests?limit=100'].map(async path=>(await apiRequest(path,{cache:'no-store',signal:AbortSignal.timeout(10000)})).json()));if(!policyValid(p)||!isPlaylist(list)||!itemsValid(req))throw new Error('Odpověď serveru není platná.');setPolicy(p);setMode(p.mode);setPlaylist(list);setItems(req);setCurrent(true)}
+    catch(e){setError(e instanceof Error?e.message:'Stav nelze načíst.')}finally{setBusy(false)}},[])
+  useEffect(()=>{void load()},[load])
+  async function save(){if(!policy||busy||!current||tracking||invalid)return;setBusy(true);setCurrent(false);setError('');setNotice('')
+    try{const p:unknown=await(await apiRequest('/api/v1/agent-playlist-entries/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,expected_revision:policy.revision}),signal:AbortSignal.timeout(10000)})).json();if(!policyValid(p)||p.mode!==mode||p.revision!==policy.revision+1)throw new Error('Odpověď serveru není platná.');setNotice('Pravidlo bylo uloženo.');await load()}
+    catch(e){setError(`${e instanceof Error?e.message:'Nastavení nelze uložit.'} Výsledek ověřte obnovením stavu.`)}finally{setBusy(false)}}
+  async function resolve(item:Item,accept:boolean){if(busy||!current||tracking||invalid)return;if(!window.confirm(accept?`Provést návrh: ${label[item.action].toLowerCase()}? Změna může ovlivnit přehrávání a vysílání.`:'Zamítnout návrh bez změny playlistu?'))return
+    restore.current=!!heading.current?.closest('section')?.contains(document.activeElement);if(!store(item)){setInvalid(true);setError('Sledování nelze uložit a ověřit; rozhodnutí nebylo odesláno.');return}setSaved(true);setTracking(item);setBusy(true);setCurrent(false);setError('');setNotice('')
+    try{const result:unknown=await(await apiRequest(`/api/v1/agent-playlist-entries/requests/${item.request_id}/${accept?'accept':'reject'}`,{method:'POST',signal:AbortSignal.timeout(10000)})).json();if(!itemValid(result)||!same(result,item)||result.status!==(accept?'accepted':'rejected'))throw Error('Výsledek rozhodnutí nelze ověřit.');if(!store(null))throw Error('Sledování nelze odstranit.');setTracking(null);setSaved(false);setNotice(`Žádost ${item.request_id}: ${accept?(result.changed?'návrh byl proveden':'pořadí již odpovídalo návrhu'):'návrh byl zamítnut'}.`);await load()}
+    catch(e){setError(`${e instanceof Error?e.message:'Žádost nelze vyřídit.'} Ověřte výsledek žádosti ${item.request_id}.`)}finally{setBusy(false)}}
+  async function lookup(){if(!tracking||busy)return;restore.current=!!heading.current?.closest('section')?.contains(document.activeElement);setBusy(true);setError('');try{const result:unknown=await(await apiRequest(`/api/v1/agent-playlist-entries/requests/${tracking.request_id}`,{cache:'no-store',signal:AbortSignal.timeout(10000)})).json();if(!itemValid(result)||!same(result,tracking))throw Error();if(result.status==='pending'){setNotice('Žádost stále čeká; původní rozhodnutí může ještě doběhnout. Sledování pokračuje.');return}if(!store(null))throw Error();setTracking(null);setSaved(false);setNotice(`Žádost ${result.request_id}: ${result.status==='accepted'?(result.changed?'návrh byl proveden':'pořadí již odpovídalo návrhu'):'návrh byl zamítnut'}.`);await load()}catch{setError('Výsledek žádosti nelze ověřit; sledování pokračuje.')}finally{setBusy(false)}}
+  return <section className="panel articles-panel" aria-labelledby="agent-playlist-entry-heading"><div className="panel-heading"><h2 id="agent-playlist-entry-heading" ref={heading} tabIndex={-1}>Agentní změny položek playlistu</h2><button type="button" disabled={busy} onClick={()=>void load()}>Obnovit stav</button></div><div className="article-content">
+    <p>Přidání, odebrání nebo změna pořadí mohou ovlivnit právě probíhající přehrávání. Změna pravidla zneplatní čekající návrhy; ty lze zamítnout a vyžádat nové.</p>
+    {error&&<p role="alert" className="error-message">{error}</p>}{notice&&<p role="status">{notice}</p>}
+    {tracking&&<div><p>Výsledek žádosti <code>{tracking.request_id}</code> není ověřen. {saved?'Sledování zůstane po obnovení této karty.':'Sledování je dostupné jen v tomto okně.'} Další rozhodnutí jsou pozastavena.</p><button type="button" disabled={busy} onClick={()=>void lookup()}>Ověřit výsledek žádosti</button>{' '}<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Rozhodnutí mohlo proběhnout. Opravdu ukončit jeho sledování?')){if(store(null)){setTracking(null);setSaved(false)}else setError('Sledování nelze odstranit.')}}}>Ukončit sledování</button></div>}
+    {invalid&&<div role="alert"><p>Uložené sledování nelze přečíst; dřívější rozhodnutí může mít neznámý výsledek.</p><button type="button" disabled={busy} onClick={()=>{if(window.confirm('Dřívější rozhodnutí mohlo proběhnout. Opravdu odstranit nečitelný záznam?')){if(store(null))setInvalid(false);else setError('Záznam nelze odstranit.')}}}>Odstranit nečitelný záznam</button></div>}
+    {policy&&<><label htmlFor="agent-entry-policy">Změny položek navržené agentem</label>{' '}<select id="agent-entry-policy" value={mode} disabled={busy||!current||!!tracking||invalid} onChange={e=>setMode(e.target.value as Policy['mode'])}><option value="direct">Povolit přímo</option><option value="review">Vyžadovat moje potvrzení</option></select>{' '}<button type="button" disabled={busy||!current||!!tracking||invalid||mode===policy.mode} onClick={()=>void save()}>Uložit pravidlo</button></>}
+    <h3>Čekající návrhy</h3>{current&&items.length===0&&<p>Žádné čekající návrhy.</p>}<ul className="article-list">{playlist&&items.map(item=><RequestCard key={item.request_id} item={item} playlist={playlist} policy={policy} busy={busy} current={current&&!tracking&&!invalid} resolve={(entry,accept)=>void resolve(entry,accept)}/>)}</ul>
+  </div></section>
+}

@@ -6,12 +6,12 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select, text
+from sqlalchemy import select, text, or_, exists
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
-from newsrs.models import Article, Feed, utc_now
+from newsrs.models import Article, Feed, FeedConflictRecord, utc_now
 
 router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 
@@ -98,6 +98,10 @@ class FeedView(BaseModel):
     last_refresh_conflicts: int | None
 
 
+class FeedListView(FeedView):
+    attention_required: bool
+
+
 def session_for_request() -> Generator[Session, None, None]:
     path: Path = default_database_path()
     if not path.is_file():
@@ -117,9 +121,25 @@ def get_feed(session: Session, feed_id: str) -> Feed:
     return feed
 
 
+def needs_attention():
+    return Feed.enabled.is_(True) & or_(Feed.last_refresh_error.is_not(None), Feed.last_refresh_conflicts > 0,
+        exists().where(FeedConflictRecord.feed_id == Feed.id, FeedConflictRecord.ignored_at.is_(None)))
+
+
 @router.get("", response_model=list[FeedView])
-def list_feeds(session: Session = Depends(session_for_request)):
-    return list(session.scalars(select(Feed).order_by(Feed.title, Feed.id)))
+def list_feeds(attention_only: bool = False, session: Session = Depends(session_for_request)):
+    query = select(Feed).order_by(Feed.title, Feed.id)
+    if attention_only:
+        query = query.where(needs_attention())
+    return list(session.scalars(query))
+
+
+@router.get('/attention-list', response_model=list[FeedListView])
+def list_feed_attention(session: Session = Depends(session_for_request)):
+    """Read sources and their attention status from a single database snapshot."""
+    query = select(Feed, needs_attention().label('attention_required')).order_by(Feed.title, Feed.id)
+    return [FeedListView(**FeedView.model_validate(feed).model_dump(), attention_required=bool(attention))
+            for feed, attention in session.execute(query)]
 
 
 @router.post("", response_model=FeedView, status_code=status.HTTP_201_CREATED)
@@ -138,6 +158,18 @@ def add_feed(data: FeedCreate, session: Session = Depends(session_for_request)):
 @router.patch("/{feed_id}", response_model=FeedView)
 def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN IMMEDIATE"))
+    feed = update_feed_locked(feed_id, data, session)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Zdroj s touto adresou již existuje") from exc
+    session.refresh(feed)
+    return feed
+
+
+def update_feed_locked(feed_id: str, data: FeedUpdate, session: Session):
+    """Apply common update validation inside a transaction already held by the caller."""
     feed = get_feed(session, feed_id)
     url_changed = data.url is not None and data.url != feed.url
     if url_changed:
@@ -160,12 +192,6 @@ def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(sessi
         feed.last_refresh_error = None
         feed.next_refresh_at = (utc_now() + timedelta(minutes=feed.refresh_interval_minutes)
                                 if feed.enabled and feed.refresh_interval_minutes else None)
-    try:
-        session.commit()
-    except IntegrityError as exc:
-        session.rollback()
-        raise HTTPException(status_code=409, detail="Zdroj s touto adresou již existuje") from exc
-    session.refresh(feed)
     return feed
 
 

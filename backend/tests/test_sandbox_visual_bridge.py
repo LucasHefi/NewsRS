@@ -263,7 +263,8 @@ print(json.dumps(result))
                   'token': VISUAL, 'bridge': str(BRIDGE), 'dist': str(dist), 'host_port': sentinel.getsockname()[1]}
         command = ['flatpak', 'run', '--sandbox', '--no-session-bus', '--unshare=network', '--nosocket=x11',
                    '--nosocket=wayland', '--nosocket=pulseaudio', '--nodevice=all', f'--filesystem={path.parent}:ro',
-                   f'--filesystem={BRIDGE}:ro', f'--filesystem={dist}:ro', '--command=python3',
+                   f'--filesystem={BRIDGE}:ro', f'--filesystem={BRIDGE.with_name("parent_death.py")}:ro',
+                   f'--filesystem={dist}:ro', '--command=python3',
                    'com.obsproject.Studio', '-I', '-S', '-c', probe]
         run = subprocess.run(command, input=json.dumps(config), capture_output=True, text=True, timeout=45, check=True, env=env)
     result = json.loads(run.stdout)
@@ -314,7 +315,8 @@ print(json.dumps(result))
 '''
     config = {'socket': str(path), 'scene': scene['id'], 'asset': asset['id'], 'token': VISUAL,
               'bridge': str(BRIDGE), 'dist': str(dist), 'video': str(video)}
-    command = [*common, f'--filesystem={path.parent}:ro', f'--filesystem={BRIDGE}:ro', f'--filesystem={dist}:ro',
+    command = [*common, f'--filesystem={path.parent}:ro', f'--filesystem={BRIDGE}:ro',
+               f'--filesystem={BRIDGE.with_name("parent_death.py")}:ro', f'--filesystem={dist}:ro',
                f'--filesystem={video}:ro', '--command=python3', 'com.obsproject.Studio', '-I', '-S', '-c', probe]
     run = subprocess.run(command, input=json.dumps(config), capture_output=True, text=True, timeout=60, check=True, env=env)
     result = json.loads(run.stdout)

@@ -7,6 +7,7 @@ import asyncio
 from datetime import datetime, timezone
 import logging
 import os
+import time
 from threading import Event, Thread
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -75,26 +76,50 @@ class Observer:
     def __init__(self):
         self.revision = None
         self.seen_active = False
+        self.last_broker_check = None
+        self.last_poll_wall = None
+        self.next_prune = 0.0
+        from newsrs.obs_metrics import Sampler
+        self.sampler = Sampler()
 
     def observe(self):
         path = default_database_path()
         if not path.is_file(): return False
         engine = create_sqlite_engine(path)
         try:
+            tick = time.monotonic()
+            if tick >= self.next_prune:
+                from newsrs.obs_metrics import prune
+                with Session(engine) as session:
+                    prune(session, now())
+                self.next_prune = tick + 3600
             with Session(engine) as session:
                 row = _row(session)
                 revision = row['revision'] if row and row['enabled'] else None
             if revision != self.revision:
                 self.revision = revision; self.seen_active = False
+                self.last_broker_check = None
+                self.last_poll_wall = None
+                from newsrs.obs_metrics import Sampler
+                self.sampler = Sampler()
             if revision is None: return False
             started = now()
-            success = False; active = False
+            clock_rolled_back = self.last_poll_wall is not None and started < self.last_poll_wall
+            self.last_poll_wall = started
+            if clock_rolled_back:
+                self.last_broker_check = None
+                from newsrs.obs_metrics import Sampler
+                self.sampler = Sampler()
+            success = False; active = False; snapshot = None
             try:
                 snapshot = asyncio.run(get_broker_snapshot())
                 checked = datetime.fromisoformat(snapshot['checked_at'].replace('Z', '+00:00'))
                 delta = (now() - checked).total_seconds()
                 if checked.utcoffset() is None or not -5 <= delta <= 30 or type(snapshot['active']) is not bool or type(snapshot['reconnecting']) is not bool:
                     raise ValueError('Stale or invalid observation')
+                if self.last_broker_check is not None and checked <= self.last_broker_check:
+                    raise ValueError('Repeated or backwards observation')
+                self.last_broker_check = checked
                 active = snapshot['active']
                 state = ('reconnecting' if snapshot['reconnecting'] else 'active' if active else
                          'inactive_after_active' if self.seen_active else 'inactive')
@@ -104,6 +129,25 @@ class Observer:
                 state = 'unavailable'
             with Session(engine) as session:
                 recorded = _record(session, revision, state, _stamp(started), success)
+            if recorded:
+                # Metrics are best effort and never alter the alert observation.
+                try:
+                    from newsrs.obs_metrics import record
+                    from newsrs.system_metrics import collector
+                    try:
+                        system = collector.get()
+                    except Exception:
+                        system = None
+                    current = now()
+                    sample = self.sampler.sample(snapshot if success else None, system, current, time.monotonic())
+                    with Session(engine) as session:
+                        if not record(session, revision, sample, current):
+                            from newsrs.obs_metrics import Sampler
+                            self.sampler = Sampler()
+                except Exception:
+                    from newsrs.obs_metrics import Sampler
+                    self.sampler = Sampler()
+                    logger.warning('Metriky OBS se nepodařilo uložit; kontinuita je přerušena.')
             if recorded and success and active:
                 self.seen_active = True
             return recorded
@@ -170,16 +214,23 @@ def history(response: Response, before: int | None = Query(default=None,ge=1,le=
 @router.put('/settings')
 def settings(data: SettingsInput, session: Session = Depends(session_for_request)):
     session.execute(text('BEGIN IMMEDIATE'))
+    result = _settings_locked(data, session)
+    session.commit()
+    return result
+
+
+def _settings_locked(data: SettingsInput, session: Session):
+    """Change monitoring inside the caller's transaction."""
     row = _row(session); revision = row['revision'] if row else 0
     if revision != data.expected_revision:
         raise HTTPException(409,'Nastavení sledování OBS se změnilo. Obnovte stav.')
     enabled = bool(row['enabled']) if row else False
     if enabled == data.enabled:
-        session.rollback(); return {'enabled':enabled,'revision':revision,'changed':False}
+        return {'enabled':enabled,'revision':revision,'changed':False}
     state = 'starting' if data.enabled else 'disabled'; stamp = _stamp(now())
     session.execute(text('''INSERT INTO obs_alert_monitor(id,enabled,revision,state,last_attempt_at,last_success_at)
         VALUES(1,:enabled,:revision,:state,NULL,NULL) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,
         revision=excluded.revision,state=excluded.state,last_attempt_at=NULL,last_success_at=NULL'''),
         {'enabled':int(data.enabled),'revision':revision+1,'state':state})
-    _event(session,state,stamp); session.commit()
+    _event(session,state,stamp)
     return {'enabled':data.enabled,'revision':revision+1,'changed':True}

@@ -26,6 +26,7 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
     await page.goto(origin)
     await page.getByRole('button', { name: 'Stream', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Scény a zvuk', exact: true }).click()
     const panel = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Obrázky, videa a návrhy scén' }) })
     const select = panel.getByLabel('Médium v knihovně')
     const remove = panel.getByRole('button', { name: 'Odstranit vybrané médium z knihovny' })
@@ -49,6 +50,7 @@ async function main() {
     // Reload the browser view; the edited scene is deliberately discarded in this disposable test.
     await page.reload()
     await page.getByRole('button', { name: 'Stream', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Scény a zvuk', exact: true }).click()
     await select.selectOption(unused.id)
     page.once('dialog', dialog => dialog.accept())
     await remove.click()

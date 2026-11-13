@@ -75,7 +75,7 @@ export function HardwareStatus() {
   return <div className="hardware"><div className="heading-icon"><Activity size={18} aria-hidden /><h3>Stav počítače</h3></div>
     {loading && <p role="status">Načítám měření…</p>}{error && <p role="status">{error}</p>}
     {stale && <p role="status">Poslední měření počítače není aktuální; současné hodnoty nejsou známé.</p>}
-    {data && !stale && <><p>Měření {new Date(data.observed_at).toLocaleTimeString('cs-CZ')} · při zobrazeném Přehledu se obnovuje přibližně po 5 s.</p>
+    {data && !stale && <><p>Měření {new Date(data.observed_at).toLocaleTimeString('cs-CZ')} · při otevřené obrazovce se obnovuje přibližně po 5 s.</p>
       <Progress label="CPU" value={data.cpu.utilization_percent} />
       <Progress label="RAM · odhad využití" value={memoryPercent} />
       <p>{memory ? `${gib(memory.used_estimate_bytes)} z ${gib(memory.total_bytes)} · dostupné ${gib(memory.available_bytes)}` : 'Paměť RAM není dostupná.'}</p>

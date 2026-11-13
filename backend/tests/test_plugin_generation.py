@@ -143,7 +143,7 @@ def test_backup_from_previous_schema_is_upgraded(setup_generation, tmp_path, mon
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
-        db.execute("UPDATE alembic_version SET version_num='0020_lyric_sources'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0020_lyric_sources'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0020_lyric_sources')
     archive = tmp_path / 'old20.zip'; backup_bundle.create_backup(tmp_path, archive)

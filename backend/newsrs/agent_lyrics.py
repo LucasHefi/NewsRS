@@ -5,9 +5,12 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from newsrs.lyrics import LyricCreate, LyricEdit, _create_lyric, _edit_lyric
+from newsrs.models import LyricAgentRevision, LyricRevision
 
 
 def canonical_uuid(value: str) -> str:
@@ -44,6 +47,26 @@ class AgentLyricUpdate(BaseModel):
     revision_id: str
     status: Literal['draft', 'approved']
     changed: bool
+
+
+class AgentLyricCreationReceipt(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    request_key: str
+    document_id: str
+    original_revision_id: str
+    _ids = field_validator('request_key', 'document_id', 'original_revision_id')(canonical_uuid)
+
+
+def creation_receipt(request_key: str, session: Session) -> AgentLyricCreationReceipt:
+    canonical_uuid(request_key)
+    row = session.execute(select(LyricAgentRevision, LyricRevision)
+        .join(LyricRevision, LyricRevision.id == LyricAgentRevision.revision_id)
+        .where(LyricAgentRevision.request_key == request_key, LyricAgentRevision.operation == 'create')).first()
+    if row is None:
+        raise HTTPException(404, 'Potvrzení vytvoření textu nebylo nalezeno.')
+    marker, revision = row
+    return AgentLyricCreationReceipt(request_key=marker.request_key, document_id=revision.document_id,
+                                     original_revision_id=revision.id)
 
 
 def create(data: AgentLyricCreate, session: Session) -> AgentLyricCreation:

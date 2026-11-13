@@ -19,7 +19,10 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 router = APIRouter(prefix='/api/v1/obs', tags=['obs'])
-_log = logging.getLogger('newsrs.obs.websocket.silent')
+# Keep protocol frames out of logs even if another component reconfigures the
+# global logging registry. A registered logger can be re-enabled by dictConfig.
+_log = logging.Logger('newsrs.obs.websocket.silent', level=logging.CRITICAL + 1)
+_log.propagate = False
 _log.disabled = True
 MAX_MESSAGE = 256 * 1024
 SNAPSHOT_TIMEOUT = 8
@@ -135,14 +138,17 @@ def _summarize(version: dict, status: dict, scenes: dict, video: dict) -> dict[s
     denominator = _integer(video.get('fpsDenominator'), 1000000)
     if not width or not height or not numerator or not denominator:
         raise ObsProblem('invalid_response')
+    skipped, total = _integer(status.get('outputSkippedFrames')), _integer(status.get('outputTotalFrames'))
+    if skipped > total:
+        raise ObsProblem('invalid_response')
     return {'obs_version': _string(version.get('obsVersion')),
             'websocket_version': _string(version.get('obsWebSocketVersion')),
             'active': _boolean(status.get('outputActive')),
             'reconnecting': _boolean(status.get('outputReconnecting')),
             'duration_ms': _integer(status.get('outputDuration')),
             'output_bytes': _integer(status.get('outputBytes')),
-            'skipped_frames': _integer(status.get('outputSkippedFrames')),
-            'total_frames': _integer(status.get('outputTotalFrames')),
+            'skipped_frames': skipped,
+            'total_frames': total,
             'current_scene': current, 'scenes': scene_names,
             'scenes_truncated': len(raw_scenes) > len(scene_names),
             'width': width, 'height': height, 'fps_numerator': numerator, 'fps_denominator': denominator,
@@ -165,6 +171,8 @@ def _render_stats(value: object, *, broker: bool = False) -> dict[str, Any] | No
         item = values[key]
         if type(item) is not int or not 0 <= item <= 2**53 - 1:
             return None
+    if values['render_skipped_frames'] > values['render_total_frames'] or values['output_skipped_frames'] > values['output_total_frames']:
+        return None
     return values
 
 

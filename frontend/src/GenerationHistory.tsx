@@ -1,9 +1,10 @@
 import { failures } from './textGenerationFailures'
 import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
+import { SetImportOrigin } from './SetImportOrigin'
 
 type Item = { id:string; status:'running'|'uncertain'|'completed'|'failed'|'interrupted'; provider:'local'|'openai'|'anthropic'|'plugin'; prompt_name:string; article_title:string; model_requested:string; document_id:string|null; created_at:string; failure_code:string|null }
-type Input = { system_instruction:string; source_message:string; output_limit:number; timeout_seconds:number }
+type Input = { system_instruction:string; source_message:string; output_limit:number; timeout_seconds:number; creation_set_revision_id:string|null }
 const labels: Record<Item['status'],string> = {running:'Zpracovává se',uncertain:'Výsledek není známý',completed:'Dokončeno',failed:'Neúspěšné',interrupted:'Přerušeno'}
 const providers: Record<Item['provider'],string> = {local:'místní služba',openai:'OpenAI',anthropic:'Anthropic',plugin:'plugin'}
 
@@ -16,13 +17,13 @@ function HistoryInput({ id }: { id:string }) {
       .then(response=>response.json()).then((value:unknown)=>{
         if(!value || typeof value!=='object')throw new Error('Zadání nelze ověřit.')
         const item=value as Record<string,unknown>
-        if(item.generation_id!==id||typeof item.system_instruction!=='string'||typeof item.source_message!=='string'||!Number.isInteger(item.output_limit)||!Number.isInteger(item.timeout_seconds))throw new Error('Zadání nelze ověřit.')
+        if(item.generation_id!==id||typeof item.system_instruction!=='string'||typeof item.source_message!=='string'||(item.creation_set_revision_id!==null&&typeof item.creation_set_revision_id!=='string')||!Number.isInteger(item.output_limit)||!Number.isInteger(item.timeout_seconds))throw new Error('Zadání nelze ověřit.')
         if(!controller.signal.aborted)setInput(item as Input)
       }).catch(reason=>{if(!controller.signal.aborted)setError(reason instanceof Error?reason.message:'Zadání nelze načíst.')})
     return ()=>controller.abort()
   },[id,open])
   return <div><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'Skrýt zadání požadavku':'Zobrazit zadání požadavku'}</button>
-    {open&&(error?<p role="alert" className="error-message">{error}</p>:!input?<p role="status">Načítání zadání…</p>:<div><p>Uložený připravený vstup. U přerušeného požadavku nelze z tohoto záznamu určit, zda jej služba zpracovala nebo zpoplatnila.</p><h4>Pokyny</h4><pre className="prompt-instruction">{input.system_instruction}</pre><h4>Podklady a styl</h4><pre className="prompt-instruction">{input.source_message}</pre><p>Limit výstupu: {input.output_limit} tokenů · časový limit: {input.timeout_seconds} s.</p></div>)}
+    {open&&(error?<p role="alert" className="error-message">{error}</p>:!input?<p role="status">Načítání zadání…</p>:<div><p>Uložený připravený vstup. U přerušeného požadavku nelze z tohoto záznamu určit, zda jej služba zpracovala nebo zpoplatnila.</p>{input.creation_set_revision_id && <><p>Výchozí verze sady: {input.creation_set_revision_id}. Hodnoty mohly být pro tento požadavek upraveny.</p><SetImportOrigin key={input.creation_set_revision_id} revisionId={input.creation_set_revision_id} /></>}<h4>Pokyny</h4><pre className="prompt-instruction">{input.system_instruction}</pre><h4>Podklady a styl</h4><pre className="prompt-instruction">{input.source_message}</pre><p>Limit výstupu: {input.output_limit} tokenů · časový limit: {input.timeout_seconds} s.</p></div>)}
   </div>
 }
 

@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,58 @@ from newsrs.backup import backup_database
 from newsrs.db import create_sqlite_engine
 from newsrs.migrate import upgrade_database
 from newsrs.models import Article, ArticleDecision, Base, Feed
+
+
+def assert_schema_matches_metadata(connection):
+    """Check ORM tables and explicitly declared SQL-managed tables and FKs."""
+    from newsrs import backup_bundle
+    declared = set()
+    for name, statements in vars(backup_bundle).items():
+        if name.endswith('_SCHEMA') and isinstance(statements, tuple):
+            for statement in statements:
+                if isinstance(statement, str):
+                    match = re.match(r'\s*CREATE TABLE\s+(?:IF NOT EXISTS\s+)?([a-z0-9_]+)', statement, re.I)
+                    if match: declared.add(match.group(1))
+    orm_tables = set(Base.metadata.tables)
+    actual = set(inspect(connection).get_table_names()) - {'alembic_version'}
+    assert actual == orm_tables | declared
+    sql_managed = declared - orm_tables
+    def include_object(obj, name, type_, reflected, compare_to):
+        return not (type_ == 'table' and reflected and name in sql_managed)
+    differences = compare_metadata(MigrationContext.configure(connection, opts={'include_object':include_object}), Base.metadata)
+    # SQLAlchemy's SQLite reflection omits ON DELETE for inline REFERENCES.
+    # Verify those exact constraints using SQLite's authoritative PRAGMA instead
+    # of masking unrelated changes in the ORM metadata comparison.
+    inline = {
+        ('music_style_revisions','style_id','music_styles'),
+        ('creation_set_revisions','set_id','creation_sets'),
+        ('creation_set_revisions','prompt_revision_id','prompt_revisions'),
+        ('creation_set_revisions','style_revision_id','music_style_revisions'),
+        ('generation_jobs','style_revision_id','music_style_revisions'),
+        ('generation_jobs','creation_set_revision_id','creation_set_revisions'),
+        ('lyric_generations','creation_set_revision_id','creation_set_revisions'),
+        ('agent_model_license_requests','acknowledgment_id','model_license_acknowledgments'),
+    }
+    for table, column, target in inline:
+        keys = connection.exec_driver_sql(f'PRAGMA foreign_key_list("{table}")').mappings().all()
+        assert any(row['from'] == column and row['table'] == target and row['to'] == 'id' and row['on_delete'] == 'RESTRICT' and row['on_update'] == 'NO ACTION' for row in keys)
+    sqlite_booleans = {('creation_set_revisions','enabled'), ('creation_set_revisions','prevent_early_end'), ('music_style_revisions','enabled')}
+    for table, column in sqlite_booleans:
+        ddl = connection.execute(text('SELECT sql FROM sqlite_master WHERE type=:kind AND name=:name'), {'kind':'table','name':table}).scalar_one()
+        assert f'check({column}in(0,1))' in re.sub(r'\s+', '', ddl).lower()
+    def reflected_inline(diff):
+        if not isinstance(diff, tuple) or diff[0] not in ('add_fk','remove_fk'): return False
+        constraint = diff[1]
+        if len(constraint.elements) != 1: return False
+        element = constraint.elements[0]
+        return ((constraint.table.name, element.parent.name, element.column.table.name) in inline
+                and element.column.name == 'id' and constraint.ondelete in (None,'RESTRICT')
+                and constraint.onupdate in (None,'NO ACTION') and constraint.deferrable is None and constraint.initially is None)
+    def sqlite_boolean(diff):
+        return (isinstance(diff, list) and len(diff) == 1 and diff[0][0] == 'modify_type'
+                and (diff[0][2],diff[0][3]) in sqlite_booleans
+                and str(diff[0][5]).upper() == 'INTEGER' and str(diff[0][6]).upper() == 'BOOLEAN')
+    assert [diff for diff in differences if not reflected_inline(diff) and not sqlite_boolean(diff)] == []
 
 
 def test_migration_command_respects_desktop_lock_and_never_creates_database_while_busy(tmp_path):
@@ -143,9 +196,18 @@ def test_migration_is_repeatable_and_enforces_provenance(tmp_path):
         with engine.connect() as connection:
             assert connection.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
             assert connection.execute(text("PRAGMA journal_mode")).scalar_one().lower() == "wal"
-            assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
+            assert_schema_matches_metadata(connection)
     finally:
         engine.dispose()
+
+
+def test_schema_guard_rejects_undeclared_table(tmp_path):
+    path=tmp_path/'schema.sqlite3';upgrade_database(path);engine=create_sqlite_engine(path)
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql('CREATE TABLE undeclared_test_table (id INTEGER PRIMARY KEY)')
+            with pytest.raises(AssertionError): assert_schema_matches_metadata(connection)
+    finally: engine.dispose()
 
 
 def test_backup_contains_committed_wal_data_and_never_overwrites(tmp_path):

@@ -120,7 +120,8 @@ finally:
             connection, _ = sentinel.accept(); connection.close()
         command = ['flatpak', 'run', '--sandbox', '--no-session-bus', '--unshare=network', '--nosocket=x11',
                    '--nosocket=wayland', '--nosocket=pulseaudio', '--nodevice=all', f'--filesystem={socket_path.parent}:ro',
-                   f'--filesystem={AUDIO_BRIDGE}:ro', f'--filesystem={VISUAL_BRIDGE}:ro', f'--filesystem={dist}:ro',
+                   f'--filesystem={AUDIO_BRIDGE}:ro', f'--filesystem={VISUAL_BRIDGE}:ro',
+                   f'--filesystem={VISUAL_BRIDGE.with_name("parent_death.py")}:ro', f'--filesystem={dist}:ro',
                    '--command=python3', 'com.obsproject.Studio', '-I', '-S', '-c', probe]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    text=True, env=env, start_new_session=True)

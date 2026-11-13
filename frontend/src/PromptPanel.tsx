@@ -4,6 +4,7 @@ import { FileText, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { LyricsPanel } from './LyricsPanel'
 import { LocalTextGeneration } from './LocalTextGeneration'
+import { CreationSets, type PreparedSet } from './CreationSets'
 import { ArticleSearch } from './ArticleSearch'
 import { loadSelectedArticles, type ArticleHandoff } from './selectedArticles'
 import type { MusicHandoff } from './musicHandoff'
@@ -23,33 +24,48 @@ const examples = [
     instruction: 'Napiš český text písně určený ke zpěvu podle vybraných zpráv. Vrať pouze [verse] se čtyřmi krátkými verši a [chorus] se čtyřmi krátkými verši. Spoj zprávy společným tématem, ale nevytvářej mezi nimi nepotvrzené souvislosti ani další fakta. Pokud se zprávy liší, nepředstírej, že jsou rozdíly ověřené. Nepopisuj zadání, zdroje ani jejich metadata.' },
 ] as const
 const jsonHeaders = { 'Content-Type': 'application/json' }
+function isPreview(value: unknown): value is Preview {
+  if (!value || typeof value !== 'object') return false
+  const data = value as Record<string, unknown>
+  return ['prompt_revision_id', 'article_revision_id', 'system_instruction', 'source_message'].every(key => typeof data[key] === 'string')
+}
 
 function TemplateHistory({ template }: { template: Template }) {
+  const toggleRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [versions, setVersions] = useState<Revision[] | null>(null)
   const [error, setError] = useState('')
   const [page, setPage] = useState(0)
   const [hasMore, setHasMore] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => { setPage(0) }, [template.id, template.current.id])
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
     setVersions(null); setError('')
-    apiRequest(`/api/v1/prompts/${encodeURIComponent(template.id)}/revisions?limit=21&offset=${page * 20}`, { signal: controller.signal, cache: 'no-store' })
+    const timeout = AbortSignal.timeout(10000)
+    apiRequest(`/api/v1/prompts/${encodeURIComponent(template.id)}/revisions?limit=21&offset=${page * 20}`, { signal: AbortSignal.any([controller.signal, timeout]), cache: 'no-store' })
       .then(response => response.json()).then((data: Revision[]) => {
         if (controller.signal.aborted) return
         if (!Array.isArray(data) || data.length > 21 || data.some(item => !item || typeof item.id !== 'string' || !Number.isSafeInteger(item.sequence) || item.sequence < 1 || typeof item.instruction !== 'string' || !['local', 'imported'].includes(item.origin) || typeof item.created_at !== 'string' || !Number.isFinite(Date.parse(item.created_at)))) throw new Error('Odpověď historie není platná.')
         setVersions(data.slice(0, 20)); setHasMore(data.length > 20)
       })
-      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Historii nelze načíst.') })
+      .catch(err => { if (!controller.signal.aborted) setError(timeout.aborted ? 'Načítání historie trvalo příliš dlouho.' : err instanceof Error ? err.message : 'Historii nelze načíst.') })
     return () => controller.abort()
-  }, [open, template.id, template.current.id, page])
-  return <div className="article-history"><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{open ? 'Skrýt historii' : 'Historie verzí'}</button>
-    {open && (error ? <p role="alert" className="error-message">{error}</p> : !versions ? <p role="status">Načítání historie…</p> : <><ol className="prompt-history">{versions.map(version => <li key={version.id}><strong>Verze {version.sequence}</strong> · {version.origin === 'imported' ? 'Importováno' : 'Uloženo'} <time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString('cs-CZ')}</time><p>{version.instruction}</p></li>)}</ol><div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Novější verze</button><span>Strana {page + 1}</span><button type="button" className="subtle-button enabled-button" disabled={!hasMore || page >= 50000} onClick={() => setPage(value => value + 1)}>Starší verze</button></div><p>Nové verze mohou při souběžné úpravě změnit pořadí stránek.</p></>)}
+  }, [open, template.id, template.current.id, page, attempt])
+  return <div className="article-history"><button ref={toggleRef} type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{open ? 'Skrýt historii' : 'Historie verzí'}</button>
+    {open && <>
+      {error ? <p role="alert" className="error-message">{error} <button type="button" onClick={() => { toggleRef.current?.focus(); setAttempt(value => value + 1) }}>Zkusit historii znovu</button></p> : !versions ? <p role="status">Načítání historie…</p> : <ol className="prompt-history">{versions.map(version => <li key={version.id}><strong>Verze {version.sequence}</strong> · {version.origin === 'imported' ? 'Importováno' : 'Uloženo'} <time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString('cs-CZ')}</time><p>{version.instruction}</p></li>)}</ol>}
+      <nav className="feed-actions" aria-label={`Stránky historie promptu ${template.name}`}>
+        <button type="button" className="subtle-button enabled-button" aria-disabled={page === 0 || !versions} onClick={() => { if (page > 0 && versions) setPage(value => value - 1) }}>Novější verze</button>
+        <span aria-live="polite">Strana {page + 1}</span>
+        <button type="button" className="subtle-button enabled-button" aria-disabled={!versions || !hasMore || page >= 50000} onClick={() => { if (versions && hasMore && page < 50000) setPage(value => value + 1) }}>Starší verze</button>
+      </nav><p>Nové verze mohou při souběžné úpravě změnit pořadí stránek.</p>
+    </>}
   </div>
 }
 
-export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange, onPromptDirtyChange }: { handoff?: ArticleHandoff | null; onCreateMusic: (value: MusicHandoff) => void; onLyricDirtyChange: (dirty: boolean) => void; onPromptDirtyChange: (dirty: boolean) => void }) {
+export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange, onPromptDirtyChange, preparedSet, onPrepareSet, onClearSet }: { handoff?: ArticleHandoff | null; onCreateMusic: (value: MusicHandoff) => void; onLyricDirtyChange: (dirty: boolean) => void; onPromptDirtyChange: (dirty: boolean) => void; preparedSet:PreparedSet|null; onPrepareSet:(value:PreparedSet)=>void; onClearSet:()=>void }) {
   const [templates, setTemplates] = useState<Template[]>([])
   const [promptQuery, setPromptQuery] = useState('')
   const [promptFilter, setPromptFilter] = useState('')
@@ -74,6 +90,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
   const [renameBaseline, setRenameBaseline] = useState('')
   const [articleId, setArticleId] = useState('')
   const [articleRevision, setArticleRevision] = useState('')
+  const [previewArticleChanged, setPreviewArticleChanged] = useState(false)
   const [generationSelection, setGenerationSelection] = useState<Pick<SelectedArticle, 'id' | 'current_revision_id'>[]>([])
   const [style, setStyle] = useState('')
   const [preview, setPreview] = useState<{ templateId: string; data: Preview } | null>(null)
@@ -85,6 +102,8 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
   const [fileKey, setFileKey] = useState(0)
   const [lyricsVersion, setLyricsVersion] = useState(0)
   const [handoffState, setHandoffState] = useState<'loading' | 'ready' | 'changed' | 'unavailable' | 'none'>(handoff ? 'loading' : 'none')
+  const [setDirty, setSetDirty] = useState(false)
+  const [generationDirty, setGenerationDirty] = useState(false)
   const promptDirty = !!name || !!instruction || (editing !== null && editInstruction !== editBaseline.current) || (renaming !== null && editName !== renameBaseline)
   // Keep an open editor reachable if another request moves its template out
   // of the current filtered page. Its saved snapshot is not a fresh read.
@@ -93,7 +112,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
     if (id && saved?.id === id && !visibleTemplates.some(template => template.id === id)) visibleTemplates.push(saved)
   }
 
-  useEffect(() => { onPromptDirtyChange(promptDirty) }, [promptDirty, onPromptDirtyChange])
+  useEffect(() => { onPromptDirtyChange(promptDirty || setDirty || generationDirty) }, [promptDirty, setDirty, generationDirty, onPromptDirtyChange])
   useEffect(() => () => onPromptDirtyChange(false), [onPromptDirtyChange])
   useEffect(() => {
     if (!promptDirty) return
@@ -103,7 +122,7 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
   }, [promptDirty])
 
   async function load(signal?: AbortSignal) {
-    setLoading(true)
+    setLoading(true); setPreview(null)
     try {
       const [promptResponse, selectedResult] = await Promise.all([
         apiRequest(`/api/v1/prompts?limit=51&offset=${promptPage * 50}&q=${encodeURIComponent(promptFilter)}${promptEnabled === 'all' ? '' : `&enabled=${promptEnabled === 'active'}`}`, { signal, cache: 'no-store' }),
@@ -114,7 +133,9 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
       if (!Array.isArray(prompts) || !Array.isArray(selected)) throw new Error('Odpověď serveru není platná.')
       setTemplates(prompts.slice(0, 50)); setHasMorePrompts(prompts.length > 50); setArticles(selected); setError('')
       setHandoffState(handoff ? selectedResult.preferredId ? 'ready' : 'changed' : 'none')
-      setArticleId(current => selected.some(item => item.id === current) ? current : '')
+      if (articleId && !selected.some(item => item.id === articleId && item.current_revision_id === articleRevision)) {
+        setArticleId(''); setArticleRevision(''); setPreviewArticleChanged(true)
+      }
     } catch (err) {
       if (!signal?.aborted) {
         if (handoff) setHandoffState('unavailable')
@@ -160,13 +181,20 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
   async function makePreview(template: Template) {
     setBusy(true); setError(''); setPreview(null)
     try {
+      const signal = AbortSignal.timeout(10000)
       const response = await apiRequest(`/api/v1/prompts/${encodeURIComponent(template.id)}/preview`, {
-        method: 'POST', headers: jsonHeaders, body: JSON.stringify({ article_id: articleId, style }),
+        method: 'POST', signal, headers: jsonHeaders, body: JSON.stringify({ article_id: articleId, style }),
       })
-      const data = await response.json() as Preview
-      if (data.article_revision_id !== articleRevision) throw new Error('Zpráva se mezitím změnila. Vyberte její aktuální znění znovu.')
+      const data: unknown = await response.json()
+      signal.throwIfAborted()
+      if (!isPreview(data)) throw new Error('Odpověď náhledu není platná.')
+      if (data.article_revision_id !== articleRevision) {
+        setArticleId(''); setArticleRevision(''); setPreviewArticleChanged(true)
+        throw new Error('Zpráva se mezitím změnila. Obnovte data a vyberte její aktuální znění znovu.')
+      }
+      if (data.prompt_revision_id !== template.current.id) throw new Error('Prompt se mezitím změnil. Obnovte seznam a zkontrolujte aktuální verzi.')
       setPreview({ templateId: template.id, data })
-    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Náhled nelze vytvořit.') }
+    } catch (err) { setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání náhledu trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Náhled nelze vytvořit.') }
     finally { setBusy(false) }
   }
 
@@ -220,11 +248,12 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
         <label htmlFor="prompt-enabled">Stav promptu</label><select id="prompt-enabled" value={promptEnabled} disabled={busy || loading || editing !== null || renaming !== null} onChange={event => { setPromptPage(0); setPromptEnabled(event.target.value as 'all' | 'active' | 'paused') }}><option value="all">Všechny</option><option value="active">Aktivní</option><option value="paused">Pozastavené</option></select>
         <button className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null}>Hledat</button>
       </form>
-      <p>Výběr pro generování i seznam uložených promptů zobrazují stejnou stránku výsledků. Změnou stránky nebo hledání se dosavadní výběr promptu zruší.</p>
+      <p>Výběr pro generování i seznam uložených promptů zobrazují stejnou stránku výsledků. Změnou stránky nebo hledání se dosavadní výběr promptu zruší; připnutý prompt připravené sady zůstane zachován.</p>
       <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null || promptPage === 0} onClick={() => setPromptPage(value => value - 1)}>Předchozí prompty</button><span>Strana {promptPage + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || editing !== null || renaming !== null || !hasMorePrompts || promptPage >= 2000} onClick={() => setPromptPage(value => value + 1)}>Další prompty</button></div>
     </section>
+    <CreationSets onUse={onPrepareSet} onDirtyChange={setSetDirty} />
     <div className="lyrics-area"><LyricsPanel refreshVersion={lyricsVersion} handoff={handoff} onCreateMusic={onCreateMusic} onDirtyChange={onLyricDirtyChange} />
-      <LocalTextGeneration articles={articles} templates={templates} promptScope={`${promptPage}:${promptFilter}:${promptEnabled}`} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
+      <LocalTextGeneration articles={articles} templates={templates} preparedSet={preparedSet} onClearSet={onClearSet} promptScope={`${promptPage}:${promptFilter}:${promptEnabled}`} handoff={handoffState === 'ready' ? handoff : null} onCreated={() => setLyricsVersion(value => value + 1)} onSelection={setGenerationSelection} onDirtyChange={setGenerationDirty} articleLoading={loading} onDiscover={article => setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)])} />
     </div>
     <div className="sources-grid">
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><FileText size={20} aria-hidden /><h2>Nový prompt</h2></div></div>
@@ -239,9 +268,10 @@ export function PromptPanel({ handoff = null, onCreateMusic, onLyricDirtyChange,
         </form>
       </section>
       <section className="panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Náhled vstupu</h2></div><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
-        <div className="feed-form"><label htmlFor="prompt-article">Potvrzená zpráva</label><select id="prompt-article" disabled={busy || loading} value={articleId} onChange={event => { const id = event.target.value; setArticleId(id); setArticleRevision(articles.find(item => item.id === id)?.current_revision_id || ''); setPreview(null) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
-          <ArticleSearch busy={busy || loading} onPrimary={article => { setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)]); setArticleId(article.id); setArticleRevision(article.current_revision_id); setPreview(null); setError('') }} />
-          <label htmlFor="prompt-style">Požadovaný styl (volitelné)</label><input id="prompt-style" value={style} maxLength={500} onChange={event => { setStyle(event.target.value); setPreview(null) }} placeholder="Například jemný pop" />
+        <div className="feed-form"><label htmlFor="prompt-article">Potvrzená zpráva</label><select id="prompt-article" disabled={busy || loading} value={articleId} onChange={event => { const id = event.target.value; setArticleId(id); setArticleRevision(articles.find(item => item.id === id)?.current_revision_id || ''); setPreviewArticleChanged(false); setPreview(null) }}><option value="">Vyberte zprávu</option>{articles.map(article => <option key={article.id} value={article.id}>{article.feed_title}: {article.title}</option>)}</select>
+          {previewArticleChanged && <p role="status">Vybraná zpráva se změnila nebo již není potvrzená. Vyberte ji znovu.</p>}
+          <ArticleSearch busy={busy || loading} onPrimary={article => { setArticles(previous => [article, ...previous.filter(item => item.id !== article.id)]); setArticleId(article.id); setArticleRevision(article.current_revision_id); setPreviewArticleChanged(false); setPreview(null); setError('') }} />
+          <label htmlFor="prompt-style">Požadovaný styl (volitelné)</label><input id="prompt-style" value={style} maxLength={500} disabled={busy || loading} onChange={event => { setStyle(event.target.value); setPreview(null) }} placeholder="Například jemný pop" />
           <p>{articles.length ? 'U vybraného promptu zvolte Náhled.' : 'Nejprve ve Zprávách potvrďte aktuální znění alespoň jedné zprávy.'}</p>
           <p>Náhled je místní a nic neodesílá. Generování vyžaduje výslovné spuštění výše.</p>
         </div>

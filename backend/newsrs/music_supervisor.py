@@ -119,24 +119,27 @@ def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: 
             partial.unlink(missing_ok=True)
 
 
-def run_one(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, *, timeout_seconds: int = 600, worker_lock_fd: int | None = None) -> RunOutcome:
+def run_one(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, *, timeout_seconds: int = 600, worker_lock_fd: int | None = None, target_job: str | None = None, expected_sequence: int | None = None, not_after: float | None = None, expected_preference_revision: int | None = None) -> RunOutcome:
     if type(timeout_seconds) is not int or not 10 <= timeout_seconds <= 1800:
         raise ValueError("Neplatný časový limit procesu.")
+    if not_after is not None and time.time()>=not_after:
+        return RunOutcome('idle', None)
     # Pin open files from the digest check through the subprocess launch.
     if isinstance(runtime, acestep_worker.AceRuntime):
         with acestep_worker.verified_files(runtime) as files:
-            return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd, ace=True)
+            return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd, ace=True, target_job=target_job, expected_sequence=expected_sequence, not_after=not_after, expected_preference_revision=expected_preference_revision)
     with verified_files(runtime) as files:
-        return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd)
+        return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd, target_job=target_job, expected_sequence=expected_sequence, not_after=not_after, expected_preference_revision=expected_preference_revision)
 
 
-def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, files, timeout_seconds: int, worker_lock_fd: int | None, *, ace: bool = False) -> RunOutcome:
+def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, files, timeout_seconds: int, worker_lock_fd: int | None, *, ace: bool = False, target_job: str | None = None, expected_sequence: int | None = None, not_after: float | None = None, expected_preference_revision: int | None = None) -> RunOutcome:
     root = data_dir.resolve(strict=True)
     if not root.is_dir():
         raise WorkerError("Datová složka není dostupná.")
     staging_root = _private_dir(root, "music-staging")
     artifacts = _private_dir(root, "music-artifacts")
-    lease = queue.claim(engine="acestep" if ace else "yue2", model=runtime.model_id)
+    target = {'job_id':target_job,'expected_sequence':expected_sequence,'not_after':not_after,'expected_preference_revision':expected_preference_revision} if target_job is not None or expected_sequence is not None or not_after is not None or expected_preference_revision is not None else {}
+    lease = queue.claim(engine="acestep" if ace else "yue2", model=runtime.model_id, **target)
     if lease is None:
         return RunOutcome("idle", None)
     job = lease.job

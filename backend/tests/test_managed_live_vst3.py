@@ -450,7 +450,7 @@ def test_changed_effect_during_reset_stops_instead_of_bypassing(configured, fail
     assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
     own_plugin = tmp_path / 'owned.vst3'; shutil.copytree(plugin, own_plugin)
     # A VST3 bundle's binary has to match its directory basename.
-    binary = own_plugin / 'Contents/x86_64-linux/LongDelay.so'
+    binary = own_plugin / 'Contents/x86_64-linux' / (Path(plugin).stem + '.so')
     binary.rename(binary.with_name('owned.so'))
     own_host = tmp_path / 'host'; shutil.copyfile(host, own_host); own_host.chmod(0o700)
     with stage_vst3(own_host, own_plugin) as snap: signature = snap['signature']

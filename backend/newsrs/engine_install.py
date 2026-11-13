@@ -1,11 +1,13 @@
 """Install the already local, pinned Linux YuE2 engine without overwriting it."""
 import ctypes
+from contextlib import nullcontext
 import errno
 from hashlib import sha256
 import os
 from pathlib import Path
 import stat
 import sys
+import time
 from threading import Lock
 from uuid import uuid4
 
@@ -164,18 +166,31 @@ def _publish(parent, temporary):
     return True
 
 
-def import_local_engine():
+def import_local_engine(*,expected_source_identity=None,expected_source_bytes=None,deadline=None,publish_guard=None):
     if not sys.platform.startswith('linux'):
         raise EngineInstallError('Převzetí enginu je dostupné jen na Linuxu.')
     if not _lock.acquire(blocking=False):
         raise EngineInstallError('Jiné převzetí enginu již probíhá.')
     parent = None; stage = None; stage_fd = None; sources = {}; created = []
     try:
+        guarded=expected_source_identity is not None or expected_source_bytes is not None
+        if guarded:
+            import re
+            if (not isinstance(expected_source_identity,str) or not re.fullmatch(r'[0-9a-f]{64}',expected_source_identity)
+                    or type(expected_source_bytes) is not int or not 1<=expected_source_bytes<=2**53-1):
+                raise EngineInstallError('Neplatná identita zdrojového enginu.')
+        if deadline is not None and time.time()>=deadline:raise EngineInstallError('Platnost žádosti vypršela.')
         parent = _open_parent(True)
-        if _check_installed(parent): return {'created': False}
+        if _check_installed(parent):
+            if guarded:raise EngineInstallError('Cílový engine se změnil; obnovte stav.')
+            return {'created': False}
         try: sources = _open_sources()
         except OSError: raise EngineInstallError('Místní soubory enginu nebyly nalezeny.') from None
         needed = sum(os.fstat(fd).st_size for fd in sources.values())
+        if guarded:
+            from newsrs.agent_engine_import_context import identity
+            if identity(sources)!=(expected_source_identity,expected_source_bytes):
+                raise EngineInstallError('Zdrojový engine se změnil; obnovte stav.')
         volume = os.fstatvfs(parent)
         if volume.f_bavail * volume.f_frsize < needed + RESERVE:
             raise EngineInstallError('Pro kopii enginu a rezervu není dost místa.')
@@ -189,11 +204,14 @@ def import_local_engine():
             _copy_verified(source, stage_fd, name)
         _verify_directory(stage_fd)
         os.fsync(stage_fd)
-        if not _publish(parent, stage):
-            if not _check_installed(parent): raise EngineInstallError('Cílová kopie enginu zmizela.')
-            return {'created': False}
-        stage = None  # Publication succeeded; never remove it if the directory sync fails.
-        os.fsync(parent)
+        with publish_guard() if publish_guard is not None else nullcontext():
+            if deadline is not None and time.time()>=deadline:raise EngineInstallError('Platnost žádosti vypršela.')
+            if not _publish(parent, stage):
+                if guarded:raise EngineInstallError('Cílový engine se změnil; obnovte stav.')
+                if not _check_installed(parent): raise EngineInstallError('Cílová kopie enginu zmizela.')
+                return {'created': False}
+            stage = None  # Publication succeeded; never remove it if the directory sync fails.
+            os.fsync(parent)
         return {'created': True}
     except OSError:
         raise EngineInstallError('Kopírování enginu se nezdařilo.') from None

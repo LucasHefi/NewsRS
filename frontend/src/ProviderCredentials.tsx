@@ -70,7 +70,7 @@ function CredentialForm({ provider, name }: { provider: Provider; name: string }
 
 export function ProviderCredentials() {
   return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><KeyRound size={20} aria-hidden /><h2>Poskytovatelé textů a přístupové klíče</h2></div></div>
-    <div className="article-content"><p>Pro OpenAI a Anthropic použijte vlastní přístupový klíč dané služby. Ukládá se do systémové klíčenky, nikoli do zálohy aplikace. Systém může požádat o její odemknutí. Přístup ke službě a případné náklady spravujete u poskytovatele.</p><p>Klíč zadávejte pouze zde na vlastním počítači. Ověření úložiště ani uložení samy neposílají zprávy poskytovateli; obsah se odešle až při potvrzeném generování textu.</p></div>
+    <div className="article-content"><p>Pro OpenAI a Anthropic použijte vlastní přístupový klíč dané služby. Ukládá se do systémové klíčenky, nikoli do zálohy aplikace. Systém může požádat o její odemknutí. Přístup ke službě a případné náklady spravujete u poskytovatele.</p><p>Klíč zadávejte pouze zde na vlastním počítači. Ověření úložiště ani uložení samy neposílají zprávy poskytovateli; obsah se odešle až při potvrzeném generování textu.</p><p>Agent se zvláštním oprávněním může ověřit, zda je klíč uložen, což může vyvolat systémovou výzvu k odemknutí. Kontrola agentovi klíč ani jeho platnost u poskytovatele nesděluje.</p></div>
     <CredentialForm provider="openai" name="OpenAI" /><CredentialForm provider="anthropic" name="Anthropic" />
   </section>
 }

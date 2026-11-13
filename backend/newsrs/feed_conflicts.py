@@ -177,6 +177,10 @@ def conflict_candidate(feed_id: str, conflict_id: str, article_id: str, response
     """Read the captured revision and current state, without altering evidence."""
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN'))
+    return conflict_candidate_locked(feed_id, conflict_id, article_id, session)
+
+
+def conflict_candidate_locked(feed_id, conflict_id, article_id, session):
     row = session.execute(text('SELECT snapshot,last_seen,ignored_at FROM feed_conflict_records WHERE feed_id=:feed AND id=:id'),
                           {'feed': feed_id, 'id': conflict_id}).mappings().first()
     if row is None:
@@ -217,6 +221,12 @@ def create_article_from_conflict(feed_id: str, conflict_id: str, data: CreateArt
     """Create only from a still-current observation with no matching article."""
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN IMMEDIATE'))
+    result = create_article_locked(feed_id, conflict_id, session)
+    session.commit()
+    return result
+
+
+def create_article_locked(feed_id, conflict_id, session):
     feed = session.get(Feed, feed_id)
     row = session.execute(text('SELECT snapshot,last_seen,ignored_at FROM feed_conflict_records WHERE id=:id AND feed_id=:feed'),
                           {'id': conflict_id, 'feed': feed_id}).mappings().first()
@@ -245,7 +255,6 @@ def create_article_from_conflict(feed_id: str, conflict_id: str, data: CreateArt
                     {'now': now, 'assignment': assignment_id, 'id': conflict_id})
     _update_conflict_count(session, feed)
     feed.etag = feed.last_modified = None
-    session.commit()
     return {'id': conflict_id, 'state': 'assigned', 'article_id': article.id,
             'revision_id': revision.id, 'last_refresh_conflicts': feed.last_refresh_conflicts}
 
@@ -255,6 +264,12 @@ def assign_conflict(feed_id: str, conflict_id: str, data: AssignmentInput, respo
                     session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN IMMEDIATE'))
+    result = assign_conflict_locked(feed_id, conflict_id, data, session)
+    session.commit()
+    return result
+
+
+def assign_conflict_locked(feed_id, conflict_id, data, session):
     feed = session.get(Feed, feed_id)
     row = session.execute(text('SELECT snapshot,last_seen,ignored_at FROM feed_conflict_records WHERE id=:id AND feed_id=:feed'),
                           {'id': conflict_id, 'feed': feed_id}).mappings().first()
@@ -292,7 +307,6 @@ def assign_conflict(feed_id: str, conflict_id: str, data: AssignmentInput, respo
                     {'now': now, 'assignment': assignment_id, 'id': conflict_id})
     _update_conflict_count(session, feed)
     feed.etag = feed.last_modified = None
-    session.commit()
     return {'id': conflict_id, 'state': 'assigned', 'article_id': article.id, 'revision_id': revision.id,
             'last_refresh_conflicts': feed.last_refresh_conflicts}
 
@@ -302,6 +316,12 @@ def decide_conflict(feed_id: str, conflict_id: str, data: ConflictDecision, resp
                     session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN IMMEDIATE'))
+    result = decide_conflict_locked(feed_id, conflict_id, data, session)
+    session.commit()
+    return result
+
+
+def decide_conflict_locked(feed_id, conflict_id, data, session):
     feed = session.get(Feed, feed_id)
     row = session.execute(text('SELECT id,ignored_at,active_assignment_id FROM feed_conflict_records WHERE id=:id AND feed_id=:feed'),
                           {'id': conflict_id, 'feed': feed_id}).mappings().first()
@@ -323,5 +343,4 @@ def decide_conflict(feed_id: str, conflict_id: str, data: ConflictDecision, resp
     if target == 'pending':
         # Reconsidering a currently present item must cause a fresh full fetch.
         feed.etag = feed.last_modified = None
-    session.commit()
     return {'id': conflict_id, 'state': target, 'last_refresh_conflicts': feed.last_refresh_conflicts}

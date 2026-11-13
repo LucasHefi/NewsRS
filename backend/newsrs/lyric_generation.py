@@ -34,6 +34,7 @@ class GenerationInput(BaseModel):
     additional_sources: list[AdditionalSource] = Field(default_factory=list, max_length=9)
     prompt_id: str = Field(min_length=36, max_length=36)
     prompt_revision_id: str = Field(min_length=36, max_length=36)
+    creation_set_revision_id: str | None = Field(default=None, min_length=36, max_length=36)
     title: str = Field(min_length=1, max_length=200)
     model: str = Field(min_length=1, max_length=200)
     style: str = Field(default="", max_length=500)
@@ -55,6 +56,11 @@ class GenerationInput(BaseModel):
         except (ValueError, AttributeError):
             raise ValueError("Neplatný identifikátor požadavku.") from None
         return value
+
+    @field_validator('creation_set_revision_id')
+    @classmethod
+    def valid_creation_set(cls, value):
+        return cls.canonical_key(value) if value is not None else None
 
     @field_validator("style")
     @classmethod
@@ -103,6 +109,8 @@ def _hash(data: GenerationInput) -> str:
     values = data.model_dump(exclude={"request_key"})
     if not values["additional_sources"]:
         values.pop("additional_sources")  # Preserve idempotency for existing one-source requests.
+    if values['creation_set_revision_id'] is None:
+        values.pop('creation_set_revision_id')
     serialized = json.dumps(values, ensure_ascii=False,
                             sort_keys=True, separators=(",", ":"))
     return sha256(serialized.encode("utf-8")).hexdigest()
@@ -129,6 +137,7 @@ class GenerationHistoryItem(GenerationStatus):
 
 class GenerationRequestInputView(GenerationInputView):
     generation_id: str
+    creation_set_revision_id: str | None
 
 
 def _status(generation: LyricGeneration) -> GenerationStatus:
@@ -216,6 +225,7 @@ def generation_input(generation_id: str, response: Response, session: Session = 
     if generation is None:
         raise HTTPException(404, 'Generování nebylo nalezeno.', headers={'Cache-Control': 'private, no-store'})
     return GenerationRequestInputView(generation_id=generation.id, prompt_revision_id=generation.prompt_revision_id,
+        creation_set_revision_id=generation.creation_set_revision_id,
         system_instruction=generation.system_instruction, source_message=generation.source_message,
         output_limit=generation.output_limit, timeout_seconds=generation.timeout_seconds)
 
@@ -257,6 +267,9 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
         if existing.request_hash != fingerprint:
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
         return _status(existing)
+    if data.creation_set_revision_id is not None:
+        from newsrs.creation_sets import require_current_revision
+        require_current_revision(session, data.creation_set_revision_id)
     plugin_config = None
     if provider_name == 'plugin':
         try:
@@ -290,6 +303,7 @@ async def _generate(data: GenerationInput, session: Session, provider_name: str,
             extra.title, extra.summary, extra.url) for extra, _, title, url in extras))
     generation = LyricGeneration(request_key=data.request_key, request_hash=fingerprint,
         article_revision_id=source.id, selection_decision_id=decision.id, prompt_revision_id=prompt.id,
+        creation_set_revision_id=data.creation_set_revision_id,
         prompt_name=template.name, status="running", provider='local' if provider_name == 'plugin' else provider_name, model_requested=data.model, endpoint=endpoint,
         system_instruction=prepared.system_instruction, source_message=prepared.source_message,
         output_limit=data.output_limit, timeout_seconds=data.timeout_seconds)

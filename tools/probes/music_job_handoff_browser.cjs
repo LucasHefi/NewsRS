@@ -21,7 +21,7 @@ async function main(){
   await page.getByRole('button',{name:'Zobrazit úlohy k textu Nové znění'}).click()
   await page.waitForFunction(()=>document.activeElement?.id==='music-jobs')
   const panel=page.locator('#music-jobs'), selected=panel.getByLabel('Jen úlohy z předaného textu'), status=panel.getByLabel('Stav úlohy')
-  assert.deepEqual(await status.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','queued','running','cancel_requested','interrupted','failed','cancelled','succeeded'])
+  assert.deepEqual(await status.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','attention','queued','running','cancel_requested','interrupted','failed','cancelled','succeeded'])
   assert.equal(await selected.isChecked(),true)
   await panel.getByText('Píseň',{exact:true}).waitFor()
   await panel.getByText('Nové znění',{exact:true}).waitFor()

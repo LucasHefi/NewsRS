@@ -5,14 +5,14 @@ import shutil
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
-from newsrs.feeds import session_for_request
+from newsrs.feeds import needs_attention, session_for_request
 from newsrs.system_metrics import collector as metrics_collector
 from newsrs.alert_threshold_schema import DEFAULTS
-from newsrs.models import AlertThresholds
+from newsrs.models import AlertThresholds, Feed
 
 router = APIRouter(prefix='/api/v1', tags=['alerts'])
 GIB = 1024 ** 3
@@ -58,6 +58,13 @@ def get_thresholds(response: Response, session: Session = Depends(session_for_re
 def set_thresholds(data: ThresholdInput, response: Response, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
     session.execute(text('BEGIN IMMEDIATE'))
+    values = _set_thresholds_locked(data, session)
+    session.commit()
+    return values
+
+
+def _set_thresholds_locked(data: ThresholdInput, session: Session):
+    """Set thresholds within the caller's write transaction."""
     current = _thresholds(session)
     if current['revision'] != data.revision:
         raise HTTPException(409, 'Prahy se mezitím změnily. Načtěte je znovu.')
@@ -69,7 +76,6 @@ def set_thresholds(data: ThresholdInput, response: Response, session: Session = 
         row = AlertThresholds(id=1, **values); session.add(row)
     else:
         for key, value in values.items(): setattr(row, key, value)
-    session.commit()
     return values
 
 
@@ -124,9 +130,7 @@ def alerts(response: Response, session: Session = Depends(session_for_request)):
     # URLs, server messages, generation prompts or other user content.
     session.execute(text('BEGIN'))
     thresholds = _thresholds(session)
-    feeds = session.execute(text("""SELECT count(*) FROM feeds AS f WHERE f.enabled=1 AND
-        (f.last_refresh_error IS NOT NULL OR f.last_refresh_conflicts > 0 OR EXISTS
-         (SELECT 1 FROM feed_conflict_records c WHERE c.feed_id=f.id AND c.ignored_at IS NULL))""")).scalar_one()
+    feeds = session.scalar(select(func.count()).select_from(Feed).where(needs_attention()))
     jobs = session.execute(text("SELECT count(*) FROM generation_jobs WHERE status IN ('failed','interrupted') AND updated_at >= :cutoff AND updated_at <= :upper"), {'cutoff': cutoff, 'upper': upper}).scalar_one()
     session.rollback()
     free = disk_available()

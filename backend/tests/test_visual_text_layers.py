@@ -61,7 +61,7 @@ def test_previous_schema_upgrade_and_backup_keep_scene(visual_client, tmp_path, 
         db.execute('DROP TABLE feed_selection_rules')
         db.execute('DROP TABLE vst3_parameter_settings')
         db.execute('DROP TABLE visual_scene_text_layers')
-        db.execute("UPDATE alembic_version SET version_num='0032_vst3_publications'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0032_vst3_publications'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0032_vst3_publications')
     archive = tmp_path / 'old.zip'; backup_bundle.create_backup(tmp_path, archive)

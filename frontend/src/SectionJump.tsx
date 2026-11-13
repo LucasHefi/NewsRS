@@ -6,15 +6,15 @@ export function SectionJump() {
   const control = useRef<HTMLDivElement>(null)
   const [sections, setSections] = useState<HTMLHeadingElement[]>([])
   useEffect(() => {
-    const main = control.current?.closest('main')
+    const main = control.current?.closest('[data-section-scope]') ?? control.current?.closest('main')
     if (!main) return
     const collect = () => {
-      const headings = Array.from(main.querySelectorAll<HTMLHeadingElement>('.panel-heading h2, section.panel > h2'))
+      const headings = Array.from(main.querySelectorAll<HTMLHeadingElement>('.panel-heading h2, section.panel > h2, #settings-agent-groups')).filter(heading=>!heading.closest('details:not([open])'))
       setSections(previous => previous.length === headings.length && previous.every((h, i) => h === headings[i]) ? previous : headings)
     }
     collect()
     const observer = new MutationObserver(collect)
-    observer.observe(main, { childList: true, subtree: true })
+    observer.observe(main, { childList: true, subtree: true, attributes:true, attributeFilter:['open'] })
     return () => observer.disconnect()
   }, [])
   return <div className="section-jump" ref={control}>{sections.length > 1 && <label>

@@ -151,7 +151,7 @@ Schválenou skladbu lze přidat do playlistu přímo z knihovny. Před přidán�
 
 Místní agent může také s oddělenými oprávněními číst nebo po potvrzení vytvářet a verzovaně měnit obrazové scény. Změna používané scény může ovlivnit běžící vysílání. Historie scény označuje verze zapsané agentním API od zavedení této evidence; ostatní mají neznámý původ. Označení neurčuje konkrétní osobu ani klienta. [Podrobnosti a nastavení](docs/spikes/2026-11-02-mcp-audio.md).
 
-Pro čtení uložených promptů a jejich verzí slouží oddělený `NEWSRS_AGENT_PROMPTS_TOKEN`. Musí být nastaven u místní agentní služby i MCP klienta a umožňuje číst i samotné instrukce; neumožňuje je měnit ani spouštět generování. [Postup a omezení](docs/spikes/2026-11-02-mcp-audio.md).
+Pro čtení uložených promptů a jejich verzí slouží oddělený `NEWSRS_AGENT_PROMPTS_TOKEN`; pro vytvoření promptu a nové verze zvláštní `NEWSRS_AGENT_PROMPTS_WRITE_TOKEN`. Nastavují se u místní agentní služby i MCP procesu, hodnoty musí být různé. Čtecí token obsahuje i přístup k instrukcím a sám neumožňuje zápis ani spuštění generování. [Postup a omezení](docs/spikes/2026-11-02-mcp-audio.md).
 
 Pro konkrétní místní MCP proces lze volitelně nastavit například `NEWSRS_MCP_ALLOWED_SCOPES=NEWS,PROMPTS`. Proces pak nabídne a přijme jen nástroje pro tato oprávnění; prázdná hodnota zakáže všechny, chybná konfigurace se odmítne. Pokud proměnná není nastavena, nabídka zůstává úplná. Povolení v seznamu nenahrazuje odpovídající token místního agentního API; druhý proces či přímý přístup k API tím nejsou omezeny. Nejde o vzdálené OAuth ani ověření totožnosti agenta. [Rozsah a názvy oprávnění](docs/spikes/2026-11-02-mcp-audio.md).
 

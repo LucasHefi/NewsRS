@@ -12,21 +12,25 @@ import { SceneOutput } from './SceneOutput'
 import { HardwareStatus } from './HardwareStatus'
 import { ModelsPanel } from './ModelsPanel'
 import { SettingsPanel } from './SettingsPanel'
+import { AgentSessionRelay } from './AgentSessions'
 import { StatisticsPanel } from './StatisticsPanel'
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
-import { OverviewGeneration, OverviewPlaylist, OverviewWorkflow } from './OverviewStatus'
+import { OverviewGeneration, OverviewPlaylist, OverviewPriority, OverviewWorkflow } from './OverviewStatus'
+import type { ReviewTarget } from './agentReviewTargets'
 import { AlertCenter } from './AlertCenter'
+import type { OperationalNotice } from './operationalNotice'
 import { isObsSnapshotFresh } from './obsAlert'
 import { FeedConflicts } from './FeedConflicts'
 import { FeedSelectionRule } from './FeedSelectionRule'
 import type { ArticleHandoff } from './selectedArticles'
 import type { MusicHandoff } from './musicHandoff'
+import type { PreparedSet } from './CreationSets'
 import './styles.css'
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 type BackendState = 'loading' | 'connected' | 'unavailable'
 type AppPage = 'overview' | 'sources' | 'prompts' | 'music' | 'playlist' | 'stream' | 'models' | 'statistics' | 'settings'
-type Feed = { id: string; title: string; url: string; enabled: boolean; last_fetched_at: string | null; refresh_interval_minutes: number | null; next_refresh_at: string | null; last_refresh_error: string | null; last_refresh_conflicts: number | null }
+type Feed = { id: string; title: string; url: string; enabled: boolean; last_fetched_at: string | null; refresh_interval_minutes: number | null; next_refresh_at: string | null; last_refresh_error: string | null; last_refresh_conflicts: number | null; attention_required: boolean }
 type Decision = 'selected' | 'rejected' | 'deferred'
 type Article = { id: string; feed_title: string; title: string; url: string | null; summary: string | null; published_at: string | null; decision: Decision | null; decision_origin: 'manual' | 'automatic' | 'agent' | null; decision_stale: boolean; current_revision_id: string | null }
 class UnknownDecisionOutcome extends Error {}
@@ -236,11 +240,14 @@ function ArticleList({ version, selectedOnly = false, feeds = [], onCreateText }
 
 function PreservedFeedRow({ visible, render }: { visible: boolean; render: () => ReactNode }) {
   const [visited, setVisited] = useState(visible)
+  const [focused, setFocused] = useState(false)
   useEffect(() => { if (visible) setVisited(true) }, [visible])
-  return visible || visited ? <li hidden={!visible}>{render()}</li> : null
+  return visible || visited ? <li hidden={!visible && !focused} onFocusCapture={() => setFocused(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false) }}>
+    {!visible && focused && <p role="status">Zdroj již neodpovídá filtru; zůstane zobrazený, dokud z něj neodejdete.</p>}{render()}
+  </li> : null
 }
 
-function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article: Article, focusLyrics?: boolean) => void; onDirtyChange: (dirty: boolean) => void }) {
+function SourcesPanel({ onCreateText, onDirtyChange, attentionOnOpen }: { onCreateText: (article: Article, focusLyrics?: boolean) => void; onDirtyChange: (dirty: boolean) => void; attentionOnOpen: boolean }) {
   const [feeds, setFeeds] = useState<Feed[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -249,7 +256,8 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
   const [url, setUrl] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [feedQuery, setFeedQuery] = useState('')
-  const [feedFilter, setFeedFilter] = useState<'all' | 'paused' | 'problem'>('all')
+  const [feedFilter, setFeedFilter] = useState<'all' | 'paused' | 'problem'>(attentionOnOpen ? 'problem' : 'all')
+  useEffect(() => { if (attentionOnOpen) { const id = requestAnimationFrame(() => document.getElementById('feed-filter')?.focus()); return () => cancelAnimationFrame(id) } }, [attentionOnOpen])
   const [feedPage, setFeedPage] = useState(0)
   const [editTitle, setEditTitle] = useState('')
   const [editUrl, setEditUrl] = useState('')
@@ -277,8 +285,12 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
   const feedRequestNumber = useRef(0)
   const feedVersions = useRef<Map<string, string | null> | null>(null)
 
+  async function loadFeeds(signal?: AbortSignal) {
+    return (await feedRequest('/api/v1/feeds/attention-list', { signal, cache: 'no-store' })).json()
+  }
+
   function acceptFeeds(value: unknown, notify: boolean) {
-    if (!Array.isArray(value) || !value.every(item => typeof item === 'object' && item !== null && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.url === 'string' && typeof item.enabled === 'boolean' && (item.last_fetched_at === null || typeof item.last_fetched_at === 'string'))) throw new Error('Odpověď serveru není platná.')
+    if (!Array.isArray(value) || !value.every(item => typeof item === 'object' && item !== null && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.url === 'string' && typeof item.enabled === 'boolean' && typeof item.attention_required === 'boolean' && (item.last_fetched_at === null || typeof item.last_fetched_at === 'string'))) throw new Error('Odpověď serveru není platná.')
     const next = value as Feed[]
     const versions = new Map(next.map(item => [item.id, item.last_fetched_at]))
     const previous = feedVersions.current
@@ -291,8 +303,7 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
     const request = ++feedRequestNumber.current
     setLoading(true)
     try {
-      const response = await feedRequest('/api/v1/feeds', { signal })
-      const result: unknown = await response.json()
+      const result = await loadFeeds(signal)
       if (signal?.aborted || request !== feedRequestNumber.current) return
       acceptFeeds(result, notify)
       setError('')
@@ -318,8 +329,7 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
       running = true
       const request = ++feedRequestNumber.current
       try {
-        const response = await feedRequest('/api/v1/feeds', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), cache: 'no-store' })
-        const value: unknown = await response.json()
+        const value = await loadFeeds(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
         if (!controller.signal.aborted && !dirtyRules.current.size && request === feedRequestNumber.current) acceptFeeds(value, true)
       } catch {
         if (!controller.signal.aborted && request === feedRequestNumber.current) setMonitorError(true)
@@ -378,8 +388,7 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
       // source list without hiding the original error or retrying the write.
       const request = ++feedRequestNumber.current
       try {
-        const response = await feedRequest('/api/v1/feeds', { signal: AbortSignal.timeout(10000), cache: 'no-store' })
-        const value: unknown = await response.json()
+        const value = await loadFeeds(AbortSignal.timeout(10000))
         if (request === feedRequestNumber.current) acceptFeeds(value, false)
       } catch { if (request === feedRequestNumber.current) setMonitorError(true) }
       setError(message)
@@ -407,7 +416,7 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
 
   const feedNeedle = feedQuery.trim().toLocaleLowerCase('cs-CZ')
   const matchesFeed = (feed: Feed) => (!feedNeedle || `${feed.title}\n${feed.url}`.toLocaleLowerCase('cs-CZ').includes(feedNeedle)) &&
-    (feedFilter === 'all' || (feedFilter === 'paused' ? !feed.enabled : !!feed.last_refresh_error || (feed.last_refresh_conflicts ?? 0) > 0))
+    (feedFilter === 'all' || (feedFilter === 'paused' ? !feed.enabled : feed.attention_required))
   const matchingFeeds = feeds.filter(matchesFeed)
   const maxFeedPage = Math.max(0, Math.ceil(matchingFeeds.length / 25) - 1)
   const currentFeedPage = Math.min(feedPage, maxFeedPage)
@@ -430,12 +439,13 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
         <div className="feed-list">
           <div className="article-filters">
             <label htmlFor="feed-search">Hledat zdroj podle názvu nebo adresy<input id="feed-search" type="search" maxLength={300} value={feedQuery} disabled={busy} onChange={event => { setFeedQuery(event.target.value); setFeedPage(0) }} /></label>
-            <label htmlFor="feed-filter">Stav zdroje<select id="feed-filter" value={feedFilter} disabled={busy} onChange={event => { setFeedFilter(event.target.value as typeof feedFilter); setFeedPage(0) }}><option value="all">Všechny zdroje</option><option value="paused">Pozastavené</option><option value="problem">Chyby a nejasné položky</option></select></label>
+            <label htmlFor="feed-filter">Stav zdroje<select id="feed-filter" value={feedFilter} disabled={busy} onChange={event => { setFeedFilter(event.target.value as typeof feedFilter); setFeedPage(0) }}><option value="all">Všechny zdroje</option><option value="paused">Pozastavené</option><option value="problem">Zapnuté vyžadující kontrolu</option></select></label>
           </div>
           {!loading && !error && <><p>Filtru odpovídá {matchingFeeds.length} z {feeds.length} zdrojů. Hledání rozlišuje diakritiku.{(editing || confirmDelete) && ' Rozpracovaná úprava nebo potvrzení zůstává viditelné.'}</p><div className="article-pagination"><button type="button" disabled={busy || currentFeedPage === 0} onClick={() => setFeedPage(currentFeedPage - 1)}>Předchozí zdroje</button><span>Strana {currentFeedPage + 1} z {maxFeedPage + 1}</span><button type="button" disabled={busy || currentFeedPage >= maxFeedPage} onClick={() => setFeedPage(currentFeedPage + 1)}>Další zdroje</button></div></>}
           {error && <p role="alert" className="error-message">{error}</p>}
           {notice && <p role="status">{notice}</p>}
           {loading ? <p role="status">Načítání zdrojů…</p> : !error && feeds.length === 0 ? <p>Žádné zdroje zatím nejsou uložené.</p> : null}
+          {!loading && !error && feeds.length > 0 && matchingFeeds.length === 0 && <p>Aktuálně žádný zdroj filtru neodpovídá. Stav se mohl mezitím změnit.</p>}
           <ul>{!loading && feeds.map(feed => <PreservedFeedRow key={feed.id} visible={pageFeedIds.has(feed.id) || editing === feed.id || confirmDelete === feed.id} render={() => (
             editing === feed.id ? <form onSubmit={event => { event.preventDefault(); void setFeed(feed, { title: editTitle, url: editUrl }) }} className="edit-feed"><label htmlFor={`edit-${feed.id}`}>Název zdroje</label><input id={`edit-${feed.id}`} value={editTitle} onChange={event => setEditTitle(event.target.value)} required maxLength={300} /><label htmlFor={`edit-url-${feed.id}`}>Adresa zdroje</label><input id={`edit-url-${feed.id}`} type="url" value={editUrl} onChange={event => setEditUrl(event.target.value)} required maxLength={2048} /><p>Adresu lze změnit pouze u zdroje, ze kterého zatím nejsou uložené zprávy.</p><div className="feed-actions"><button className="subtle-button enabled-button" disabled={busy}>Uložit</button><button type="button" className="subtle-button enabled-button" onClick={() => setEditing(null)} disabled={busy}>Zrušit</button></div></form> : <><div className="feed-row-title"><strong>{feed.title}</strong><span className="tag">{feed.enabled ? 'Zapnutý' : 'Pozastavený'}</span></div><p className="feed-url">{feed.url}</p><label className="schedule-label">Automatická obnova<select value={feed.refresh_interval_minutes ?? ''} disabled={busy} onChange={event => void setFeed(feed, { refresh_interval_minutes: event.target.value ? Number(event.target.value) : null })} aria-label={`Automatická obnova zdroje ${feed.title}`}><option value="">Ručně</option>{feed.refresh_interval_minutes !== null && ![15, 30, 60, 360, 1440].includes(feed.refresh_interval_minutes) && <option value={feed.refresh_interval_minutes}>Každých {feed.refresh_interval_minutes} minut</option>}<option value="15">Každých 15 minut</option><option value="30">Každých 30 minut</option><option value="60">Každou hodinu</option><option value="360">Každých 6 hodin</option><option value="1440">Každých 24 hodin</option></select></label>{feed.next_refresh_at && feed.enabled && <p>Další obnova nejdříve {new Date(feed.next_refresh_at).toLocaleString('cs-CZ')}.</p>}{feed.last_refresh_error && <p className="error-message">Poslední neúspěšné načtení: {feed.last_refresh_error}</p>}{feed.last_refresh_conflicts !== null && feed.last_refresh_conflicts > 0 && <p className="error-message">Počet položek s nejasným přiřazením při posledním úplném načtení: {feed.last_refresh_conflicts}. Zdroj zkontrolujte; zprávy se neslučují automaticky.</p>}<FeedSelectionRule feedId={feed.id} onDirtyChange={setRuleDirty} /><FeedConflicts feedId={feed.id} onCount={value => setFeeds(current => current.map(item => item.id === feed.id ? { ...item, last_refresh_conflicts: value } : item))} onArticlesChanged={() => setArticleVersion(value => value + 1)} />{confirmDelete === feed.id ? <div className="delete-confirm" role="group" aria-label={`Potvrzení odstranění zdroje ${feed.title}`}><p>Opravdu odstranit tento zdroj? Zdroj s uloženými zprávami nelze smazat.</p><div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(null)} ref={node => node?.focus()}>Zrušit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void remove(feed)}>Potvrdit odstranění</button></div></div> : <div className="feed-actions"><button className="subtle-button enabled-button" type="button" disabled={busy || !feed.enabled} onClick={() => void fetchArticles(feed)} aria-label={`Načíst zprávy ze zdroje ${feed.title}`}>Načíst zprávy</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => { if (!confirmDiscardRule(feed.id)) return; setEditing(feed.id); setEditTitle(feed.title); setEditUrl(feed.url) }} aria-label={`Upravit zdroj ${feed.title}`}>Upravit</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => void setFeed(feed, { enabled: !feed.enabled })} aria-label={`${feed.enabled ? 'Pozastavit' : 'Zapnout'} zdroj ${feed.title}`}>{feed.enabled ? 'Pozastavit' : 'Zapnout'}</button><button className="subtle-button enabled-button" type="button" disabled={busy} onClick={() => setConfirmDelete(feed.id)} aria-label={`Odstranit zdroj ${feed.title}`}>Odstranit</button></div>}</>
           )} />)}</ul>
@@ -453,6 +463,7 @@ function SourcesPanel({ onCreateText, onDirtyChange }: { onCreateText: (article:
 }
 
 function App() {
+  const [operationalNotices, setOperationalNotices] = useState<OperationalNotice[]>([])
   const [sessionExpired, setSessionExpired] = useState(false)
   const [sessionCheck, setSessionCheck] = useState<'idle' | 'checking' | 'error'>('idle')
   const sessionExpiredRef = useRef(false)
@@ -497,10 +508,14 @@ function App() {
     } catch { setSessionCheck('error') }
   }
   const [backend, setBackend] = useState<BackendState>('loading')
+  const [backendNotice, setBackendNotice] = useState('')
+  const lastBackendNotice = useRef<'connected' | 'unavailable' | null>(null)
   const [theme, setTheme] = useState(readTheme)
   const [page, setPage] = useState<AppPage>('overview')
   const [sourceDirty, setSourceDirty] = useState(false)
   const [streamDirty, setStreamDirty] = useState(false)
+  const [streamInitialArea, setStreamInitialArea] = useState<'operation' | 'profiles'>('operation')
+  const [musicDirty, setMusicDirty] = useState(false)
   const [lyricDirty, setLyricDirty] = useState(false)
   useEffect(() => {
     if (!sourceDirty) return
@@ -512,6 +527,11 @@ function App() {
   const [articleHandoff, setArticleHandoff] = useState<ArticleHandoff | null>(null)
   const [musicHandoff, setMusicHandoff] = useState<MusicHandoff | null>(null)
   const [musicModel, setMusicModel] = useState<string | undefined>()
+  const [preparedSet, setPreparedSet] = useState<PreparedSet | null>(null)
+  const [playlistReviewOnOpen,setPlaylistReviewOnOpen] = useState(false)
+  const [musicQueueOnOpen,setMusicQueueOnOpen] = useState<'attention'|'queued'|'running'|'cancel_requested'|''>('')
+  const [sourcesAttentionOnOpen, setSourcesAttentionOnOpen] = useState(false)
+  const [reviewTargetOnOpen, setReviewTargetOnOpen] = useState<ReviewTarget | null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const initialPage = useRef(true)
   const obs = useObsMonitor()
@@ -528,9 +548,14 @@ function App() {
   function navigate(next: typeof page) {
     if (page === 'sources' && next !== 'sources' && sourceDirty && !window.confirm('Máte neuložené pravidlo výběru zpráv nebo probíhá jeho ukládání. Chcete přesto odejít?')) return false
     if (page === 'stream' && next !== 'stream' && streamDirty && !window.confirm('Máte neuložené změny nebo neověřený výsledek uložení ve vysílání. Chcete přesto odejít?')) return false
-    if (page === 'prompts' && next !== 'prompts' && (lyricDirty || promptDirty) && !window.confirm(lyricDirty && promptDirty ? 'Máte neuložený text písně a prompt. Chcete odejít a zahodit změny?' : lyricDirty ? 'Máte neuložený text písně. Chcete odejít a zahodit ho?' : 'Máte neuložený prompt. Chcete odejít a zahodit změny?')) return false
+    if (page === 'music' && next !== 'music' && musicDirty && !window.confirm('Máte rozepsané zadání hudby, neuložený styl nebo probíhá operace. Chcete přesto odejít?')) return false
+    if (page === 'prompts' && next !== 'prompts' && (lyricDirty || promptDirty) && !window.confirm(lyricDirty && promptDirty ? 'Máte neuložený text a rozepsaný prompt, sadu nebo zadání generování. Chcete odejít a zahodit změny?' : lyricDirty ? 'Máte neuložený text písně. Chcete odejít a zahodit ho?' : 'Máte rozepsaný prompt, sadu nebo zadání generování. Chcete odejít a zahodit změny?')) return false
+    if (next === 'stream' && page !== 'stream') setStreamInitialArea('operation')
     if (next !== 'prompts') setArticleHandoff(null)
-    if (next !== 'music') { setMusicHandoff(null); setMusicModel(undefined) }
+    if (next !== 'music') { setMusicHandoff(null); setMusicModel(undefined); setMusicQueueOnOpen('') }
+    if (next !== 'playlist') setPlaylistReviewOnOpen(false)
+    if (next !== 'sources') setSourcesAttentionOnOpen(false)
+    setReviewTargetOnOpen(null)
     if (next === page) {
       mainRef.current?.focus({ preventScroll: true })
       window.scrollTo(0, 0)
@@ -555,28 +580,67 @@ function App() {
   }, [page])
 
   useEffect(() => {
+    if (!reviewTargetOnOpen) return
+    const frame=requestAnimationFrame(()=>{const target=document.getElementById(reviewTargetOnOpen);if(target){target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start'})}})
+    return ()=>cancelAnimationFrame(frame)
+  }, [page,reviewTargetOnOpen])
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme
     try { localStorage.setItem('newsrs-theme', theme) } catch { /* Theme still works in memory. */ }
   }, [theme])
 
   useEffect(() => {
-    const controller = new AbortController()
+    let controller: AbortController | null = null
     let timer: number | undefined
+    let serial = 0
+    let ended = false
+    let checkedAt: number | null = null
     async function checkBackend() {
+      if (ended || document.hidden) return
+      window.clearTimeout(timer)
+      const request = ++serial
+      controller?.abort()
+      controller = new AbortController()
+      const current = controller
+      const started = Date.now()
       try {
-        const response = await fetch('/api/v1/health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]), cache: 'no-store' })
+        const response = await fetch('/api/v1/health', { signal: AbortSignal.any([current.signal, AbortSignal.timeout(4000)]), cache: 'no-store' })
         if (!response.ok) throw new Error('Backend unavailable')
         const data: unknown = await response.json()
         if (typeof data !== 'object' || data === null || !('status' in data) || data.status !== 'ok' || !('service' in data) || data.service !== 'newsrs-backend') throw new Error('Unexpected backend response')
-        setBackend('connected')
+        const now = Date.now(), elapsed = now - started
+        if (elapsed < -2000 || elapsed > 15000) {
+          if (!ended && request === serial) { checkedAt = null; setBackend('loading'); setBackendNotice('') }
+          return
+        }
+        if (!ended && request === serial) {
+          checkedAt = now; setBackend('connected')
+          if (lastBackendNotice.current !== 'connected') { lastBackendNotice.current = 'connected'; setBackendNotice('Backend dostupný') }
+        }
       } catch {
-        if (!controller.signal.aborted) setBackend('unavailable')
+        if (!ended && request === serial) {
+          checkedAt = null; setBackend('unavailable')
+          if (lastBackendNotice.current !== 'unavailable') { lastBackendNotice.current = 'unavailable'; setBackendNotice('Backend nedostupný') }
+        }
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(checkBackend, 5000)
+        if (!ended && request === serial) timer = window.setTimeout(checkBackend, 5000)
       }
     }
+    const invalidate = () => {
+      serial++; controller?.abort(); window.clearTimeout(timer)
+      checkedAt = null; setBackend('loading'); setBackendNotice('')
+      if (!document.hidden) void checkBackend()
+    }
+    const onFocus = () => { if (!document.hidden) invalidate() }
+    const freshness = window.setInterval(() => {
+      const now = Date.now()
+      if (checkedAt !== null && (now - checkedAt > 15000 || checkedAt - now > 2000)) invalidate()
+    }, 1000)
+    document.addEventListener('visibilitychange', invalidate)
+    window.addEventListener('focus', onFocus)
     void checkBackend()
-    return () => { controller.abort(); window.clearTimeout(timer) }
+    return () => { ended = true; serial++; controller?.abort(); window.clearTimeout(timer); window.clearInterval(freshness); document.removeEventListener('visibilitychange', invalidate); window.removeEventListener('focus', onFocus) }
   }, [])
 
   const status = backend === 'connected' ? 'Backend dostupný' : backend === 'loading' ? 'Ověřuji backend' : 'Backend nedostupný'
@@ -593,11 +657,12 @@ function App() {
       <div className="brand"><AudioLines size={26} aria-hidden /><strong>NewsRS</strong></div>
       <span className="product-name">Hudební zpravodajské studio</span>
       <div className="top-actions">
-        <div className={`connection ${backend}`} role="status"><span className="status-dot" />{status}</div>
+        <div className={`connection ${backend}`}><span className="status-dot" aria-hidden="true" />{status}</div>
+        <span className="sr-only" role="alert">{backendNotice}</span>
         <button className="icon-button" type="button" aria-label={theme === 'dark' ? 'Zapnout světlý motiv' : 'Zapnout tmavý motiv'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={20} aria-hidden /> : <Moon size={20} aria-hidden />}
         </button>
-        <AlertCenter obs={obs.state} onNavigate={navigate} />
+        <AlertCenter obs={obs.state} onNavigate={navigate} onOperationalChange={setOperationalNotices} />
       </div>
     </header>
 
@@ -609,12 +674,14 @@ function App() {
     </aside>
 
     <main id="main" ref={mainRef} tabIndex={-1}>
-      <audio ref={player.audioRef} hidden preload="none" onEnded={player.ended} onPause={player.paused} onTimeUpdate={player.updated} onLoadedMetadata={player.updated} onError={player.failed} />
+      <AgentSessionRelay />
+      <audio ref={player.audioRef} hidden preload="none" onEnded={player.ended} onPause={player.paused} onTimeUpdate={player.updated} onLoadedMetadata={player.updated} onWaiting={player.waiting} onPlaying={player.playing} onError={player.failed} />
       {page === 'overview' ? <>
       <div className="page-heading"><div><p className="eyebrow">VAŠE ZPRÁVY V HUDBĚ</p><h1>Přehled</h1><p>Od vybrané zprávy až k živému vysílání.</p></div></div>
       <div className="dashboard">
         <div className="primary-column">
-          <OverviewWorkflow obsActive={freshObs?.active ?? null} open={index => navigate(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : index === 3 ? 'playlist' : 'stream')} />
+          <OverviewPriority operational={operationalNotices} open={(target,queueFilter,reviewTarget)=>{if(navigate(target)){if(target==='playlist')setPlaylistReviewOnOpen(true);if(target==='music')setMusicQueueOnOpen(queueFilter ?? '');if(target==='sources')setSourcesAttentionOnOpen(true);setReviewTargetOnOpen(reviewTarget ?? null)}}} />
+          <OverviewWorkflow obsActive={freshObs?.active ?? null} obsReconnecting={freshObs?.reconnecting ?? false} open={index => { if (index === 4) { if (navigate('stream')) setStreamInitialArea('profiles') } else navigate(index === 0 ? 'sources' : index === 1 ? 'prompts' : index === 2 ? 'music' : 'playlist') }} />
           <div className="content-grid">
             <section className="panel news-panel" aria-labelledby="news-title"><div className="panel-heading"><div className="heading-icon"><Rss size={20} aria-hidden /><h2 id="news-title">Vybrané RSS zprávy</h2></div><button className="subtle-button enabled-button" onClick={() => navigate('sources')}>+ Přidat zdroj</button></div>
               <div className="article-content"><ArticleList version={0} selectedOnly onCreateText={openText} /></div>
@@ -625,14 +692,14 @@ function App() {
           </div>
         </div>
         <aside className="panel stream-panel" aria-labelledby="stream-title"><div className="panel-heading"><div className="heading-icon"><Radio size={21} aria-hidden /><h2 id="stream-title">Stav streamu</h2></div></div>
-          <div className="stream-status"><span className="status-icon"><CircleAlert size={20} aria-hidden /></span><div><strong>{freshObs ? freshObs.active ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo' : 'Stav není dostupný'}</strong><p>{obsSnapshot ? `Kontrola ${new Date(obsSnapshot.checked_at).toLocaleString('cs-CZ')}; ${!freshObs ? 'údaje již nejsou aktuální.' : obs.state.phase === 'watching' ? 'sledování je zapnuté.' : 'stav se sám neaktualizuje.'}` : obs.state.phase === 'retrying' ? 'Spojení se nezdařilo, další kontrola se připravuje.' : 'Sledování lze zapnout v části Stream.'}</p></div></div>
+          <div className="stream-status"><span className="status-icon"><CircleAlert size={20} aria-hidden /></span><div><strong>{freshObs ? freshObs.reconnecting ? 'OBS obnovovalo připojení' : freshObs.active ? 'Při kontrole vysílalo' : 'Při kontrole nevysílalo' : 'Stav není dostupný'}</strong><p>{obsSnapshot ? `Kontrola ${new Date(obsSnapshot.checked_at).toLocaleString('cs-CZ')}; ${!freshObs ? 'údaje již nejsou aktuální.' : obs.state.phase === 'watching' ? 'sledování je zapnuté.' : 'stav se sám neaktualizuje.'}` : obs.state.phase === 'retrying' ? 'Spojení se nezdařilo, další kontrola se připravuje.' : 'Sledování lze zapnout v části Stream.'}</p></div></div>
           <dl className="metrics"><div><dt>Platforma</dt><dd>Nezjištěna</dd></div><div><dt>Nastavené rozlišení OBS</dt><dd>{freshObs ? `${freshObs.width} × ${freshObs.height}` : 'Nedostupné'}</dd></div><div><dt>Nastavená frekvence OBS</dt><dd>{freshObs ? `${freshObs.fps_numerator}/${freshObs.fps_denominator}` : 'Nedostupné'}</dd></div><div><dt>Vykreslování OBS</dt><dd>{freshObs?.render_stats ? `${freshObs.render_stats.active_fps.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} sn./s` : 'Nedostupné'}</dd></div><div><dt>Celkový tok · odhad</dt><dd>{!freshObs || obs.state.bitrateKbps === null ? 'Nedostupný' : `${obs.state.bitrateKbps.toLocaleString('cs-CZ')} kb/s`}</dd></div></dl>
           <HardwareStatus />
         </aside>
         <section className="panel player-panel" aria-labelledby="player-title"><PlaybackControls player={player} /><div className="queue-empty"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Ve frontě</h2></div><OverviewPlaylist currentId={player.current?.id || null} repeat={player.repeat} open={() => navigate('playlist')} /></div></section>
       </div>
       <p className="footer-note"><LoaderCircle size={15} aria-hidden /> NewsRS je ve vývoji. Zobrazené nedostupné funkce zatím nelze používat.</p>
-      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} onDirtyChange={setSourceDirty} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} onPromptDirtyChange={setPromptDirty} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} /> : page === 'playlist' ? <PlaylistPanel player={player} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : page === 'statistics' ? <StatisticsPanel /> : <SettingsPanel />}
+      </> : page === 'sources' ? <SourcesPanel onCreateText={openText} onDirtyChange={setSourceDirty} attentionOnOpen={sourcesAttentionOnOpen} /> : page === 'prompts' ? <PromptPanel handoff={articleHandoff} onCreateMusic={openMusic} onLyricDirtyChange={setLyricDirty} onPromptDirtyChange={setPromptDirty} preparedSet={preparedSet} onPrepareSet={setPreparedSet} onClearSet={() => setPreparedSet(null)} /> : page === 'music' ? <MusicPanel handoff={musicHandoff} initialModel={musicModel} initialQueueFilter={musicQueueOnOpen} onDirtyChange={setMusicDirty} preparedSet={preparedSet} onClearSet={() => setPreparedSet(null)} /> : page === 'playlist' ? <PlaylistPanel player={player} reviewOnOpen={playlistReviewOnOpen} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} initialArea={streamInitialArea} /> : page === 'models' ? <ModelsPanel onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : page === 'statistics' ? <StatisticsPanel /> : <SettingsPanel reviewTargetOnOpen={reviewTargetOnOpen} />}
     </main>
   </div>
 }

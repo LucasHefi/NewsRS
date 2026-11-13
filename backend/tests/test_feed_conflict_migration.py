@@ -24,7 +24,7 @@ def test_old_backup_and_database_get_unknown_conflict_status(tmp_path, monkeypat
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
-        db.execute("UPDATE alembic_version SET version_num='0022_visual_overlays'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0022_visual_overlays'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0022_visual_overlays')
     archive = tmp_path / 'old22.zip'
@@ -74,7 +74,7 @@ def test_0025_upgrade_preserves_skipped_conflict_and_allows_new_assignments(tmp_
                        json={'action': 'skip', 'expected_state': 'pending'}).status_code == 200
     with sqlite3.connect(database) as db:
         remove_feed_assignment_schema(db)
-        db.execute("UPDATE alembic_version SET version_num='0025_job_retries'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0025_job_retries'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0025_job_retries')
     archive = tmp_path / 'old25.zip'
@@ -132,7 +132,7 @@ def test_0026_upgrade_preserves_existing_assignment_and_replay(tmp_path, monkeyp
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
         db.execute('DROP TABLE playlist_playback_events')
         db.execute('DROP TABLE playlist_rules')
-        db.execute("UPDATE alembic_version SET version_num='0026_feed_assignments'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0026_feed_assignments'")
     archive = tmp_path / 'old26.zip'
     backup_bundle.create_backup(tmp_path, archive, source_schema='0026_feed_assignments')
     restored = tmp_path / 'restored26'
@@ -160,7 +160,7 @@ def test_0023_backup_upgrades_without_fabricating_observations(tmp_path, monkeyp
         db.execute('DROP TABLE feed_conflict_records')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
-        db.execute("UPDATE alembic_version SET version_num='0023_feed_conflicts'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0023_feed_conflicts'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0023_feed_conflicts')
     archive = tmp_path / 'old23.zip'

@@ -73,8 +73,7 @@ def read_context(article_id: str, session: Session) -> ArticleDecisionContext:
     return _context(session, *_load(session, article_id))
 
 
-def decide(article_id: str, data: AgentDecisionInput, session: Session) -> AgentDecisionResult:
-    session.execute(text('BEGIN IMMEDIATE'))
+def _decide_locked(article_id: str, data: AgentDecisionInput, session: Session) -> AgentDecisionResult:
     article, revision, last = _load(session, article_id)
     if (revision is None or revision.id != data.expected_revision_id
             or (last.sequence if last else 0) != data.expected_sequence):
@@ -87,5 +86,14 @@ def decide(article_id: str, data: AgentDecisionInput, session: Session) -> Agent
         session.add(decision); session.flush()
         session.add(ArticleAgentDecision(decision_id=decision.id)); session.flush()
         result = AgentDecisionResult(context=_context(session, article, revision, decision), changed=True)
+    return result
+
+
+def decide(article_id: str, data: AgentDecisionInput, session: Session) -> AgentDecisionResult:
+    session.execute(text('BEGIN IMMEDIATE'))
+    from newsrs.agent_article_review import policy
+    if policy(session)['mode'] != 'direct':
+        raise HTTPException(409, 'Rozhodnutí vyžaduje uživatelskou kontrolu; vytvořte žádost.')
+    result = _decide_locked(article_id, data, session)
     session.commit()
     return result

@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from websockets.exceptions import ConnectionClosed
 
@@ -19,6 +20,9 @@ class SceneObs(FakeObs):
         self.fail = fail; self.drop = drop; self.browser = browser; self.vlc = vlc; self.ffmpeg = ffmpeg
         self.fail_audio = fail_audio; self.drop_audio = drop_audio
         self.scenes = []; self.inputs = []; self.payloads = []
+        self.profile = 'Test profile'; self.collection = 'Test collection'
+        self.stream = False; self.recording = False; self.width = 1920; self.height = 1080
+        self.current_scene = 'Existing scene'
 
     async def handler(self, ws):
         try:
@@ -33,9 +37,13 @@ class SceneObs(FakeObs):
                 message = json.loads(raw)['d']; name = message['requestType']; data = message.get('requestData', {})
                 self.requests.append(name); self.payloads.append((name, data))
                 values = {'GetInputKindList': {'inputKinds': (['browser_source'] if self.browser else []) + (['vlc_source'] if self.vlc else []) + (['ffmpeg_source'] if self.ffmpeg else [])},
-                          'GetVideoSettings': {'baseWidth': 1920, 'baseHeight': 1080},
-                          'GetSceneList': {'scenes': [{'sceneName': s} for s in self.scenes]},
-                          'GetInputList': {'inputs': [{'inputName': s} for s in self.inputs]}}
+                          'GetVideoSettings': {'baseWidth': self.width, 'baseHeight': self.height},
+                          'GetSceneList': {'scenes': [{'sceneName': s} for s in self.scenes], 'currentProgramSceneName': self.current_scene},
+                          'GetInputList': {'inputs': [{'inputName': s} for s in self.inputs]},
+                          'GetProfileList': {'currentProfileName': self.profile},
+                          'GetSceneCollectionList': {'currentSceneCollectionName': self.collection},
+                          'GetStreamStatus': {'outputActive': self.stream},
+                          'GetRecordStatus': {'outputActive': self.recording}}
                 audio = name == 'CreateInput' and data.get('inputKind') in ('vlc_source', 'ffmpeg_source')
                 rejected = name == self.fail or (audio and self.fail_audio)
                 if name == 'CreateScene' and not rejected: self.scenes.append(data['sceneName'])
@@ -61,6 +69,33 @@ def fixture(tmp_path, monkeypatch):
 def payload(scene, port):
     return {'port': port, 'password': 'test-password', 'visual_scene_id': scene,
             'operation_id': str(uuid4()), 'page_port': 5173, 'show_current': True}
+
+
+def test_reviewed_creation_previews_without_write_and_checks_all_observed_state(tmp_path, monkeypatch):
+    from newsrs.obs_scene import SceneInput, SceneObservation, create_scene
+    from newsrs.obs_status import ObsProblem
+    _, scene = fixture(tmp_path, monkeypatch)
+    with SceneObs() as obs:
+        data = SceneInput.model_validate(payload(scene, obs.port))
+        preview = asyncio.run(create_scene(data, preview=True))
+        assert preview['outcome'] == 'preview'
+        assert not obs.scenes and not obs.inputs
+        expected = SceneObservation.model_validate(preview['observation'])
+        for attribute, value in [('profile', 'Changed'), ('collection', 'Changed'), ('current_scene', 'Other scene'),
+                                 ('stream', True), ('recording', True), ('width', 1280), ('height', 720)]:
+            original = getattr(obs, attribute)
+            setattr(obs, attribute, value)
+            assert asyncio.run(create_scene(data, expected=expected))['outcome'] == 'conflict'
+            assert not obs.scenes and not obs.inputs
+            setattr(obs, attribute, original)
+        obs.stream = 'unknown'
+        with pytest.raises(ObsProblem):
+            asyncio.run(create_scene(data, expected=expected))
+        assert not obs.scenes and not obs.inputs
+        obs.stream = False
+        result = asyncio.run(create_scene(data, expected=expected))
+        assert result['outcome'] == 'created' and len(obs.scenes) == len(obs.inputs) == 1
+        assert asyncio.run(create_scene(data, expected=expected))['outcome'] == 'already_exists'
 
 
 def test_scene_creation_is_scoped_and_repeat_does_not_write_again(tmp_path, monkeypatch):

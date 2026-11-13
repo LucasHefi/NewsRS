@@ -7,7 +7,7 @@ import threading
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
@@ -59,6 +59,20 @@ class SourceBoundInput(InspectInput):
 
 class OpenFiltersInput(SourceBoundInput):
     confirmed: bool
+    expected_input_kind: str | None = Field(default=None,min_length=1,max_length=500)
+    expected_stream_active: bool | None = None
+    expected_recording_active: bool | None = None
+
+    @field_validator('expected_input_kind')
+    @classmethod
+    def valid_input_kind(cls,value):
+        return None if value is None else InspectInput.source_is_valid(value)
+
+    @model_validator(mode='after')
+    def output_expectations(self):
+        if (self.expected_stream_active is None)!=(self.expected_recording_active is None):
+            raise ValueError('Očekávaný stav výstupů musí být úplný.')
+        return self
 
 
 class ToggleInput(SourceBoundInput):
@@ -178,6 +192,10 @@ async def exchange(data: CheckInput, toggle: bool, open_filters: bool = False, l
                     raise ObsProblem('source_changed')
                 if open_filters:
                     if source['source_uuid'] != data.source_uuid: return {'outcome':'conflict'}
+                    if data.expected_input_kind is not None and source['input_kind'] != data.expected_input_kind: return {'outcome':'conflict'}
+                    if data.expected_stream_active is not None:
+                        expected={'stream_active':data.expected_stream_active,'recording_active':data.expected_recording_active}
+                        if await _outputs(ws) != expected: return {'outcome':'conflict'}
                     sent=True
                     await _call(ws, 'OpenInputFiltersDialog', {'inputUuid':source['source_uuid']})
                     return {'outcome':'requested'}

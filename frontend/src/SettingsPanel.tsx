@@ -1,6 +1,46 @@
+import { AgentBackupUploadsPanel } from './AgentBackupUploadsPanel'
+import { AgentBackupCleanupPanel } from './AgentBackupCleanupPanel'
+import { AgentWorkLinkCleanupPanel } from './AgentWorkLinkCleanupPanel'
 import { SectionJump } from './SectionJump'
+import { AgentReviewPanel } from './AgentReviewPanel'
+import { AgentPlaylistRulesPanel } from './AgentPlaylistRulesPanel'
+import { AgentFeedUpdatesPanel } from './AgentFeedUpdatesPanel'
+import { AgentFeedRulesPanel } from './AgentFeedRulesPanel'
+import { AgentFeedDeletesPanel } from './AgentFeedDeletesPanel'
+import { AgentVisualDeletesPanel } from './AgentVisualDeletesPanel'
+import { AgentVst3ScanPanel } from './AgentVst3ScanPanel'
+import { AgentVst3RenderPanel } from './AgentVst3RenderPanel'
+import { AgentVst3PreviewPanel } from './AgentVst3PreviewPanel'
+import { AgentVst3RecoveryPanel } from './AgentVst3RecoveryPanel'
+import { AgentOpmlPanel } from './AgentOpmlPanel'
+import { AgentFeedConflictsPanel } from './AgentFeedConflictsPanel'
+import { AgentLocalControlPanel } from './AgentLocalControlPanel'
+import { AgentLocalStartPanel } from './AgentLocalStartPanel'
+import { AgentFeedRefreshPanel } from './AgentFeedRefreshPanel'
+import { AgentPlaylistEntryPanel } from './AgentPlaylistEntryPanel'
+import { AgentArticleReviewPanel } from './AgentArticleReviewPanel'
+import { AgentLyricReviewPanel } from './AgentLyricReviewPanel'
+import { AgentObsVideoReviewPanel } from './AgentObsVideoReviewPanel'
+import { AgentStreamControlPanel } from './AgentStreamControlPanel'
+import { AgentHlsControlPanel } from './AgentHlsControlPanel'
+import { AgentVisualControlPanel } from './AgentVisualControlPanel'
+import { AgentModelRemovalPanel } from './AgentModelRemovalPanel'
+import { AgentSessionsPanel } from './AgentSessions'
+import { AgentProviderChangesPanel } from './AgentProviderChangesPanel'
+import { AgentModelSelectionPanel } from './AgentModelSelectionPanel'
+import { AgentAceSettingsPanel } from './AgentAceSettingsPanel'
+import { AgentDatasetSelectionPanel } from './AgentDatasetSelectionPanel'
+import { AgentPluginRegistryPanel } from './AgentPluginRegistryPanel'
+import { AgentMusicStartPanel } from './AgentMusicStartPanel'
+import { AgentSceneControlPanel } from './AgentSceneControlPanel'
+import { AgentObsVstPanel } from './AgentObsVstPanel'
+import { AgentObsSceneCreatePanel } from './AgentObsSceneCreatePanel'
+import { AgentSceneLibraryPanel } from './AgentSceneLibraryPanel'
+import { AgentObsSyncPanel } from './AgentObsSyncPanel'
 import { ActivityPanel } from './ActivityPanel'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import type { ReviewTarget } from './agentReviewTargets'
+import { reviewGroups } from './settingsReviewGroups'
 import { Archive } from 'lucide-react'
 import { apiRequest } from './api'
 import { ProviderCredentials } from './ProviderCredentials'
@@ -60,7 +100,7 @@ function AccessHistory() {
     return () => { sequence.current++; request.current?.abort(); request.current = null }
   }, [open, load])
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Historie přístupu</h2><button type="button" className="subtle-button enabled-button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Skrýt historii přístupu' : 'Zobrazit historii přístupu'}</button></div>
-    {open && <div><p>Historie obsahuje jen přihlášení sdíleným heslem a odhlášení tohoto režimu. Neurčuje konkrétní osobu ani zařízení a neobsahuje všechny bezpečnostní události. Omezené pokusy se slučují a při chybě databáze mohou některé záznamy chybět. Čas a označení relace mohou být citlivé údaje; bez zapnutého přihlášení je historie dostupná stejně jako zbytek místní aplikace.</p>
+    {open && <div><p>Historie obsahuje jen přihlášení sdíleným heslem a odhlášení tohoto režimu. Neurčuje konkrétní osobu ani zařízení a neobsahuje všechny bezpečnostní události. Omezené pokusy se slučují a při chybě databáze mohou některé záznamy chybět. Čas a označení relace mohou být citlivé údaje; bez zapnutého přihlášení je historie dostupná stejně jako zbytek místní aplikace. Agent s oprávněním k historii přístupů ji může číst; označení relace není přihlašovací údaj.</p>
       <button type="button" className="subtle-button enabled-button" disabled={loading} onClick={() => void load(null)}>Obnovit historii přístupu</button>
       {loading && <p role="status">Načítám historii přístupů…</p>}{error && <p role="alert" className="error-message">{error}</p>}
       {!loading && !error && !events.length ? <p>Zatím nejsou zaznamenány žádné přístupy.</p> : <ol className="article-list">{events.map(event => <li key={event.id}><strong>{accessLabels[event.action]}</strong> · <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('cs-CZ')}</time>{event.session_ref && <> · relace {event.session_ref.slice(0,8)}</>}</li>)}</ol>}
@@ -272,7 +312,15 @@ function DatasetSelection({ restores, disabled, pageCurrent, restoreOffset, next
 const maxUpload = 100 * 1024 ** 3
 function bytes(size: number) { return size >= 1024 ** 3 ? `${(size / 1024 ** 3).toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} GiB` : `${(size / 1024 ** 2).toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} MiB` }
 
-export function SettingsPanel() {
+function ReviewGroup({title,description,forceOpen,children}:{title:string;description:string;forceOpen:boolean;children:ReactNode}) {
+ const [open,setOpen]=useState(forceOpen),[visited,setVisited]=useState(forceOpen)
+ useEffect(()=>{if(forceOpen){setVisited(true);setOpen(true)}},[forceOpen])
+ return <details className="agent-review-group" open={open} onToggle={event=>{const value=event.currentTarget.open;setOpen(value);if(value)setVisited(true)}}>
+  <summary><span>{title}</span><span className="agent-review-group-description">{description}</span></summary>{(visited||forceOpen)&&<div className="agent-review-group-content">{children}</div>}
+ </details>
+}
+
+export function SettingsPanel({reviewTargetOnOpen=null}:{reviewTargetOnOpen?:ReviewTarget|null}) {
   const [data, setData] = useState<BackupList | null>(null)
   const [backupOffset, setBackupOffset] = useState(0)
   const [restoreOffset, setRestoreOffset] = useState(0)
@@ -367,6 +415,59 @@ export function SettingsPanel() {
   return <>
     <div className="page-heading"><p className="eyebrow">PROVOZ A DATA</p><h1>Nastavení</h1><p>Spravujte přístup ke službám a zálohy dat.</p></div>
     <SectionJump />
+    <div role="region" aria-labelledby="settings-agent-groups"><h2 id="settings-agent-groups">Agentní žádosti a pravidla</h2><p>Otevřete oblast, kterou chcete spravovat. Změny a potvrzení se načítají po otevření.</p>
+    <ReviewGroup title="Zprávy a texty" description="Zdroje, import OPML, výběr zpráv a schvalování textů." forceOpen={!!reviewTargetOnOpen&&reviewGroups.content.includes(reviewTargetOnOpen)}>
+      <AgentFeedUpdatesPanel />
+      <AgentFeedRulesPanel />
+      <AgentFeedDeletesPanel />
+      <AgentFeedConflictsPanel />
+      <AgentOpmlPanel />
+      <AgentFeedRefreshPanel />
+      <AgentArticleReviewPanel />
+      <AgentLyricReviewPanel />
+    </ReviewGroup>
+    <ReviewGroup title="Playlist a místní přehrávání" description="Změny pořadí a pravidel, spuštění a ovládání přehrávače." forceOpen={!!reviewTargetOnOpen&&reviewGroups.playback.includes(reviewTargetOnOpen)}>
+      <AgentPlaylistRulesPanel />
+      <AgentPlaylistEntryPanel />
+      <AgentLocalControlPanel />
+      <AgentLocalStartPanel />
+    </ReviewGroup>
+    <ReviewGroup title="Skladby, modely a generování" description="Rozhodnutí o skladbách, výběr modelu a spuštění úlohy." forceOpen={!!reviewTargetOnOpen&&reviewGroups.music.includes(reviewTargetOnOpen)}>
+      <AgentReviewPanel />
+      <AgentWorkLinkCleanupPanel />
+      <AgentModelRemovalPanel />
+      <AgentModelSelectionPanel />
+      <AgentAceSettingsPanel />
+      <AgentMusicStartPanel />
+    </ReviewGroup>
+    <ReviewGroup title="Zpracování a náhledy VST3" description="Kontrola efektů, náhledy, zpracování a obnova uložení." forceOpen={!!reviewTargetOnOpen&&reviewGroups.vst3.includes(reviewTargetOnOpen)}>
+      <AgentVst3ScanPanel />
+      <AgentVst3RenderPanel />
+      <AgentVst3PreviewPanel />
+      <AgentVst3RecoveryPanel />
+    </ReviewGroup>
+    <ReviewGroup title="Vysílání a OBS" description="Přenos, obraz, synchronizace, scény a zvukový most." forceOpen={!!reviewTargetOnOpen&&reviewGroups.stream.includes(reviewTargetOnOpen)}>
+      <AgentObsVideoReviewPanel />
+      <AgentStreamControlPanel />
+      <AgentHlsControlPanel />
+      <AgentSceneControlPanel />
+      <AgentObsVstPanel />
+      <AgentObsSceneCreatePanel />
+      <AgentObsSyncPanel />
+    </ReviewGroup>
+    <ReviewGroup title="Obrazová média a scény" description="Média, uložené scény a obrazový most." forceOpen={!!reviewTargetOnOpen&&reviewGroups.visual.includes(reviewTargetOnOpen)}>
+      <AgentVisualDeletesPanel />
+      <AgentVisualControlPanel />
+      <AgentSceneLibraryPanel />
+    </ReviewGroup>
+    <ReviewGroup title="Zálohy, přístup a místní nastavení" description="Úklid záloh, relace, klíče, data a textové pluginy." forceOpen={!!reviewTargetOnOpen&&reviewGroups.system.includes(reviewTargetOnOpen)}>
+      <AgentBackupCleanupPanel />
+      <AgentSessionsPanel />
+      <AgentProviderChangesPanel />
+      <AgentDatasetSelectionPanel />
+      <AgentPluginRegistryPanel />
+    </ReviewGroup>
+    </div>
     <LocalSession />
     <AccessHistory />
     <ProviderCredentials />
@@ -389,6 +490,7 @@ export function SettingsPanel() {
           <button type="button" disabled={busy || loading || backupOffset === 0} onClick={() => setBackupOffset(Math.max(0, backupOffset - 200))}>Novější zálohy</button>{' '}
           <button type="button" disabled={busy || loading || pollError || data.backup_offset !== backupOffset || data.next_backup_offset === null} onClick={() => { if (data.next_backup_offset !== null) setBackupOffset(data.next_backup_offset) }}>Starší zálohy</button></div>
         {data.restore_available && <>
+        <AgentBackupUploadsPanel />
         {data.verification_cleanup_available && <BackupVerificationLeftovers disabled={busy || pollError || Boolean(data?.verification?.running)} />}
         <h3>Obnovit zálohu</h3><p>Vyberte soubor ZIP do 100 GiB. Databáze, skladby a obrazová média se zkontrolují; načítání i obnova mohou trvat. Rozpracované úlohy budou v obnovených datech označeny jako přerušené. Klíče a modely je třeba připravit zvlášť.</p>
         <form className="feed-form" onSubmit={event => void restore(event)}><label htmlFor="restore-file">Soubor zálohy NewsRS</label><input id="restore-file" type="file" accept=".zip,application/zip" disabled={busy || pollError} onChange={event => setFile(event.target.files?.[0] ?? null)} /><button type="submit" className="subtle-button enabled-button" disabled={busy || pollError || !file}>Obnovit do nové složky</button></form>

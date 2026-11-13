@@ -3,6 +3,8 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
 import zipfile
+import os
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -119,7 +121,9 @@ def test_local_setting_verification_compare_and_safe_removal(tmp_path, monkeypat
     assert client.post('/api/v1/music/acestep/settings',json={'root':str(tmp_path/'other'),'expected_token':None,'confirmed':True}).status_code == 409
     assert client.post('/api/v1/music/acestep/settings',json={'root':None,'expected_token':value['token'],'confirmed':False}).status_code == 422
     removed=client.post('/api/v1/music/acestep/settings',json={'root':None,'expected_token':value['token'],'confirmed':True})
-    assert removed.status_code == 200 and not (tmp_path/acestep_settings.NAME).exists()
+    assert removed.status_code == 200 and removed.json()['root'] is None
+    assert removed.json()['token'] != value['token']
+    assert path not in (tmp_path/acestep_settings.NAME).read_text()
     assert (tmp_path/'prepared-checkout').exists() is False
     engine.dispose();client.close()
 
@@ -188,3 +192,66 @@ def test_flatpak_uses_host_verifier_and_never_queues_on_failure(tmp_path,monkeyp
     assert {operation for _root,operation,_path in seen} == {'verify_candidate','preflight','verify_current'}
     assert all(root==tmp_path and path==target for root,_operation,path in seen)
     engine.dispose();client.close()
+
+
+def test_setting_version_rejects_aba_and_reads_legacy(tmp_path,monkeypatch):
+    import json
+    _database,engine,_queue,client,_payload,_runtime=setup_ace(tmp_path,monkeypatch)
+    monkeypatch.delenv('NEWSRS_ACESTEP_ROOT',raising=False)
+    try:
+        path=str(tmp_path/'prepared')
+        legacy=tmp_path/acestep_settings.NAME
+        legacy.write_text(json.dumps({'version':1,'root':path}));legacy.chmod(0o600)
+        first=client.get('/api/v1/music/acestep/settings').json();assert first['root']==path
+        removed=client.post('/api/v1/music/acestep/settings',json={'root':None,'expected_token':first['token'],'confirmed':True}).json()
+        assert removed['source']=='none' and removed['token'] and removed['token']!=first['token']
+        again=client.post('/api/v1/music/acestep/settings',json={'root':path,'expected_token':removed['token'],'confirmed':True}).json()
+        assert again['root']==path and again['token'] not in (first['token'],removed['token'])
+        stale=client.post('/api/v1/music/acestep/settings',json={'root':None,'expected_token':first['token'],'confirmed':True})
+        assert stale.status_code==409 and client.get('/api/v1/music/acestep/settings').json()==again
+        removed_again=client.post('/api/v1/music/acestep/settings',json={'root':None,'expected_token':again['token'],'confirmed':True}).json()
+        assert removed_again['token']!=removed['token']
+        assert client.post('/api/v1/music/acestep/settings',json={'root':path,'expected_token':None,'confirmed':True}).status_code==409
+    finally:engine.dispose();client.close()
+
+
+def test_once_setting_recovers_after_lost_response_without_overwriting_later_edit(tmp_path,monkeypatch):
+    from uuid import uuid4
+    from concurrent.futures import ThreadPoolExecutor
+    _database,engine,_queue,client,_payload,_runtime=setup_ace(tmp_path,monkeypatch)
+    monkeypatch.delenv('NEWSRS_ACESTEP_ROOT',raising=False)
+    try:
+        request=str(uuid4());target=str(tmp_path/'runtime-a')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(lambda _:acestep_settings.save(target,None,change_id=request),range(2)))
+        assert results[0]==results[1] and results[0][0]==target
+        token=results[0][1]
+        with pytest.raises(acestep_settings.SettingsError):acestep_settings.save(str(tmp_path/'other'),None,change_id=request)
+        with pytest.raises(acestep_settings.SettingsError):acestep_settings.save(target,'0'*64,change_id=request)
+        changed=acestep_settings.save(str(tmp_path/'runtime-b'),token)
+        with pytest.raises(acestep_settings.SettingsError):acestep_settings.save(target,None,change_id=request)
+        assert acestep_settings.read()==changed
+        removal=str(uuid4());removed=acestep_settings.save(None,changed[1],change_id=removal)
+        assert removed==acestep_settings.save(None,changed[1],change_id=removal)
+        assert acestep_settings.read()==removed
+    finally:engine.dispose();client.close()
+
+
+def test_once_setting_fsync_failure_recovers_only_matching_request(tmp_path,monkeypatch):
+    from uuid import uuid4
+    import stat
+    _database,engine,_queue,client,_payload,_runtime=setup_ace(tmp_path,monkeypatch)
+    monkeypatch.delenv('NEWSRS_ACESTEP_ROOT',raising=False)
+    original=acestep_settings.os.fsync;failed=[]
+    def fail_directory(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode) and not failed:
+            failed.append(True);raise OSError('synthetic interruption')
+        return original(fd)
+    monkeypatch.setattr(acestep_settings.os,'fsync',fail_directory)
+    try:
+        request=str(uuid4());target=str(tmp_path/'runtime')
+        with pytest.raises(acestep_settings.SettingsError):acestep_settings.save(target,None,change_id=request)
+        committed=acestep_settings.read();assert committed[0]==target
+        assert acestep_settings.save(target,None,change_id=request)==committed
+        with pytest.raises(acestep_settings.SettingsError):acestep_settings.save(target,None,change_id=str(uuid4()))
+    finally:engine.dispose();client.close()

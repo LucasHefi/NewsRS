@@ -9,6 +9,7 @@
     "test:obs-monitor": "node --experimental-transform-types tests/obsMonitor.test.mjs",
     "test:obs-video-compare": "node --experimental-transform-types tests/obsVideoCompare.test.mjs",
     "test:obs-alerts": "node --experimental-transform-types tests/obsAlert.test.mjs",
+    "test:stream-chart": "node --experimental-transform-types --test tests/streamChartData.test.mjs",
     "test:notifications": "node --experimental-transform-types tests/localNotifications.test.mjs",
     "test:music-submission": "node --experimental-transform-types tests/musicJobSubmission.test.mjs",
     "test:scene-track": "node --experimental-transform-types tests/sceneTrackReport.test.mjs",
@@ -16,7 +17,16 @@
     "test:playlist-rules": "node --experimental-transform-types tests/playlistRules.test.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test:playback-lease": "node --experimental-transform-types tests/playbackLease.test.mjs",
-    "test:playback-watchdog": "node --experimental-transform-types tests/playbackWatchdog.test.mjs"
+    "test:review-storage": "node --experimental-transform-types --test tests/verifiedSessionTracking.test.mjs",
+    "test:playback-watchdog": "node --experimental-transform-types tests/playbackWatchdog.test.mjs",
+    "test:playlist-duration": "node --experimental-transform-types tests/playlistDuration.test.mjs",
+    "test:overview-preview": "node --experimental-transform-types --test tests/overviewPreview.test.mjs",
+    "test:settings-review-groups": "node --experimental-transform-types --test tests/settingsReviewGroups.test.mjs",
+    "test:local-review-receipt": "node --experimental-transform-types --test tests/localReviewReceipt.test.mjs",
+    "test:agent-review-targets": "node --experimental-transform-types --test tests/agentReviewTargets.test.mjs",
+    "test:overview-music-status": "node --experimental-transform-types --test tests/overviewMusicStatus.test.mjs",
+    "test:overview-priority": "node --experimental-transform-types tests/overviewPriority.test.mjs",
+    "test:feed-update-resolution": "node --experimental-transform-types tests/feedUpdateResolution.test.mjs"
   },
   "dependencies": {
     "lucide-react": "1.66.0",

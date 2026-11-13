@@ -20,6 +20,7 @@ from newsrs.db import create_sqlite_engine
 from newsrs.models import Feed, Article, PromptTemplate, PromptRevision
 from newsrs.article_revisions import ensure_current_revision
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from uuid import uuid4
 
 with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
@@ -33,6 +34,10 @@ with tempfile.TemporaryDirectory(prefix='newsrs-mcp-sandbox-') as directory:
     upgrade_database(Path(directory) / 'newsrs.sqlite3')
     engine = create_sqlite_engine(Path(directory) / 'newsrs.sqlite3')
     with Session(engine) as session:
+        # Newer builds require an explicit local direct policy for the legacy
+        # scene tools exercised here; older packages do not have this table.
+        if scene_tokens and session.execute(text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_scene_library_policy'")).first():
+            session.execute(text("INSERT INTO agent_scene_library_policy(id,revision,mode) VALUES(1,1,'direct')"))
         feed = Feed(title='Syntetický zdroj', url='https://example.org/rss')
         session.add(feed); session.flush(); identifier = feed.id
         article = Article(feed_id=identifier, identity_key='a' * 64, title='Fiktivní zpráva')

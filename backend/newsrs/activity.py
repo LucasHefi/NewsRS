@@ -10,17 +10,18 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, case, exists, literal, or_, select, text
+from sqlalchemy import and_, case, column, exists, literal, or_, select, table, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
 from newsrs.models import (ArticleAgentDecision, ArticleAutoSelection, ArticleDecision, ArticleRevision, FeedConflictAssignment, FeedConflictDecision,
                            FeedConflictRecord, GenerationJob, GenerationJobEvent, GenerationJobAgentEvent,
-                           LyricRevision, MusicArtifact, PlaylistEvent, PlaylistAgentEvent, PlaylistPlaybackEvent, TrackAgentDecision, TrackDecision)
+                           LyricRevision, LyricAgentRevision, MusicArtifact, PlaylistEvent, PlaylistAgentEvent, PlaylistPlaybackEvent, TrackAgentDecision, TrackDecision)
 from newsrs.tracks import _canonical
 
 router = APIRouter(prefix='/api/v1/activity', tags=['activity'])
 Category = Literal['all', 'article', 'lyric', 'music', 'playlist']
+agent_lyric_requests = table('agent_lyric_review_requests', column('result_revision_id'), column('status'), column('changed'))
 
 # Each source has a unique UUID and an immutable event timestamp. Titles are
 # returned explicitly; bodies, provider prompts, URLs and tokens never enter
@@ -41,7 +42,12 @@ def _sources():
         ('feed_assignment', FeedConflictAssignment, FeedConflictAssignment.conflict_id,
          literal('assigned'), literal(None), FeedConflictRecord.snapshot,
          lambda q: q.join(FeedConflictRecord, FeedConflictAssignment.conflict_id == FeedConflictRecord.id)),
-        ('lyric', LyricRevision, LyricRevision.document_id, LyricRevision.status,
+        ('lyric', LyricRevision, LyricRevision.document_id,
+         case((exists(select(LyricAgentRevision.revision_id).where(LyricAgentRevision.revision_id == LyricRevision.id)), 'agent_draft'),
+              (exists(select(literal(1)).select_from(agent_lyric_requests)
+                      .where(agent_lyric_requests.c.result_revision_id == LyricRevision.id,
+                             agent_lyric_requests.c.status == 'accepted', agent_lyric_requests.c.changed == 1)), 'agent_approved'),
+              else_=LyricRevision.status),
          LyricRevision.sequence, LyricRevision.title, lambda q: q),
         ('music_job', GenerationJobEvent, GenerationJobEvent.job_id,
          case((exists(select(GenerationJobAgentEvent.event_id).where(GenerationJobAgentEvent.event_id == GenerationJobEvent.id)),

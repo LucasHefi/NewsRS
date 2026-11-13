@@ -9,7 +9,7 @@ const actions: Record<Event['kind'], Record<string, string>> = {
   article: { selected: 'Zpráva vybrána', rejected: 'Zpráva zamítnuta', deferred: 'Zpráva odložena', auto_selected: 'Zpráva vybrána pravidlem', agent_selected: 'Zpráva vybrána přes agentní API', agent_rejected: 'Zpráva zamítnuta přes agentní API', agent_deferred: 'Zpráva odložena přes agentní API' },
   feed_conflict: { skip: 'Sporná podoba přeskočena', reopen: 'Sporná podoba vrácena k prověření' },
   feed_assignment: { assigned: 'Sporná podoba přiřazena ke zprávě', created: 'Ze sporné podoby vytvořena zpráva' },
-  lyric: { draft: 'Uložen návrh textu', approved: 'Text schválen' },
+  lyric: { draft: 'Uložen návrh textu', approved: 'Text schválen', agent_draft: 'Návrh textu uložen přes agentní API', agent_approved: 'Text schválen na žádost agenta' },
   music_job: { queued: 'Hudební úloha zařazena', agent_queued: 'Hudební úloha zařazena přes agentní API', agent_cancel_requested: 'Přes agentní API požádáno o zrušení generování', agent_cancelled: 'Hudební úloha zrušena přes agentní API', started: 'Generování spuštěno', succeeded: 'Generování dokončeno',
     failed: 'Generování selhalo', cancelled: 'Generování zrušeno', cancel_requested: 'Požádáno o zrušení generování',
     interrupted: 'Generování přerušeno', cancel_unconfirmed: 'Zrušení generování nepotvrzeno', source_changed: 'Zdroj generování se změnil', vst3_rendered: 'Uložena upravená kopie VST3', vst3_recovered: 'Obnovena upravená kopie VST3' },

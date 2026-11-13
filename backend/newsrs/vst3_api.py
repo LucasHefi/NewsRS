@@ -6,7 +6,6 @@ from pathlib import Path
 import stat
 import tempfile
 import sys
-import threading
 from uuid import uuid4
 import wave
 
@@ -23,6 +22,7 @@ from newsrs.obs_video_apply import _local
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track
 from newsrs.models import GenerationJob, LyricRevision, MusicArtifact, Vst3Derivation, Vst3Publication, utc_now
 from newsrs.vst3_process import Vst3Error, scan_vst3_classes, scan_vst3_parameters
+from newsrs.vst3_scan_lock import ScanLock
 from newsrs.vst3_parameters import normalize_parameters, encode_parameters, decode_parameters
 from newsrs.vst3_render import RenderError, render_wav
 from newsrs.vst3_chain import MAX_EFFECTS, approved_depth
@@ -34,8 +34,8 @@ from newsrs.vst3_publication import (approved_source as _approved_source, stat_i
     publication_lock, lock_is_busy, folder_fd, pending_row, candidate_state, publish, discard)
 
 router = APIRouter(prefix='/api/v1/vst3', tags=['vst3'])
-_scan_lock = threading.Lock()
-_render_lock = threading.Lock()
+_scan_lock = ScanLock()
+_render_lock = ScanLock('.vst3-preview.lock')
 
 
 def _available():
@@ -205,6 +205,9 @@ def live_check(data: LiveVst3Config, request: Request, response: Response):
 
 @router.post('/preview')
 def preview(data: PreviewInput, request: Request, session: Session = Depends(session_for_request)):
+    return _preview(data, request, session)
+
+def _preview(data: PreviewInput, request: Request, session: Session, *, expected_source_sha256: str | None = None):
     _local(request)
     if not data.confirmed:
         raise HTTPException(422, 'Potvrďte zpracování vybrané skladby.')
@@ -217,6 +220,8 @@ def preview(data: PreviewInput, request: Request, session: Session = Depends(ses
     handed_off = False
     try:
         artifact, expected = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
+        if expected_source_sha256 is not None and artifact.sha256 != expected_source_sha256:
+            raise HTTPException(409, 'Otisk zdrojové skladby se změnil.')
         parent = session.get(GenerationJob, artifact.job_id)
         depth = approved_depth(session, parent, _latest_decision) if parent else None
         if depth is None or depth >= MAX_EFFECTS:
@@ -365,6 +370,9 @@ def discard_render(request_id: str, data: RecoveryInput, request: Request, respo
 
 @router.post('/render')
 def render_to_library(data: SaveInput, request: Request, response: Response, session: Session = Depends(session_for_request)):
+    return _render_to_library(data, request, response, session)
+
+def _render_to_library(data: SaveInput, request: Request, response: Response, session: Session, *, expected_source_sha256: str | None = None):
     """Render and durably record a recoverable, unapproved library copy."""
     _local(request); response.headers['Cache-Control'] = 'no-store'
     if not data.confirmed:
@@ -372,11 +380,13 @@ def render_to_library(data: SaveInput, request: Request, response: Response, ses
     with publication_lock():
         existing = _saved_derivation(session, data.request_id)
         if existing is not None:
+            if expected_source_sha256 is not None and existing.source_sha256 != expected_source_sha256:
+                raise HTTPException(409, 'Otisk zdrojové skladby neodpovídá uloženému výsledku.')
             return _match_saved(session, existing, data)
         if pending_row(session, data.request_id) is not None:
             raise HTTPException(409, 'Tento pokus čeká na kontrolu v přerušených VST3 uloženích.')
         artifact, _ = _track(session, data.artifact_id)
-        rendered = preview(data, request, session)
+        rendered = _preview(data, request, session, expected_source_sha256=expected_source_sha256)
         fd = directory_fd = staged_fd = None
         try:
             fd = os.open(rendered.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -409,10 +419,14 @@ def render_to_library(data: SaveInput, request: Request, response: Response, ses
             session.rollback(); session.execute(text('BEGIN IMMEDIATE'))
             existing = _saved_derivation(session, data.request_id)
             if existing is not None:
+                if expected_source_sha256 is not None and existing.source_sha256 != expected_source_sha256:
+                    raise HTTPException(409, 'Otisk zdrojové skladby neodpovídá uloženému výsledku.')
                 value = _match_saved(session, existing, data); session.rollback(); return value
             if pending_row(session, data.request_id) is not None:
                 raise HTTPException(409, 'Tento pokus čeká na kontrolu v přerušených VST3 uloženích.')
             artifact, actual = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
+            if expected_source_sha256 is not None and artifact.sha256 != expected_source_sha256:
+                raise HTTPException(409, 'Otisk zdrojové skladby se změnil.')
             parent = session.get(GenerationJob, artifact.job_id)
             depth = approved_depth(session, parent, _latest_decision) if parent else None
             if actual != expected or depth is None or depth >= MAX_EFFECTS:

@@ -7,10 +7,11 @@ export type MusicJobSubmission = {
 }
 
 /** A missing, malformed or server-error reply cannot confirm a write's outcome. */
-export async function submitMusicJob(path: string, payload: unknown): Promise<MusicJobSubmission> {
+export async function submitMusicJob(path: string, payload: unknown, cancel?: AbortSignal): Promise<MusicJobSubmission> {
+  const timeout=AbortSignal.timeout(180000)
   const response = await fetch(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
+    body: JSON.stringify(payload), signal: cancel ? AbortSignal.any([cancel,timeout]) : timeout,
   })
   if (!response.ok) {
     if (response.status === 408 || response.status >= 500) throw new TypeError('Neznámý výsledek.')
@@ -29,5 +30,5 @@ export async function submitMusicJob(path: string, payload: unknown): Promise<Mu
 }
 
 export function musicSubmissionUncertain(error: unknown): boolean {
-  return error instanceof TypeError || error instanceof DOMException && error.name === 'TimeoutError'
+  return error instanceof TypeError || error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')
 }

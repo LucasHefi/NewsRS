@@ -123,6 +123,10 @@ class AccessControl:
         self._attempts: deque[float] = deque()
         self._sessions: dict[bytes, tuple[float, float, str]] = {}
         self._generation = 0
+        # Process-local identity prevents a snapshot from a previous server
+        # instance ever authorizing a change after a restart.
+        self._instance_id = secrets.token_hex(16)
+        self._session_revision = 0
         self._last_limited_report = None
 
     def record(self, action: str, session_ref: str | None = None) -> bool:
@@ -175,12 +179,17 @@ class AccessControl:
             if expected_generation != self._generation or len(self._sessions) >= 20:
                 return None
             self._sessions[hashlib.sha256(token.encode('ascii')).digest()] = (now, now, session_ref)
+            self._session_revision += 1
         return token, session_ref
 
     def _purge(self, now: float):
+        removed = False
         for key, (created, last, _) in list(self._sessions.items()):
             if now - created >= _ABSOLUTE or now - last >= _IDLE or now < created or now < last:
                 del self._sessions[key]
+                removed = True
+        if removed:
+            self._session_revision += 1
 
     def authorized(self, token: str | None, *, touch: bool = False) -> bool:
         if not isinstance(token, str) or not _TOKEN.fullmatch(token):
@@ -200,6 +209,8 @@ class AccessControl:
         if isinstance(token, str) and _TOKEN.fullmatch(token):
             with self._lock:
                 entry = self._sessions.pop(hashlib.sha256(token.encode('ascii')).digest(), None)
+                if entry:
+                    self._session_revision += 1
                 return entry[2] if entry else None
         return None
 
@@ -214,7 +225,52 @@ class AccessControl:
             references = [entry[2] for entry in self._sessions.values()]
             self._sessions.clear()
             self._generation += 1
+            self._session_revision += 1
             return references
+
+    def agent_snapshot(self, token: str | None) -> dict | None:
+        """Capture a credential-free snapshot only for a live local session.
+
+        The version tracks membership, not changing age/idle counters. It is
+        meaningful only for this process and must not be treated as live after
+        the snapshot was taken.
+        """
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            return None
+        digest = hashlib.sha256(token.encode('ascii')).digest()
+        with self._lock:
+            now = time.monotonic()
+            self._purge(now)
+            if digest not in self._sessions:
+                return None
+            return {'instance_id': self._instance_id, 'revision': self._session_revision,
+                    'sessions': [{'id': ref, 'age_seconds': int(now - created),
+                                  'idle_seconds': int(now - last)}
+                                 for created, last, ref in self._sessions.values()]}
+
+    def agent_revoke_other(self, token: str | None, reference: str, instance_id: str, revision: int) -> str:
+        """Atomically check a snapshot and revoke another authenticated session."""
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            return 'unauthorized'
+        if (not isinstance(reference, str) or not _SESSION_REF.fullmatch(reference)
+                or not isinstance(instance_id, str) or not _SESSION_REF.fullmatch(instance_id)
+                or type(revision) is not int or revision < 0):
+            return 'invalid'
+        digest = hashlib.sha256(token.encode('ascii')).digest()
+        with self._lock:
+            self._purge(time.monotonic())
+            if digest not in self._sessions:
+                return 'unauthorized'
+            if instance_id != self._instance_id or revision != self._session_revision:
+                return 'stale'
+            for key, (_, _, ref) in self._sessions.items():
+                if ref == reference:
+                    if key == digest:
+                        return 'current'
+                    del self._sessions[key]
+                    self._session_revision += 1
+                    return 'revoked'
+            return 'missing'
 
     def sessions(self, token: str | None) -> list[dict] | None:
         if not isinstance(token, str) or not _TOKEN.fullmatch(token): return None
@@ -237,6 +293,7 @@ class AccessControl:
                 if ref == reference:
                     if key == digest: return 'current'
                     del self._sessions[key]
+                    self._session_revision += 1
                     return 'revoked'
             return 'missing'
 

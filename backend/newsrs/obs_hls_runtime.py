@@ -11,6 +11,9 @@ import platform
 import queue
 import re
 import select
+import secrets
+import time
+from hashlib import sha256
 import shutil
 import socket
 import stat
@@ -329,6 +332,8 @@ class HlsManager:
         self._launch_queue = None
         self._control = None
         self._effect_config = None
+        self._agent_epoch = secrets.token_hex(16)
+        self._agent_seen_process = None
 
     def _launch(self, command, env, pass_fds=()):
         # PR_SET_PDEATHSIG tracks the creating Linux thread. Keep this one
@@ -368,7 +373,62 @@ class HlsManager:
                 self._control.close(); self._control = None
             if self._ffmpeg_temp is not None:
                 self._ffmpeg_temp.cleanup(); self._ffmpeg_temp = None
+        if self._process is not self._agent_seen_process:
+            self._agent_seen_process = self._process
+            self._agent_epoch = secrets.token_hex(16)
         return {'status': 'running' if self._process is not None else 'stopped', 'port': self._port}
+
+    def agent_context(self):
+        with self._lock:
+            state = self._status()
+            try:
+                db = default_database_path().resolve(strict=True)
+                database, directory = db.stat(), db.parent.stat()
+                identity = f'{directory.st_dev}:{directory.st_ino}:{database.st_dev}:{database.st_ino}'.encode('ascii')
+            except (OSError, ValueError, RuntimeError):
+                raise HTTPException(503, 'Datovou složku mostu nelze ověřit.') from None
+            return {**state, 'epoch': self._agent_epoch, 'effect_enabled': self._effect_config is not None if state['status']=='running' else None,
+                    'dataset_tag': sha256(identity).hexdigest(), 'observed_at': time.time()}
+
+    def agent_apply_if_current(self, *, epoch, dataset_tag, action, start=None,
+                               playback_id=None, session_id=None, bypassed=None, deadline=None):
+        """Apply a prepared action only to the observed local bridge instance.
+
+        This is an internal primitive, not an agent endpoint: a caller must
+        separately implement authorization, approval and durable outcomes.
+        The lock covers the identity check and action, including process
+        startup and shutdown, so another local request cannot swap instances
+        between them. An unavailable control reply is an uncertain outcome.
+        """
+        with self._lock:
+            if deadline is not None and time.time() >= deadline:
+                raise HTTPException(409, 'Platnost příkazu vypršela.')
+            current = self.agent_context()
+            if (not isinstance(epoch, str) or re.fullmatch(r'[0-9a-f]{32}', epoch) is None
+                    or not isinstance(dataset_tag, str) or re.fullmatch(r'[0-9a-f]{64}', dataset_tag) is None
+                    or not secrets.compare_digest(epoch, current['epoch'])
+                    or not secrets.compare_digest(dataset_tag, current['dataset_tag'])):
+                raise HTTPException(409, 'Zvukový most nebo datová složka se změnily.')
+            if action == 'start':
+                if current['status'] != 'stopped' or not isinstance(start, StartInput) or not start.allow_local_clients:
+                    raise HTTPException(409, 'Most nelze za těchto podmínek spustit.')
+                if start.live_vst3 is not None and not start.live_vst3.confirmed:
+                    raise HTTPException(422, 'Použití efektu nebylo potvrzeno.')
+                effect = start.live_vst3.model_dump() if start.live_vst3 is not None else None
+                return self.start(start.ffmpeg_path, start.ffmpeg_source, effect)
+            if action == 'stop':
+                if current['status'] != 'running':
+                    raise HTTPException(409, 'Most již neběží.')
+                return self.stop()
+            if action == 'skip':
+                if not isinstance(playback_id, str) or re.fullmatch(r'[0-9a-f]{32}', playback_id) is None:
+                    raise HTTPException(422, 'Neplatný identifikátor přehrávání.')
+                return self.control('skip', playback_id)
+            if action == 'effect-bypass':
+                if not isinstance(session_id, str) or re.fullmatch(r'[0-9a-f]{32}', session_id) is None or type(bypassed) is not bool:
+                    raise HTTPException(422, 'Neplatné nastavení efektu.')
+                return self.control('effect-bypass', session_id=session_id, bypassed=bypassed)
+            raise HTTPException(422, 'Neznámá akce zvukového mostu.')
 
     def status(self):
         with self._lock:
@@ -629,6 +689,12 @@ def bridge_capabilities(request: Request, response: Response):
 def bridge_status(request: Request, response: Response):
     local_only(request); response.headers['Cache-Control'] = 'no-store'
     return manager.status()
+
+
+@router.get('/agent-context')
+def bridge_agent_context(request: Request, response: Response):
+    local_only(request); response.headers['Cache-Control'] = 'private, no-store'
+    return manager.agent_context()
 
 
 @router.get('/check-playlist')

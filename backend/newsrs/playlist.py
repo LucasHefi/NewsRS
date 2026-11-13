@@ -7,14 +7,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
-from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricRevision, MusicArtifact,
-                           PlaylistEntry, PlaylistEvent, PlaylistAgentEvent, PlaylistRules, PlaylistState)
+from newsrs.lyrics import _current, _document_sources_confirmed, _source_is_confirmed
+from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricDocumentSource, LyricRevision, MusicArtifact,
+                           PlaylistEntry, PlaylistEvent, PlaylistAgentEvent, PlaylistRules, PlaylistState, TrackDecision)
 from newsrs.tracks import _artifact_present, _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
@@ -85,13 +85,74 @@ def _view(session: Session, state: PlaylistState, limit: int | None = None, afte
         current = next((index for index, entry in enumerate(all_entries) if entry.id == after), None)
         found = current is not None
         all_entries = all_entries[current + 1:] if current is not None else []
-    for entry in all_entries if limit is None else all_entries[:limit]:
-        artifact, job = _track(session, entry.artifact_id)
-        lyric = session.get(LyricRevision, job.lyric_revision_id)
-        document = session.get(LyricDocument, lyric.document_id)
-        article = session.get(ArticleRevision, document.article_revision_id)
-        decision = _latest_decision(session, artifact.id)
-        source_current, lyric_current = _valid_source(session, job)
+    selected = all_entries if limit is None else all_entries[:limit]
+    tracks = {}; decisions = {}
+    # Limit IN lists for SQLite builds with a lower bound on parameters.
+    ids = [entry.artifact_id for entry in selected]
+    for start in range(0, len(ids), 400):
+        batch = ids[start:start + 400]
+        tracks.update({artifact.id: (artifact, job) for artifact, job in session.execute(
+            select(MusicArtifact, GenerationJob).join(GenerationJob, GenerationJob.id == MusicArtifact.job_id)
+            .where(MusicArtifact.id.in_(batch)))})
+        latest = (select(TrackDecision.artifact_id.label('artifact_id'), func.max(TrackDecision.sequence).label('sequence'))
+                  .where(TrackDecision.artifact_id.in_(batch)).group_by(TrackDecision.artifact_id).subquery())
+        decisions.update({decision.artifact_id: decision for decision in session.scalars(
+            select(TrackDecision).join(latest, (TrackDecision.artifact_id == latest.c.artifact_id) & (TrackDecision.sequence == latest.c.sequence)))})
+    # A transaction gives every entry the same database snapshot. Common lyric
+    # sources can therefore be checked once, but VST3 chains depend on each job.
+    lyric_context = {}; validity = {}; source_checks = {}; extra_sources = {}; current_revisions = {}
+    # Read independent lyric contexts in bounded batches while holding the same
+    # transaction snapshot. A source decision can be shared by many documents.
+    lyric_ids = list({job.lyric_revision_id for _, job in tracks.values()})
+    lyric_rows = {}
+    for start in range(0, len(lyric_ids), 400):
+        batch = lyric_ids[start:start + 400]
+        lyric_rows.update({row.id: row for row in session.scalars(select(LyricRevision).where(LyricRevision.id.in_(batch)))})
+    document_ids = list({row.document_id for row in lyric_rows.values()})
+    documents = {}
+    for start in range(0, len(document_ids), 400):
+        batch = document_ids[start:start + 400]
+        documents.update({row.id: row for row in session.scalars(select(LyricDocument).where(LyricDocument.id.in_(batch)))})
+        for row in session.scalars(select(LyricDocumentSource).where(LyricDocumentSource.document_id.in_(batch))):
+            extra_sources.setdefault(row.document_id, []).append(row)
+        newest = (select(LyricRevision.document_id.label('document_id'),func.max(LyricRevision.sequence).label('sequence'))
+                  .where(LyricRevision.document_id.in_(batch)).group_by(LyricRevision.document_id).subquery())
+        current_revisions.update({row.document_id: row for row in session.scalars(select(LyricRevision).join(
+            newest,(LyricRevision.document_id==newest.c.document_id)&(LyricRevision.sequence==newest.c.sequence)))})
+    source_ids = {doc.article_revision_id for doc in documents.values()}
+    source_ids.update(item.article_revision_id for rows in extra_sources.values() for item in rows)
+    source_rows = {}
+    source_list = list(source_ids)
+    for start in range(0,len(source_list),400):
+        source_rows.update({row.id:row for row in session.scalars(select(ArticleRevision).where(ArticleRevision.id.in_(source_list[start:start+400])))})
+    def source_confirmed(revision_id, selection_id):
+        key = (revision_id, selection_id)
+        if key not in source_checks:
+            source_checks[key] = _source_is_confirmed(session, source_rows.get(revision_id), selection_id)
+        return source_checks[key]
+    for entry in selected:
+        pair = tracks.get(entry.artifact_id)
+        if not _canonical(entry.artifact_id) or pair is None or pair[1].status != 'succeeded' or pair[1].result_id != pair[0].id:
+            raise HTTPException(status_code=404, detail='Skladba nebyla nalezena.')
+        artifact, job = pair
+        if job.lyric_revision_id not in lyric_context:
+            lyric = lyric_rows[job.lyric_revision_id]
+            document = documents[lyric.document_id]
+            article = source_rows[document.article_revision_id]
+            lyric_context[job.lyric_revision_id] = (lyric, document, article)
+        lyric, document, article = lyric_context[job.lyric_revision_id]
+        decision = decisions.get(artifact.id)
+        key = ('job', job.id) if job.engine == 'vst3' else ('lyric', job.lyric_revision_id)
+        if key not in validity:
+            if job.engine == 'vst3':
+                validity[key] = _valid_source(session, job)
+            else:
+                current = current_revisions.get(document.id)
+                if current is None: raise HTTPException(status_code=409, detail='Text nemá žádné znění.')
+                source_current = source_confirmed(document.article_revision_id, document.selection_decision_id) and all(
+                    source_confirmed(item.article_revision_id,item.selection_decision_id) for item in extra_sources.get(document.id,()))
+                validity[key] = (source_current,current.id == lyric.id and lyric.status == 'approved')
+        source_current, lyric_current = validity[key]
         present = _file_present(artifact)
         entries.append({"id": entry.id, "artifact_id": artifact.id, "title": lyric.title,
                         "source_title": document.source_title, "article_title": article.title,
@@ -180,6 +241,16 @@ def local_playlist(request: Request, session: Session = Depends(session_for_requ
         raise HTTPException(400, 'Místní adresu playlistu nelze určit.') from None
     if not peer.is_loopback or request.url.scheme != 'http' or not 1 <= port <= 65535:
         raise HTTPException(403, 'Tento playlist je dostupný pouze místně přes HTTP.')
+    body, _, _ = checked_local_m3u(session, port)
+    session.rollback()
+    return Response(body, media_type='audio/x-mpegurl', headers={
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'none'; sandbox",
+    })
+
+
+def checked_local_m3u(session: Session, port: int):
+    """Build the same checked loopback playlist for UI and scoped agent access."""
     session.execute(text('BEGIN'))
     view = _view(session, _state(session))
     if not view['entries']:
@@ -192,11 +263,7 @@ def local_playlist(request: Request, session: Session = Depends(session_for_requ
         # Metadata and URLs from RSS or titles never enter the control file.
         lines.extend((f"#EXTINF:{math.ceil(entry['duration_seconds'])},NewsRS {index}",
                       f"http://127.0.0.1:{port}/api/v1/playlist/entries/{entry['id']}/audio"))
-    session.rollback()
-    return Response('\n'.join(lines) + '\n', media_type='audio/x-mpegurl', headers={
-        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-        'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'none'; sandbox",
-    })
+    return ('\n'.join(lines)+'\n').encode('utf-8'),view['revision'],len(view['entries'])
 
 
 @router.api_route("/entries/{entry_id}/audio", methods=["GET", "HEAD"])
@@ -233,6 +300,9 @@ def _add_entry(data: AddEntry, session: Session, *, agent: bool):
         before = os.fstat(fd)
         session.rollback()
         session.execute(text("BEGIN IMMEDIATE"))
+        if agent:
+            from newsrs.agent_playlist_changes import require_direct
+            require_direct(session)
         state = _state(session, data.expected_revision)
         artifact, job = _track(session, data.artifact_id)
         if (artifact.id, artifact.sha256, artifact.size_bytes) != file_metadata:
@@ -272,6 +342,9 @@ def _remove_entry(entry_id: str, data: ExpectedRevision, session: Session, *, ag
     if not _canonical(entry_id):
         raise HTTPException(404, "Položka nebyla nalezena.")
     session.execute(text("BEGIN IMMEDIATE"))
+    if agent:
+        from newsrs.agent_playlist_changes import require_direct
+        require_direct(session)
     state = _state(session, data.expected_revision)
     entry = session.get(PlaylistEntry, entry_id)
     if entry is None:
@@ -291,6 +364,9 @@ def reorder(data: Reorder, session: Session = Depends(session_for_request)):
 
 def _reorder(data: Reorder, session: Session, *, agent: bool):
     session.execute(text("BEGIN IMMEDIATE"))
+    if agent:
+        from newsrs.agent_playlist_changes import require_direct
+        require_direct(session)
     state = _state(session, data.expected_revision)
     entries = _entries(session)
     existing = {entry.id: entry for entry in entries}

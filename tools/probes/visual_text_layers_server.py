@@ -42,6 +42,7 @@ if os.environ.get('NEWSRS_TEST_SCENE_AGENT_ORIGIN') == '1':
     token = 'x' * 43
     os.environ['NEWSRS_AGENT_SCENES_WRITE_TOKEN'] = token
     scene_id = str(uuid4())
+    assert TestClient(app).put('/api/v1/agent-scene-library/settings', json={'mode':'direct','expected_revision':0}).status_code == 200
     agent = TestClient(agent_app, base_url='http://127.0.0.1', client=('127.0.0.1', 1234))
     created = agent.post('/api/v1/scenes/' + scene_id, headers={'Authorization': 'Bearer ' + token},
                          json={'name':'Agentní test', 'items':[], 'overlays':[], 'text_layers':[], 'transition':'cut', 'confirmed':True})

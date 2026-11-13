@@ -465,7 +465,7 @@ async def _import_windows_asset(request: Request, session: Session):
                 except FileNotFoundError: pass
 
 
-def _open_asset(row) -> int:
+def _open_asset(row, *, with_signature=False):
     directory_fd = _directory(False)
     try:
         fd = os.open(row['id'] + '.bin', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory_fd)
@@ -491,12 +491,12 @@ def _open_asset(row) -> int:
             with _cache_lock:
                 _verified[signature] = None; _verified.move_to_end(signature)
                 while len(_verified) > 128: _verified.popitem(last=False)
-        return fd
+        return (fd, signature[:5]) if with_signature else fd
     except Exception:
         os.close(fd); raise
 
 
-def _open_windows_asset(row) -> int:
+def _open_windows_asset(row, *, with_signature=False):
     """Open and verify a Windows asset before serving it."""
     if sys.platform != 'win32' or not _canonical(row['id']):
         raise OSError('Windows asset read is unavailable')
@@ -518,7 +518,8 @@ def _open_windows_asset(row) -> int:
                     (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
                 raise OSError('Visual asset changed or is corrupt')
             os.lseek(fd, 0, os.SEEK_SET)
-            return fd
+            signature = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+            return (fd, signature) if with_signature else fd
         except BaseException:
             os.close(fd)
             raise
@@ -633,6 +634,14 @@ def _create_scene(data: SceneInput, scene_id: str | None, session: Session, *, a
     if scene_id is not None and not _canonical(scene_id):
         raise HTTPException(422, 'Neplatný identifikátor scény.')
     session.execute(text('BEGIN IMMEDIATE'))
+    if agent:
+        from newsrs.agent_scene_library import require_direct
+        require_direct(session)
+    result = _create_scene_locked(data, scene_id, session, agent=agent)
+    session.commit(); return result
+
+
+def _create_scene_locked(data: SceneInput, scene_id: str | None, session: Session, *, agent: bool = False):
     scene_id = scene_id or str(uuid4()); now = _now()
     if session.execute(text('SELECT 1 FROM visual_scenes WHERE id=:id'), {'id': scene_id}).first():
         raise HTTPException(409, 'Identifikátor scény je již použitý.')
@@ -640,7 +649,7 @@ def _create_scene(data: SceneInput, scene_id: str | None, session: Session, *, a
     _record_scene(session, scene_id, 1, data, now)
     if agent:
         session.execute(text('INSERT INTO visual_scene_agent_revisions (scene_id,sequence) VALUES (:id,1)'), {'id': scene_id})
-    result = _scene(session, scene_id); session.commit(); return result
+    return _scene(session, scene_id)
 
 
 @router.get('/scenes/{scene_id}')
@@ -657,6 +666,14 @@ def update_scene(scene_id: str, data: SceneUpdate, session: Session = Depends(se
 
 def _update_scene(scene_id: str, data: SceneUpdate, session: Session, *, agent: bool = False):
     session.execute(text('BEGIN IMMEDIATE'))
+    if agent:
+        from newsrs.agent_scene_library import require_direct
+        require_direct(session)
+    result = _update_scene_locked(scene_id, data, session, agent=agent)
+    session.commit(); return result
+
+
+def _update_scene_locked(scene_id: str, data: SceneUpdate, session: Session, *, agent: bool = False):
     previous = _scene(session, scene_id)
     if previous['revision'] != data.expected_revision:
         raise HTTPException(409, 'Scéna byla změněna. Načtěte aktuální verzi.')
@@ -672,7 +689,7 @@ def _update_scene(scene_id: str, data: SceneUpdate, session: Session, *, agent: 
     if agent:
         session.execute(text('INSERT INTO visual_scene_agent_revisions (scene_id,sequence) VALUES (:id,:version)'), {'id': scene_id, 'version': version})
     session.execute(text('UPDATE visual_scenes SET current_revision=:version,updated_at=:now WHERE id=:id'), {'id': scene_id, 'version': version, 'now': now})
-    result = _scene(session, scene_id); session.commit(); return result
+    return _scene(session, scene_id)
 
 
 @router.get('/scenes/{scene_id}/history')

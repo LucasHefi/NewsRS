@@ -99,7 +99,7 @@ def test_history_backup_and_legacy_0028_upgrade(tmp_path, monkeypatch):
         db.execute('DROP TABLE playlist_playback_events')
         db.execute('ALTER TABLE playlist_rules DROP COLUMN auto_add_approved')
         db.execute('ALTER TABLE playlist_events DROP COLUMN origin')
-        db.execute("UPDATE alembic_version SET version_num='0028_playlist_rules'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0028_playlist_rules'")
     legacy = tmp_path / 'old.zip'; backup_bundle.create_backup(tmp_path, legacy, source_schema='0028_playlist_rules')
     old_restored = tmp_path / 'restored-old'; backup_bundle.restore_backup(legacy, old_restored)
     upgrade_database(database)

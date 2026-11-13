@@ -63,6 +63,25 @@ def test_stale_broker_result_does_not_claim_health(tmp_path, monkeypatch):
     assert monitor.Observer().observe()
     result=api.get(url).json();assert result['state']=='unavailable' and result['last_success_at'] is None
 
+def test_repeated_broker_timestamp_does_not_refresh_background_status(tmp_path,monkeypatch):
+    monkeypatch.setenv('NEWSRS_DATA_DIR',str(tmp_path));upgrade_database(tmp_path/'newsrs.sqlite3')
+    clock=[datetime.now(timezone.utc).replace(microsecond=0)-timedelta(seconds=20)]
+    monkeypatch.setattr(monitor,'now',lambda:clock[0])
+    api=TestClient(app);url='/api/v1/obs-alert-history'
+    assert api.put(url+'/settings',json={'enabled':True,'expected_revision':0}).status_code==200
+    observed=[clock[0]]
+    async def snapshot():return {'checked_at':observed[0].isoformat(),'active':True,'reconnecting':False}
+    monkeypatch.setattr(monitor,'get_broker_snapshot',snapshot)
+    observer=monitor.Observer();assert observer.observe();first=api.get(url).json();assert first['state']=='active'
+    clock[0]+=timedelta(seconds=10);assert observer.observe()
+    repeated=api.get(url).json();assert repeated['state']=='unavailable' and repeated['last_success_at']==first['last_success_at']
+    observed[0]-=timedelta(seconds=1);clock[0]+=timedelta(seconds=1);assert observer.observe()
+    observed[0]+=timedelta(seconds=1);clock[0]+=timedelta(seconds=1);assert observer.observe()
+    assert api.get(url).json()['state']=='unavailable'
+    observed[0]=clock[0];clock[0]+=timedelta(seconds=1);assert observer.observe()
+    assert api.get(url).json()['state']=='active'
+    api.close()
+
 
 def test_clock_rollback_clears_future_success_and_rejects_delayed_result(tmp_path, monkeypatch):
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(tmp_path)); upgrade_database(tmp_path/'newsrs.sqlite3')

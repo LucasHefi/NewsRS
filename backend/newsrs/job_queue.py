@@ -10,6 +10,7 @@ from hashlib import sha256
 import json
 import math
 import re
+import time
 from typing import Callable
 from uuid import UUID, uuid4
 
@@ -18,8 +19,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import (ArticleRevision, GenerationJob, GenerationJobEvent,
-                           GenerationJobAgentEvent, LyricDocument, LyricRevision, MusicArtifact, utc_now)
+from newsrs.models import (ArticleRevision, GenerationJob, GenerationJobEvent, MusicModelPreference,
+                           GenerationJobAgentEvent, LyricDocument, LyricRevision, MusicArtifact, MusicStyleRevision, utc_now)
 
 
 class JobConflict(Exception):
@@ -46,6 +47,8 @@ class JobSpec:
     steps: int = 8
     retry_of_job_id: str | None = None
     prevent_early_end: bool = False
+    style_revision_id: str | None = None
+    creation_set_revision_id: str | None = None
 
     def __post_init__(self):
         if (not isinstance(self.lyric_revision_id, str) or not 1 <= len(self.lyric_revision_id) <= 36
@@ -67,6 +70,13 @@ class JobSpec:
                     raise ValueError
             except (ValueError, TypeError, AttributeError):
                 raise ValueError("Neplatný identifikátor původní úlohy.") from None
+        for identifier in (self.style_revision_id, self.creation_set_revision_id):
+            if identifier is None: continue
+            try:
+                if str(UUID(identifier)) != identifier:
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError):
+                raise ValueError('Neplatný identifikátor verze stylu nebo sady.') from None
 
     def fingerprint(self) -> str:
         values = {"lyric_revision_id": self.lyric_revision_id, "engine": self.engine, "model": self.model,
@@ -79,6 +89,10 @@ class JobSpec:
             values["retry_of_job_id"] = self.retry_of_job_id
         if self.prevent_early_end:
             values['prevent_early_end'] = True
+        if self.style_revision_id is not None:
+            values['style_revision_id'] = self.style_revision_id
+        if self.creation_set_revision_id is not None:
+            values['creation_set_revision_id'] = self.creation_set_revision_id
         return sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -90,6 +104,8 @@ class JobSnapshot:
     engine: str
     model: str
     style: str
+    style_revision_id: str | None
+    creation_set_revision_id: str | None
     steps: int
     prevent_early_end: bool
     duration_seconds: int
@@ -179,10 +195,22 @@ class JobQueue:
                         raise JobConflict("Stav úlohy se změnil; načtěte jej znovu.")
                 parent_values = _snapshot(parent)
                 if any((getattr(parent_values, name) != getattr(spec, name)) for name in
-                       ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "steps", "prevent_early_end")):
+                       ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "style_revision_id", "creation_set_revision_id", "steps", "prevent_early_end")):
                     raise JobConflict("Zadání opakování neodpovídá původní úloze.")
                 if session.scalar(select(GenerationJob.id).where(GenerationJob.retry_of_job_id == parent.id)) is not None:
                     raise JobConflict("Tato úloha už má opakování; najdete jej ve frontě.")
+            else:
+                if spec.creation_set_revision_id is not None:
+                    from fastapi import HTTPException
+                    from newsrs.creation_sets import require_current_revision
+                    try: require_current_revision(session, spec.creation_set_revision_id)
+                    except HTTPException as error: raise JobConflict(str(error.detail)) from None
+                if spec.style_revision_id is not None:
+                    revision = session.get(MusicStyleRevision, spec.style_revision_id)
+                    latest = session.scalar(select(MusicStyleRevision).where(MusicStyleRevision.style_id == revision.style_id)
+                                            .order_by(MusicStyleRevision.sequence.desc()).limit(1)) if revision else None
+                    if not revision or not latest or latest.id != revision.id or not revision.enabled:
+                        raise JobConflict('Hudební styl se změnil nebo je pozastavený. Načtěte jej znovu.')
             pending = session.scalar(select(func.count()).select_from(GenerationJob).where(
                 GenerationJob.status.in_(["queued", "running", "cancel_requested"])))
             if pending >= 20:
@@ -195,7 +223,7 @@ class JobQueue:
             now = self.clock()
             job = GenerationJob(idempotency_key=key, request_hash=fingerprint,
                 lyric_revision_id=lyric.id, retry_of_job_id=spec.retry_of_job_id, engine='yue2_len' if spec.prevent_early_end else spec.engine, model=spec.model,
-                style=spec.style, steps=spec.steps, prevent_early_end=spec.prevent_early_end,
+                style=spec.style, style_revision_id=spec.style_revision_id, creation_set_revision_id=spec.creation_set_revision_id, steps=spec.steps, prevent_early_end=spec.prevent_early_end,
                 duration_seconds=spec.duration_seconds, seed=spec.seed, status="queued", attempt=0,
                 max_attempts=spec.max_attempts, created_at=now, updated_at=now)
             session.add(job); session.flush(); _event(session, job, "queued", now, agent=agent)
@@ -206,14 +234,34 @@ class JobQueue:
         with Session(self.engine) as session:
             return _snapshot(_load(session, job_id))
 
-    def claim(self, lease_seconds: int = 30, *, engine: str | None = None, model: str | None = None) -> Lease | None:
+    def claim(self, lease_seconds: int = 30, *, engine: str | None = None, model: str | None = None,
+              job_id: str | None = None, expected_sequence: int | None = None, not_after: float | None = None,
+              expected_preference_revision: int | None = None) -> Lease | None:
         if type(lease_seconds) is not int or not 5 <= lease_seconds <= 300:
             raise ValueError("Neplatná délka pověření.")
+        if (job_id is None)!=(expected_sequence is None):
+            raise ValueError('Chybí identita nebo verze úlohy.')
+        if not_after is not None and (job_id is None or type(not_after) not in (int,float) or not math.isfinite(not_after) or not_after<0):
+            raise ValueError('Neplatná platnost úlohy.')
+        if expected_preference_revision is not None and (job_id is None or type(expected_preference_revision) is not int or not 0<=expected_preference_revision<2**31):
+            raise ValueError('Neplatná verze zdroje modelu.')
+        if job_id is not None:
+            try:
+                if str(UUID(job_id)) != job_id or type(expected_sequence) is not int or not 1 <= expected_sequence < 2**31:raise ValueError
+            except (ValueError,TypeError,AttributeError):raise ValueError('Neplatná identita nebo verze úlohy.') from None
         with Session(self.engine) as session:
             session.execute(text("BEGIN IMMEDIATE"))
+            if not_after is not None and time.time()>=not_after:
+                session.commit(); return None
+            if expected_preference_revision is not None:
+                preference=session.get(MusicModelPreference,'main')
+                if preference is None or preference.revision!=expected_preference_revision:
+                    session.commit(); return None
             now = self.clock()
             while True:
                 query = select(GenerationJob).where(GenerationJob.status == "queued")
+                if job_id is not None:
+                    query = query.where(GenerationJob.id == job_id)
                 if engine is not None:
                     query = query.where(GenerationJob.engine.in_(['yue2', 'yue2_len']) if engine == 'yue2' else GenerationJob.engine == engine)
                 if model is not None:
@@ -221,10 +269,20 @@ class JobQueue:
                 job = session.scalar(query.order_by(GenerationJob.created_at, GenerationJob.id).limit(1))
                 if job is None:
                     session.commit(); return None
+                if job_id is not None:
+                    sequence = session.scalar(select(func.max(GenerationJobEvent.sequence)).where(GenerationJobEvent.job_id == job.id))
+                    if sequence != expected_sequence:
+                        session.commit(); return None
                 if _lyric_currently_approved(session, session.get(LyricRevision, job.lyric_revision_id)):
                     break
+                if not_after is not None and time.time()>=not_after:
+                    session.commit(); return None
                 job.status = "failed"; job.failure_code = "source_changed"; job.updated_at = now
                 _event(session, job, "source_changed", now); session.flush()
+                if job_id is not None:
+                    session.commit(); return None
+            if not_after is not None and time.time()>=not_after:
+                session.commit(); return None
             job.status = "running"; job.attempt += 1; job.lease_token = str(uuid4())
             job.lease_until = now + timedelta(seconds=lease_seconds); job.updated_at = now
             _event(session, job, "started", now)
@@ -266,6 +324,51 @@ class JobQueue:
                 or expected_status not in {'queued', 'running', 'cancel_requested', 'cancelled'}):
             raise ValueError('Neplatný očekávaný stav úlohy.')
         return self._cancel(job_id, expected_sequence=expected_sequence, expected_status=expected_status, agent=True)
+
+    def cancel_agent_recoverable(self, request_key: str, job_id: str, expected_sequence: int, expected_status: str) -> dict:
+        """Commit the state transition, event and immutable request receipt together."""
+        if (type(expected_sequence) is not int or not 1 <= expected_sequence < 2**31 - 1
+                or expected_status not in {'queued', 'running', 'cancel_requested', 'cancelled'}):
+            raise ValueError('Neplatný očekávaný stav úlohy.')
+        try:
+            if str(UUID(request_key)) != request_key:
+                raise ValueError
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError('Neplatný identifikátor žádosti.') from None
+        with Session(self.engine) as session:
+            session.execute(text('BEGIN IMMEDIATE'))
+            row = session.execute(text('SELECT * FROM agent_job_cancellations WHERE request_key=:key'), {'key': request_key}).mappings().one_or_none()
+            if row is not None:
+                if (row['job_id'], row['expected_status'], row['expected_sequence']) != (job_id, expected_status, expected_sequence):
+                    raise JobConflict('Identifikátor žádosti již patří jinému zadání.')
+                from newsrs.agent_jobs import validate_cancellation_row
+                try:
+                    result = validate_cancellation_row(session, row).model_dump()
+                except (TypeError, ValueError, KeyError):
+                    raise JobConflict('Potvrzení storna nebo navazující událost nejsou platné.') from None
+                session.commit(); return result
+            job = _load(session, job_id)
+            from newsrs.music_api import supported_jobs
+            if session.scalar(select(GenerationJob.id).where(GenerationJob.id == job.id, supported_jobs())) is None:
+                raise JobNotFound('Hudební úloha nebyla nalezena.')
+            sequence = session.scalar(select(func.max(GenerationJobEvent.sequence)).where(GenerationJobEvent.job_id == job.id)) or 0
+            if sequence != expected_sequence or job.status != expected_status:
+                raise JobConflict('Úloha se změnila. Načtěte její aktuální stav.')
+            if session.execute(text('SELECT count(*) FROM agent_job_cancellations')).scalar_one() >= 100000:
+                raise JobConflict('Historie žádostí je plná.')
+            changed = job.status in {'running', 'queued'}
+            if changed:
+                job.status = 'cancel_requested' if job.status == 'running' else 'cancelled'
+                job.updated_at = self.clock()
+                _event(session, job, job.status, job.updated_at, agent=True)
+            result = {'request_key': request_key, 'job_id': job_id, 'expected_status': expected_status,
+                      'expected_sequence': expected_sequence, 'result_status': job.status,
+                      'result_sequence': expected_sequence + int(changed), 'changed': changed}
+            session.flush()
+            session.execute(text('''INSERT INTO agent_job_cancellations
+                (request_key,job_id,expected_status,expected_sequence,result_status,result_sequence,changed)
+                VALUES (:request_key,:job_id,:expected_status,:expected_sequence,:result_status,:result_sequence,:changed)'''), result)
+            session.commit(); return result
 
     def _cancel(self, job_id: str, *, expected_sequence: int | None = None, expected_status: str | None = None,
                 agent: bool = False) -> tuple[JobSnapshot, bool]:

@@ -1,0 +1,71 @@
+{
+  "alternate_profile_visible": false,
+  "app_exists": true,
+  "application_writable": false,
+  "backend_exists": true,
+  "backend_writable": false,
+  "display": ":87",
+  "document_portal_visible": false,
+  "env_leak": false,
+  "etc_writable": false,
+  "extra_fds": [],
+  "flatpak_profile_visible": false,
+  "graphics_device_visible": false,
+  "home_is_disposable": true,
+  "home_writable": true,
+  "host_test_listener_reachable": false,
+  "mesa_exists": true,
+  "mesa_writable": false,
+  "normal_profile_visible": false,
+  "obs_smoke": {
+    "browser_acceleration_log": [
+      "info: Browser Hardware Acceleration: false"
+    ],
+    "browser_source_available": true,
+    "client_ok": true,
+    "ffmpeg_source_available": true,
+    "input_count": 0,
+    "integration": {
+      "available_bitrate_samples": 2,
+      "fps_available": true,
+      "frame_deltas_available": true,
+      "isolated_database": true,
+      "loopback_receiver": true,
+      "no_user_profile": true,
+      "obs_version": "33.0.1",
+      "ok": true,
+      "real_obs": true,
+      "samples": 3,
+      "stream_stopped": true
+    },
+    "integration_exit_code": 0,
+    "launched": true,
+    "log_tail": [],
+    "obs_exit_code": 0,
+    "obs_version": "33.0.1",
+    "output_active": false,
+    "scene_count": 1,
+    "socket_ready": true,
+    "vlc_source_available": false,
+    "vst_filters": [
+      "vst_filter"
+    ],
+    "websocket_version": "5.7.6"
+  },
+  "packages_exist": true,
+  "packages_writable": false,
+  "pass": true,
+  "pipewire_visible": false,
+  "private_display_responded": true,
+  "runtime_writable": false,
+  "session_bus_visible": false,
+  "system_bus_visible": false,
+  "test_leak_visible": false,
+  "uid": 0,
+  "user_home_visible": false,
+  "visual_exists": true,
+  "visual_writable": false,
+  "x_entries": [
+    "X87"
+  ]
+}

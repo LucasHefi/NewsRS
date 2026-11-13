@@ -29,6 +29,7 @@ async function main() {
     assert.deepEqual(status, { selected_articles: 0, approved_lyrics: 0, lyric_documents: 0, track_records: 0, playlist_entries: 0 })
     const workflow = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Průběh tvorby' }) })
     await workflow.getByText('Začněte výběrem zprávy.', { exact: false }).waitFor()
+    await workflow.getByText('Zdroj počtů: místní aplikace', { exact: false }).waitFor()
     assert.equal(await workflow.locator('.stage-first').count(), 1)
     assert.equal(await workflow.locator('.stage-first button').innerText(), 'Vybrat zprávy')
     if (screenshot) await page.screenshot({ path: screenshot, fullPage: true })
@@ -39,17 +40,19 @@ async function main() {
     await page.route('**/api/v1/workflow/status', delayedStatus)
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable:true,value:true}); document.dispatchEvent(new Event('visibilitychange')) })
     await workflow.getByText('Začněte výběrem zprávy.', {exact:false}).waitFor({state:'hidden'})
+    assert.equal(await workflow.getByText('Zdroj počtů:', {exact:false}).count(), 0)
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable:true,value:false}); document.dispatchEvent(new Event('visibilitychange')) })
     await statusRequested
     assert.equal(await workflow.getByText('Začněte výběrem zprávy.',{exact:false}).count(),0)
     assert.ok(await workflow.getByText('Načítání stavu…',{exact:true}).count()>0)
     releaseStatus()
     await workflow.getByText('Začněte výběrem zprávy.',{exact:false}).waitFor()
+    await workflow.getByText('Zdroj počtů: místní aplikace', {exact:false}).waitFor()
     await page.unroute('**/api/v1/workflow/status',delayedStatus)
-    let holdSummaries=false, releaseSummaries, summaryRequests=0
+    let holdSummaries=false, releaseSummaries, musicRequests=0, playlistRequests=0
     const summariesHeld=new Promise(done=>{releaseSummaries=done})
-    const musicSummary=async route=>{if(holdSummaries){summaryRequests++;await summariesHeld};await route.fulfill({json:{active:[],waiting:holdSummaries?2:7}}).catch(()=>{})}
-    const playlistSummary=async route=>{if(holdSummaries){summaryRequests++;await summariesHeld};await route.fulfill({json:holdSummaries?{total:0,current_found:true,entries:[]}:{total:1,current_found:true,entries:[{id:'synthetic-entry',title:'Starý testovací název',duration_seconds:10,approved:true,file_present:true,source_current:true,lyric_current:true}]}}).catch(()=>{})}
+    const musicSummary=async route=>{if(holdSummaries){musicRequests++;await summariesHeld};await route.fulfill({json:{active:[],waiting:holdSummaries?2:7}}).catch(()=>{})}
+    const playlistSummary=async route=>{if(holdSummaries){playlistRequests++;await summariesHeld};await route.fulfill({json:holdSummaries?{total:0,current_found:true,entries:[]}:{total:1,current_found:true,entries:[{id:'00000000-0000-4000-8000-000000000001',title:'Starý testovací název',duration_seconds:10,approved:true,file_present:true,source_current:true,lyric_current:true}]}}).catch(()=>{})}
     await page.route('**/api/v1/music/jobs/active',musicSummary)
     await page.route('**/api/v1/playlist/preview?**',playlistSummary)
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
@@ -62,7 +65,8 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector('.queue-empty')?.textContent?.includes('Načítání playlistu'))
     assert.equal(await page.getByText('Čekající úlohy: 7',{exact:true}).count(),0)
     assert.equal(await page.getByText('Starý testovací název · 10 s',{exact:true}).count(),0)
-    assert.equal(summaryRequests,2)
+    for(let n=0;n<100&&(!musicRequests||!playlistRequests);n++)await page.waitForTimeout(20)
+    assert(musicRequests>=1&&playlistRequests>=1)
     releaseSummaries()
     await page.getByText('Čekající úlohy: 2',{exact:true}).waitFor()
     await page.locator('.queue-empty').getByText('Playlist je prázdný.').waitFor()
@@ -134,8 +138,13 @@ async function main() {
     const lyrics=page.locator('#lyrics-list')
     await lyrics.getByText('Fiktivní text',{exact:false}).first().waitFor()
     assert.equal(await lyrics.getByRole('checkbox',{name:'Jen texty k předané zprávě'}).isChecked(),true)
+    let leaveWarning=''
+    const acceptLeave=async dialog=>{leaveWarning=dialog.message();await dialog.accept()}
+    page.once('dialog',acceptLeave)
     await lyrics.getByRole('button',{name:'Zobrazit skladby k textu Fiktivní text'}).click()
-    await page.waitForFunction(()=>document.activeElement?.id==='track-library')
+    await page.waitForFunction(()=>document.activeElement?.id==='track-library',null,{timeout:10000})
+    page.removeListener('dialog',acceptLeave)
+    if(leaveWarning)assert.match(leaveWarning,/Máte .*?(prompt|text|zadání)/i)
     assert.equal(await page.title(), 'Generování a skladby — NewsRS')
     assert.equal(await page.locator('#track-library').getByRole('checkbox',{name:'Jen skladby z předaného textu'}).isChecked(),true)
     await page.getByRole('button',{name:'Přehled',exact:true}).first().click()
@@ -165,6 +174,8 @@ async function main() {
     await page.getByRole('heading', { name: 'Zprávy', level: 1 }).waitFor()
     await page.waitForFunction(() => document.activeElement?.id === 'main')
     assert.equal(await page.title(), 'Zprávy — NewsRS')
+    await page.keyboard.press('Tab')
+    assert.equal(await page.getByRole('combobox',{name:'Přejít na část stránky'}).evaluate(element=>element===document.activeElement),true)
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'feed-title')
     console.log(JSON.stringify({ ok: true, actual_empty_database: true, visibility_refresh_hides_old_workflow: true, visibility_refresh_generation_playlist: true, visibility_refresh_hides_old_selected_news:true, late_response_cannot_replace_new_status: true, empty_recommendation: true, actual_selected_synthetic_news:true, actual_related_lyric_navigation:true, related_lookup_failure_unknown:true, news_navigation: true,

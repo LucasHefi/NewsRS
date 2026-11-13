@@ -36,3 +36,16 @@ test('a rejected request preserves the server explanation', async () => {
     await assert.rejects(submitMusicJob('/retry', {}), error => error.message === 'Text se změnil.' && !musicSubmissionUncertain(error))
   } finally { globalThis.fetch = previous }
 })
+
+test('a user can stop waiting without treating the server outcome as known', async () => {
+  const previous=globalThis.fetch, previousTimeout=AbortSignal.timeout, controller=new AbortController()
+  try {
+    let duration
+    AbortSignal.timeout=value=>{duration=value;return previousTimeout(value)}
+    globalThis.fetch=async (_url,options)=>new Promise((_resolve,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason)))
+    const pending=submitMusicJob('/api/v1/music/jobs',{request_key:'test-key'},controller.signal)
+    controller.abort()
+    await assert.rejects(pending,error=>error.name==='AbortError' && musicSubmissionUncertain(error))
+    assert.equal(duration,180000)
+  } finally {globalThis.fetch=previous;AbortSignal.timeout=previousTimeout}
+})

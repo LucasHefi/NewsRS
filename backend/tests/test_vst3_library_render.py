@@ -93,12 +93,12 @@ def test_backup_restores_derivative_and_source_links(prepared, tmp_path, monkeyp
 def test_revocation_after_processing_before_publication_leaves_no_copy(prepared, tmp_path, monkeypatch):
     from newsrs import vst3_api
     local, setup, original, data, temp_root, _, _ = prepared
-    actual_preview=vst3_api.preview
+    actual_preview=vst3_api._preview
     def changed(*args, **kwargs):
         result=actual_preview(*args, **kwargs)
         assert setup.post(f'/api/v1/tracks/{original}/decisions',json={'decision':'rejected','expected_sequence':1}).status_code==201
         return result
-    monkeypatch.setattr(vst3_api,'preview',changed)
+    monkeypatch.setattr(vst3_api,'_preview',changed)
     request_id=str(uuid4())
     assert local.post('/api/v1/vst3/render',json={**data,'request_id':request_id}).status_code==409
     assert list(temp_root.iterdir())==[]
@@ -166,7 +166,7 @@ def test_restore_and_upgrade_from_previous_schema(prepared, tmp_path):
         db.execute('DROP TABLE visual_scene_text_layers')
         db.execute('DROP TABLE vst3_publications')
         db.execute('DROP TABLE vst3_derivations')
-        db.execute("UPDATE alembic_version SET version_num='0030_playlist_autofill'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0030_playlist_autofill'")
     archive=tmp_path/'old.zip'; create_backup(tmp_path,archive,source_schema='0030_playlist_autofill')
     restored=tmp_path/'restored'; restore_backup(archive,restored)
     upgrade_database(database)

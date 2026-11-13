@@ -421,7 +421,7 @@ def test_old_backup_restore_upgrades_generation_provenance(setup_generation, mon
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
-        db.execute("UPDATE alembic_version SET version_num='0013_model_settings'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0013_model_settings'")
     archive = tmp_path / 'older.zip'
     current_schema = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0013_model_settings')
@@ -459,7 +459,7 @@ def test_previous_schema_backup_preserves_single_source(setup_generation, monkey
         db.execute('ALTER TABLE feeds DROP COLUMN last_refresh_conflicts')
         db.execute('DROP INDEX uq_generation_jobs_retry_of')
         db.execute('ALTER TABLE generation_jobs DROP COLUMN retry_of_job_id')
-        db.execute("UPDATE alembic_version SET version_num='0019_visual_transition'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0019_visual_transition'")
     latest = backup_bundle.SCHEMA
     monkeypatch.setattr(backup_bundle, 'SCHEMA', '0019_visual_transition')
     archive = tmp_path / 'old19.zip'
@@ -492,7 +492,7 @@ def test_original_generation_input_survives_later_edits_and_backup(setup_generat
     first = client.get(url)
     assert first.status_code == 200 and first.headers['cache-control'] == 'private, no-store'
     record = first.json()
-    assert record == {'prompt_revision_id':prompt['current']['id'], 'system_instruction':seen[0].input.system_instruction,
+    assert record == {'prompt_revision_id':prompt['current']['id'], 'creation_set_revision_id':None, 'system_instruction':seen[0].input.system_instruction,
                       'source_message':seen[0].input.source_message, 'output_limit':100, 'timeout_seconds':10}
     assert json.loads(record['source_message'])['dalsi_neduveryhodne_zpravy'][0]['titulek'] == 'Druha zprava'
     assert client.post(f"/api/v1/prompts/{prompt['id']}/revisions", json={'expected_revision_id':prompt['current']['id'],

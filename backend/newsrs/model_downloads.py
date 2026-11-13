@@ -372,6 +372,7 @@ class DownloadManager:
         self._error: str | None = None
         self._operation: str | None = None
         self._model: str | None = None
+        self._agent_request: str | None = None
 
     def status(self):
         with self._guard:
@@ -385,7 +386,14 @@ class DownloadManager:
         with self._guard:
             self._file = name; self._state = phase; self._bytes = amount
 
-    def start(self, operation: str = 'download', model_id: str = 'yue2-3b-q8_0') -> None:
+    def agent_status(self):
+        """Process-local observation; unknown after restart or a later operation."""
+        with self._guard:
+            return {'request_id':self._agent_request, 'state':self._state,
+                    'running':bool(self._thread and self._thread.is_alive()),
+                    'operation':self._operation, 'model':self._model}
+
+    def start(self, operation: str = 'download', model_id: str = 'yue2-3b-q8_0', *, request_id: str | None = None) -> None:
         if operation not in ('download', 'import'):
             raise ValueError('Neznámá operace modelu.')
         if model_id not in MODEL_IDS:
@@ -433,7 +441,7 @@ class DownloadManager:
                     except OSError: pass
                 raise
             self._cancel = Event()
-            self._state = 'starting'; self._file = None; self._bytes = 0; self._error = None; self._operation = operation; self._model = model_id
+            self._state = 'starting'; self._file = None; self._bytes = 0; self._error = None; self._operation = operation; self._model = model_id; self._agent_request = request_id
             self._thread = Thread(target=self._run, args=(root_fd, lock_fd, self._cancel, operation, files), daemon=True, name='newsrs-model-download')
             try:
                 self._thread.start()
@@ -466,6 +474,16 @@ class DownloadManager:
 
     def cancel(self) -> bool:
         with self._guard:
+            if not self._thread or not self._thread.is_alive():
+                return False
+            self._cancel.set()
+            return True
+
+    def cancel_agent(self, request_id: str, operation: str, model: str) -> bool:
+        """Signal only the matching process-local transfer under the manager lock."""
+        with self._guard:
+            if (self._agent_request, self._operation, self._model) != (request_id, operation, model):
+                return False
             if not self._thread or not self._thread.is_alive():
                 return False
             self._cancel.set()

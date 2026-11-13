@@ -16,6 +16,59 @@ from newsrs.workflow_status import router as workflow_status_router
 from newsrs.opml_api import router as opml_router
 from newsrs.feed_scheduler import start_scheduler
 from newsrs.prompts import router as prompts_router
+from newsrs.music_styles import router as music_styles_router
+from newsrs.creation_sets import router as creation_sets_router
+from newsrs.creation_set_export import router as creation_set_export_router
+from newsrs.creation_set_import import router as creation_set_import_router
+from newsrs.agent_review import router as agent_review_router
+from newsrs.agent_article_review import router as agent_article_review_router
+from newsrs.agent_lyric_review import router as agent_lyric_review_router
+from newsrs.agent_obs_video_review import router as agent_obs_video_review_router
+from newsrs.agent_stream_control import router as agent_stream_control_router
+from newsrs.agent_scene_control import router as agent_scene_control_router
+from newsrs.agent_obs_vst_control import router as agent_obs_vst_control_router
+from newsrs.agent_obs_scene_create_review import router as agent_obs_scene_create_review_router
+from newsrs.agent_scene_library import router as agent_scene_library_router
+from newsrs.agent_pending_summary import router as agent_pending_summary_router
+from newsrs.agent_obs_sync import router as agent_obs_sync_router
+from newsrs.agent_playlist_changes import router as agent_playlist_changes_router
+from newsrs.agent_playlist_rules import router as agent_playlist_rules_router
+from newsrs.agent_feed_update import router as agent_feed_update_router
+from newsrs.agent_feed_rule import router as agent_feed_rule_router
+from newsrs.agent_feed_refresh import router as agent_feed_refresh_router
+from newsrs.agent_feed_delete import router as agent_feed_delete_router
+from newsrs.agent_visual_delete import router as agent_visual_delete_router
+from newsrs.agent_vst3_scan import router as agent_vst3_scan_router
+from newsrs.agent_vst3_render import router as agent_vst3_render_router
+from newsrs.agent_vst3_recovery import router as agent_vst3_recovery_router
+from newsrs.agent_vst3_preview import router as agent_vst3_preview_router
+from newsrs.agent_opml import router as agent_opml_router
+from newsrs.agent_feed_conflict import router as agent_feed_conflict_router
+from newsrs.agent_local_control import router as agent_local_control_router
+from newsrs.agent_hls_control import router as agent_hls_control_router
+from newsrs.agent_visual_control_api import router as agent_visual_control_router
+from newsrs.agent_model_removal_api import router as agent_model_removal_router
+from newsrs.agent_sessions_api import router as agent_sessions_router
+from newsrs.agent_provider_changes_api import router as agent_provider_changes_router
+from newsrs.agent_manual_transfer_cancel_api import router as agent_manual_transfer_cancel_router
+from newsrs.agent_model_partial_discard_api import router as agent_model_partial_discard_router
+from newsrs.agent_engine_import_api import router as agent_engine_import_router
+from newsrs.agent_vst3_inventory import router as agent_vst3_inventory_router
+from newsrs.agent_vst3_snapshot_context import router as agent_vst3_snapshot_context_router
+from newsrs.agent_vst3_snapshot_delete_api import router as agent_vst3_snapshot_delete_router
+from newsrs.agent_backup_cleanup_api import router as agent_backup_cleanup_router
+from newsrs.agent_work_link_cleanup_api import router as agent_work_link_cleanup_router
+from newsrs.agent_backup_upload_local import router as agent_backup_upload_local_router
+from newsrs.agent_vst3_live_check_api import router as agent_vst3_live_check_router
+from newsrs.agent_model_selection import router as agent_model_selection_router
+from newsrs.agent_music_start import router as agent_music_start_router
+from newsrs.agent_acestep_local import router as agent_acestep_local_router
+from newsrs.agent_dataset_local import router as agent_dataset_local_router
+from newsrs.agent_plugin_local import router as agent_plugin_local_router
+from newsrs.agent_model_license import router as agent_model_license_router
+from newsrs.agent_model_transfer_local import router as agent_model_transfer_local_router
+from newsrs.agent_provider_status import router as agent_provider_status_router
+from newsrs.agent_local_start import router as agent_local_start_router
 from newsrs.lyrics import router as lyrics_router
 from newsrs.prompt_transfer import router as prompt_transfer_router
 from newsrs.lyric_generation import router as lyric_generation_router
@@ -47,6 +100,7 @@ from newsrs.visual_media import router as visual_media_router
 from newsrs.alerts import router as alerts_router
 from newsrs.alert_history import router as alert_history_router, start_alert_monitor
 from newsrs.obs_alert_history import router as obs_alert_history_router, start_obs_alert_monitor
+from newsrs.obs_metrics import router as obs_metrics_router
 from newsrs.live_alert_history import router as live_alert_history_router, start_live_alert_monitor
 from newsrs.plugin_registry import router as plugin_registry_router
 from newsrs.activity import router as activity_router
@@ -88,6 +142,58 @@ app.include_router(articles_router)
 app.include_router(workflow_status_router)
 app.include_router(opml_router)
 app.include_router(prompts_router)
+app.include_router(music_styles_router)
+app.include_router(creation_sets_router)
+app.include_router(creation_set_export_router)
+app.include_router(creation_set_import_router)
+app.include_router(agent_review_router)
+app.include_router(agent_article_review_router)
+app.include_router(agent_lyric_review_router)
+app.include_router(agent_obs_video_review_router)
+app.include_router(agent_stream_control_router)
+app.include_router(agent_scene_control_router)
+app.include_router(agent_obs_vst_control_router)
+app.include_router(agent_obs_scene_create_review_router)
+app.include_router(agent_scene_library_router)
+app.include_router(agent_pending_summary_router)
+app.include_router(agent_obs_sync_router)
+app.include_router(agent_playlist_changes_router)
+app.include_router(agent_playlist_rules_router)
+app.include_router(agent_feed_update_router)
+app.include_router(agent_feed_rule_router)
+app.include_router(agent_feed_refresh_router)
+app.include_router(agent_feed_delete_router)
+app.include_router(agent_visual_delete_router)
+app.include_router(agent_vst3_scan_router)
+app.include_router(agent_vst3_render_router)
+app.include_router(agent_vst3_recovery_router)
+app.include_router(agent_vst3_preview_router)
+app.include_router(agent_opml_router)
+app.include_router(agent_feed_conflict_router)
+app.include_router(agent_local_control_router)
+app.include_router(agent_hls_control_router)
+app.include_router(agent_visual_control_router)
+app.include_router(agent_model_removal_router)
+app.include_router(agent_sessions_router)
+app.include_router(agent_provider_changes_router)
+app.include_router(agent_manual_transfer_cancel_router)
+app.include_router(agent_model_partial_discard_router)
+app.include_router(agent_engine_import_router)
+app.include_router(agent_vst3_inventory_router)
+app.include_router(agent_vst3_snapshot_context_router)
+app.include_router(agent_vst3_snapshot_delete_router)
+app.include_router(agent_backup_cleanup_router)
+app.include_router(agent_work_link_cleanup_router)
+app.include_router(agent_vst3_live_check_router)
+app.include_router(agent_model_selection_router)
+app.include_router(agent_music_start_router)
+app.include_router(agent_acestep_local_router)
+app.include_router(agent_dataset_local_router)
+app.include_router(agent_plugin_local_router)
+app.include_router(agent_model_license_router)
+app.include_router(agent_model_transfer_local_router)
+app.include_router(agent_provider_status_router)
+app.include_router(agent_local_start_router)
 app.include_router(prompt_transfer_router)
 app.include_router(lyric_generation_router)
 app.include_router(music_router)
@@ -96,6 +202,7 @@ app.include_router(models_router)
 app.include_router(tracks_router)
 app.include_router(playlist_router)
 app.include_router(playback_lease_router)
+app.include_router(agent_backup_upload_local_router)
 app.include_router(backup_router)
 app.include_router(provider_credentials_router)
 app.include_router(stream_profiles_router)
@@ -116,6 +223,7 @@ app.include_router(visual_media_router)
 app.include_router(alerts_router)
 app.include_router(alert_history_router)
 app.include_router(obs_alert_history_router)
+app.include_router(obs_metrics_router)
 app.include_router(live_alert_history_router)
 app.include_router(plugin_registry_router)
 app.include_router(activity_router)

@@ -25,7 +25,7 @@ async function main() {
     await page.goto(config.url)
     const player=page.locator('section.player-panel').first()
     await player.getByRole('button',{name:'Přehrát playlist'}).waitFor()
-    await page.waitForFunction(()=>document.querySelector('section.player-panel input[type="checkbox"]')?.disabled === false)
+    await page.waitForFunction(()=>document.querySelector('section.player-panel input[type="checkbox"]')?.getAttribute('aria-disabled') === 'false')
     const pattern='**/api/v1/playlist/entries/*/audio'
     await page.route(pattern, route=>{if(route.request().method()!=='HEAD')return route.continue()})
     let released=page.waitForResponse(r=>r.url().endsWith('/api/v1/playback/lease/release')&&r.status()===200,{timeout:30000})

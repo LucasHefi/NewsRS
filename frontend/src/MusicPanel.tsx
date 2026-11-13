@@ -1,4 +1,6 @@
 import { SectionJump } from './SectionJump'
+import { MusicStyles, type MusicStyle } from './MusicStyles'
+import type { PreparedSet } from './CreationSets'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AudioLines, ListMusic, Music2 } from 'lucide-react'
 import { apiRequest } from './api'
@@ -6,9 +8,12 @@ import { OrphanResults } from './OrphanResults'
 import { Vst3Scan } from './Vst3Scan'
 import { Vst3Recovery } from './Vst3Recovery'
 import { Vst3Snapshots } from './Vst3Snapshots'
+import { AgentVst3SnapshotDeletePanel } from './AgentVst3SnapshotDeletePanel'
+import { AgentVst3LiveCheckPanel } from './AgentVst3LiveCheckPanel'
 import type { MusicHandoff } from './musicHandoff'
 import { musicProgressLabel, type MusicProgressStage } from './musicProgress'
 import { musicSubmissionUncertain, submitMusicJob } from './musicJobSubmission'
+import { SetImportOrigin } from './SetImportOrigin'
 
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved' }; sources_current: boolean }
 type WorkerStatus = { state: 'recent' | 'stale' | 'offline' | 'unknown'; phase: 'waiting' | 'working' | 'error' | null; age_seconds: number | null }
@@ -22,6 +27,8 @@ type AceSettings = { source: 'none' | 'saved' | 'environment'; root: string | nu
 type TrackDecision = { sequence: number; decision: Track['status']; created_at: string; origin?: 'agent' | 'unknown' }
 const trackLabels: Record<Track['status'], string> = { draft: 'Návrh', approved: 'Schváleno', rejected: 'Zamítnuto' }
 const keyName = 'newsrs-last-music-request'
+const pendingKeyName = 'newsrs-unresolved-music-request'
+const requestIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 const jobLabels: Record<Job['status'], string> = { queued: 'Čeká ve frontě', running: 'Rozpracováno', cancel_requested: 'Čeká na zastavení', interrupted: 'Přerušeno', failed: 'Chyba', cancelled: 'Zrušeno', succeeded: 'Dokončeno' }
 const failures: Record<string, string> = { low_memory: 'Není dost volné paměti GPU.', worker_error: 'Hudební proces se nepodařilo dokončit.', invalid_output: 'Výstupní zvuk není platný.', source_changed: 'Text nebo zdroj se mezitím změnil.', cancel_unconfirmed: 'Zastavení nebylo potvrzeno.', restore_interrupted: 'Úloha byla při obnově bezpečně přerušena.' }
 function durationLabel(seconds: number): string { return seconds > 0 && seconds < 0.01 ? '<0,01' : seconds.toLocaleString('cs-CZ', { maximumFractionDigits: 2 }) }
@@ -49,11 +56,13 @@ function isJobPage(value: unknown): value is Job[] {
   })
 }
 function lastRequest(): string { try { return sessionStorage.getItem(keyName) || '' } catch { return '' } }
+function unresolvedRequest():{id:string;invalid:boolean} { try { const value=sessionStorage.getItem(pendingKeyName);if(value===null)return {id:'',invalid:false};return requestIdPattern.test(value)?{id:value,invalid:false}:{id:'',invalid:true} } catch { return {id:'',invalid:true} } }
+function saveUnresolved(value:string):boolean { try { if(value)sessionStorage.setItem(pendingKeyName,value);else sessionStorage.removeItem(pendingKeyName);return true } catch { return false } }
 
 function JobInput({ job }: { job: Job }) {
   const [open, setOpen] = useState(false)
   const [revision, setRevision] = useState(0)
-  const [input, setInput] = useState<{lyric_title:string; lyric_body:string; lyric_current:boolean; sources_current:boolean; style:string; seed:number; duration_seconds:number; steps:number; model:string; prevent_early_end:boolean} | null>(null)
+  const [input, setInput] = useState<{lyric_title:string; lyric_body:string; lyric_current:boolean; sources_current:boolean; style:string; style_revision_id:string | null; creation_set_revision_id:string|null; seed:number; duration_seconds:number; steps:number; model:string; prevent_early_end:boolean} | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     if (!open) return
@@ -62,7 +71,7 @@ function JobInput({ job }: { job: Job }) {
       .then(response => response.json()).then((value: unknown) => {
         if (!value || typeof value !== 'object') throw new Error('Zadání úlohy nelze ověřit.')
         const item = value as Record<string, unknown>
-        if (item.job_id !== job.id || item.lyric_revision_id !== job.lyric_revision_id || typeof item.lyric_title !== 'string' || typeof item.lyric_body !== 'string' || typeof item.style !== 'string' || typeof item.model !== 'string' || typeof item.lyric_current !== 'boolean' || typeof item.sources_current !== 'boolean' || typeof item.prevent_early_end !== 'boolean' || !['seed','duration_seconds','steps'].every(key => Number.isInteger(item[key]))) throw new Error('Zadání úlohy nelze ověřit.')
+        if (item.job_id !== job.id || item.lyric_revision_id !== job.lyric_revision_id || typeof item.lyric_title !== 'string' || typeof item.lyric_body !== 'string' || typeof item.style !== 'string' || (item.style_revision_id !== null && typeof item.style_revision_id !== 'string') || (item.creation_set_revision_id !== null && typeof item.creation_set_revision_id !== 'string') || typeof item.model !== 'string' || typeof item.lyric_current !== 'boolean' || typeof item.sources_current !== 'boolean' || typeof item.prevent_early_end !== 'boolean' || !['seed','duration_seconds','steps'].every(key => Number.isInteger(item[key]))) throw new Error('Zadání úlohy nelze ověřit.')
         if (!controller.signal.aborted) setInput(item as typeof input)
       }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Zadání úlohy nelze načíst.') })
     return () => controller.abort()
@@ -71,6 +80,9 @@ function JobInput({ job }: { job: Job }) {
     {open && (error ? <p role="alert" className="error-message">{error}</p> : !input ? <p role="status">Načítání zadání…</p> : <div>
       <p>Uložené zadání · model {input.model} · délka {input.duration_seconds} s · {input.steps} kroků · seed {input.seed}{input.prevent_early_end && ' · potlačení předčasného ukončení'}.</p>
       <p>Styl: {input.style || 'nezadán'}</p>
+      {input.style_revision_id && <p>Původní verze knihovního stylu: {input.style_revision_id}. Zadání pro úlohu mohlo být upraveno.</p>}
+      {input.creation_set_revision_id && <p>Výchozí verze sady: {input.creation_set_revision_id}. Parametry mohly být pro úlohu upraveny.</p>}
+      {input.creation_set_revision_id && <SetImportOrigin key={input.creation_set_revision_id} revisionId={input.creation_set_revision_id} />}
       <p>Text při zařazení: <strong>{input.lyric_title}</strong></p><p className="prompt-instruction">{input.lyric_body}</p>
       {(!input.lyric_current || !input.sources_current) && <p className="revision-warning">Při poslední kontrole původní text nebo některý zdroj nebyl aktuálně schválený. Opakování vyžaduje platný původní text a zdroje.</p>}
       <p>Aktuálnost platí k okamžiku načtení; před zařazením opakování se znovu ověřuje.</p>
@@ -88,7 +100,7 @@ function workerStatus(status: WorkerStatus | null | undefined): string {
   return 'Stav externího dohledu se nepodařilo zjistit.'
 }
 
-export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { handoff?: MusicHandoff | null; initialModel?: string }) {
+export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0', initialQueueFilter = '', onDirtyChange, preparedSet, onClearSet }: { handoff?: MusicHandoff | null; initialModel?: string; initialQueueFilter?:'attention'|'queued'|'running'|'cancel_requested'|''; onDirtyChange: (dirty: boolean) => void; preparedSet:PreparedSet|null; onClearSet:()=>void }) {
   const [lyrics, setLyrics] = useState<Lyric[]>([])
   const [runtime, setRuntime] = useState<Runtime | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
@@ -101,12 +113,33 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   const [acePath, setAcePath] = useState('')
   const [aceSettingsError, setAceSettingsError] = useState('')
   const [style, setStyle] = useState('Czech language, melodic pop, clear vocal')
+  const [styleOrigin, setStyleOrigin] = useState<MusicStyle | null>(null)
+  const [usedSet, setUsedSet] = useState<PreparedSet|null>(null)
   const [duration, setDuration] = useState('45')
   const [preventEarlyEnd, setPreventEarlyEnd] = useState(false)
   const [aceConfirmed, setAceConfirmed] = useState(false)
   const [steps, setSteps] = useState(initialModel === 'acestep-v15-turbo' ? '8' : '32')
   const [seed, setSeed] = useState('42')
+  useEffect(() => {
+    if (!preparedSet) return
+    const {set, style: base} = preparedSet
+    setUsedSet(preparedSet); setStyle(base.instruction)
+    setStyleOrigin({id:base.revision_id,style_id:base.id,name:base.name,sequence:base.sequence,instruction:base.instruction,description:base.description,created_at:base.created_at,enabled:base.enabled})
+    setModel(set.model); setDuration(String(set.duration_seconds)); setSteps(String(set.steps)); setSeed(String(set.seed)); setPreventEarlyEnd(set.prevent_early_end)
+  }, [preparedSet])
   const [busy, setBusy] = useState(false)
+  const [styleDirty, setStyleDirty] = useState(false)
+  const formSignature = JSON.stringify([selected, model, style, styleOrigin?.id ?? null, usedSet?.set.id ?? null, duration, steps, seed, preventEarlyEnd])
+  const [formBaseline, setFormBaseline] = useState(formSignature)
+  const formDirty = formSignature !== formBaseline
+  useEffect(() => { onDirtyChange(formDirty || styleDirty || busy) }, [formDirty, styleDirty, busy, onDirtyChange])
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange])
+  useEffect(() => {
+    if (!formDirty && !busy) return
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [formDirty, busy])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -114,13 +147,20 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   const [queueNotice, setQueueNotice] = useState('')
   const [queueError, setQueueError] = useState('')
   const [jobsLoadError, setJobsLoadError] = useState('')
+  const [submitting,setSubmitting]=useState(false)
+  const submitController=useRef<AbortController|null>(null)
   const [retryNotice, setRetryNotice] = useState('')
   const [retryError, setRetryError] = useState('')
   const [playlistNotice, setPlaylistNotice] = useState('')
   const [playlistError, setPlaylistError] = useState('')
   const [lastKey, setLastKey] = useState(lastRequest)
+  const [initialPending]=useState(unresolvedRequest)
+  const [pendingRequest,setPendingRequest]=useState(initialPending.id),[invalidPending,setInvalidPending]=useState(initialPending.invalid),[pendingSaved,setPendingSaved]=useState(!!initialPending.id)
+  const pendingStored=useRef(!!initialPending.id)
+  function rememberPending(key:string){const saved=saveUnresolved(key);pendingStored.current=saved;setPendingSaved(saved);setPendingRequest(key)}
+  function clearPending(){if(pendingStored.current&&!saveUnresolved(''))return false;pendingStored.current=false;setPendingSaved(false);setPendingRequest('');return true}
   const [jobsPage, setJobsPage] = useState(0)
-  const [jobStatus, setJobStatus] = useState<Job['status'] | ''>('')
+  const [jobStatus, setJobStatus] = useState<Job['status'] | 'attention' | ''>(initialQueueFilter)
   const [onlyHandoffJobs, setOnlyHandoffJobs] = useState(Boolean(handoff))
   const [nextJob, setNextJob] = useState<Job | null>(null)
   const [nextUnknown, setNextUnknown] = useState(false)
@@ -184,7 +224,8 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       const lyricParams = new URLSearchParams({ limit: '101', offset: String(lyricsPage * 100), status: 'approved', sources_current: 'true' })
       if (lyricsQuery) lyricParams.set('q', lyricsQuery)
       const jobParams = new URLSearchParams({ limit: String(pageSize + 1), offset: String(jobsPage * pageSize) })
-      if (jobStatus) jobParams.set('status', jobStatus)
+      if (jobStatus==='attention') jobParams.set('attention_only','true')
+      else if (jobStatus) jobParams.set('status', jobStatus)
       if (onlyHandoffJobs && handoff) jobParams.set('lyric_document_id', handoff.documentId)
       const [core, library, queue] = await Promise.allSettled([
         Promise.all([
@@ -201,7 +242,8 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       } else {
         setTracks([]); setTrackLoadError('Knihovnu nyní nelze načíst.')
       }
-      if (queue.status === 'fulfilled' && isJobPage(queue.value)) {
+      if (queue.status === 'fulfilled' && isJobPage(queue.value) && queue.value.every(job =>
+        !jobStatus || (jobStatus==='attention' ? job.status==='failed' || job.status==='interrupted' : job.status===jobStatus))) {
         setJobs(queue.value); setJobsLoadError('')
       } else {
         setJobs([]); setJobsLoadError('Frontu úloh se nepodařilo načíst. Zkuste ji obnovit.')
@@ -241,6 +283,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
     if (handoff?.intent === 'browse') document.getElementById('track-library')?.focus()
     if (handoff?.intent === 'jobs') document.getElementById('music-jobs')?.focus()
   }, [handoff?.documentId, handoff?.revisionId, handoff?.intent])
+  useEffect(()=>{if(initialQueueFilter)document.getElementById('music-jobs')?.focus()},[initialQueueFilter])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -271,7 +314,7 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (inFlight.current || runtime?.generation_available === false) return
+    if (inFlight.current || pendingRequest || invalidPending || runtime?.generation_available === false) return
     const lyric = lyrics.find(item => item.id === selected && item.current.status === 'approved' && item.sources_current)
     if (!lyric) return
     if (pinnedLyric.current && (lyric.id !== pinnedLyric.current.documentId || lyric.current.id !== pinnedLyric.current.revisionId)) {
@@ -280,17 +323,22 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
     if (!globalThis.crypto?.randomUUID) { setError('Prohlížeč nedokáže vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID(); setLastKey(key)
     try { sessionStorage.setItem(keyName, key) } catch { /* Identifikátor zůstává v tomto okně. */ }
+    rememberPending(key)
+    const controller=new AbortController();submitController.current=controller;setSubmitting(true)
     inFlight.current = true; setBusy(true); setError(''); setNotice('')
     try {
       const data = await submitMusicJob('/api/v1/music/jobs', {
-        request_key: key, lyric_document_id: lyric.id, lyric_revision_id: lyric.current.id, style,
+        request_key: key, lyric_document_id: lyric.id, lyric_revision_id: lyric.current.id, style, style_revision_id: styleOrigin?.id ?? null, creation_set_revision_id:usedSet?.set.id ?? null,
         duration_seconds: Number(duration), steps: Number(steps), seed: Number(seed), model, prevent_early_end: preventEarlyEnd,
-      })
+      },controller.signal)
+      submitController.current=null;setSubmitting(false)
+      if(!clearPending())throw new Error('Výsledek byl přijat, ale uložené sledování nelze odstranit. Ověřte stav podle UUID.')
+      setFormBaseline(formSignature)
       setNotice(!data.created ? `Požadavek už existuje: ${jobLabels[data.status]}.` : data.worker_started ? 'Úloha je ve frontě. Pracovní proces se spouští.' : data.worker_mode === 'external' ? 'Úloha je ve frontě; ověřte, že externí pracovní proces na hostiteli běží.' : 'Úloha je ve frontě; pracovní proces lze spustit níže.')
       setJobsPage(0); setTracksPage(0)
       await load(undefined, true)
-    } catch (err) { setError(musicSubmissionUncertain(err) ? 'Výsledek zařazení není známý. Stav posledního pokusu lze ověřit níže; požadavek se automaticky neposílá znovu.' : err instanceof Error ? err.message : 'Úlohu nelze zařadit.') }
-    finally { inFlight.current = false; setBusy(false) }
+    } catch (err) { if(!musicSubmissionUncertain(err)&&!clearPending()){setError('Uložené sledování nelze odstranit. Ověřte stav podle UUID.');return} setError(musicSubmissionUncertain(err) ? 'Výsledek zařazení není známý. Stav posledního pokusu lze ověřit níže; požadavek se automaticky neposílá znovu.' : err instanceof Error ? err.message : 'Úlohu nelze zařadit.') }
+    finally { if(submitController.current===controller)submitController.current=null;setSubmitting(false);inFlight.current = false; setBusy(false) }
   }
 
   async function acknowledgeAce() {
@@ -317,13 +365,18 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   }
 
   async function checkLast() {
-    if (!lastKey || inFlight.current) return
+    const key=pendingRequest || lastKey
+    if (!key || inFlight.current) return
     inFlight.current = true; setBusy(true); setError(''); setNotice('')
     try {
-      const response = await apiRequest(`/api/v1/music/jobs/by-request/${encodeURIComponent(lastKey)}`)
-      const job = await response.json() as Job
-      setNotice(`Poslední pokus: ${jobLabels[job.status]}.`); await load(undefined, true)
-    } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Stav nelze zjistit.') }
+      const response = await apiRequest(`/api/v1/music/jobs/request-receipts/${encodeURIComponent(key)}`,{signal:AbortSignal.timeout(10000),cache:'no-store'})
+      const receipt:unknown=await response.json()
+      if(!receipt || typeof receipt!=='object' || !('request_key' in receipt) || receipt.request_key!==key || !('job' in receipt))throw new Error('Odpověď neodpovídá pokusu.')
+      const jobs:unknown = [receipt.job]
+      if(!isJobPage(jobs))throw new Error('Odpověď o úloze není platná; výsledek zůstává neznámý.')
+      if(pendingRequest===key&&!clearPending())throw new Error('Uložené sledování nelze odstranit.')
+      setNotice(`Poslední pokus: ${jobLabels[jobs[0].status]}.`); await load(undefined, true)
+    } catch (err) { setError(err instanceof Error&&err.message==='Uložené sledování nelze odstranit.'?'Výsledek byl načten, ale uložené sledování nelze odstranit; další zařazení zůstává pozastavené.':'Výsledek se nepodařilo ověřit. Ani nenalezený požadavek nedokazuje, že se právě nezpracovává; zkuste stav později.') }
     finally { inFlight.current = false; setBusy(false) }
   }
 
@@ -348,18 +401,21 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   }
 
   async function retry(job: Job) {
-    if (inFlight.current) return
+    if (inFlight.current || pendingRequest || invalidPending) return
     if (!globalThis.crypto?.randomUUID) { setRetryError('Prohlížeč nedokáže vytvořit identifikátor požadavku.'); return }
     const key = globalThis.crypto.randomUUID()
     setLastKey(key)
     try { sessionStorage.setItem(keyName, key) } catch { /* Identifikátor zůstává v tomto okně. */ }
+    rememberPending(key)
     inFlight.current = true; setBusy(true); setRetryError(''); setRetryNotice('')
     try {
       const result = await submitMusicJob('/api/v1/music/jobs/' + encodeURIComponent(job.id) + '/retry', { request_key: key })
+      if(!clearPending())throw new Error('Výsledek byl přijat, ale uložené sledování nelze odstranit. Ověřte stav podle UUID.')
       setRetryNotice(!result.created ? 'Opakování už je ve frontě.' : result.worker_started ? 'Opakování je ve frontě a pracovní proces se spouští.' : result.worker_mode === 'external' ? 'Opakování je ve frontě; ověřte, že externí hudební proces běží.' : 'Opakování je ve frontě; pracovní proces lze spustit.')
       setJobsPage(0)
       await load(undefined, true)
     } catch (err) {
+      if(!musicSubmissionUncertain(err)&&!clearPending()){setRetryError('Uložené sledování nelze odstranit. Ověřte stav podle UUID.');return}
       setRetryError(musicSubmissionUncertain(err) ? 'Výsledek opakování není známý; úloha mohla být zařazena. Obnovte seznam nebo ověřte stav posledního pokusu.' : err instanceof Error ? err.message : 'Opakování nelze zařadit.')
       await load(undefined, true)
     } finally { inFlight.current = false; setBusy(false) }
@@ -435,8 +491,10 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
   return <>
     <div className="page-heading"><p className="eyebrow">TVORBA HUDBY</p><h1>Generování a skladby</h1><p>Vytvořte hudební návrh ze schváleného textu a poslechněte si výsledek.</p></div>
     <SectionJump />
+    <MusicStyles onDirtyChange={setStyleDirty} onUse={item => { setStyle(item.instruction); setStyleOrigin(item) }} />
     <section className="panel"><div className="panel-heading"><div className="heading-icon"><Music2 size={20} aria-hidden /><h2>Nová hudební úloha</h2></div><button className="subtle-button enabled-button" type="button" disabled={busy || loading} onClick={() => void load()}>Obnovit</button></div>
       <form className="feed-form" onSubmit={event => void create(event)}>
+        {formDirty && <p role="status">Rozepsané zadání hudební úlohy je pouze v tomto formuláři. Při odchodu bez zařazení se ztratí.</p>}
         {loading ? <p>Ověřuji dostupnost místní instalace…</p> : !runtime ? <p>Stav enginu není dostupný.</p> : selectedModel?.detected ? <p>Engine a vybrané modelové soubory byly nalezeny{isAce ? ' v připraveném prostředí ACE-Step' : `; váhy jsou ${runtime.source === 'managed' ? 'v úložišti NewsRS' : 'v Local Recording Studio'}`}. Přesné soubory se ověří při spuštění. Původ místní kopie a podmínky zamýšleného použití je nutné prověřit.</p> : <p>Engine nebo soubory vybrané varianty zatím nebyly nalezeny. {isAce ? 'Vyberte předem připravené místní prostředí ACE-Step.' : 'Zkontrolujte obrazovku Modely.'}</p>}
         {isAce && <div className="ace-settings"><p>Prostředí je nutné předem samostatně připravit; aplikace je zatím nestahuje. Při změně se ověří vyzkoušená revize a vybrané soubory modelu. Změna se uplatní na další čekající úlohy. Cesta se ukládá pouze v tomto počítači a není součástí zálohy.</p>
           {runtime?.worker_mode === 'external' && <p>Externí hudební dohled musí běžet v aktuální verzi a mít k tomuto prostředí přístup. Při ověření se mu neposílá text písně.</p>}
@@ -457,15 +515,18 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
         <label htmlFor="music-model">Varianta modelu</label><select id="music-model" value={model} onChange={event => { setModel(event.target.value); setAceConfirmed(false); if (event.target.value === 'acestep-v15-turbo') { setPreventEarlyEnd(false); setSteps('8') } }}>{runtime?.variants?.map(item => <option key={item.model} value={item.model}>{item.variant}{!item.detected ? ' · soubory nenalezeny' : ''}{item.model !== 'yue2-3b-q8_0' ? ' · experimentální' : ''}</option>)}{runtime?.acestep && <option value="acestep-v15-turbo">ACE-Step 1.5 Turbo · experimentální{!runtime.acestep.detected ? ' · prostředí nenalezeno' : ''}</option>}</select>
         {isAce ? <p>ACE-Step je experimentální místní cesta pro Linux a NVIDIA. Ověřena byla krátká úloha na RTX 3070; kvalita a funkčnost na jiném zařízení nejsou zaručeny.</p> : <p>Q5_K_M a Q6_K prošly jednou krátkou zkouškou na Linuxu s RTX 3070; kvalita zpěvu a delší běh zatím ověřené nejsou. Varianta se uloží k úloze a při opakování se zachová.</p>}
         <label htmlFor="music-style">Hudební styl</label><input id="music-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
+        {styleOrigin && <p>Výchozí styl: {styleOrigin.name} · verze {styleOrigin.sequence}. Text výše lze pro tuto úlohu změnit. <button type="button" onClick={() => setStyleOrigin(null)}>Odpojit původ stylu</button></p>}
+        {usedSet && <p>Výchozí sada: {usedSet.set.name} · verze {usedSet.set.sequence}. Parametry lze pro tuto úlohu změnit. Při zařazení se ověří aktuálnost sady, jejího původního promptu a hudebního stylu i případného vybraného stylu. <button type="button" onClick={() => { setUsedSet(null); onClearSet() }}>Odpojit původ sady</button></p>}
         <label htmlFor="music-duration">Požadovaná délka v sekundách</label><input id="music-duration" type="number" min={5} max={120} step={1} required value={duration} onChange={event => setDuration(event.target.value)} /><p>Skutečná délka se může lišit; najdete ji u dokončené úlohy a v knihovně.</p>
         {!isAce && <><label><input type="checkbox" checked={preventEarlyEnd} onChange={event => setPreventEarlyEnd(event.target.checked)} /> Experimentálně potlačit předčasné ukončení</label><p>Model se pokusí tvořit až do požadované délky. Závěr může být nepřirozený nebo useknutý; výsledek je potřeba poslechnout. Délka ani úspěšné dokončení nejsou zaručeny. Volba se uloží k úloze a zachová při opakování. U Flatpaku je nutný aktuální samostatný hudební dohled; starší tuto úlohu nespustí.</p></>}
         <label htmlFor="music-steps">Počet kroků</label><input id="music-steps" type="number" min={1} max={64} step={1} required value={steps} onChange={event => setSteps(event.target.value)} />
         <label htmlFor="music-seed">Seed</label><input id="music-seed" type="number" min={0} max={2147483647} step={1} required value={seed} onChange={event => setSeed(event.target.value)} />
         <p>Proces běží odděleně a může zatížit grafickou kartu. Při ověřování souborů a generování může operace chvíli trvat. Po zavření aplikace může pracovní proces dokončit již zahájenou úlohu.</p>
         {runtime?.generation_available === false && <p role="status">Generování hudby zatím není na tomto systému dostupné. Uložené skladby lze přesto prohlížet a přehrávat.</p>}
-        <button className="primary-button" type="submit" disabled={busy || loading || runtime?.generation_available === false || !selected || !selectedModel?.detected || !modelAcknowledged}>Zařadit generování</button>
-        {busy && <p role="status">Probíhá ověření nebo ukládání…</p>}{notice && <p role="status">{notice}</p>}{error && <p className="error-message" role="alert">{error}</p>}
-        {lastKey && <div><p>Identifikátor posledního pokusu: {lastKey}</p><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkLast()}>Zjistit stav posledního pokusu</button></div>}
+        {invalidPending&&<div role="alert"><p>Uložené sledování hudebního požadavku nelze přečíst. Dřívější úloha mohla být zařazena; další zařazení a opakování jsou pozastavena.</p><button type="button" disabled={busy} onClick={()=>{if(window.confirm('Dřívější požadavek mohl být zařazen. Odstranit nečitelný záznam a umožnit další zařazení?')){if(saveUnresolved(''))setInvalidPending(false);else setError('Nečitelný záznam nelze odstranit.')}}}>Odstranit nečitelný záznam</button></div>}
+        <button className="primary-button" type="submit" disabled={busy || loading || !!pendingRequest || invalidPending || runtime?.generation_available === false || !selected || !selectedModel?.detected || !modelAcknowledged}>Zařadit generování</button>
+        {submitting ? <div><p role="status">Ověřují se modelové soubory a zařazuje úloha. U velkých modelů může kontrola trvat několik minut.</p><button type="button" onClick={()=>submitController.current?.abort()}>Přestat čekat na odpověď</button><p>Přerušení čekání nezastaví server. Výsledek pak ověřte podle identifikátoru pokusu.</p></div> : busy && <p role="status">Probíhá ověření nebo ukládání…</p>}{notice && <p role="status">{notice}</p>}{error && <p className="error-message" role="alert">{error}</p>}
+        {(pendingRequest || lastKey) && <div><p>Identifikátor posledního pokusu: {pendingRequest || lastKey}</p>{pendingRequest && <p role="status">Výsledek tohoto pokusu není ověřený. Další zařazení i opakování je pozastavené, aby nevznikla nechtěná kopie. Nenalezený požadavek může být stále zpracováván. {!pendingSaved&&'Sledování je dostupné pouze v tomto okně; před jeho zavřením si uložte identifikátor.'}</p>}<button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void checkLast()}>Zjistit stav posledního pokusu</button>{pendingRequest && <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Původní požadavek může být stále zpracováván nebo už mohl proběhnout. Další zařazení může vytvořit duplicitní úlohu. Přesto ukončit sledování?')){if(clearPending())setNotice('Sledování neověřeného pokusu bylo ukončeno. Ověřte původní UUID ve frontě.');else setError('Uložené sledování nelze odstranit.')}}}>Ukončit sledování neověřeného pokusu</button>}</div>}
       </form>
     </section>
     <section id="music-jobs" tabIndex={-1} className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><AudioLines size={20} aria-hidden /><h2>Fronta generování</h2></div>{runtime?.worker_mode === 'local' && nextJob !== null && <button type="button" className="subtle-button enabled-button" disabled={busy || runtime.generation_available === false} onClick={() => void action('/api/v1/music/worker/start')}>Spustit čekající úlohu</button>}</div>
@@ -478,12 +539,14 @@ export function MusicPanel({ handoff = null, initialModel = 'yue2-3b-q8_0' }: { 
       {retryNotice && <p role="status" className="article-content">{retryNotice}</p>}{retryError && <p role="alert" className="article-content error-message">{retryError}</p>}
       <div className="article-content">{nextUnknown ? <p role="status">Nejbližší čekající hudební úlohu nelze ověřit.</p> : nextJob && <p>Další podporovaná čekající úloha při poslední kontrole: {nextJob.title} · {nextJob.model}. Pořadí se může změnit.</p>}
       {(onlyHandoffJobs || jobStatus) && <p>Údaj o další úloze a spuštění pracovníka se vztahují k celé frontě.{onlyHandoffJobs && ' Seznam níže zahrnuje všechna znění předaného textu.'}</p>}
-      <label htmlFor="music-job-status">Stav úlohy</label><select id="music-job-status" value={jobStatus} disabled={busy || loading} onChange={event => { resetJobsPage(); setJobStatus(event.target.value as Job['status'] | '') }}><option value="">Všechny stavy</option>{Object.entries(jobLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>{handoff && <label><input type="checkbox" checked={onlyHandoffJobs} disabled={busy || loading} onChange={event => { resetJobsPage(); setOnlyHandoffJobs(event.target.checked) }} /> Jen úlohy z předaného textu</label>}</div>
-      <div className="article-content">{loading ? <p role="status">Načítání…</p> : jobsLoadError ? <p role="alert" className="error-message">{jobsLoadError}</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map(job => <li key={job.id}><div className="feed-row-title"><strong>{job.title}</strong><span className="tag">{jobLabels[job.status]}{job.queue_origin === 'agent' && ' · agentní API'}</span></div><p>{job.engine === 'vst3' ? <>Předem upravená kopie VST3{typeof job.actual_duration_seconds === 'number' && ` · ${durationLabel(job.actual_duration_seconds)} s`}</> : <>Požadováno {job.duration_seconds} s{typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && ` · Výsledná délka ${durationLabel(job.actual_duration_seconds)} s`} · {job.steps} kroků · {job.model}{job.prevent_early_end && ' · potlačení předčasného ukončení'}{(job.status === 'running' || job.status === 'cancel_requested') && ` · ${musicProgressLabel(job.progress_stage, job.progress, job.steps)}`}</>}</p>{job.engine !== 'vst3' && <JobInput job={job} />}{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.retry_of_job_id || job.retry_job_id) && <details><summary>Vazba mezi úlohami</summary><p>Tato úloha: {job.id}</p>{job.retry_of_job_id && <p>Opakuje úlohu: {job.retry_of_job_id}</p>}{job.retry_job_id && <p>Její opakování: {job.retry_job_id}</p>}</details>}{(job.status === 'interrupted' || job.status === 'failed') && !job.retry_job_id && <button type="button" className="subtle-button enabled-button" disabled={busy || !runtime || runtime.generation_available === false} aria-label={'Opakovat úlohu '+job.title} onClick={() => void retry(job)}>Opakovat úlohu</button>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action(`/api/v1/music/jobs/${encodeURIComponent(job.id)}/cancel`)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
+      <label htmlFor="music-job-status">Stav úlohy</label><select id="music-job-status" value={jobStatus} disabled={busy || loading} onChange={event => { resetJobsPage(); setJobStatus(event.target.value as Job['status'] | 'attention' | '') }}><option value="">Všechny stavy</option><option value="attention">Selhané nebo přerušené za 24 hodin</option>{Object.entries(jobLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>{handoff && <label><input type="checkbox" checked={onlyHandoffJobs} disabled={busy || loading} onChange={event => { resetJobsPage(); setOnlyHandoffJobs(event.target.checked) }} /> Jen úlohy z předaného textu</label>}</div>
+      <div className="article-content">{loading ? <p role="status">Načítání…</p> : jobsLoadError ? <p role="alert" className="error-message">{jobsLoadError}</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map(job => <li key={job.id}><div className="feed-row-title"><strong>{job.title}</strong><span className="tag">{jobLabels[job.status]}{job.queue_origin === 'agent' && ' · agentní API'}</span></div><p>{job.engine === 'vst3' ? <>Předem upravená kopie VST3{typeof job.actual_duration_seconds === 'number' && ` · ${durationLabel(job.actual_duration_seconds)} s`}</> : <>Požadováno {job.duration_seconds} s{typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && ` · Výsledná délka ${durationLabel(job.actual_duration_seconds)} s`} · {job.steps} kroků · {job.model}{job.prevent_early_end && ' · potlačení předčasného ukončení'}{(job.status === 'running' || job.status === 'cancel_requested') && ` · ${musicProgressLabel(job.progress_stage, job.progress, job.steps)}`}</>}</p>{job.engine !== 'vst3' && <JobInput job={job} />}{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.retry_of_job_id || job.retry_job_id) && <details><summary>Vazba mezi úlohami</summary><p>Tato úloha: {job.id}</p>{job.retry_of_job_id && <p>Opakuje úlohu: {job.retry_of_job_id}</p>}{job.retry_job_id && <p>Její opakování: {job.retry_job_id}</p>}</details>}{(job.status === 'interrupted' || job.status === 'failed') && !job.retry_job_id && <button type="button" className="subtle-button enabled-button" disabled={busy || !!pendingRequest || invalidPending || !runtime || runtime.generation_available === false} aria-label={'Opakovat úlohu '+job.title} onClick={() => void retry(job)}>Opakovat úlohu</button>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void action(`/api/v1/music/jobs/${encodeURIComponent(job.id)}/cancel`)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
     </section>
     <OrphanResults />
     <Vst3Recovery onChanged={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
     <Vst3Snapshots />
+    <AgentVst3SnapshotDeletePanel />
+    <AgentVst3LiveCheckPanel />
     <Vst3Scan tracks={tracks.slice(0, pageSize)} onSaved={() => { if (tracksPage === 0) void load(undefined, true); else setTracksPage(0) }} />
     <section id="track-library" tabIndex={-1} className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div>
       <div className="article-content">

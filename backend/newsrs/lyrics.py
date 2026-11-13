@@ -89,6 +89,7 @@ class GenerationProvenance(BaseModel):
 
 class GenerationInputView(BaseModel):
     prompt_revision_id: str
+    creation_set_revision_id: str | None = None
     system_instruction: str
     source_message: str
     output_limit: int
@@ -123,7 +124,8 @@ def _current(session: Session, document_id: str) -> LyricRevision:
 
 def _revision_view(session: Session, revision: LyricRevision) -> LyricRevisionView:
     view = LyricRevisionView.model_validate(revision)
-    return view.model_copy(update={'editor': 'agent' if session.get(LyricAgentRevision, revision.id) else 'unknown'})
+    agent_approval = session.execute(text("SELECT 1 FROM agent_lyric_review_requests WHERE result_revision_id=:id AND status='accepted' AND changed=1 LIMIT 1"), {'id': revision.id}).first()
+    return view.model_copy(update={'editor': 'agent' if session.get(LyricAgentRevision, revision.id) or agent_approval else 'unknown'})
 
 
 def _source_is_confirmed(session: Session, revision: ArticleRevision, selection_id: str | None = None) -> bool:
@@ -288,6 +290,7 @@ def generation_input(document_id: str, response: Response, session: Session = De
     if generation is None:
         raise HTTPException(404, 'Pro tento text není uložené zadání generování.', headers={'Cache-Control': 'private, no-store'})
     return GenerationInputView(prompt_revision_id=generation.prompt_revision_id,
+        creation_set_revision_id=generation.creation_set_revision_id,
         system_instruction=generation.system_instruction, source_message=generation.source_message,
         output_limit=generation.output_limit, timeout_seconds=generation.timeout_seconds)
 
@@ -382,6 +385,13 @@ def _edit_lyric(document_id: str, data: LyricEdit, session: Session, *, agent: b
 @router.post("/{document_id}/approval", response_model=LyricView)
 def approve_lyric(document_id: str, data: ApproveInput, session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN IMMEDIATE"))
+    result = _approve_locked(document_id, data, session)
+    session.commit()
+    return result
+
+
+def _approve_locked(document_id: str, data: ApproveInput, session: Session):
+    """Approve under the caller's write transaction, including source validation."""
     document = _document(session, document_id)
     current = _current(session, document.id)
     if current.id != data.expected_revision_id:
@@ -393,5 +403,4 @@ def approve_lyric(document_id: str, data: ApproveInput, session: Session = Depen
                                   title=current.title, body=current.body, status="approved"))
         session.flush()
     result = _view(session, document)
-    session.commit()
     return result

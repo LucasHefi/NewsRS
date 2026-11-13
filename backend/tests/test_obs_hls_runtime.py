@@ -652,3 +652,48 @@ def test_parent_death_stops_supervisor_and_bridge(configured):
         if parent.poll() is None:
             parent.kill(); parent.wait(timeout=5)
         parent.stdout.close(); parent.stderr.close()
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux process supervision')
+def test_agent_fence_rejects_old_instance_and_database(configured):
+    from fastapi import HTTPException
+    from newsrs.obs_hls_runtime import StartInput
+    client, encoder, _ = configured
+    initial = manager.agent_context()
+    def call(context, action, **kwargs):
+        return manager.agent_apply_if_current(epoch=context['epoch'], dataset_tag=context['dataset_tag'], action=action, **kwargs)
+    with pytest.raises(HTTPException) as wrong:
+        call({**initial, 'dataset_tag':'0'*64}, 'start', start=StartInput(allow_local_clients=True, ffmpeg_path=str(encoder)))
+    assert wrong.value.status_code == 409
+    assert manager.status()['status'] == 'stopped'
+    assert call(initial, 'start', start=StartInput(allow_local_clients=True, ffmpeg_path=str(encoder)))['status'] == 'running'
+    running = manager.agent_context()
+    assert running['epoch'] != initial['epoch']
+    with pytest.raises(HTTPException) as stale:
+        call(initial, 'stop')
+    assert stale.value.status_code == 409 and manager.status()['status'] == 'running'
+    assert call(running, 'stop')['status'] == 'stopped'
+    stopped = manager.agent_context()
+    assert stopped['epoch'] != initial['epoch'] and stopped['epoch'] != running['epoch']
+    assert call(stopped, 'start', start=StartInput(allow_local_clients=True, ffmpeg_path=str(encoder)))['status'] == 'running'
+    with pytest.raises(HTTPException): call(running, 'stop')
+    assert manager.status()['status'] == 'running'
+
+
+def test_agent_fence_checks_identity_under_manager_lock(configured, monkeypatch):
+    import threading
+    from fastapi import HTTPException
+    client, encoder, _ = configured
+    initial = manager.agent_context()
+    called = []
+    entered = threading.Event()
+    def attempt():
+        entered.set()
+        try: manager.agent_apply_if_current(epoch=initial['epoch'], dataset_tag=initial['dataset_tag'], action='start', start=__import__('newsrs.obs_hls_runtime', fromlist=['StartInput']).StartInput(allow_local_clients=True, ffmpeg_path=str(encoder)))
+        except HTTPException as exc: called.append(exc.status_code)
+    with manager._lock:
+        worker = threading.Thread(target=attempt); worker.start(); assert entered.wait(2)
+        # Simulate an instance replacement while the action waits for the lock.
+        manager._agent_epoch = 'f'*32 if initial['epoch'] != 'f'*32 else 'e'*32
+    worker.join(5)
+    assert not worker.is_alive() and called == [409]
+    assert manager.status()['status'] == 'stopped'

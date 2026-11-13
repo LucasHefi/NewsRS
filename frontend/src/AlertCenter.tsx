@@ -9,6 +9,7 @@ import { ObsAlertHistory, parseObsHistory, type ObsHistoryPage } from './ObsAler
 import { liveEffectMessage, parseLiveEffect, type LiveEffectObservation } from './liveEffectAlert'
 import { liveAudioMessage, parseLiveAudio, type LiveAudioObservation } from './liveAudioAlert'
 import { LiveAlertHistory } from './LiveAlertHistory'
+import type { OperationalNotice } from './operationalNotice'
 
 type Issue = { key: 'disk' | 'feeds' | 'jobs' | 'gpu_temperature'; severity: 'critical' | 'warning'; count: number; available_bytes?: number; highest_celsius?: number }
 type Thresholds = { revision: number; disk_warning_mib: number; disk_critical_mib: number; gpu_warning_c: number; gpu_critical_c: number }
@@ -72,7 +73,7 @@ function parseSnapshot(value: unknown): Snapshot {
   return value as Snapshot
 }
 
-export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (page: 'sources' | 'music' | 'stream') => boolean }) {
+export function AlertCenter({ obs, onNavigate, onOperationalChange }: { obs: ObsState; onNavigate: (page: 'sources' | 'music' | 'stream') => boolean; onOperationalChange: (notices: OperationalNotice[]) => void }) {
   const [open, setOpen] = useState(false)
   const [rawSnapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [rawState, setState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -195,6 +196,16 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
   const audioCurrent = audioStale ? null : liveAudio
   const audioMessage = liveAudioMessage(audioCurrent)
   const unknownAudio = audioRelevant.current && (!audioCurrent || audioCurrent.state === 'unavailable' || audioCurrent.state === 'changed')
+  const unknownObs = (backgroundUnavailable && !backgroundObs?.enabled) || (backgroundObs?.enabled && backgroundObs.state === 'starting' && !backgroundMessage)
+  useEffect(() => {
+    const notices: OperationalNotice[] = []
+    const time = (value: string | null | undefined) => { const result = value ? Date.parse(value) : NaN; return Number.isFinite(result) ? result : null }
+    if (directObsMessage) notices.push({id:'obs-direct',text:directObsMessage,source:'přímé sledování OBS',checkedAt:time(obs.snapshot?.checked_at)})
+    if (backgroundMessage || unknownObs) notices.push({id:'obs-background',text:backgroundMessage ?? 'Stav sledování OBS na pozadí není známý. Zkontrolujte jeho nastavení.',source:'sledování OBS na pozadí',checkedAt:time(obsTimestamp)})
+    if (effectMessage || unknownEffect) notices.push({id:'live-effect',text:effectMessage ?? 'Stav průběžného VST3 efektu není známý. Zkontrolujte průběžný zvuk a OBS.',source:'průběžný VST3 efekt',checkedAt:effectCheckedAt})
+    if (audioMessage || unknownAudio) notices.push({id:'live-audio',text:audioMessage ?? 'Stav průběžného zvukového toku není známý. Zkontrolujte most a OBS.',source:'průběžný zvukový tok',checkedAt:audioCheckedAt})
+    onOperationalChange(notices)
+  }, [onOperationalChange,directObsMessage,backgroundMessage,unknownObs,effectMessage,unknownEffect,audioMessage,unknownAudio,obs.snapshot?.checked_at,obsTimestamp,effectCheckedAt,audioCheckedAt])
   useEffect(() => {
     if (!notifications) { previousLevels.current = null; return }
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
@@ -236,7 +247,6 @@ export function AlertCenter({ obs, onNavigate }: { obs: ObsState; onNavigate: (p
   const count = currentIssues.length + (obsMessage ? 1 : 0) + (effectMessage ? 1 : 0) + (audioMessage ? 1 : 0)
   const unknownDisk = state === 'ready' && snapshot?.checks.disk === 'unknown'
   const unknownGpu = state === 'ready' && (gpuStale || snapshot?.checks.gpu !== 'available')
-  const unknownObs = (backgroundUnavailable && !backgroundObs?.enabled) || (backgroundObs?.enabled && backgroundObs.state === 'starting' && !backgroundMessage)
   const critical = currentIssues.some(issue => issue.severity === 'critical')
   const categories: Record<Issue['key'], string> = { disk: 'úložiště', feeds: 'zdroje', jobs: 'hudební úlohy', gpu_temperature: 'teplota GPU' }
   const details = [...currentIssues.map(issue => `${issue.severity === 'critical' ? 'kritické' : 'upozornění'}: ${categories[issue.key]}`), ...(obsMessage ? ['upozornění: sledování OBS'] : []), ...(effectMessage ? ['upozornění: průběžný VST3 efekt'] : []), ...(audioMessage ? ['upozornění: průběžný zvukový tok'] : [])].join(', ')

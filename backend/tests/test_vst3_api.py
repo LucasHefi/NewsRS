@@ -12,7 +12,8 @@ def payload(): return {'host_path':'/tmp/vst3-host','plugin_path':'/tmp/Fake.vst
 
 
 @pytest.fixture(autouse=True)
-def fake_snapshot(monkeypatch):
+def fake_snapshot(monkeypatch, tmp_path):
+    monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
     @contextmanager
     def stage(host, plugin):
         yield {'host':host,'plugin':plugin,'signature':'a'*64}

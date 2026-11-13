@@ -1,6 +1,7 @@
 import asyncio
 from pathlib import Path
 import sys
+import subprocess
 
 import pytest
 from mcp import Client
@@ -62,3 +63,22 @@ def test_real_stdio_client_cannot_call_hidden_write_tool():
             assert result.is_error
             assert 'povolen' in str(result.content)
     asyncio.run(exercise())
+
+
+def test_real_stdio_client_sees_full_registered_catalogue():
+    backend = Path(__file__).resolve().parents[1]
+    params = StdioServerParameters(command=sys.executable, args=['-m', 'newsrs.mcp_audio_server'],
+        env={'PYTHONPATH':str(backend)}, cwd=backend)
+
+    async def exercise():
+        async with Client(params) as client:
+            tools = (await client.list_tools()).tools
+            assert len(tools) == len(TOOL_SCOPES)
+            assert {item.name for item in tools} == set(TOOL_SCOPES)
+    asyncio.run(exercise())
+
+
+def test_documented_mcp_index_matches_registry_and_test_mentions():
+    root = Path(__file__).resolve().parents[2]
+    subprocess.run([sys.executable, str(root / 'tools/generate_mcp_index.py'), '--check'],
+                   cwd=root, check=True, timeout=30)
