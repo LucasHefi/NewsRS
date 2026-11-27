@@ -35,3 +35,45 @@ def test_catalog_migration_preserves_existing_styles(tmp_path):
     with engine.connect() as db:
         assert db.execute(text('SELECT count(*) FROM music_styles')).scalar_one() == 598
     engine.dispose()
+
+
+def test_downgrade_removes_only_unused_seeded_styles(tmp_path):
+    database = tmp_path / 'catalog-downgrade.sqlite3'
+    upgrade_database(database)
+    config = Config()
+    config.set_main_option('script_location', str(Path(newsrs.migrate.__file__).parent / 'migrations'))
+    engine = create_engine(f'sqlite:///{database}')
+    with engine.begin() as db:
+        config.attributes['connection'] = db
+        command.downgrade(config, '0122_track_audio_purge')
+        assert db.execute(text('SELECT count(*) FROM music_styles')).scalar_one() == 0
+        assert db.execute(text("SELECT count(*) FROM sqlite_master WHERE name='suno_style_catalog_seeded'")).scalar_one() == 0
+    engine.dispose()
+
+
+def test_downgrade_preserves_catalog_customizations(tmp_path):
+    database = tmp_path / 'catalog-customized.sqlite3'
+    upgrade_database(database)
+    config = Config()
+    config.set_main_option('script_location', str(Path(newsrs.migrate.__file__).parent / 'migrations'))
+    engine = create_engine(f'sqlite:///{database}')
+    with engine.begin() as db:
+        config.attributes['connection'] = db
+        style_id, style_revision_id = db.execute(text('''
+            SELECT s.style_id, r.id FROM suno_style_catalog_seeded AS s
+            JOIN music_style_revisions AS r ON r.style_id = s.style_id LIMIT 1
+        ''')).one()
+        db.execute(text('''INSERT INTO music_style_revisions
+            (id, style_id, sequence, name, description, instruction, enabled, created_at)
+            VALUES ('custom-revision', :style_id, 2, 'Customized', '', 'Changed prompt', 1, 'now')'''),
+            {'style_id': style_id})
+        try:
+            command.downgrade(config, '0122_track_audio_purge')
+        except RuntimeError as error:
+            assert 'customized Suno catalog entries' in str(error)
+        else:
+            raise AssertionError('Downgrade discarded a customized catalog entry')
+        assert db.execute(text('SELECT count(*) FROM music_style_revisions WHERE id=:id'),
+                          {'id': style_revision_id}).scalar_one() == 1
+        assert db.execute(text('SELECT count(*) FROM music_style_revisions WHERE id=\'custom-revision\'')).scalar_one() == 1
+    engine.dispose()

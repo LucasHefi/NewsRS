@@ -50,7 +50,7 @@ def test_delete_catalog_entries_preserves_refs_and_survives_restore(tmp_path, mo
     assert remove(style_url, latest['id']).status_code == 204
     assert remove(style_url, latest['id']).status_code == 204
     assert client.get(set_path).json() == []
-    assert client.get(style_path).json() == []
+    assert all(item['style_id'] != style['style_id'] for item in client.get(style_path).json())
     assert client.get(style_url).status_code == 404
     assert client.get(preset_url).status_code == 404
     assert client.post(preset_url + '/prepare', json={'expected_revision_id': preset['id']}).status_code == 409
@@ -68,7 +68,7 @@ def test_delete_catalog_entries_preserves_refs_and_survives_restore(tmp_path, mo
     restore_backup(archive, restored)
     monkeypatch.setenv('NEWSRS_DATA_DIR', str(restored))
     assert client.get(set_path).json() == []
-    assert client.get(style_path).json() == []
+    assert all(item['style_id'] != style['style_id'] for item in client.get(style_path).json())
     assert client.get(root + 'tracks/' + artifact + '/detail').status_code == 200
 
 

@@ -9,7 +9,9 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column('articles', sa.Column('image_url', sa.String(2048), nullable=True))
+    connection = op.get_bind()
+    if not connection.exec_driver_sql("SELECT 1 FROM pragma_table_info('articles') WHERE name='image_url'").first():
+        op.add_column('articles', sa.Column('image_url', sa.String(2048), nullable=True))
     op.execute('UPDATE feeds SET etag = NULL, last_modified = NULL')
 
 

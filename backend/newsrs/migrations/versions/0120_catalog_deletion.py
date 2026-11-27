@@ -1,7 +1,7 @@
 """Remove styles and presets from the catalog without losing immutable revisions."""
 from alembic import op
 
-from newsrs.catalog_deletion_schema import STATEMENTS
+from newsrs.catalog_deletion_schema import STATEMENTS, TABLES, ensure_deletion_columns
 
 revision = '0120_catalog_deletion'
 down_revision = '0119_music_duration'
@@ -10,8 +10,7 @@ depends_on = None
 
 
 def upgrade():
-    for statement in STATEMENTS:
-        op.execute(statement)
+    ensure_deletion_columns(op.get_bind().exec_driver_sql, TABLES, STATEMENTS)
 
 
 def downgrade():
