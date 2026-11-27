@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>cz.newsrs.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0</project_license>
+  <name>NewsRS</name>
+  <summary>Studio for news, music and broadcasting</summary>
+  <summary xml:lang="cs">Studio pro zprávy, hudbu a vysílání</summary>
+  <description>
+    <p>NewsRS is a local studio for turning selected RSS and Atom stories into songs and assembling playlists for broadcasting with OBS Studio.</p>
+    <p xml:lang="cs">NewsRS je místní studio pro tvorbu skladeb z vybraných zpráv RSS a Atom a sestavování playlistů pro vysílání v OBS Studiu.</p>
+    <p>Review incoming stories, prepare lyrics and approve tracks before adding them to a playlist. Music generation uses separately configured engines and models.</p>
+    <p xml:lang="cs">Procházejte příchozí zprávy, připravujte texty a schvalujte skladby před zařazením do playlistu. Generování hudby využívá samostatně nastavené enginy a modely.</p>
+  </description>
+  <developer id="com.github.lucashefi">
+    <name>NewsRS</name>
+  </developer>
+  <launchable type="desktop-id">cz.newsrs.desktop.desktop</launchable>
+  <url type="homepage">https://github.com/LucasHefi/NewsRS</url>
+  <url type="help">https://github.com/LucasHefi/NewsRS/blob/main/README.md</url>
+  <url type="vcs-browser">https://github.com/LucasHefi/NewsRS/tree/main</url>
+  <recommends>
+    <display_length side="longest">1280</display_length>
+    <internet>always</internet>
+  </recommends>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <branding>
+    <color type="primary" scheme_preference="light">#4A9F93</color>
+    <color type="primary" scheme_preference="dark">#2E6D69</color>
+  </branding>
+  <releases>
+    <release version="0.1.1" date="2026-11-27" type="development">
+      <description>
+        <p>Added software-center metadata for the Ubuntu desktop package.</p>
+        <p xml:lang="cs">Doplněna metadata pro centrum softwaru v Ubuntu.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-11-27" type="development">
+      <description>
+        <p>First internal Ubuntu desktop build with Tauri.</p>
+        <p xml:lang="cs">První interní desktopové sestavení pro Ubuntu s Tauri.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -85,6 +85,20 @@ Otevřete `http://127.0.0.1:18765/`. Příkaz migrace mění databázi; před ak
 
 Pro Ubuntu 26.04 amd64 existuje také [místní DEB prototyp](docs/spikes/2026-11-03-deb-prototype.md), s položkou pro spuštění v nabídce aplikací a výslovným vytvořením databáze při prvním použití. Byl zkoušen rozbalením a v dočasném odděleném kořeni; skutečná instalace, uživatelské ověření nabídky a prohlížeče ani ostatní cílové systémy zatím ověřeny nejsou. Nejde o vydání aplikace.
 
+### NewsRS Desktop s Tauri 2
+
+Interní balík `newsrs-desktop` pro Ubuntu 26.04 amd64 otevře NewsRS ve vlastním okně. Verzi okna i balíku určuje [Cargo.toml](src-tauri/Cargo.toml). Při změně verze aktualizujte `src-tauri/Cargo.lock` pomocí `cargo check --manifest-path src-tauri/Cargo.toml` a přidejte záznam do [metadat AppStream](packaging/linux/cz.newsrs.desktop.metainfo.xml). Pro sestavení potřebujete Rust, vývojové knihovny pro WebKitGTK 4.1 a ověřený adresář s Python wheels.
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix frontend run build:visual
+.venv/bin/python -m pip download --only-binary=:all: --require-hashes --no-deps -r backend/requirements.txt --dest data/wheelhouse
+.venv/bin/python tools/build_linux_deb.py --tauri --wheelhouse data/wheelhouse --output /tmp/newsrs-desktop_0.1.1_amd64.deb
+```
+
+Po instalaci otevřete **NewsRS** z nabídky aplikací. Oba DEB balíky mohou být nainstalované současně a při výchozím názvu datové složky používají stejnou databázi se společným zámkem. Pro oddělený profil spusťte `NEWSRS_DATA_DIR="$HOME/.local/share/newsrs-desktop-test" newsrs-desktop desktop`. Minimalizace ponechá službu spuštěnou. Zavření okna ukončí místní backend a jeho mosty pro OBS. Odkazy, které mají otevřít nové okno, se otevírají v systémovém prohlížeči.
+
 Pro Linux x86_64 existuje také [místní Flatpak prototyp](docs/spikes/2026-11-03-flatpak-prototype.md). Aktuální prototyp DEB přidává samostatnou položku pro spuštění jeho hostitelského hudebního procesu. Přístup Flatpaku k určeným složkám Local Recording Studio je omezen na čtení. Průchod úlohy přes oba rozbalené prototypy a GPU byl ověřen s fiktivními daty; skutečná instalace, automatické spouštění dohledu a OBS zůstávají neověřené.
 
 Přerušenou nebo neúspěšnou hudební úlohu lze výslovně opakovat; vznikne nová úloha s vazbou na původní a kontrolou aktuálního schválení i souborů. Aktuální zdrojový kód používá databázovou revizi 0043 a při nalezení podporované starší databáze nabídnou místní prototypy [potvrzenou aktualizaci se zálohou](docs/spikes/2026-11-03-desktop-upgrade.md). Před potvrzením ukončete starší aplikaci, hudební proces i přehrávání. Záloha není šifrovaná, nezahrnuje modely ani přístupové údaje a její ověření vyžaduje další volné místo. Dosud se testovaly pouze oddělené databáze a simulované dialogy.

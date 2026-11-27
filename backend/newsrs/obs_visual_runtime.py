@@ -25,10 +25,9 @@ router = APIRouter(prefix='/api/v1/obs/visual-bridge', tags=['obs'])
 def visual_assets_dir() -> Path:
     """Find assets beside this installation, including an extracted package."""
     python_dir = Path(__file__).resolve().parent.parent
-    if python_dir.name == 'python' and python_dir.parent.name == 'newsrs-prototype':
-        return python_dir.parents[2] / 'share/newsrs-prototype/visual'
-    if python_dir.name == 'python' and python_dir.parent.name == 'newsrs':
-        return python_dir.parents[2] / 'share/newsrs/visual'
+    package = python_dir.parent.name
+    if python_dir.name == 'python' and package in {'newsrs', 'newsrs-prototype', 'newsrs-desktop'}:
+        return python_dir.parents[2] / 'share' / package / 'visual'
     return Path(__file__).resolve().parents[2] / 'frontend/visual-dist'
 
 

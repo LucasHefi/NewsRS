@@ -22,6 +22,7 @@ import { SetImportOrigin } from './SetImportOrigin'
 import { matchesTrackDecision, type PendingTrackDecision } from './trackDecisionReceipt'
 import { isPlaylist } from './playlistValidation'
 import { PlaylistMutationError, isPlaylistWriteInProgress, readPlaylistReview, writePlaylistChange } from './playlistMutation'
+import { LoadingPlaceholder } from './LoadingPlaceholder'
 
 type LyricSource = { title: string; feed_title: string }
 type Lyric = { id: string; current: { id: string; title: string; status: 'draft' | 'approved'; body?: string; sequence?: number }; source?: LyricSource; sources?: LyricSource[]; sources_current: boolean }
@@ -67,6 +68,37 @@ function isJobPage(value: unknown): value is Job[] {
 function lastRequest(): string { try { return sessionStorage.getItem(keyName) || '' } catch { return '' } }
 function unresolvedRequest():{id:string;invalid:boolean} { try { const value=sessionStorage.getItem(pendingKeyName);if(value===null)return {id:'',invalid:false};return requestIdPattern.test(value)?{id:value,invalid:false}:{id:'',invalid:true} } catch { return {id:'',invalid:true} } }
 function saveUnresolved(value:string):boolean { try { if(value)sessionStorage.setItem(pendingKeyName,value);else sessionStorage.removeItem(pendingKeyName);return true } catch { return false } }
+
+function JobPhaseAnnouncements({ jobs }: { jobs: Job[] }) {
+  const target = useRef<HTMLDivElement>(null)
+  const previous = useRef(new Map<string, { status: Job['status']; stage: MusicProgressStage | null | undefined }>())
+  // Numerical progress updates must not re-trigger or cancel a phase announcement.
+  const phaseKey = JSON.stringify(jobs.map(job => [job.id, job.title, job.status, job.progress_stage]))
+  useEffect(() => {
+    const before = previous.current
+    const next = new Map(jobs.map(job => [job.id, { status: job.status, stage: job.progress_stage }]))
+    previous.current = next
+    const region = target.current
+    if (!region) return
+    region.textContent = ''
+    if (document.hidden) return
+    const messages = jobs.flatMap(job => {
+      const old = before.get(job.id)
+      if (!old || (old.status === job.status && old.stage === job.progress_stage)) return []
+      const phase = job.status === 'running' && job.progress_stage === 'nar_steps'
+        ? 'Výpočet zvuku'
+        : job.status === 'running' && job.progress_stage
+          ? musicProgressLabel(job.progress_stage, null)
+          : jobLabels[job.status]
+      return [`${job.title}: ${phase}`]
+    })
+    if (!messages.length) return
+    const announce = window.setTimeout(() => { region.textContent = messages.join('. ') }, 100)
+    const clear = window.setTimeout(() => { region.textContent = '' }, 2000)
+    return () => { window.clearTimeout(announce); window.clearTimeout(clear) }
+  }, [phaseKey])
+  return <div ref={target} className="sr-only" role="log" aria-live="polite" aria-atomic="true" />
+}
 
 function JobInput({ job, position }: { job: Job; position: number }) {
   const [open, setOpen] = useState(false)
@@ -229,6 +261,8 @@ export function MusicPanel({ trackLinks, libraryOnly = false, handoff = null, in
   const [queueNotice, setQueueNotice] = useState('')
   const [queueError, setQueueError] = useState('')
   const [jobsLoadError, setJobsLoadError] = useState('')
+  const jobsCheckedAt = useRef<number | null>(null)
+  const tracksCheckedAt = useRef<number | null>(null)
   const [submitting,setSubmitting]=useState(false)
   const submitController=useRef<AbortController|null>(null)
   const [retryNotice, setRetryNotice] = useState('')
@@ -333,15 +367,20 @@ export function MusicPanel({ trackLinks, libraryOnly = false, handoff = null, in
       ])
       if (signal?.aborted || sequence !== loadSequence.current) return
       if (library.status === 'fulfilled' && Array.isArray(library.value)) {
-        setTracks(library.value as Track[]); setTrackLoadError('')
+        setTracks(library.value as Track[]); tracksCheckedAt.current = Date.now(); setTrackLoadError('')
       } else {
-        setTrackLoadError('Knihovnu nyní nelze ověřit. Zobrazeny jsou poslední známé položky.')
+        setTrackLoadError(tracksCheckedAt.current === null
+          ? 'Knihovnu nyní nelze ověřit.'
+          : `Knihovnu nyní nelze ověřit. Zobrazeny jsou poslední načtené položky, které mohou odpovídat jinému výběru. Poslední úspěšná aktualizace ${new Date(tracksCheckedAt.current).toLocaleTimeString('cs-CZ')}.`)
       }
       if (queue.status === 'fulfilled' && isJobPage(queue.value) && queue.value.every(job =>
         !jobStatus || (jobStatus==='attention' ? job.status==='failed' || job.status==='interrupted' : job.status===jobStatus))) {
-        setJobs(queue.value); setJobsLoadError('')
+        const nextJobs = queue.value
+        setJobs(current => JSON.stringify(current) === JSON.stringify(nextJobs) ? current : nextJobs)
+        jobsCheckedAt.current = Date.now(); setJobsLoadError('')
       } else {
-        setJobsLoadError('Frontu úloh nelze ověřit. Zobrazeny jsou poslední známé položky.')
+        const lastCheck = jobsCheckedAt.current === null ? '' : ` Poslední úspěšná aktualizace ${new Date(jobsCheckedAt.current).toLocaleTimeString('cs-CZ')}.`
+        setJobsLoadError(jobsCheckedAt.current === null ? 'Frontu úloh nelze ověřit.' : `Frontu úloh nelze ověřit. Zobrazeny jsou poslední známé položky.${lastCheck}`)
       }
       if (core.status === 'rejected') throw core.reason
       const [texts, engine, preferred, next] = core.value
@@ -721,6 +760,7 @@ export function MusicPanel({ trackLinks, libraryOnly = false, handoff = null, in
 
   function resetJobsPage() {
     loadSequence.current++
+    jobsCheckedAt.current = null
     setJobs([]); setJobsLoadError(''); setLoading(true); setJobsPage(0)
   }
 
@@ -800,7 +840,7 @@ export function MusicPanel({ trackLinks, libraryOnly = false, handoff = null, in
       <div className="article-content">{nextUnknown ? <p role="status">Nejbližší čekající hudební úlohu nelze ověřit.{lastNextKnown && (lastNextJob ? ` Poslední známá: ${lastNextJob.title} · ${lastNextJob.model}.` : " Při poslední kontrole žádná nečekala.")}</p> : nextJob && <p>Další podporovaná čekající úloha při poslední kontrole: {nextJob.title} · {nextJob.model}. Pořadí se může změnit.</p>}
       {(onlyHandoffJobs || jobStatus) && <p>Údaj o další úloze a spuštění pracovníka se vztahují k celé frontě.{onlyHandoffJobs && ' Seznam níže zahrnuje všechna znění předaného textu.'}</p>}
       {handoff && <label><input type="checkbox" checked={onlyHandoffJobs} disabled={busy || loading} onChange={event => { resetJobsPage(); setOnlyHandoffJobs(event.target.checked) }} /> Jen úlohy z předaného textu</label>}</div>
-      <div className="article-content">{jobsLoadError && <p role="alert" className="error-message">{jobsLoadError}</p>}{loading && jobs.length > 0 && <p role="status">Aktualizuji seznam úloh; zobrazené údaje mohou být zastaralé.</p>}{loading && !jobs.length ? <p role="status">Načítání…</p> : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map((job, index) => <li key={job.id} data-job-status={job.status}>
+      <div className="article-content"><JobPhaseAnnouncements jobs={jobs.slice(0, pageSize)} />{jobsLoadError && <p role="alert" className="error-message">{jobsLoadError}</p>}{loading && jobs.length > 0 && <p role="status">Aktualizuji seznam úloh; zobrazené údaje mohou být zastaralé.</p>}{loading && !jobs.length ? <LoadingPlaceholder label="Načítám frontu úloh…" /> : !jobs.length && jobsLoadError ? null : !jobs.length ? <p>Na této stránce nejsou žádné úlohy.</p> : <ul className="article-list">{jobs.slice(0, pageSize).map((job, index) => <li key={job.id} data-job-status={job.status}>
         <div className="feed-row-title">
           <div>
             <strong>{index + 1}. {job.title}</strong>
@@ -808,7 +848,10 @@ export function MusicPanel({ trackLinks, libraryOnly = false, handoff = null, in
           </div>
           <span className="tag">{jobLabels[job.status]}{job.queue_origin === 'agent' && ' · agentní API'}</span>
         </div>
-        <p>{job.engine === 'vst3' ? <>Předem upravená kopie VST3{typeof job.actual_duration_seconds === 'number' && ` · ${durationLabel(job.actual_duration_seconds)} s`}</> : <>Požadováno {musicDurationLabel(job.duration_seconds)}{typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && ` · Výsledná délka ${durationLabel(job.actual_duration_seconds)} s`} · {job.steps} kroků · {(job.audio_format ?? 'wav').toUpperCase()}{job.prevent_early_end && ' · potlačení předčasného ukončení'}{(job.status === 'running' || job.status === 'cancel_requested') && ` · ${musicProgressLabel(job.progress_stage, job.progress, job.steps)}`}</>}</p>{job.engine !== 'vst3' && <JobInput job={job} position={index + 1} />}{job.status === 'succeeded' && job.result_id && <JobResult job={job} position={index + 1} busy={busy || !!jobsLoadError || !!pendingTrackDecision} decisionVersion={trackDecisionVersion} decide={(track, decision) => decide(track, decision, 'jobs')} addToPlaylist={track => addToPlaylist(track, 'jobs')} />}{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.retry_of_job_id || job.retry_job_id) && <details><summary>Vazba mezi úlohami</summary><p>Tato úloha: {job.id}</p>{job.retry_of_job_id && <p>Opakuje úlohu: {job.retry_of_job_id}</p>}{job.retry_job_id && <p>Její opakování: {job.retry_job_id}</p>}</details>}{(job.status === 'interrupted' || job.status === 'failed') && !job.retry_job_id && <button type="button" className="subtle-button enabled-button" disabled={busy || loading || !!jobsLoadError || !!pendingRequest || invalidPending || !runtime || runtime.generation_available === false} aria-label={`Opakovat ${index + 1}. úlohu ${job.title}`} onClick={() => void retry(job)}>Opakovat úlohu</button>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" aria-disabled={busy || loading || !!jobsLoadError} aria-label={`Zrušit ${index + 1}. úlohu ${job.title}`} onClick={event => void cancelJobWithFocus(job, event.currentTarget)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
+        <p tabIndex={job.status === 'running' || job.status === 'cancel_requested' ? 0 : undefined}>{job.engine === 'vst3' ? <>Předem upravená kopie VST3{typeof job.actual_duration_seconds === 'number' && ` · ${durationLabel(job.actual_duration_seconds)} s`}</> : <>Požadováno {musicDurationLabel(job.duration_seconds)}{typeof job.actual_duration_seconds === 'number' && Number.isFinite(job.actual_duration_seconds) && ` · Výsledná délka ${durationLabel(job.actual_duration_seconds)} s`} · {job.steps} kroků · {(job.audio_format ?? 'wav').toUpperCase()}{job.prevent_early_end && ' · potlačení předčasného ukončení'}{(job.status === 'running' || job.status === 'cancel_requested') && ` · ${musicProgressLabel(job.progress_stage, job.progress, job.steps)}`}</>}</p>
+        {(job.status === 'running' || job.status === 'cancel_requested') && job.progress_stage === 'nar_steps' && job.progress !== null && job.progress >= 0 && job.progress <= 1 && <progress className="music-job-progress" value={job.progress} max={1} aria-hidden="true" />}
+        {job.status === 'cancel_requested' && <p>Žádost o zrušení byla odeslána. Čeká se na potvrzení zastavení.</p>}
+        {job.engine !== 'vst3' && <JobInput job={job} position={index + 1} />}{job.status === 'succeeded' && job.result_id && <JobResult job={job} position={index + 1} busy={busy || !!jobsLoadError || !!pendingTrackDecision} decisionVersion={trackDecisionVersion} decide={(track, decision) => decide(track, decision, 'jobs')} addToPlaylist={track => addToPlaylist(track, 'jobs')} />}{job.failure_code && <p className="error-message">{failures[job.failure_code] || 'Podrobnosti nejsou dostupné.'}</p>}{job.status === 'interrupted' && <p>Úloha se sama znovu nespustí.</p>}{(job.retry_of_job_id || job.retry_job_id) && <details><summary>Vazba mezi úlohami</summary><p>Tato úloha: {job.id}</p>{job.retry_of_job_id && <p>Opakuje úlohu: {job.retry_of_job_id}</p>}{job.retry_job_id && <p>Její opakování: {job.retry_job_id}</p>}</details>}{(job.status === 'interrupted' || job.status === 'failed') && !job.retry_job_id && <button type="button" className="subtle-button enabled-button" disabled={busy || loading || !!jobsLoadError || !!pendingRequest || invalidPending || !runtime || runtime.generation_available === false} aria-label={`Opakovat ${index + 1}. úlohu ${job.title}`} onClick={() => void retry(job)}>Opakovat úlohu</button>}{(job.status === 'queued' || job.status === 'running') && <button type="button" className="subtle-button enabled-button" aria-disabled={busy || loading || !!jobsLoadError} aria-label={`Zrušit ${index + 1}. úlohu ${job.title}`} onClick={event => void cancelJobWithFocus(job, event.currentTarget)}>Zrušit úlohu</button>}</li>)}</ul>}<div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobsPage === 0} onClick={() => setJobsPage(value => value - 1)}>Předchozí úlohy</button><span>Strana {jobsPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || !!jobsLoadError || jobs.length <= pageSize} onClick={() => setJobsPage(value => value + 1)}>Další úlohy</button></div></div>
     </section>}
     <section id="track-library" tabIndex={-1} className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Knihovna skladeb</h2></div></div>
       <div className="article-content">
@@ -830,7 +873,7 @@ export function MusicPanel({ trackLinks, libraryOnly = false, handoff = null, in
         {(trackQuery || trackStatus) && <p>Aktivní filtr: {trackQuery || 'všechny názvy'} · {trackStatus === 'deleted' ? 'smazané skladby' : trackStatus ? trackLabels[trackStatus] : 'všechny stavy'}.</p>}
         {playlistFeedback('library')}
         {trackDecisionFeedback('library')}
-        {trackLoadError && <p role="alert" className="error-message">{trackLoadError}</p>}{loading && tracks.length > 0 && <p role="status">Aktualizuji knihovnu; zobrazené údaje mohou být zastaralé.</p>}{loading && !tracks.length ? <p role="status">Načítání…</p> : !tracks.length ? <p>{onlyHandoff && handoff && !trackQuery && !trackStatus && tracksPage === 0 ? 'K tomuto textu zatím nejsou uložené žádné skladby.' : 'Na této stránce nejsou žádné odpovídající skladby.'}</p> : <ul className="article-list">{tracks.slice(0, pageSize).map((track, index) => <TrackRow archived={trackStatus === 'deleted'} onPurge={() => void removeTrack(track, true)} onDelete={() => void removeTrack(track)} trackLinks={trackLinks} compact={libraryOnly} key={track.id} position={index + 1} track={track} busy={busy || !!trackLoadError || loading || !!pendingTrackDecision} decide={decision => decide(track, decision, 'library')} addToPlaylist={() => void addToPlaylist(track, 'library')} />)}</ul>}
+        {trackLoadError && <p role="alert" className="error-message">{trackLoadError}</p>}{loading && tracks.length > 0 && <p role="status">Aktualizuji knihovnu; zobrazené údaje mohou být zastaralé.</p>}{loading && !tracks.length ? <p role="status">Načítání…</p> : !tracks.length && trackLoadError ? null : !tracks.length ? <p>{onlyHandoff && handoff && !trackQuery && !trackStatus && tracksPage === 0 ? 'K tomuto textu zatím nejsou uložené žádné skladby.' : 'Na této stránce nejsou žádné odpovídající skladby.'}</p> : <ul className="article-list">{tracks.slice(0, pageSize).map((track, index) => <TrackRow archived={trackStatus === 'deleted'} onPurge={() => void removeTrack(track, true)} onDelete={() => void removeTrack(track)} trackLinks={trackLinks} compact={libraryOnly} key={track.id} position={index + 1} track={track} busy={busy || !!trackLoadError || loading || !!pendingTrackDecision} decide={decision => decide(track, decision, 'library')} addToPlaylist={() => void addToPlaylist(track, 'library')} />)}</ul>}
         <div className="article-pagination"><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracksPage === 0} onClick={() => setTracksPage(value => value - 1)}>Předchozí skladby</button><span>Strana {tracksPage + 1}</span><button className="subtle-button enabled-button" type="button" disabled={busy || loading || tracks.length <= pageSize} onClick={() => setTracksPage(value => value + 1)}>Další skladby</button></div>
         <p>Hledá se v celé knihovně. Při souběžných změnách se skladby mezi stránkami mohou přesunout.</p>
       </div>

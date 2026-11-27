@@ -48,7 +48,8 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
   const [style, setStyle] = useState('')
   const [limit, setLimit] = useState('1024')
   const [timeout, setTimeoutSeconds] = useState('120')
-  const [busy, setBusy] = useState(false)
+  const [operation, setOperation] = useState<'generate' | 'check' | null>(null)
+  const busy = operation !== null
   const [error, setError] = useState('')
   const [result, setResult] = useState<Generation | null>(null)
   const [lastKey, setLastKey] = useState(readLastKey)
@@ -139,7 +140,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
     const key = globalThis.crypto.randomUUID()
     if (provider !== 'local' && !confirmExternal) return
     if (provider === 'plugin' && (!selectedPlugin || pluginCatalog?.runtime !== 'unchecked')) return
-    inFlight.current = true; setBusy(true); setResult(null); setError(''); remember(key); setUnresolved(true); setConfirmExternal(false)
+    inFlight.current = true; setOperation('generate'); setResult(null); setError(''); remember(key); setUnresolved(true); setConfirmExternal(false)
     try {
       const data = await sendTextGeneration(provider === 'local' ? '/api/v1/lyric-generations' : provider === 'plugin' ? '/api/v1/lyric-generations/plugin' : '/api/v1/lyric-generations/cloud',
         { request_key: key, article_id: article.id, article_revision_id: article.current_revision_id,
@@ -168,12 +169,12 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
         }
       }
     }
-    finally { inFlight.current = false; setBusy(false) }
+    finally { inFlight.current = false; setOperation(null) }
   }
 
   async function checkStatus() {
     if (!lastKey || inFlight.current) return
-    inFlight.current = true; setBusy(true); setError(''); setResult(null)
+    inFlight.current = true; setOperation('check'); setError(''); setResult(null)
     try {
       const response = await apiRequest(`/api/v1/lyric-generations/by-request/${encodeURIComponent(lastKey)}`, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
       const data = parseGeneration(await response.json())
@@ -181,7 +182,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
       setUnresolved(data.status === 'running' || data.status === 'uncertain')
       if (data.status === 'completed') onCreated()
     } catch (err) { setError(err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Stav nelze zjistit.') }
-    finally { inFlight.current = false; setBusy(false) }
+    finally { inFlight.current = false; setOperation(null) }
   }
 
   function chooseAdditional(ids: string[]) {
@@ -221,7 +222,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
       {unresolved && <p role="status">Předchozí pokus ještě nemá ověřený konečný výsledek. Zkontrolujte jeho stav. Pokud přesto zahájíte nový pokus, poskytovatel může zpracovat nebo účtovat oba. <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Identifikátor předchozího pokusu: ${lastKey}\n\nNový pokus může způsobit duplicitní zpracování nebo náklady. Pokračovat?`)) setUnresolved(false) }}>Přesto povolit nový pokus</button></p>}
       {!storageAvailable && <p role="alert" className="error-message">Prohlížeč neumožňuje uložit identifikátor pokusu pro obnovení stránky. Před odchodem si jej opište; po obnovení jej tento formulář nedokáže automaticky dohledat.</p>}
       <button className="primary-button" type="submit" disabled={busy || unresolved || articleLoading || !articleId || changedPrimary || changedAdditional || !templateId || (provider !== 'local' && !confirmExternal) || (provider === 'plugin' && (!selectedPlugin || pluginCatalog?.runtime !== 'unchecked'))}>Vytvořit návrh</button>
-      {busy && <p role="status">Čekám na odpověď…</p>}
+      {operation && <p role="status">{operation === 'generate' ? 'Vytvářím návrh textu, čekám na odpověď…' : 'Ověřuji stav posledního pokusu…'}</p>}
       {error && <p role="alert" className="error-message">{error}</p>}
       {result?.status === 'completed' && <div className="feed-actions"><p role="status">Návrh je uložený mezi texty písní.</p><button type="button" className="song-link" onClick={() => { if (result.document_id) onOpenLyric(result.document_id) }}><Pencil size={15} aria-hidden /> Upravit vytvořený text</button></div>}
       {result?.status === 'running' && <p role="status">Požadavek se zpracovává.</p>}

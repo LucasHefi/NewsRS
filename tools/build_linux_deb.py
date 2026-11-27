@@ -16,6 +16,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
+from xml.etree import ElementTree
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -87,6 +89,19 @@ Icon=applications-multimedia
 Terminal=false
 Categories=AudioVideo;Audio;
 '''
+TAURI = PROJECT / 'src-tauri'
+TAURI_METAINFO = PROJECT / 'packaging/linux/cz.newsrs.desktop.metainfo.xml'
+TAURI_DESKTOP_ENTRY = '''[Desktop Entry]
+Type=Application
+Name=NewsRS
+Comment=Místní studio pro zprávy, hudbu a vysílání přes OBS
+Exec=/usr/bin/newsrs-desktop desktop
+Icon=cz.newsrs.desktop
+StartupWMClass=Newsrs-window
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=RSS;Hudba;OBS;Playlist;
+'''
 NOTICE = '''NewsRS local package prototype; original NewsRS source is licensed MPL-2.0.
 Not a release. Do not redistribute this prototype until applicable rights,
 third-party license terms and package completeness have been reviewed.
@@ -124,8 +139,19 @@ def prototype_version(value: str) -> str:
     return value
 
 
-def build(wheelhouse: Path, output: Path, version: str) -> None:
-    version = prototype_version(version)
+def build(wheelhouse: Path, output: Path, version: str | None, *, tauri: bool = False) -> None:
+    if tauri:
+        if version is not None:
+            raise ValueError('Verzi NewsRS Desktop určuje src-tauri/Cargo.toml.')
+        with (TAURI / 'Cargo.toml').open('rb') as manifest:
+            version = tomllib.load(manifest)['package']['version']
+        metainfo = ElementTree.parse(TAURI_METAINFO)
+        latest_release = metainfo.find('./releases/release')
+        if latest_release is None or latest_release.get('version') != version:
+            raise ValueError('Poslední verze v AppStream musí odpovídat src-tauri/Cargo.toml.')
+        homepage = metainfo.findtext('./url[@type="homepage"]')
+    else:
+        version = prototype_version(version)
     if sys.version_info[:2] != (3, 14) or sys.platform != 'linux' or os.uname().machine != 'x86_64':
         raise ValueError('Tento prototyp se sestavuje pouze na Linuxu x86_64 s Pythonem 3.14.')
     os_release = platform.freedesktop_os_release()
@@ -163,13 +189,19 @@ def build(wheelhouse: Path, output: Path, version: str) -> None:
             frontend_licenses.append((name, installed, license_path))
     except (KeyError, TypeError) as error:
         raise ValueError('Frontendový lock soubor nebo metadata nejsou úplná.') from error
+    package_name = 'newsrs-desktop' if tauri else 'newsrs-prototype'
+    if tauri:
+        target = Path(os.environ.get('CARGO_TARGET_DIR', TAURI / 'target')).resolve()
+        subprocess.run(['cargo', 'build', '--locked', '--release', '--manifest-path',
+                        str(TAURI / 'Cargo.toml'), '--target-dir', str(target)], check=True)
+        native_window = target / 'release/newsrs-window'
     with tempfile.TemporaryDirectory(prefix='newsrs-deb-build-') as directory:
         stage = Path(directory) / 'stage'
         metadata = stage / 'DEBIAN'
-        python_dir = stage / 'usr/lib/newsrs-prototype/python'
-        web_dir = stage / 'usr/share/newsrs-prototype/web'
+        python_dir = stage / 'usr/lib' / package_name / 'python'
+        web_dir = stage / 'usr/share' / package_name / 'web'
         bin_dir = stage / 'usr/bin'
-        doc_dir = stage / 'usr/share/doc/newsrs-prototype'
+        doc_dir = stage / 'usr/share/doc' / package_name
         applications_dir = stage / 'usr/share/applications'
         for path in (metadata, python_dir, bin_dir, doc_dir, applications_dir):
             path.mkdir(parents=True, exist_ok=True)
@@ -187,14 +219,34 @@ def build(wheelhouse: Path, output: Path, version: str) -> None:
         safe_tree(python_dir)
         shutil.copytree(source, python_dir / 'newsrs', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         shutil.copytree(web, web_dir)
-        shutil.copytree(visual, stage / 'usr/share/newsrs-prototype/visual')
-        (metadata / 'control').write_text(CONTROL.format(version=version), encoding='utf-8')
-        launcher = bin_dir / 'newsrs-prototype'
-        launcher.write_text(LAUNCHER, encoding='utf-8')
+        shutil.copytree(visual, web_dir.with_name('visual'))
+        control = CONTROL.format(version=version)
+        launcher_script = LAUNCHER
+        if tauri:
+            control = (control.replace('newsrs-prototype', package_name)
+                       .replace('openssh-client\n', 'openssh-client, libwebkit2gtk-4.1-0, gstreamer1.0-plugins-good\n')
+                       .replace('Local NewsRS prototype', 'NewsRS Desktop')
+                       .replace('Browser interface and backend', 'Desktop window and local backend'))
+            launcher_script = launcher_script.replace('newsrs-prototype', package_name).replace(
+                'newsrs.desktop_launcher --web-dir', f'newsrs.desktop_launcher --native-window "$prefix/lib/{package_name}/newsrs-window" --web-dir')
+            shutil.copyfile(native_window, python_dir.parent / 'newsrs-window')
+            (python_dir.parent / 'newsrs-window').chmod(0o755)
+            icon = stage / 'usr/share/icons/hicolor/256x256/apps/cz.newsrs.desktop.png'
+            icon.parent.mkdir(parents=True)
+            shutil.copyfile(TAURI / 'icons/icon.png', icon)
+            (applications_dir / 'cz.newsrs.desktop.desktop').write_text(TAURI_DESKTOP_ENTRY, encoding='utf-8')
+            metainfo_dir = stage / 'usr/share/metainfo'
+            metainfo_dir.mkdir()
+            shutil.copyfile(TAURI_METAINFO, metainfo_dir / TAURI_METAINFO.name)
+            if homepage:
+                control += f'Homepage: {homepage}\n'
+        else:
+            (applications_dir / 'newsrs-prototype.desktop').write_text(DESKTOP_ENTRY, encoding='utf-8')
+            (applications_dir / 'newsrs-flatpak-worker.desktop').write_text(WORKER_DESKTOP_ENTRY, encoding='utf-8')
+        launcher = bin_dir / package_name
+        launcher.write_text(launcher_script, encoding='utf-8')
         launcher.chmod(0o755)
-        (applications_dir / 'newsrs-prototype.desktop').write_text(DESKTOP_ENTRY, encoding='utf-8')
-        (applications_dir / 'newsrs-flatpak-worker.desktop').write_text(WORKER_DESKTOP_ENTRY, encoding='utf-8')
-        (doc_dir / 'PROTOTYPE.txt').write_text(NOTICE, encoding='utf-8')
+        (doc_dir / 'PROTOTYPE.txt').write_text(NOTICE.replace('newsrs-prototype', package_name), encoding='utf-8')
         for name in ('LICENSE', 'NOTICE'):
             shutil.copyfile(PROJECT / name, doc_dir / name)
         shutil.copyfile(PROJECT / 'backend/requirements.txt', doc_dir / 'python-requirements.lock.txt')
@@ -203,6 +255,10 @@ def build(wheelhouse: Path, output: Path, version: str) -> None:
         licenses_dir.mkdir()
         for name, version, license_path in frontend_licenses:
             shutil.copyfile(license_path, licenses_dir / f'{name}-{version}.txt')
+        if tauri:
+            size = subprocess.check_output(['du', '-sk', str(stage / 'usr')], text=True).split()[0]
+            control += f'Installed-Size: {int(size)}\n'
+        (metadata / 'control').write_text(control, encoding='utf-8')
         staged_package = Path(directory) / 'package.deb'
         subprocess.run(['dpkg-deb', '--root-owner-group', '--build', str(stage), str(staged_package)], check=True)
         # Exclusive creation prevents accidental replacement of any existing file.
@@ -214,11 +270,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wheelhouse', type=Path, required=True, help='Předem připravené ověřené wheel soubory.')
     parser.add_argument('--output', type=Path, required=True, help='Nový soubor .deb, který ještě neexistuje.')
-    parser.add_argument('--version', required=True, help='Verze prototypu, např. 0.0.0~prototype20261104.6; pro každý build zvolte novou.')
+    version = parser.add_mutually_exclusive_group(required=True)
+    version.add_argument('--version', help='Verze webového prototypu, např. 0.0.0~prototype20261104.6.')
+    version.add_argument('--tauri', action='store_true', help='Sestavit NewsRS Desktop s verzí z Cargo.toml.')
     args = parser.parse_args()
     try:
-        build(args.wheelhouse, args.output, args.version)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        build(args.wheelhouse, args.output, args.version, tauri=args.tauri)
+    except (OSError, ValueError, ElementTree.ParseError, subprocess.CalledProcessError) as error:
         print(f'Sestavení se nezdařilo: {error}', file=sys.stderr)
         return 1
     print(f'Místní prototyp vytvořen: {args.output}')

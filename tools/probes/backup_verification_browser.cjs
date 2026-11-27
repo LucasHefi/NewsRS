@@ -20,6 +20,24 @@ async function main(){
   await page.unroute('**/api/v1/backups',listUnavailable)
   await panel.getByRole('button',{name:'Obnovit seznam'}).click()
   await panel.getByRole('button',{name:`Zkontrolovat zálohu ${config.good.slice(0,8)}`}).waitFor()
+  if(!external){
+   const restore=panel.getByRole('button',{name:`Obnovit místní zálohu ${config.good.slice(0,8)}`})
+   const dialog=page.getByRole('dialog',{name:'Obnovit místní zálohu?'})
+   for(const reducedMotion of ['no-preference','reduce']){
+    await page.emulateMedia({reducedMotion});await restore.click()
+    assert(await dialog.getByRole('button',{name:'Zrušit'}).evaluate(element=>element===document.activeElement))
+    await page.keyboard.press('Escape')
+    if(reducedMotion==='no-preference'){
+     await page.locator('.restore-dialog-closing').waitFor()
+     assert.equal(await dialog.evaluate(element=>getComputedStyle(element).animationName),'newsrs-dialog-exit')
+     await page.keyboard.press('Enter')
+    }
+    await dialog.waitFor({state:'hidden'})
+    assert(await restore.evaluate(element=>element===document.activeElement))
+    assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores.length,0)
+   }
+   await page.emulateMedia({reducedMotion:'no-preference'})
+  }
   let requests=0, releaseSlow, observedSlow
   const slowReady=new Promise(done=>{observedSlow=done}), heldSlow=new Promise(done=>{releaseSlow=done})
   const slowList=async route=>{requests++;observedSlow();await heldSlow;await route.continue().catch(()=>{})}

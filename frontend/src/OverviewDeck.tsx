@@ -1,24 +1,16 @@
+import { Cover } from './Cover'
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, ChartNoAxesColumnIncreasing, FileText, Headphones, Square, X } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, FileText, Headphones, Square, X } from 'lucide-react'
 import { OverviewLyric, OverviewPlaylist } from './OverviewStatus'
 import { OverviewTransport, formatTime, type PlaylistPlayer } from './PlaylistPlayback'
 import { entryNeedsReview, type Entry } from './playlistValidation'
 import { useStreamAudioStatus } from './useStreamAudioStatus'
 import type { OutputStatus } from './LinuxAudioOutput'
+import { UpdatedValue } from './UpdatedValue'
 
 const outputPath = '/api/v1/linux-audio-output'
 type Monitor = { state: string; enabled: boolean; selected: string | null; volume: number; message?: string }
 type Preview = { phase: string; entry_id?: string; position: number; duration: number | null; volume?: number; message?: string }
-
-function Cover({ entry, small = false }: { entry: Entry | null; small?: boolean }) {
-  const [failed, fail] = useState('')
-  const path = entry?.image_url
-  const src = path && /^\/api\/v1\/articles\/[a-f0-9-]{36}\/cover$/.test(path) ? path + (small ? '?small=true' : '') : null
-  return <div className={'deck-cover' + (small ? ' small' : '')} aria-hidden="true">
-    {src && src !== failed ? <img src={src} alt="" loading={small ? 'lazy' : 'eager'} decoding="async" onError={() => fail(src)} /> :
-      <div className="deck-sleeve"><AudioLines/><strong>NewsRS</strong></div>}
-  </div>
-}
 
 function MonitorRange({ label, value, maximum, disabled, commit }: {
   label: string; value: number; maximum: number; disabled: boolean; commit: (value: number) => void
@@ -37,16 +29,35 @@ function Statistics({ entry }: { entry: Entry }) {
     '/api/v1/tracks/' + entry.artifact_id + '/detail', 5000)
   const summary = !readFailed && data?.id === entry.artifact_id ? data.playback : null
   return <div className="deck-stats"><ChartNoAxesColumnIncreasing size={23} aria-hidden/><div>
-    <strong>{summary ? summary.total + ' přehrání' : 'Přehrání nezjištěno'}</strong>
+    <strong>{summary ? <><UpdatedValue value={summary.total}/> přehrání</> : 'Přehrání nezjištěno'}</strong>
     {summary?.last && <small>Naposledy {new Date(summary.last).toLocaleString()}</small>}
   </div></div>
 }
 
 function LyricDrawer({ entry, close }: { entry: Entry; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const closing = useRef(false)
+  const timeout = useRef<number | null>(null)
+  const [isClosing, setClosing] = useState(false)
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close() }, [])
-  return <dialog className="deck-drawer" ref={dialog} onCancel={event => { event.preventDefault(); close() }} aria-labelledby="deck-lyric-heading">
-    <div className="deck-drawer-heading"><h2 id="deck-lyric-heading">Text skladby</h2><button autoFocus type="button" aria-label="Zavřít text skladby" onClick={close}><X/></button></div>
+  useEffect(() => () => { if (timeout.current !== null) window.clearTimeout(timeout.current) }, [])
+  function finish() {
+    if (timeout.current !== null) { window.clearTimeout(timeout.current); timeout.current = null }
+    // Leave the top layer before the parent restores focus to the trigger.
+    if (dialog.current?.open) dialog.current.close()
+    close()
+  }
+  function requestClose() {
+    if (closing.current) return
+    closing.current = true
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { finish(); return }
+    setClosing(true)
+    // Fallback also closes the dialog when animations are interrupted or disabled.
+    timeout.current = window.setTimeout(finish, 220)
+  }
+  return <dialog className={`deck-drawer${isClosing ? ' deck-drawer-closing' : ''}`} ref={dialog} onCancel={event => { event.preventDefault(); requestClose() }}
+    onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'newsrs-queue-exit' && closing.current) finish() }} aria-labelledby="deck-lyric-heading">
+    <div className="deck-drawer-heading"><h2 id="deck-lyric-heading">Text skladby</h2><button autoFocus type="button" aria-label="Zavřít text skladby" onClick={requestClose}><X/></button></div>
     <h3>{entry.title}</h3><OverviewLyric entryId={entry.id} artifactId={entry.artifact_id}/>
   </dialog>
 }

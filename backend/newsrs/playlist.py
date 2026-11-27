@@ -3,6 +3,7 @@ import json
 import ipaddress
 import math
 import os
+import wave
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -319,6 +320,56 @@ def playlist_audio(entry_id: str, request: Request, session: Session = Depends(s
     # before streaming so a slow listener does not pin the WAL indefinitely.
     session.rollback()
     return response
+
+
+@router.get('/entries/{entry_id}/envelope')
+def playlist_envelope(entry_id: str, response: Response, session: Session = Depends(session_for_request)):
+    from newsrs.audio_envelope import envelope
+    from newsrs.db import default_database_path
+
+    response.headers['Cache-Control'] = 'private, no-store'
+    if not _canonical(entry_id):
+        raise HTTPException(404, 'Položka nebyla nalezena.')
+    session.execute(text('BEGIN'))
+    entry = session.get(PlaylistEntry, entry_id)
+    if entry is None:
+        raise HTTPException(404, 'Položka v playlistu nebyla nalezena.')
+    artifact, job = _track(session, entry.artifact_id)
+    decision = _latest_decision(session, artifact.id)
+    source_current, lyric_current = _valid_source(session, job)
+    if not decision or decision.decision != 'approved' or not source_current or not lyric_current:
+        raise HTTPException(409, 'Skladba, její text nebo zdroj již nejsou aktuálně schválené.')
+    fd, signature = _open_artifact(artifact, with_signature=True)
+    signature = (*signature, artifact.sha256, 1)
+    audio_format = artifact.audio_format
+    identity = (artifact.id, artifact.sha256, artifact.size_bytes, artifact.audio_format)
+    session.rollback()
+    try:
+        peaks = envelope(fd, signature, audio_format, default_database_path().parent / '.audio-envelope-cache')
+        # Decoding can take long enough for the playlist or approval to change.
+        # Recheck the current entry and pathname before returning derived data.
+        session.execute(text('BEGIN'))
+        current = session.get(PlaylistEntry, entry_id)
+        if current is None or current.artifact_id != identity[0]:
+            raise HTTPException(409, 'Položka playlistu se během načítání změnila.')
+        latest, job = _track(session, current.artifact_id)
+        decision = _latest_decision(session, latest.id)
+        source_current, lyric_current = _valid_source(session, job)
+        if ((latest.id, latest.sha256, latest.size_bytes, latest.audio_format) != identity or not decision
+                or decision.decision != 'approved' or not source_current or not lyric_current):
+            raise HTTPException(409, 'Skladba, její text nebo zdroj již nejsou aktuálně schválené.')
+        check_fd, check_signature = _open_artifact(latest, with_signature=True)
+        try:
+            if check_signature != signature[:5]:
+                raise HTTPException(409, 'Zvukový soubor se během načítání změnil.')
+        finally:
+            os.close(check_fd)
+        return {'entry_id': entry_id, 'peaks': peaks}
+    except (OSError, EOFError, wave.Error):
+        raise HTTPException(409, 'Obálku zvuku nelze načíst.') from None
+    finally:
+        session.rollback()
+        os.close(fd)
 
 
 @router.post("/entries", status_code=201)

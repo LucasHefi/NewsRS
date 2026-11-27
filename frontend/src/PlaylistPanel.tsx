@@ -1,9 +1,9 @@
 import { SectionJump } from './SectionJump'
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Ellipsis, ListMusic } from 'lucide-react'
 import { apiRequest } from './api'
 import { storeReview } from './verifiedSessionTracking'
-import { type PlaylistPlayer } from './PlaylistPlayback'
+import { QueuePlaybackSettings, type PlaylistPlayer } from './PlaylistPlayback'
 import { canonicalId, entryNeedsReview, isPlaylist, type Playlist } from './playlistValidation'
 import { playlistDuration, remainingPlaylist } from './playlistDuration'
 import { PlaylistMutationError, isPlaylistWriteInProgress, matchesPlaylistChange, observationStillCurrent, playlistReviewKey, readPlaylistReview, writePlaylistChange } from './playlistMutation'
@@ -90,6 +90,7 @@ export function PlaylistPanel({ player, reviewOnOpen = false, compact = false }:
   const sequence = useRef(0)
   const inFlight = useRef(false)
   const orderRef = useRef<HTMLElement>(null)
+  const rowPositions = useRef<{ revision: number; positions: Map<string, { top: number; index: number }>; signatures: Map<string, string> } | null>(null)
   const focusAfterChange = useRef<{ id: string | null; direction: "up" | "down" | "grip" | null } | null>(null)
   const focusAfterAdd = useRef(false)
   const focusAfterTrackPage = useRef<'newer' | 'older' | null>(null)
@@ -307,6 +308,36 @@ export function PlaylistPanel({ player, reviewOnOpen = false, compact = false }:
   const pageCount = Math.max(1, Math.ceil(visibleEntries.length / ORDER_PAGE_SIZE))
   const displayedPage = Math.min(orderPage, pageCount - 1)
   const displayedEntries = compact ? visibleEntries.slice(0, visibleLimit) : visibleEntries.slice(displayedPage * ORDER_PAGE_SIZE, (displayedPage + 1) * ORDER_PAGE_SIZE)
+  useLayoutEffect(() => {
+    const root = orderRef.current
+    if (!root || !playlist) { rowPositions.current = null; return }
+    const scroller = root.closest<HTMLElement>('.queue-drawer, .app-shell > main')
+    const offset = scroller ? scroller.scrollTop - scroller.getBoundingClientRect().top : 0
+    const positions = new Map<string, { top: number; index: number }>()
+    const signatures = new Map(playlist.entries.map(entry => [entry.id, JSON.stringify([
+      entry.artifact_id, entry.title, entry.source_title, entry.article_title, entry.image_url, entry.style_name,
+      entry.duration_seconds, entry.approved, entry.file_present, entry.source_current, entry.lyric_current,
+    ])]))
+    const previous = rowPositions.current
+    const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const animate = previous && previous.revision !== playlist.revision && motion
+    root.querySelectorAll<HTMLElement>('[data-playlist-entry]').forEach(row => {
+      const id = row.dataset.playlistEntry
+      if (!id) return
+      const index = playlist.entries.findIndex(entry => entry.id === id)
+      const top = row.getBoundingClientRect().top + offset
+      positions.set(id, { top, index })
+      const old = previous?.positions.get(id)
+      if (motion && previous && previous.signatures.get(id) !== signatures.get(id)) {
+        row.animate([{ boxShadow: 'inset 0 0 0 2px var(--accent)' }, { boxShadow: 'inset 0 0 0 2px transparent' }], { duration: 500, easing: 'ease-out' })
+      }
+      if (animate && old && old.index !== index) {
+        const distance = old.top - top
+        if (Math.abs(distance) > 1 && Math.abs(distance) <= 400) row.animate([{ transform: `translateY(${distance}px)` }, { transform: 'translateY(0)' }], { duration: 170, easing: 'ease-out' })
+      }
+    })
+    rowPositions.current = { revision: playlist.revision, positions, signatures }
+  }, [playlist, compact, displayedPage, visibleLimit, onlyNeedsReview])
   useEffect(() => {
     if (!compact || !moreRef.current || typeof IntersectionObserver === 'undefined') return
     const node = moreRef.current
@@ -339,14 +370,15 @@ export function PlaylistPanel({ player, reviewOnOpen = false, compact = false }:
             if (storeReview(playlistReviewKey, null)) void load()
             else setError('Prohlížeč neumožňuje odstranit sledování změny playlistu.')
           }}>Zkontroloval(a) jsem pořadí a chci ukončit sledování</button>}
+        <QueuePlaybackSettings player={player} />
         <p className="queue-drag-status" role="status">{dragTarget ? "Neuložený přesun. Uvolněním uložíte." : ""}</p>
         {!compact && <h3>Aktuální pořadí</h3>}<p id={dragHelpId} className="sr-only">Skladbu přesunete přetažením nebo pomocí šipek nahoru a dolů. K dispozici jsou také tlačítka Nahoru a Dolů.</p>
         {(!compact || needsReview > 0 || onlyNeedsReview) && <label><input ref={reviewFilterRef} type="checkbox" checked={onlyNeedsReview} onChange={event => { setOrderPage(0); setVisibleLimit(ORDER_PAGE_SIZE); setOnlyNeedsReview(event.target.checked) }} /> Zobrazit jen položky vyžadující kontrolu</label>}
         {onlyNeedsReview && playlist && !loading && <p role="status">Zobrazeno položek: {visibleEntries.length} z {playlist.entries.length}. Čísla a přesuny odpovídají celému playlistu.</p>}
         {loading && !playlist ? <p role="status">Načítání playlistu…</p> : !playlist ? <p>Playlist není dostupný. Zkuste jej obnovit.</p> : !playlist.entries.length ? <p>Playlist je prázdný.</p> : !visibleEntries.length ? <p>Žádná položka nevyžaduje kontrolu.</p> : <><ol className="article-list">{displayedEntries.map(({entry, index}) => <li key={entry.id} value={index + 1} data-playlist-entry={entry.id} data-drop={dragTarget === entry.id}>
-          <button type="button" className="queue-grip" aria-label={`Přesunout ${index + 1}. skladbu ${entry.title}`} aria-describedby={dragHelpId} disabled={writeLocked}
+          <button type="button" className="queue-grip" aria-label={`Přesunout ${index + 1}. skladbu ${entry.title}`} aria-describedby={dragHelpId} aria-disabled={writeLocked}
             onKeyDown={event => { const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0; if (!by || writeLocked || inFlight.current || index + by < 0 || index + by >= playlist.entries.length) return; event.preventDefault(); move(index, by); focusAfterChange.current = { id: entry.id, direction: "grip" } }}
-            onPointerDown={event => { if (event.button !== 0 || !event.isPrimary || drag.current) return; event.currentTarget.setPointerCapture(event.pointerId); drag.current = { id: entry.id, revision: playlist.revision, pointerId: event.pointerId, x: event.clientX, y: event.clientY, scroller: event.currentTarget.closest<HTMLElement>('.queue-drawer, .app-shell > main') } }}
+            onPointerDown={event => { if (writeLocked || event.button !== 0 || !event.isPrimary || drag.current) return; event.currentTarget.setPointerCapture(event.pointerId); drag.current = { id: entry.id, revision: playlist.revision, pointerId: event.pointerId, x: event.clientX, y: event.clientY, scroller: event.currentTarget.closest<HTMLElement>('.queue-drawer, .app-shell > main') } }}
             onPointerMove={event => { if (drag.current?.pointerId !== event.pointerId) return; drag.current.x = event.clientX; drag.current.y = event.clientY; const row = document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-playlist-entry]'); setDragTarget(row?.dataset.playlistEntry ?? null); if (dragFrame.current === null && drag.current.scroller) dragFrame.current = window.requestAnimationFrame(dragScroll) }}
             onPointerCancel={event => { if (drag.current?.pointerId === event.pointerId) { drag.current = null; stopDragScroll(); setDragTarget(null) } }}
             onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) { drag.current = null; stopDragScroll(); setDragTarget(null) } }}
@@ -354,6 +386,7 @@ export function PlaylistPanel({ player, reviewOnOpen = false, compact = false }:
               const origin = drag.current
               if (!origin || origin.pointerId !== event.pointerId) return
               drag.current = null; stopDragScroll(); setDragTarget(null)
+              if (writeLocked || inFlight.current) return
               if (origin.revision !== playlist.revision) { setError('Během přesunu se pořadí změnilo. Zkontrolujte nové pořadí a opakujte přesun.'); return }
               const row = document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-playlist-entry]')
               const from = playlist.entries.findIndex(item => item.id === origin.id)

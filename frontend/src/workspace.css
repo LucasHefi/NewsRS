@@ -286,3 +286,62 @@
   .studio-shell .source-panel-root > [data-section-scope]:not([hidden]),
   .studio-shell .mail-direct-container { padding: 92px clamp(16px, 2vw, 30px) 20px; }
 }
+
+/* The dock shares the track artwork with the overview and gives seeking its own row. */
+.studio-shell .persistent-player {
+  display:grid;
+  grid-template-columns:auto minmax(0,.91fr) minmax(0,1.11fr) minmax(0,.81fr) auto;
+  align-items:center;
+  gap:8px clamp(12px,1.35vw,24px);
+  min-height:clamp(112px,9.9vw,166px);
+  padding:clamp(10px,.9vw,16px) clamp(16px,2.45vw,42px);
+  background:linear-gradient(105deg,color-mix(in srgb,var(--side) 86%,#17415a),color-mix(in srgb,var(--side) 85%,var(--panel)));
+}
+.studio-shell .persistent-player .player-empty,
+.studio-shell .persistent-player .player-content,
+.studio-shell .persistent-player .player-sliders { display:contents }
+.studio-shell .persistent-player .deck-cover { grid-area:1 / 1; width:clamp(48px,4.7vw,80px); aspect-ratio:1.38; border:1px solid var(--line) }
+.persistent-player .player-track-info { grid-area:1 / 2; min-width:0 }
+.persistent-player .player-track-info h2,.persistent-player .player-source { margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.persistent-player .player-track-info h2 { font-size:clamp(1rem,1.27vw,1.35rem) }
+.persistent-player .player-source { margin-top:4px; color:var(--muted); font-size:clamp(.8rem,1vw,1.05rem) }
+.studio-shell .persistent-player .player-actions { grid-area:1 / 3; justify-content:center; flex-wrap:nowrap; gap:clamp(14px,2.5vw,42px); position:relative }
+.persistent-player .player-actions::before,.persistent-player .player-actions::after { content:''; position:absolute; top:15%; bottom:15%; width:1px; background:var(--line) }
+.persistent-player .player-actions::before { left:0 }
+.persistent-player .player-actions::after { right:0 }
+.studio-shell .persistent-player .player-primary { width:clamp(44px,3.4vw,57px); height:clamp(44px,3.4vw,57px) }
+.studio-shell .persistent-player .player-primary svg { fill:currentColor }
+.studio-shell .persistent-player .player-volume { grid-area:1 / 4; width:70%; justify-self:center; gap:clamp(8px,1.3vw,22px) }
+.studio-shell .persistent-player .queue-toggle { grid-area:1 / 5; display:inline-flex; align-items:center; justify-content:center; gap:.5em; padding:.45em .85em; white-space:nowrap; border-color:color-mix(in srgb,var(--muted) 48%,var(--line)) }
+.studio-shell .persistent-player .player-seek { grid-area:2 / 1 / 3 / -1; gap:clamp(12px,1.65vw,28px); font-size:clamp(.9rem,1.15vw,1.2rem); font-variant-numeric:tabular-nums }
+.persistent-player .timeline-track { height:clamp(42px,3.6vw,62px) }
+.persistent-player .timeline-bars { inset:3px 0; gap:clamp(1px,.16vw,3px) }
+.persistent-player .timeline-bars > span { transform:scaleY(1.2) }
+.persistent-player .timeline-bars:not(.timeline-bars-played) > span { background:color-mix(in srgb,var(--muted) 39%,#123a58) }
+.persistent-player .timeline-track.has-envelope::after { top:1px; bottom:1px; border-radius:2px }
+.persistent-player .timeline-track.has-envelope::before { content:''; position:absolute; left:var(--played); top:0; width:10px; height:10px; transform:translateX(-40%); border-radius:50%; background:var(--text); pointer-events:none }
+.persistent-player .player-content > p { grid-column:1 / -1 }
+@media(max-width:700px) {
+  .studio-shell .persistent-player { grid-template-columns:auto minmax(0,1fr) auto auto; gap:4px 8px; padding:8px 12px }
+  .studio-shell .persistent-player .player-actions { gap:2px }
+  .persistent-player .player-actions::before,.persistent-player .player-actions::after { display:none }
+  .studio-shell .persistent-player .queue-toggle { grid-area:1 / 4; padding:.5em }
+  .studio-shell .persistent-player .player-volume { grid-area:3 / 2 / 4 / 4; width:100%; max-width:180px }
+}
+@media(max-width:460px) {
+  .studio-shell .persistent-player { grid-template-columns:minmax(0,1fr) auto auto }
+  .studio-shell .persistent-player .deck-cover { display:none }
+  .persistent-player .player-track-info { grid-area:1 / 1 }
+  .studio-shell .persistent-player .player-actions { grid-area:1 / 2 }
+  .studio-shell .persistent-player .queue-toggle { grid-area:1 / 3 }
+  .studio-shell .persistent-player .player-volume { grid-area:3 / 1 / 4 / -1 }
+}
+@media(forced-colors:active) { .persistent-player .timeline-track.has-envelope::before { display:none } }
+
+@media (min-width:851px) and (min-height:600px) {
+  .studio-shell .persistent-player {
+    border-top-color:color-mix(in srgb,var(--muted) 38%,var(--line));
+    border-bottom:clamp(12px,1.6vw,26px) solid var(--side);
+    box-shadow:inset 0 -1px var(--line);
+  }
+}

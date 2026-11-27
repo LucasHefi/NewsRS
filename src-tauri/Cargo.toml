@@ -1,0 +1,13 @@
+[package]
+name = "newsrs-window"
+version = "0.1.1"
+description = "Desktopové okno pro NewsRS"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+[build-dependencies]
+tauri-build = "2.7"
+
+[dependencies]
+tauri = "2.12"

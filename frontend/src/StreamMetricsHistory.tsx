@@ -55,12 +55,16 @@ export function StreamMetricsHistory() {
   const [range, setRange] = useState(0)
   const [data, setData] = useState<History | null>(null)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
   const [tableOpen, setTableOpen] = useState(false)
   const [clock,setClock]=useState(()=>Date.now())
   const detailsRef = useRef<HTMLDetailsElement>(null)
   const retryRef = useRef<HTMLButtonElement>(null)
   const focusRetry = useRef(false)
+  const verified = useRef<History | null>(null)
+  const checkedAt = useRef<number | null>(null)
+  const loadedRange = useRef<number | null>(null)
   const chosen = ranges[range]
   useEffect(() => {
     if (error && focusRetry.current) { focusRetry.current = false; retryRef.current?.focus() }
@@ -69,25 +73,41 @@ export function StreamMetricsHistory() {
     const controller = new AbortController()
     let inFlight = false
     let refreshAgain = false
-    setData(null); setError('')
+    if (loadedRange.current !== range) {
+      loadedRange.current = range; verified.current = null; checkedAt.current = null
+      setData(null); setError('')
+    }
     async function refresh() {
       if (inFlight) { refreshAgain=true; return }
       refreshAgain=false
-      inFlight = true
+      inFlight = true; setLoading(true)
+      let invalid = false
       try {
-        const value:unknown = await (await apiRequest(`/api/v1/obs-metrics?minutes=${chosen.minutes}&bucket_seconds=${chosen.bucket}`,
-          { cache:'no-store', signal:AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })).json()
-        if (!isHistory(value)||value.bucket_seconds!==chosen.bucket || !historyBucketsWithinWindow(value.samples,value.observed_until,chosen.minutes,chosen.bucket)) throw new Error('invalid')
-        if (!controller.signal.aborted) { setData(value);setClock(Date.now()); setError('') }
+        const response = await apiRequest(`/api/v1/obs-metrics?minutes=${chosen.minutes}&bucket_seconds=${chosen.bucket}`,
+          { cache:'no-store', signal:AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
+        let value:unknown
+        try { value = await response.json() } catch { invalid = true; throw new Error('invalid') }
+        if (!isHistory(value)||value.bucket_seconds!==chosen.bucket || !historyBucketsWithinWindow(value.samples,value.observed_until,chosen.minutes,chosen.bucket)) { invalid = true; throw new Error('invalid') }
+        if (!controller.signal.aborted) {
+          verified.current = value; checkedAt.current = Date.now()
+          setData(current => JSON.stringify(current) === JSON.stringify(value) ? current : value);setClock(Date.now()); setError('')
+        }
       } catch { if (!controller.signal.aborted) {
-        focusRetry.current = !!detailsRef.current?.contains(document.activeElement)
-        setData(null); setError('Historii se nepodařilo načíst nebo ověřit. Při mnoha změnách stavu zkuste kratší období.')
+        if (invalid) {
+          verified.current = null; checkedAt.current = null
+          focusRetry.current = !!detailsRef.current?.contains(document.activeElement)
+          setData(null)
+        }
+        setError(verified.current && checkedAt.current !== null
+          ? `Historii se nepodařilo načíst. Zobrazeny jsou poslední ověřené údaje z ${new Date(checkedAt.current).toLocaleString('cs-CZ')}; současný stav není ověřen.`
+          : 'Historii se nepodařilo načíst nebo ověřit. Při mnoha změnách stavu zkuste kratší období.')
       } }
-      finally { inFlight = false;if(refreshAgain&&!controller.signal.aborted&&!document.hidden){refreshAgain=false;void refresh()} }
+      finally { inFlight = false;if(!controller.signal.aborted)setLoading(false);if(refreshAgain&&!controller.signal.aborted&&!document.hidden){refreshAgain=false;void refresh()} }
     }
     const revalidate=()=>{setClock(Date.now());if(!document.hidden)void refresh()}
-    void refresh(); const timer = window.setInterval(() => void refresh(), 30000)
-    const clockTimer=window.setInterval(()=>setClock(Date.now()),5000)
+    if (!document.hidden) void refresh()
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 30000)
+    const clockTimer=window.setInterval(()=>{if(!document.hidden)setClock(Date.now())},5000)
     window.addEventListener('focus',revalidate);document.addEventListener('visibilitychange',revalidate)
     return () => { controller.abort(); window.clearInterval(timer);window.clearInterval(clockTimer);window.removeEventListener('focus',revalidate);document.removeEventListener('visibilitychange',revalidate) }
   }, [chosen, reload])
@@ -96,7 +116,7 @@ export function StreamMetricsHistory() {
   return <section className="panel articles-panel" aria-labelledby="metrics-history"><div className="panel-heading"><h2 id="metrics-history">Historie provozu</h2></div><div className="article-content">
     <p>Vzorky vznikají pouze při zapnutém sledování OBS na pozadí přes čtecí broker. Uchovávají se nejvýše 7 dní a do dosažení limitu počtu vzorků; výpadky, zastavení sledování a restarty vytvářejí mezery. Údaje popisují OBS a místní počítač, nikoli doručení platformou či publikum. GPU je zařízení s indexem 0 podle ovladače; po změně konfigurace může index označovat jinou kartu.</p>
     <label htmlFor="metrics-range">Období</label><select id="metrics-range" value={range} onChange={event => setRange(Number(event.target.value))}>{ranges.map((item, index) => <option key={item.minutes} value={index}>{item.label}</option>)}</select>{' '}
-    <button ref={retryRef} className="metric-history-retry subtle-button enabled-button" type="button" aria-disabled={!data && !error} aria-describedby={error ? 'metrics-history-error' : !data ? 'metrics-history-loading' : undefined} onClick={() => { if (data || error) setReload(value => value + 1) }}>Načíst historii znovu</button>
+    <button ref={retryRef} className="metric-history-retry subtle-button enabled-button" type="button" aria-disabled={loading} aria-describedby={error ? 'metrics-history-error' : loading ? 'metrics-history-loading' : undefined} onClick={() => { if (!loading) setReload(value => value + 1) }}>Načíst historii znovu</button>
     {error && <p id="metrics-history-error" role="alert" className="error-message">{error}</p>}<p id="metrics-history-loading" role="status">{!data && !error ? 'Načítání historie…' : ''}</p>
     {data && <><p role="alert">{stale?'Zobrazený časový rozsah historie je zastaralý nebo neodpovídá hodinám. Ověřte jej obnovením; nepopisuje současný stav.':''}</p><p>Limit historie je {data.max_samples.toLocaleString('cs-CZ')} vzorků; po jeho dosažení se nejstarší mažou i před uplynutím 7 dní. Agregace po {data.bucket_seconds} s · stav načten {new Date(data.observed_until).toLocaleString('cs-CZ')}. Průměry obsahují pouze dostupné hodnoty; poměr vynechaných snímků se počítá ze součtů v intervalu. Počet v závorce udává dostupné vzorky z celkového počtu. Prázdný kroužek označuje částečně dostupný interval.</p>
       <p>Časová osa všech grafů: {new Date(Date.parse(data.observed_until) - chosen.minutes * 60000).toLocaleString('cs-CZ')} až {new Date(data.observed_until).toLocaleString('cs-CZ')}. Bod představuje dostupný agregát intervalu, nikoli souvislé měření v celém intervalu. Přesný čas a případné mezery uvnitř intervalu nejsou z agregátu známé.</p>

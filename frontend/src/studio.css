@@ -48,6 +48,7 @@
 .mail-detail .feed-actions button[aria-pressed=true] {background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .mail-back {display:none}
 .persistent-player {position:relative;display:flex;align-items:center;gap:12px;padding:9px max(14px,env(safe-area-inset-right)) max(9px,env(safe-area-inset-bottom));background:var(--panel);max-height:45dvh}
+.persistent-player:has(.playback-settings[open]) {align-items:flex-start}
 .persistent-player .player-empty {flex:1;min-width:0;display:block}
 .persistent-player .player-content {grid-template-columns:minmax(100px,.65fr) auto minmax(150px,1.5fr) auto}
 .persistent-player .player-actions,.persistent-player .playback-settings {margin:0}
@@ -438,6 +439,10 @@ dialog[aria-labelledby="restore-confirm-title"] h3 { margin-top:0 }
 @media (max-width:850px) {
  .brand small { display:none }
  .persistent-player .player-actions { flex-wrap:wrap }
+}
+@media (max-width:400px) {
+ .new-song-button { min-width:44px; min-height:44px; padding:0; justify-content:center }
+ .new-song-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0 }
 }
 .overview-heading::before { display:none }
 .studio-heading-wave { display:none }

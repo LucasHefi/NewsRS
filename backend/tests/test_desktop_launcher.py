@@ -81,7 +81,8 @@ def test_second_desktop_instance_is_refused(tmp_path):
         pass
 
 
-def test_desktop_runs_on_owned_port_and_stops(tmp_path):
+@pytest.mark.parametrize('native', [False, True])
+def test_desktop_runs_on_owned_port_and_stops(tmp_path, native):
     web = tmp_path / 'web'
     web.mkdir()
     (web / 'index.html').write_text('<h1>NewsRS desktop test</h1>')
@@ -93,9 +94,16 @@ def test_desktop_runs_on_owned_port_and_stops(tmp_path):
     opener.write_text('#!/bin/sh\nprintf "%s" "$1" > "$TEST_DIR/url"\n')
     zenity.chmod(0o755)
     opener.chmod(0o755)
+    window = commands / 'newsrs-window'
+    window.write_text('#!/bin/sh\nprintf "%s" "$1" > "$TEST_DIR/url"\n: > "$TEST_DIR/ready"\n'
+                      'while [ ! -e "$TEST_DIR/stop" ]; do /bin/sleep 0.05; done\n')
+    window.chmod(0o755)
     env = dict(os.environ, PATH=f'{commands}:/usr/bin:/bin', TEST_DIR=str(tmp_path),
                NEWSRS_DATA_DIR=str(tmp_path / 'data'), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
-    process = subprocess.Popen([sys.executable, '-m', 'newsrs.desktop_launcher', '--web-dir', str(web)],
+    args = [sys.executable, '-m', 'newsrs.desktop_launcher', '--web-dir', str(web)]
+    if native:
+        args.extend(('--native-window', str(window)))
+    process = subprocess.Popen(args,
                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         deadline = time.monotonic() + 20

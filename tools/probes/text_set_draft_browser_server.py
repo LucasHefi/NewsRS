@@ -1,5 +1,5 @@
 """Disposable UI with a versioned synthetic prompt, style and set."""
-import json,socket,sys,tempfile
+import json,os,socket,sys,tempfile
 from pathlib import Path
 from uuid import uuid4
 root=Path(__file__).resolve().parents[2]
@@ -19,7 +19,7 @@ try:
     response=client.post('/api/v1/creation-sets',json={'id':str(uuid4()),'name':'Syntetická sada','prompt_revision_id':prompt['current']['id'],'style_revision_id':style['id'],'lyric_style':'Klidně','model':'yue2-3b-q8_0'})
     assert response.status_code==201,response.text
     item=response.json();listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(128)
-    origin=f'http://127.0.0.1:{listener.getsockname()[1]}';app.state.desktop_origin=origin;mount_web(app,root/'frontend/dist')
+    origin=f'http://127.0.0.1:{listener.getsockname()[1]}';app.state.desktop_origin=origin;mount_web(app,Path(os.environ.get('NEWSRS_TEST_WEB_ROOT',root/'frontend/dist')))
     print(json.dumps({'url':origin,'prompt_id':prompt['id'],'revision_id':prompt['current']['id'],'set_id':item['set_id'],'style_id':style['style_id'],'lyric_id':lyric['id'],'lyric_revision':lyric['current']['id']}),flush=True)
     uvicorn.Server(uvicorn.Config(app,log_level='warning',proxy_headers=False,access_log=False)).run(sockets=[listener])
 finally:client.close();engine.dispose();patch.undo()

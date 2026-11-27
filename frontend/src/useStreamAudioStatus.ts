@@ -22,7 +22,7 @@ export function useStreamAudioStatus<T>(endpoint: string, interval: number, refr
         })
         const value: T = await response.json()
         if (!lifecycle.signal.aborted && ticket === revision.current) {
-          setData(value)
+          setData(current => JSON.stringify(current) === JSON.stringify(value) ? current : value)
           setReadFailed(false)
         }
       } catch {

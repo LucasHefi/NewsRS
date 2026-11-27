@@ -133,6 +133,7 @@ function ArticleList({ onCreateSong, version, selectedOnly = false, feeds = [], 
   const readEpoch = useRef(0)
   const reloadAfterDecision = useRef(false)
   const [error, setError] = useState('')
+  const [lastArticleCheck, setLastArticleCheck] = useState<Date | null>(null)
   const [notice, setNotice] = useState('')
   const [fetchingFeeds, setFetchingFeeds] = useState(false)
   const fetchingFeedsRef = useRef(false)
@@ -177,7 +178,7 @@ function ArticleList({ onCreateSong, version, selectedOnly = false, feeds = [], 
       // Do not offer a previously selected article as current when returning
       // from a background tab before the new server response arrives.
       ++readEpoch.current
-      setLoading(true); setError('')
+      if (!document.hidden) { setLoading(true); setError('') }
       setRevision(value => value + 1)
     }
     document.addEventListener('visibilitychange', onVisibility)
@@ -185,7 +186,7 @@ function ArticleList({ onCreateSong, version, selectedOnly = false, feeds = [], 
   }, [selectedOnly, active])
 
   useEffect(() => {
-    if (!active || (selectedOnly && document.hidden)) return
+    if (!active || document.hidden) return
     const controller = new AbortController()
     const epoch = ++readEpoch.current
     if (decisionInFlight.current) reloadAfterDecision.current = true
@@ -204,7 +205,7 @@ function ArticleList({ onCreateSong, version, selectedOnly = false, feeds = [], 
         if (epoch !== readEpoch.current || decisionInFlight.current) return
         if (!isArticlePage(result, selectedOnly ? 5 : pageSize + 1)) throw new Error('Odpověď serveru není platná.')
         loadedKey.current = requestKey
-        setChecked(ids => ids.filter(id => result.slice(0, pageSize).some(item => item.id === id))); setArticles(result); setError(''); setUncertain(false)
+        setChecked(ids => ids.filter(id => result.slice(0, pageSize).some(item => item.id === id))); setArticles(result); setLastArticleCheck(new Date()); setError(''); setUncertain(false)
       })
       .catch(err => { if (!controller.signal.aborted && epoch === readEpoch.current && !decisionInFlight.current) { setError(err instanceof DOMException && err.name === 'TimeoutError' ? 'Načítání zpráv trvalo příliš dlouho. Zkuste to znovu.' : err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zprávy nelze načíst.') } })
       .finally(() => { if (!controller.signal.aborted && epoch === readEpoch.current) setLoading(false) })
@@ -291,7 +292,7 @@ function ArticleList({ onCreateSong, version, selectedOnly = false, feeds = [], 
       <button type="button" className="manage-news" title="Spravovat zdroje" aria-label="Spravovat zdroje" onClick={manageSources}><Settings size={16}/></button>
     </aside>
     <section className="mail-inbox" data-compact={compact}><div className="mail-title"><div><h2>RSS zprávy</h2><small>{visible.length} zpráv na stránce</small></div><div className="inbox-display" role="group" aria-label="Hustota seznamu"><button type="button" title="Podrobný seznam" aria-label="Podrobný seznam" aria-pressed={!compact} onClick={() => setCompact(false)}><List size={17}/></button><button type="button" title="Kompaktní seznam" aria-label="Kompaktní seznam" aria-pressed={compact} onClick={() => setCompact(true)}><AlignJustify size={17}/></button></div></div>
-      {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error} {visible.length > 0 && "Zobrazené zprávy jsou poslední známé a nemusí být aktuální."}</p>}
+      {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error} {visible.length > 0 && <>Zobrazené zprávy jsou poslední známé a nemusí být aktuální.{lastArticleCheck && <> Poslední ověření: <time dateTime={lastArticleCheck.toISOString()}>{lastArticleCheck.toLocaleTimeString('cs-CZ')}</time>.</>}</>}</p>}
       {loadingNewView && <small role="status">{visible.length ? "Aktualizuji zprávy; zobrazené položky mohou odpovídat předchozímu filtru." : "Načítání zpráv…"}</small>}
       <div className="mail-bulk"><label><input type="checkbox" checked={allChecked} disabled={locked || !visible.length} onChange={event => setChecked(event.target.checked ? visible.map(item => item.id) : [])}/> Označit vše na stránce</label>
       {!!checked.length && <div>{([['selected','Vybrat označené'],['deferred','Odložit označené'],['rejected','Zamítnout označené']] as [Decision,string][]).map(([value,label]) => <button type="button" key={value} disabled={locked} onClick={() => void decideMany(value)}>{label}</button>)}</div>}</div>
@@ -541,7 +542,7 @@ function SourcesPanel({ manageRequest, onCreateSong, onCreateText, onDirtyChange
 
   async function fetchArticles(feed: Feed) {
     if (mutationUncertain || !confirmDiscardRule()) return
-    setBusy(true); setErrorScope('list'); setError(''); setNotice('')
+    setBusy(true); setErrorScope('list'); setError(''); setNotice(`Načítám zdroj ${feed.title}…`)
     try {
       const response = await feedRequest(`/api/v1/feeds/${encodeURIComponent(feed.id)}/refresh`, { method: 'POST' })
       const result: { added: number; auto_selected: number; updated: number; changed: number; selections_stale: number; conflicts: number; unchanged: boolean } = await response.json()
@@ -551,6 +552,7 @@ function SourcesPanel({ manageRequest, onCreateSong, onCreateText, onDirtyChange
       await refresh(undefined, false)
     } catch (err) {
       const message = err instanceof TypeError ? 'Backend není dostupný.' : err instanceof Error ? err.message : 'Zdroj se nepodařilo načíst.'
+      setNotice('')
       // The failed request can still have saved a diagnostic. Refresh the
       // source list without hiding the original error or retrying the write.
       const request = ++feedRequestNumber.current
@@ -754,6 +756,15 @@ function App() {
   const [reviewTargetOnOpen, setReviewTargetOnOpen] = useState<ReviewTarget | null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const initialPage = useRef(true)
+  useLayoutEffect(() => {
+    const main = mainRef.current
+    if (!main || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animations = Array.from(main.children).flatMap(element => {
+      if (!(element instanceof HTMLElement) || element.hidden || element.matches('audio, dialog') || !element.getClientRects().length || typeof element.animate !== 'function') return []
+      return [element.animate([{ opacity: .92 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })]
+    })
+    return () => animations.forEach(animation => animation.cancel())
+  }, [page])
   const obs = useObsMonitor()
   const obsSnapshot = obs.state.snapshot
   const [obsClock, setObsClock] = useState(() => Date.now())
@@ -781,12 +792,32 @@ function App() {
     return () => document.removeEventListener('play', onAudioPlay, true)
   }, [])
   const [queueOpen, setQueueOpen] = useState(false)
+  const [queueClosing, setQueueClosing] = useState(false)
+  const queueCloseTimer = useRef<number | null>(null)
   const queueButton = useRef<HTMLButtonElement>(null)
   const queueCloseButton = useRef<HTMLButtonElement>(null)
-  const closeQueue = () => { setQueueOpen(false); queueButton.current?.focus() }
+  const assignQueueCloseButton = useCallback((node: HTMLButtonElement | null) => {
+    queueCloseButton.current = node
+    if (node && queueOpen) node.focus()
+  }, [queueOpen])
+  const openQueueDrawer = () => {
+    if (queueCloseTimer.current !== null) window.clearTimeout(queueCloseTimer.current)
+    queueCloseTimer.current = null
+    setQueueClosing(false)
+    setQueueOpen(true)
+  }
+  const closeQueue = () => {
+    setQueueOpen(false)
+    queueButton.current?.focus()
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setQueueClosing(true)
+      queueCloseTimer.current = window.setTimeout(() => { setQueueClosing(false); queueCloseTimer.current = null }, 160)
+    }
+  }
+  useEffect(() => () => { if (queueCloseTimer.current !== null) window.clearTimeout(queueCloseTimer.current) }, [])
   const showQueue = () => {
     if (page === 'playlist') queueButton.current?.click()
-    else setQueueOpen(true)
+    else openQueueDrawer()
   }
   useLayoutEffect(() => { if (queueOpen && page !== 'playlist') queueCloseButton.current?.focus() }, [queueOpen, page])
   function navigate(next: typeof page) {
@@ -797,7 +828,7 @@ function App() {
     if (next !== 'playlist') setPlaylistReviewOnOpen(false)
     if (next !== 'sources') setSourcesAttentionOnOpen(false)
     if (next !== 'sources') setFocusedArticle(null)
-    if (next !== page) setQueueOpen(false)
+    if (next !== page) { setQueueOpen(false); setQueueClosing(false); if (queueCloseTimer.current !== null) window.clearTimeout(queueCloseTimer.current); queueCloseTimer.current = null }
     setReviewTargetOnOpen(null)
     if (next === page) {
       mainRef.current?.focus({ preventScroll: true })
@@ -968,7 +999,7 @@ function App() {
           {theme === 'dark' ? <Sun size={20} aria-hidden /> : <Moon size={20} aria-hidden />}
         </button>
         <AlertCenter obs={obs.state} onNavigate={navigate} onOperationalChange={setOperationalNotices} />
-        <button type="button" className="mint-action new-song-button" onClick={() => songs.open()}><Plus size={19}/> Nová skladba</button>
+        <button type="button" className="mint-action new-song-button" onClick={() => songs.open()}><Plus size={19} aria-hidden /><span className="new-song-label">Nová skladba</span></button>
       </div>
     </header>
 
@@ -1005,8 +1036,8 @@ function App() {
       <aside className="panel library-queue"><h2>Fronta přehrávání</h2><OverviewPlaylist currentId={null} repeat={false} playFrom={player.startFrom} playbackIdle={player.phase === 'idle'}/><button className="outline-action" onClick={openQueue}>Otevřít playlist</button></aside></>}
       <MusicPanel trackLinks={{ onOpenLyric: openTrackLyric, onOpenModels: openTrackModel, onOpenStyles: openMusicStyles }} libraryOnly={page === 'library'} handoff={musicHandoff} initialModel={musicModel} initialQueueFilter={musicQueueOnOpen} initialDraft={musicDraft.current} onDraftChange={preserveMusicDraft} onDirtyChange={setMusicDirty} preparedSet={preparedSet} onClearSet={() => setPreparedSet(null)} onOpenPlaylist={() => navigate('playlist')} pendingTrackDecision={pendingTrackDecision} setPendingTrackDecision={setPendingTrackDecision} /></div> : page === 'playlist' ? <PlaylistPanel player={player} reviewOnOpen={playlistReviewOnOpen} /> : page === 'stream' ? <StreamPanel onDirtyChange={setStreamDirty} obs={obs} initialArea={streamInitialArea} /> : page === 'models' ? <ModelsPanel initialModel={trackModel} onOpenAce={() => { setMusicModel('acestep-v15-turbo'); navigate('music') }} /> : page === 'statistics' ? <StatisticsPanel onOpenActivity={openActivity} /> : null}
     </main>
-    {queueOpen && page !== 'playlist' && <div className="queue-region"><aside id="queue-drawer" className="queue-drawer" aria-label="Fronta přehrávání" onKeyDown={event => { if (event.key === 'Escape') closeQueue() }}><button ref={queueCloseButton} className="queue-toggle" type="button" aria-label="Zavřít frontu" title="Zavřít frontu" onClick={closeQueue}><X size={19}/></button><PlaylistPanel compact player={player}/></aside></div>}
-    <section className="persistent-player" aria-label="Přehrávač"><PlaybackControls player={player} /><button className="queue-toggle" ref={queueButton} type="button" aria-expanded={page === 'playlist' ? undefined : queueOpen} aria-controls={queueOpen && page !== 'playlist' ? 'queue-drawer' : undefined} onClick={() => { if (page === 'playlist') { const heading = document.querySelector<HTMLElement>('[data-queue-order] h2'); if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); heading.scrollIntoView({ block: 'start' }) } } else setQueueOpen(open => !open) }}><ListMusic size={18}/> Fronta</button></section>
+    {(queueOpen || queueClosing) && page !== 'playlist' && <div className="queue-region"><aside id="queue-drawer" className={`queue-drawer${queueClosing && !queueOpen ? ' queue-drawer-closing' : ''}`} aria-label="Fronta přehrávání" aria-hidden={!queueOpen || undefined} inert={!queueOpen} onKeyDown={event => { if (event.key === 'Escape') closeQueue() }}><button ref={assignQueueCloseButton} className="queue-toggle" type="button" aria-label="Zavřít frontu" title="Zavřít frontu" onClick={closeQueue}><X size={19}/></button><Suspense fallback={<p role="status">Načítám frontu…</p>}><PlaylistPanel compact player={player}/></Suspense></aside></div>}
+    <section className="persistent-player" aria-label="Přehrávač"><PlaybackControls player={player} /><button className="queue-toggle" ref={queueButton} type="button" aria-expanded={page === 'playlist' ? undefined : queueOpen} aria-controls={queueOpen && page !== 'playlist' ? 'queue-drawer' : undefined} onClick={() => { if (page === 'playlist') { const heading = document.querySelector<HTMLElement>('[data-queue-order] h2'); if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); heading.scrollIntoView({ block: 'start' }) } } else if (queueOpen) closeQueue(); else openQueueDrawer() }}><ListMusic size={22} aria-hidden/> Fronta</button></section>
   </div>
 }
 

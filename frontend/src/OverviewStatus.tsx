@@ -9,6 +9,7 @@ import type { OperationalNotice } from './operationalNotice'
 
 import { musicProgressLabel } from './musicProgress'
 import { isMusicStatus, type MusicStatus } from './overviewMusicStatus'
+import { UpdatedValue } from './UpdatedValue'
 
 function useStatus<T>(url: string, valid: (value: unknown) => value is T, interval = 5000): { value: T | null; loading: boolean; error: boolean; checkedAt: number | null; clock: number; lastValue: T | null; refresh: () => void } {
   const [value, setValue] = useState<T | null>(null)
@@ -37,7 +38,7 @@ function useStatus<T>(url: string, valid: (value: unknown) => value is T, interv
         if (!valid(data)) throw new Error('Invalid response')
         const elapsed = Date.now() - startedAt
         if (elapsed < -2000 || elapsed > Math.max(15000, interval * 3)) throw new Error('Stale response')
-        if (!ended && request === serial) { const now = Date.now(); setValue(data); setError(false); setCheckedAt(now); setClock(now) }
+        if (!ended && request === serial) { const now = Date.now(); setValue(current => JSON.stringify(current) === JSON.stringify(data) ? current : data); setError(false); setCheckedAt(now); setClock(now) }
       } catch {
         if (!ended && request === serial) setError(true)
       } finally { window.clearTimeout(timeout); if (!ended && request === serial) setLoading(false) }
@@ -235,10 +236,10 @@ export function OverviewLibrary({ openPlaylist, openStatistics }: { openPlaylist
   const source = value && checkedAt !== null ? <p>Zdroj: místní aplikace · kontrola {new Date(checkedAt).toLocaleTimeString('cs-CZ')}.</p> : null
   return <div className="overview-library">
     <section className="panel overview-summary-card"><div className="panel-heading"><div className="heading-icon"><ListMusic size={20} aria-hidden /><h2>Přehled playlistu</h2></div><button className="overview-summary-link" type="button" onClick={openPlaylist} aria-label="Otevřít playlist" title="Otevřít playlist"><ExternalLink size={17} aria-hidden /></button></div><div className="article-content">
-      {status}{shown && <dl className="overview-counts"><div><dt>Položky playlistu</dt><dd>{shown.playlist_entries}</dd></div></dl>}{source}
+      {status}{shown && <dl className="overview-counts"><div><dt>Položky playlistu</dt><dd><UpdatedValue value={shown.playlist_entries}/></dd></div></dl>}{source}
     </div></section>
     <section className="panel overview-summary-card"><div className="panel-heading"><div className="heading-icon"><BarChart3 size={20} aria-hidden /><h2>Statistiky knihovny</h2></div><button className="overview-summary-link" type="button" onClick={openStatistics} aria-label="Otevřít statistiky" title="Otevřít statistiky"><ExternalLink size={17} aria-hidden /></button></div><div className="article-content">
-      {status}{shown && <dl className="overview-counts"><div><dt>Záznamy skladeb</dt><dd>{shown.track_records}</dd></div><div><dt>Schválené texty</dt><dd>{shown.approved_lyrics}</dd></div></dl>}{source}
+      {status}{shown && <dl className="overview-counts"><div><dt>Záznamy skladeb</dt><dd><UpdatedValue value={shown.track_records}/></dd></div><div><dt>Schválené texty</dt><dd><UpdatedValue value={shown.approved_lyrics}/></dd></div></dl>}{source}
     </div></section>
   </div>
 }

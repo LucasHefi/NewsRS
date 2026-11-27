@@ -1,6 +1,7 @@
 """Serve a disposable three-track playlist; the middle file is missing."""
 import hashlib
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -13,6 +14,8 @@ if len(sys.argv) != 3 or sys.argv[1] != '--disposable-test-data':
 data = Path(sys.argv[2]).resolve(strict=True)
 if not data.is_relative_to(Path(tempfile.gettempdir()).resolve()) or not data.name.startswith('newsrs-remaining-') or any(data.iterdir()):
     raise SystemExit('Expected an empty temporary fixture.')
+os.environ['XDG_CONFIG_HOME'] = str(data / '.test-config')
+os.environ['LOCALAPPDATA'] = str(data / '.test-config')
 sys.path[:0] = [str(root / 'backend'), str(root / 'backend/tests')]
 from pytest import MonkeyPatch
 from test_job_queue import fixture_queue
@@ -20,7 +23,7 @@ from newsrs.main import app
 from newsrs.local_ui import mount_web
 import uvicorn
 
-web = (root / 'frontend/dist').resolve(strict=True)
+web = Path(os.environ.get('NEWSRS_TEST_WEB_ROOT', root / 'frontend/dist')).resolve(strict=True)
 patch = MonkeyPatch()
 _, engine, queue, spec, client, _, _, _, _ = fixture_queue(data, patch)
 try:

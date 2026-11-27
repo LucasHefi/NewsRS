@@ -73,7 +73,7 @@ def prepare_database(path: Path, *, allow_upgrade: bool = False) -> bool:
     return True
 
 
-def run(web_dir: Path) -> int:
+def run(web_dir: Path, native_window: Path | None = None) -> int:
     # Validate the build before asking to create or opening any user data.
     if not (web_dir / 'index.html').is_file():
         raise LocalUIError('Sestavené rozhraní není dostupné.')
@@ -97,7 +97,7 @@ def run(web_dir: Path) -> int:
         check_database(database)
         from newsrs.running_dataset import publish_running_dataset
         with publish_running_dataset(base_database.parent, database.parent):
-            return serve_web(web_dir)
+            return serve_web(web_dir, native_window)
 
     if base_database.parent.is_dir():
         # The shared lock is held before resolving the next selection, so two
@@ -111,7 +111,32 @@ def run(web_dir: Path) -> int:
         return prepare_and_serve()
 
 
-def serve_web(web_dir: Path) -> int:
+def show_native_window(binary: Path, address: str, server_thread: threading.Thread) -> None:
+    with subprocess.Popen([str(binary), address], stdin=subprocess.PIPE) as window:
+        try:
+            while server_thread.is_alive():
+                try:
+                    status = window.wait(timeout=0.25)
+                    if status != 0:
+                        raise LocalUIError('Desktopové okno se nepodařilo spustit.')
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
+            raise LocalUIError('Místní služba předčasně skončila.')
+        finally:
+            if window.stdin is not None:
+                window.stdin.close()
+            try:
+                window.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                window.terminate()
+                try:
+                    window.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    window.kill()
+
+
+def serve_web(web_dir: Path, native_window: Path | None = None) -> int:
     from newsrs.main import app
 
     mount_web(app, web_dir)
@@ -142,13 +167,16 @@ def serve_web(web_dir: Path) -> int:
         try:
             # The listening socket remains ours while the browser opens; no
             # unrelated service can take over the selected port in between.
-            process = subprocess.Popen(['xdg-open', address], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                       start_new_session=True)
-            threading.Thread(target=process.wait, daemon=True).start()
-            dialog('info', f'NewsRS běží v prohlížeči na adrese {address}.\n\n'
-                   'Tímto tlačítkem aplikaci ukončíte. Rozpracované generování hudby může pokračovat '
-                   'na pozadí. Vysílání zastavte v OBS.',
-                   ok_label='Ukončit NewsRS')
+            if native_window is not None:
+                show_native_window(native_window, address, thread)
+            else:
+                process = subprocess.Popen(['xdg-open', address], stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, start_new_session=True)
+                threading.Thread(target=process.wait, daemon=True).start()
+                dialog('info', f'NewsRS běží v prohlížeči na adrese {address}.\n\n'
+                       'Tímto tlačítkem aplikaci ukončíte. Rozpracované generování hudby může pokračovat '
+                       'na pozadí. Vysílání zastavte v OBS.',
+                       ok_label='Ukončit NewsRS')
         finally:
             server.should_exit = True
             thread.join(timeout=35)
@@ -160,9 +188,10 @@ def serve_web(web_dir: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description='Spuštění místního prototypu NewsRS')
     parser.add_argument('--web-dir', required=True, type=Path)
+    parser.add_argument('--native-window', type=Path)
     args = parser.parse_args()
     try:
-        return run(args.web_dir)
+        return run(args.web_dir, args.native_window)
     except (LocalUIError, OSError, sqlite3.Error) as exc:
         try:
             dialog('error', f'NewsRS nelze spustit: {exc}')

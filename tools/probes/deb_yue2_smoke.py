@@ -160,6 +160,7 @@ def main() -> int:
     parser.add_argument('--expect-nar-progress', action='store_true', help='Require observed NAR steps while running.')
     parser.add_argument('--prevent-early-end', action='store_true', help='Exercise the experimental semantic minimum.')
     parser.add_argument('--package', type=Path, required=True)
+    parser.add_argument('--package-kind', choices=('prototype', 'desktop'), default='prototype')
     parser.add_argument('--expected-sha256', required=True)
     parser.add_argument('--engine-dir', type=Path, required=True)
     parser.add_argument('--model-dir', type=Path, required=True)
@@ -185,8 +186,9 @@ def main() -> int:
         (studio / 'models/yue2-3b').mkdir(parents=True)
         (studio / 'engines/yue2.cpp/build').symlink_to(engine, target_is_directory=True)
         (studio / 'models/yue2-3b/gguf').symlink_to(model, target_is_directory=True)
-        vendor = unpacked / 'usr/lib/newsrs-prototype/python'
-        launcher = unpacked / 'usr/bin/newsrs-prototype'
+        package_name = 'newsrs-desktop' if args.package_kind == 'desktop' else 'newsrs-prototype'
+        vendor = unpacked / 'usr/lib' / package_name / 'python'
+        launcher = unpacked / 'usr/bin' / package_name
         env = {'HOME':str(home), 'PATH':'/usr/bin:/bin', 'LANG':'C.UTF-8', 'NEWSRS_DATA_DIR':str(data),
                'PYTHONNOUSERSITE':'1', 'PYTHONDONTWRITEBYTECODE':'1', 'PYTHONPATH':str(vendor)}
         if args.long_run:

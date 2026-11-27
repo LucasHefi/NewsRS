@@ -53,6 +53,9 @@ def test_publish_flac_losslessly_play_download_backup_restore_and_purge(tmp_path
         entries = client.post('/api/v1/playlist/entries', json={'artifact_id': job.id, 'expected_revision': 0})
         assert entries.status_code == 201
         entry = entries.json()['entries'][0]['id']
+        envelope = client.get(f'/api/v1/playlist/entries/{entry}/envelope')
+        assert envelope.status_code == 200 and envelope.json()['entry_id'] == entry
+        assert len(envelope.json()['peaks']) == 256 and max(envelope.json()['peaks']) > .9
         pcm = client.get(f'/api/v1/playlist/entries/{entry}/audio')
         assert pcm.status_code == 200 and pcm.headers['content-type'] == 'audio/wav'
         assert pcm.content == source.read_bytes()

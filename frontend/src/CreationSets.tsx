@@ -99,6 +99,23 @@ export function CreationSets({ onUse, onChanged, onDeleted, styleCatalogVersion 
   const handledTextStyle = useRef<TextStyleRequest | null>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
   const discardDialog = useRef<HTMLDialogElement>(null)
+  const discardClosing = useRef(false)
+  const discardTimer = useRef<number | null>(null)
+  const [isDiscardClosing, setDiscardClosing] = useState(false)
+  useEffect(() => () => { if (discardTimer.current !== null) window.clearTimeout(discardTimer.current) }, [])
+  function finishDiscardCancel() {
+    if (discardTimer.current !== null) { window.clearTimeout(discardTimer.current); discardTimer.current = null }
+    discardDialog.current?.close()
+    discardClosing.current = false
+    setDiscardClosing(false)
+  }
+  function cancelDiscard() {
+    if (discardClosing.current) return
+    discardClosing.current = true
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { finishDiscardCancel(); return }
+    setDiscardClosing(true)
+    discardTimer.current = window.setTimeout(finishDiscardCancel, 220)
+  }
   const [busy, setBusy] = useState(false); const [unknown, setUnknown] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState('')
   const [importRaw,setImportRaw]=useState(''); const [importPreview,setImportPreview]=useState<SetExport|null>(null)
   const [importId,setImportId]=useState(storedImportId); const [importReceipt,setImportReceipt]=useState<SetImportReceipt|null>(null)
@@ -356,12 +373,16 @@ export function CreationSets({ onUse, onChanged, onDeleted, styleCatalogVersion 
         if (dirty) discardDialog.current?.showModal()
         else backToList()
       }}>← Zpět na předvolby</button>
-      <dialog ref={discardDialog} className="song-dialog catalog-discard-dialog" role="alertdialog" aria-labelledby="preset-discard-title" aria-describedby="preset-discard-description">
+      <dialog ref={discardDialog} className={`song-dialog catalog-discard-dialog${isDiscardClosing ? ' song-dialog-closing' : ''}`} role="alertdialog" aria-labelledby="preset-discard-title" aria-describedby="preset-discard-description"
+        onCancel={event => { event.preventDefault(); cancelDiscard() }}
+        onKeyDownCapture={event => { if (discardClosing.current) { event.preventDefault(); event.stopPropagation() } }}
+        onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'newsrs-dialog-exit' && discardClosing.current) finishDiscardCancel() }}>
         <h2 id="preset-discard-title">Neuložené změny</h2>
         <p id="preset-discard-description">Chcete se vrátit na seznam předvoleb bez uložení změn?</p>
         <div className="song-dialog-footer">
-          <button type="button" className="song-secondary" autoFocus onClick={() => discardDialog.current?.close()}>Pokračovat v úpravách</button>
+          <button type="button" className="song-secondary" autoFocus onClick={cancelDiscard}>Pokračovat v úpravách</button>
           <button type="button" className="song-primary" onClick={() => {
+            if (discardClosing.current) return
             discardDialog.current?.close()
             backToList()
           }}>Odejít bez uložení</button>

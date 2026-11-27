@@ -1,11 +1,14 @@
+import { Cover } from './Cover'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Headphones, Pause, Play, Repeat, SkipBack, SkipForward, Square, Volume2 } from 'lucide-react'
+import { Pause, Play, Repeat, SkipBack, SkipForward, Square, Volume2 } from 'lucide-react'
 import { apiRequest } from './api'
 import { chooseEntry, Unplayable } from './playlistRules'
 import { PlaybackLease, type LocalCommand } from './playbackLease'
 import { PlaybackWatchdog } from './playbackWatchdog'
 import { DevicePlaylistTransport, playlistDevice, type DeviceTrackState } from './devicePlaylistTransport'
 import { isPlaylist, type Entry } from './playlistValidation'
+import { PlaybackTimeline } from './PlaybackTimeline'
+import { PlaybackSpectrum } from './PlaybackSpectrum'
 
 type Phase = 'idle' | 'starting' | 'playing' | 'paused'
 type TransitionMode = 'off' | 'short' | 'medium' | 'long' | 'random'
@@ -18,7 +21,7 @@ export type PlaylistPlayer = {
   repeat: boolean; setRepeat: (value: boolean) => void; skipInvalid: boolean; setSkipInvalid: (value: boolean) => void
   autoAddApproved: boolean; setAutoAddApproved: (value: boolean) => void
   rulesBusy: boolean; rulesError: string; rulesCheckedAt:number|null; reloadRules: () => void
-  message: string; error: string; start: () => void; startFrom: (id: string) => void; seek: (seconds: number) => void; toggle: () => void; stop: () => void; next: () => void; previous: () => void
+  message: string; error: string; start: () => void; startFrom: (id: string) => void; seek: (seconds: number) => Promise<boolean>; toggle: () => void; stop: () => void; next: () => void; previous: () => void
   ended: () => void; updated: () => void; paused: () => void; failed: () => void; waiting: () => void; playing: () => void
 }
 const LOCK_NAME = 'newsrs-playlist-playback-v1'
@@ -161,13 +164,14 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     finishRules.current?.(); finishRules.current = null; rulesSettled.current = null
   }
   function rulesFailure(value: string) { rulesErrorRef.current = value; setRulesError(value) }
-  async function loadRules() {
+  async function loadRules(background = false) {
     if (rulesBusyRef.current) { await rulesSettled.current; return }
     const started=Date.now()
     const epoch=rulesEpoch.current
     const request = new AbortController()
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10000)])
-    beginRules(); rulesRequest.current = request; setRulesBusy(true); rulesFailure('')
+    const showBusy = !background || rulesRevision.current === null || !!rulesErrorRef.current
+    beginRules(); rulesRequest.current = request; if (showBusy) setRulesBusy(true); rulesFailure('')
     try {
       const response = await apiRequest('/api/v1/playlist/rules', { cache: 'no-store', signal })
       const data = checkedRules(await response.json())
@@ -181,12 +185,12 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     } finally {
       if (rulesRequest.current === request) {
         rulesRequest.current = null; endRules()
-        if (!request.signal.aborted) setRulesBusy(false)
+        if (showBusy && !request.signal.aborted) setRulesBusy(false)
       }
     }
   }
   async function saveRules(next: { repeat: boolean; skipInvalid: boolean; autoAddApproved: boolean }) {
-    if (rulesBusyRef.current || rulesRevision.current === null || rulesError) return
+    if (rulesBusyRef.current || rulesRevision.current === null || rulesErrorRef.current) return
     const started=Date.now()
     const epoch=rulesEpoch.current
     const request = new AbortController()
@@ -217,7 +221,7 @@ export function usePlaylistPlayback(): PlaylistPlayer {
   useEffect(() => {
     let disposed=false
     void loadRules()
-    const timer = window.setInterval(() => { if (!document.hidden) void loadRules() }, 10000)
+    const timer = window.setInterval(() => { if (!document.hidden) void loadRules(true) }, 10000)
     const revalidate=()=>{const epoch=++rulesEpoch.current;rulesFailure('Pravidla po změně viditelnosti nebo zaměření znovu ověřuji.')
       void (async()=>{if(rulesBusyRef.current)await rulesSettled.current;if(!disposed&&!document.hidden&&epoch===rulesEpoch.current)await loadRules()})()}
     const onVisibility=()=>{if(document.hidden){rulesEpoch.current++;rulesFailure('Pravidla po skrytí stránky nejsou ověřena.')}else revalidate()}
@@ -619,7 +623,8 @@ export function usePlaylistPlayback(): PlaylistPlayer {
       const seconds = fadeSecondsForEntry.current
       if (phaseRef.current === 'playing' && seconds > 0 && Number.isFinite(audio.duration) && audio.duration > 0 && fadeStartedFor.current !== active.current.id && audio.currentTime >= Math.max(0, audio.duration - seconds)) {
         fadeStartedFor.current = active.current.id
-        beginFade('out', Math.min(seconds, audio.duration))
+        // A seek into the ending leaves less time than the configured fade.
+        beginFade('out', Math.min(seconds, Math.max(0, audio.duration - audio.currentTime)))
       }
     }
   }
@@ -648,7 +653,12 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     }
     const audio = audioRef.current
     if (!audio || !active.current || !Number.isFinite(seconds) || !Number.isFinite(audio.duration) || audio.duration <= 0) return false
-    try { audio.currentTime = Math.min(audio.duration, Math.max(0, seconds)); localTransition.current++; serverLease.current?.checkNow(); updated(); return true }
+    try {
+      audio.currentTime = Math.min(audio.duration, Math.max(0, seconds))
+      // Recalculate an in-progress ending when the user moves elsewhere.
+      if (fadeStartedFor.current === active.current.id) { clearFade(true); fadeStartedFor.current = null }
+      localTransition.current++; serverLease.current?.checkNow(); updated(); return true
+    }
     catch { setError('V této skladbě se nepodařilo změnit pozici.'); return false }
   }
   function paused() {
@@ -685,9 +695,16 @@ export function usePlaylistPlayback(): PlaylistPlayer {
     if (value === 'off') { clearFade(true); fadeStartedFor.current = active.current?.id ?? null }
     else if (active.current && audioRef.current && Number.isFinite(audioRef.current.duration)) fadeStartedFor.current = null
   }
-  function setRepeat(value: boolean) { void saveRules({ ...rule.current, repeat: value }) }
-  function setSkipInvalid(value: boolean) { void saveRules({ ...rule.current, skipInvalid: value }) }
-  function setAutoAddApproved(value: boolean) { void saveRules({ ...rule.current, autoAddApproved: value }) }
+  async function changeRule(key: 'repeat' | 'skipInvalid' | 'autoAddApproved', value: boolean) {
+    // A quiet poll holds the same lock as a write. Wait for its result so an
+    // activation during that short interval is neither lost nor based on old rules.
+    if (rulesBusyRef.current) await rulesSettled.current
+    if (rulesBusyRef.current || rulesErrorRef.current) return
+    await saveRules({ ...rule.current, [key]: value })
+  }
+  function setRepeat(value: boolean) { void changeRule('repeat', value) }
+  function setSkipInvalid(value: boolean) { void changeRule('skipInvalid', value) }
+  function setAutoAddApproved(value: boolean) { void changeRule('autoAddApproved', value) }
   return { audioRef, phase, buffering, bufferNotice, current, time, duration, nativeOutput, volume, setVolume, transitionMode, setTransitionMode, repeat, setRepeat, skipInvalid, setSkipInvalid, autoAddApproved, setAutoAddApproved,
     rulesBusy, rulesError, rulesCheckedAt, reloadRules: () => void loadRules(), message, error, start: () => launch(), startFrom: id => { if (phaseRef.current === 'idle') launch(id); else if (phaseRef.current !== 'starting') void move('forward', undefined, id) }, seek, toggle, stop: () => finish('Přehrávání zastaveno.'), next: () => void move('forward'), previous: () => void move('backward'), ended: () => { if (!device.current) void move('forward') }, updated, paused, failed, waiting, playing }
 }
@@ -714,22 +731,26 @@ export function OverviewTransport({ player, listedDuration }: { player: Playlist
 }
 
 export function PlaybackControls({ player }: { player: PlaylistPlayer }) {
-  const primaryRef = useRef<HTMLButtonElement>(null)
-  return <div className="player-empty"><div className="album-placeholder" aria-hidden="true"><Headphones size={36} /></div><div className="player-content">
-    <p className="eyebrow">PŘEHRÁVAČ</p><h2 id="player-title">{player.current?.title || 'Přehrávání playlistu'}</h2>
-    <p>{player.phase === 'starting' ? 'Připravuji skladbu…' : player.current ? `${player.phase === 'playing' ? player.buffering ? 'Přehrávač čeká na data' : 'Přehrává se' : 'Pozastaveno'} · ${formatTime(player.time)} / ${player.duration === null ? '—' : formatTime(player.duration)}` : 'Playlist spustíte od první skladby.'}</p>
-    <span className="sr-only" role="alert">{player.bufferNotice}</span>
+  return <div className="player-empty"><Cover entry={player.current} small /><div className="player-content">
+    <div className="player-track-info"><h2 id="player-title" key={player.current?.id ?? 'empty'}>{player.current?.title || 'Přehrávání playlistu'}</h2>
+    <p className="player-source">{[player.current?.source_title, player.current?.style_name].filter(Boolean).join(' · ')}</p>
+    <p className={player.phase === 'starting' || player.buffering ? undefined : 'sr-only'}>{player.phase === 'starting' ? 'Připravuji skladbu…' : player.current ? `${player.phase === 'playing' ? player.buffering ? 'Přehrávač čeká na data' : 'Přehrává se' : 'Pozastaveno'} · ${formatTime(player.time)} / ${player.duration === null ? '—' : formatTime(player.duration)}` : 'Playlist spustíte od první skladby.'}</p>
+    <span className="sr-only" role="alert">{player.bufferNotice}</span></div>
     <div className="player-actions" role="group" aria-label="Ovládání přehrávání">
       <button type="button" className="player-icon" aria-label="Předchozí skladba" title="Předchozí skladba" disabled={player.phase === 'idle' || player.phase === 'starting'} onClick={player.previous}><SkipBack size={20} aria-hidden /></button>
-      <button ref={primaryRef} type="button" className="player-primary" aria-disabled={player.phase === 'starting'} aria-label={player.phase === 'starting' ? 'Připravuji skladbu' : player.phase === 'playing' ? 'Pozastavit' : player.phase === 'idle' ? 'Přehrát playlist' : 'Přehrát'} title={player.phase === 'playing' ? 'Pozastavit' : 'Přehrát'} onClick={() => { if (player.phase === 'idle') player.start(); else if (player.phase !== 'starting') player.toggle() }}>{player.phase === 'playing' ? <Pause size={23} aria-hidden /> : <Play size={23} aria-hidden />}</button>
+      <button id="player-primary-control" type="button" className="player-primary" aria-disabled={player.phase === 'starting'} aria-label={player.phase === 'starting' ? 'Připravuji skladbu' : player.phase === 'playing' ? 'Pozastavit' : player.phase === 'idle' ? 'Přehrát playlist' : 'Přehrát'} title={player.phase === 'playing' ? 'Pozastavit' : 'Přehrát'} onClick={() => { if (player.phase === 'idle') player.start(); else if (player.phase !== 'starting') player.toggle() }}>{player.phase === 'playing' ? <Pause size={23} aria-hidden /> : <Play size={23} aria-hidden />}</button>
       <button type="button" className="player-icon" aria-label="Další skladba" title="Další skladba" disabled={player.phase === 'idle' || player.phase === 'starting'} onClick={player.next}><SkipForward size={20} aria-hidden /></button>
-      <button type="button" className="player-icon player-repeat" aria-label="Opakovat playlist" title="Opakovat playlist" aria-pressed={player.repeat} aria-disabled={player.rulesBusy || !!player.rulesError} onClick={() => { if (!player.rulesBusy && !player.rulesError) player.setRepeat(!player.repeat) }}><Repeat size={20} aria-hidden /></button>
-      {player.phase !== 'idle' && <button type="button" className="player-icon" aria-label="Zastavit" title="Zastavit" onClick={() => { player.stop(); primaryRef.current?.focus() }}><Square size={16} aria-hidden /></button>}
     </div>
-    <div className="player-sliders"><label className="player-seek"><span className="sr-only">Pozice ve skladbě</span><span aria-hidden="true">{formatTime(player.time)}</span><input type="range" min="0" max={player.duration ?? 0} step="0.1" value={Math.min(player.time, player.duration ?? 0)} disabled={!player.current || player.duration === null || player.duration <= 0 || player.phase === 'starting'} onChange={event => player.seek(Number(event.target.value))} aria-valuetext={`${formatTime(player.time)} z ${player.duration === null ? 'neznámé délky' : formatTime(player.duration)}`} /><span aria-hidden="true">{player.duration === null ? '—:—' : formatTime(player.duration)}</span></label>
+    <div className="player-sliders"><PlaybackTimeline player={player} />
     {!player.nativeOutput && <label className="player-volume"><Volume2 size={20} aria-hidden /><span className="sr-only">Hlasitost · {player.volume} %</span><input type="range" min="0" max="100" value={player.volume} onChange={event => player.setVolume(Number(event.target.value))} /></label>}</div>
-    {player.rulesBusy && <p role="status">Načítám nebo ukládám pravidla…</p>}{player.rulesError && <p role="alert" className="error-message">{player.rulesError} Před výběrem další skladby se pravidla znovu ověří; pokud se je nepodaří načíst, přehrávání se zastaví. Pravidla lze znovu načíst níže.</p>}
-    <details className="playback-settings"><summary>Pravidla a přechody přehrávání{player.rulesError ? ' · pravidla nelze ověřit' : player.repeat || player.skipInvalid ? ` · ${[player.repeat && 'opakování', player.skipInvalid && 'přeskakování'].filter(Boolean).join(', ')}` : ''}</summary><div className="playback-rules"><label><input type="checkbox" checked={player.repeat} aria-disabled={player.rulesBusy || !!player.rulesError} onChange={event => { if (!player.rulesBusy && !player.rulesError) player.setRepeat(event.target.checked) }} /> Opakovat playlist</label><label><input type="checkbox" checked={player.skipInvalid} aria-disabled={player.rulesBusy || !!player.rulesError} onChange={event => { if (!player.rulesBusy && !player.rulesError) player.setSkipInvalid(event.target.checked) }} /> Při kontrole přeskočit neaktuální nebo chybějící skladby</label><label className="playback-transition">Přechod mezi skladbami<select value={player.transitionMode} disabled={player.nativeOutput} onChange={event => player.setTransitionMode(event.target.value as TransitionMode)}><option value="off">Vypnuto</option><option value="short">Krátký · 2 s</option><option value="medium">Střední · 4 s</option><option value="long">Dlouhý · 8 s</option><option value="random">Náhodně · 2–8 s</option></select></label>{player.nativeOutput && <small>Přechody jsou při přehrávání přes zvolené Linux zařízení nedostupné.</small>}<button type="button" className="subtle-button enabled-button" aria-disabled={player.rulesBusy} onClick={() => { if (!player.rulesBusy) player.reloadRules() }}>Načíst pravidla znovu</button><p>Přechod plynule ztiší konec skladby a zesílí začátek následující. Náhodný režim volí při každé skladbě délku 2, 4 nebo 8 sekund. Předchozí skladba se vybírá podle aktuálního pořadí. Na první skladbě se bez opakování přehraje znovu, s opakováním se přejde na poslední. Předchozí i další skladba se spustí také z pozastaveného stavu. Pravidla se automaticky ukládají pro tuto knihovnu a platí při dalším výběru v tomto přehrávači. Změny z jiného okna nebo agenta se načítají průběžně a před výběrem další skladby; načtení můžete vyvolat i tlačítkem výše. Po restartu se přehrávání samo nespustí. Při hraní se schválení průběžně kontroluje; po pauze se skladba ověří znovu. Zjištěná změna nebo chyba přehrávání ho zastaví. Kontrola nemusí být okamžitá. Externí přehrávání je nezávislé.</p></div></details>
+    {player.rulesBusy && <p role="status">Načítám nebo ukládám pravidla…</p>}{player.rulesError && <p role="alert" className="error-message">{player.rulesError} Před výběrem další skladby se pravidla znovu ověří; pokud se je nepodaří načíst, přehrávání se zastaví. Pravidla lze znovu načíst ve frontě.</p>}
+
     {player.message && <p role="status">{player.message}</p>}{player.error && <p role="alert" className="error-message">{player.error}</p>}
   </div></div>
+}
+
+export function QueuePlaybackSettings({ player }: { player: PlaylistPlayer }) {
+  return <details className="playback-settings"><summary>Pravidla a přechody přehrávání{player.rulesError ? ' · pravidla nelze ověřit' : player.repeat || player.skipInvalid ? ` · ${[player.repeat && 'opakování', player.skipInvalid && 'přeskakování'].filter(Boolean).join(', ')}` : ''}</summary><div className="playback-rules"><PlaybackSpectrum player={player} />
+      {player.phase !== 'idle' && <button type="button" className="subtle-button enabled-button" aria-label="Zastavit" title="Zastavit" onClick={() => { player.stop(); document.getElementById('player-primary-control')?.focus() }}><Square size={16} aria-hidden /> Zastavit</button>}
+<label><input type="checkbox" checked={player.repeat} aria-disabled={player.rulesBusy || !!player.rulesError} onChange={event => { if (!player.rulesBusy && !player.rulesError) player.setRepeat(event.target.checked) }} /> Opakovat playlist</label><label><input type="checkbox" checked={player.skipInvalid} aria-disabled={player.rulesBusy || !!player.rulesError} onChange={event => { if (!player.rulesBusy && !player.rulesError) player.setSkipInvalid(event.target.checked) }} /> Při kontrole přeskočit neaktuální nebo chybějící skladby</label><label className="playback-transition">Přechod mezi skladbami<select value={player.transitionMode} disabled={player.nativeOutput} onChange={event => player.setTransitionMode(event.target.value as TransitionMode)}><option value="off">Vypnuto</option><option value="short">Krátký · 2 s</option><option value="medium">Střední · 4 s</option><option value="long">Dlouhý · 8 s</option><option value="random">Náhodně · 2–8 s</option></select></label>{player.nativeOutput && <small>Přechody jsou při přehrávání přes zvolené Linux zařízení nedostupné.</small>}<button type="button" className="subtle-button enabled-button" aria-disabled={player.rulesBusy} onClick={() => { if (!player.rulesBusy) player.reloadRules() }}>Načíst pravidla znovu</button><p>Přechod plynule ztiší konec skladby a zesílí začátek následující. Náhodný režim volí při každé skladbě délku 2, 4 nebo 8 sekund. Předchozí skladba se vybírá podle aktuálního pořadí. Na první skladbě se bez opakování přehraje znovu, s opakováním se přejde na poslední. Předchozí i další skladba se spustí také z pozastaveného stavu. Pravidla se automaticky ukládají pro tuto knihovnu a platí při dalším výběru v tomto přehrávači. Změny z jiného okna nebo agenta se načítají průběžně a před výběrem další skladby; načtení můžete vyvolat i tlačítkem výše. Po restartu se přehrávání samo nespustí. Při hraní se schválení průběžně kontroluje; po pauze se skladba ověří znovu. Zjištěná změna nebo chyba přehrávání ho zastaví. Kontrola nemusí být okamžitá. Externí přehrávání je nezávislé.</p></div></details>
 }

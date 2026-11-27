@@ -4,6 +4,7 @@ import { MusicStyles } from './MusicStyles'
 import { AgentBackupUploadsPanel } from './AgentBackupUploadsPanel'
 import { parseRestoreResult, type RestoreResult } from './restoreResult'
 import { SectionJump } from './SectionJump'
+import { LoadingPlaceholder } from './LoadingPlaceholder'
 import { AgentBackupCleanupPanel } from './AgentBackupCleanupPanel'
 import { AgentWorkLinkCleanupPanel } from './AgentWorkLinkCleanupPanel'
 import { AgentReviewPanel } from './AgentReviewPanel'
@@ -383,6 +384,7 @@ export function SettingsPanel({ studio, presetRequest, openStyleCatalog, textSty
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [pollError, setPollError] = useState(false)
+  const backupCheckedAt = useRef<number | null>(null)
   const [restoreNeedsReview, setRestoreNeedsReview] = useState(() => {
     try { return sessionStorage.getItem('newsrs-restore-needs-review') === '1' } catch { return false }
   })
@@ -401,6 +403,10 @@ export function SettingsPanel({ studio, presetRequest, openStyleCatalog, textSty
   const [restored, setRestored] = useState<RestoreResult | null>(null)
   const [restoreCandidate, setRestoreCandidate] = useState<string | null>(null)
   const restoreDialog = useRef<HTMLDialogElement>(null)
+  const restoreClosing = useRef(false)
+  const restoreCloseTimer = useRef<number | null>(null)
+  const [isRestoreClosing, setRestoreClosing] = useState(false)
+  useEffect(() => () => { if (restoreCloseTimer.current !== null) window.clearTimeout(restoreCloseTimer.current) }, [])
   const backupRefreshButton = useRef<HTMLButtonElement>(null)
   const restoreCancelButton = useRef<HTMLButtonElement>(null)
   const restoreTrigger = useRef<HTMLButtonElement | null>(null)
@@ -425,7 +431,7 @@ export function SettingsPanel({ studio, presetRequest, openStyleCatalog, textSty
       if (!result || typeof result !== 'object' || !('backups' in result) || !Array.isArray(result.backups) || !('restores' in result) || !Array.isArray(result.restores) || !('status' in result) || !('verification' in result) || !result.verification || typeof result.verification!=='object' || !('state' in result.verification) || !['idle','running','complete','failed'].includes(String(result.verification.state)) || !('running' in result.verification) || typeof result.verification.running!=='boolean' || !('backup_id' in result.verification) || !(result.verification.backup_id===null || typeof result.verification.backup_id==='string') || !('error' in result.verification) || !(result.verification.error===null || typeof result.verification.error==='string')) throw new Error('Odpověď serveru není platná.')
       if (!('backup_offset' in result) || result.backup_offset !== backupOffset || !('next_backup_offset' in result) || !(result.next_backup_offset === null || result.next_backup_offset === backupOffset + 200) || result.backups.length > 200) throw new Error('Stránkování záloh není platné.')
       if (!('restore_offset' in result) || result.restore_offset !== restoreOffset || !('next_restore_offset' in result) || !(result.next_restore_offset === null || result.next_restore_offset === restoreOffset + 200) || result.restores.length > 200) throw new Error('Stránkování obnovených složek není platné.')
-      if (!signal?.aborted && request === sequence.current) { setData(result as BackupList); setPollError(false); if (!quiet) { if (restoreNeedsReviewRef.current) setRestoreReviewReady(true); else setError('') } }
+      if (!signal?.aborted && request === sequence.current) { setData(current => JSON.stringify(current) === JSON.stringify(result) ? current : result as BackupList); backupCheckedAt.current = Date.now(); setPollError(false); if (!quiet) { if (restoreNeedsReviewRef.current) setRestoreReviewReady(true); else setError('') } }
     } catch (err) {
       if (!signal?.aborted && request === sequence.current) {
         setPollError(true)
@@ -437,12 +443,18 @@ export function SettingsPanel({ studio, presetRequest, openStyleCatalog, textSty
     if (unsupported) return
     const controller = new AbortController()
     let timer: number | undefined
+    let polling = false
     async function poll(quiet = false) {
-      if (!active.current) await load(controller.signal, quiet)
+      if (polling) return
+      polling = true
+      if (!document.hidden && !active.current) await load(controller.signal, quiet)
+      polling = false
       if (!controller.signal.aborted) timer = window.setTimeout(() => void poll(true), 3000)
     }
+    const onVisible = () => { if (!document.hidden && !polling) { window.clearTimeout(timer); void poll(true) } }
+    document.addEventListener('visibilitychange', onVisible)
     void poll()
-    return () => { controller.abort(); window.clearTimeout(timer) }
+    return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible) }
   }, [load, unsupported])
   async function create() {
     if (active.current || backupBlocked) return
@@ -483,10 +495,20 @@ export function SettingsPanel({ studio, presetRequest, openStyleCatalog, textSty
     } finally { active.current = false; setBusy(false) }
   }
   function closeRestoreConfirmation() {
+    if (restoreCloseTimer.current !== null) { window.clearTimeout(restoreCloseTimer.current); restoreCloseTimer.current = null }
     restoreDialog.current?.close()
+    restoreClosing.current = false
+    setRestoreClosing(false)
     setRestoreCandidate(null)
     if (restoreTrigger.current?.isConnected) restoreTrigger.current.focus()
     restoreTrigger.current = null
+  }
+  function cancelRestoreConfirmation() {
+    if (restoreClosing.current) return
+    restoreClosing.current = true
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { closeRestoreConfirmation(); return }
+    setRestoreClosing(true)
+    restoreCloseTimer.current = window.setTimeout(closeRestoreConfirmation, 220)
   }
   return <>
     <div className="text-page-heading"><div className="page-heading"><h1>Nastavení</h1>
@@ -584,7 +606,7 @@ export function SettingsPanel({ studio, presetRequest, openStyleCatalog, textSty
     <div hidden={area !== 'backups'}>
     <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Archive size={20} aria-hidden /><h2>Záloha a obnova</h2></div>{!unsupported && <button type="button" className="subtle-button enabled-button" ref={backupRefreshButton} disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button>}</div>
       <div className="article-content">{unsupported ? <p role="status">Zálohování a obnova nejsou v tomto sestavení dostupné. Podpora pro Windows se připravuje.</p> : <>
-        {error && <p role="alert" className="error-message">{error}</p>}{restoreNeedsReview && !busy && <div><p role="status">Předchozí obnova může ještě dobíhat. Obnovte seznam a zkontrolujte obnovené složky, než budete pokračovat.</p>{restoreReviewReady && !pollError && <button type="button" onClick={() => { rememberRestoreReview(false); setRestoreReviewReady(false); setError(''); requestAnimationFrame(() => backupRefreshButton.current?.focus()) }}>Zkontroloval(a) jsem obnovené složky</button>}</div>}{pollError && <p role="alert" className="error-message">Stav záloh se nyní nedaří aktualizovat. Vytvoření, kontrola a obnova záloh jsou pozastaveny do obnovení stavu.</p>}{loading && !data && <p role="status">Načítání záloh…</p>}
+        {error && <p role="alert" className="error-message">{error}</p>}{restoreNeedsReview && !busy && <div><p role="status">Předchozí obnova může ještě dobíhat. Obnovte seznam a zkontrolujte obnovené složky, než budete pokračovat.</p>{restoreReviewReady && !pollError && <button type="button" onClick={() => { rememberRestoreReview(false); setRestoreReviewReady(false); setError(''); requestAnimationFrame(() => backupRefreshButton.current?.focus()) }}>Zkontroloval(a) jsem obnovené složky</button>}</div>}{pollError && <p role="alert" className="error-message">Stav záloh se nyní nedaří aktualizovat. Vytvoření, kontrola a obnova záloh jsou pozastaveny do obnovení stavu.{backupCheckedAt.current !== null && ` Poslední úspěšná aktualizace ${new Date(backupCheckedAt.current).toLocaleTimeString('cs-CZ')}.`}</p>}{loading && !data && <LoadingPlaceholder label="Načítám zálohy…" />}
         {data && <><div className="backup-create-card"><h3>Vytvořit zálohu</h3><p>Záloha se uloží do datové složky aplikace. Není šifrovaná a může obsahovat soukromý obsah. Neobsahuje klíčenku, modely, engine ani rozpracované soubory.</p>
         {(!data.restore_available || !data.verification_available || !data.selection_available) && <p>{!data.restore_available && 'Obnova záloh není zatím dostupná. '} {!data.verification_available && 'Automatická kontrola záloh zatím není dostupná. '} {!data.selection_available && 'Přepnutí aplikace na obnovená data zatím není dostupné.'}</p>}
         <details><summary>Obsah a uložení zálohy</summary><p>Záloha obsahuje databázi, texty, zaznamenané skladby a importované obrázky a videa. Uložte ji na vhodné místo.</p><p>Záloha se nejdříve uloží do místní datové složky aplikace. Odtud si ji můžete stáhnout jinam; aplikace je zatím automaticky nemaže. {data.restore_available && 'Obnovení vytvoří novou složku a nepřepíše běžící data.'}</p></details>
@@ -596,10 +618,13 @@ export function SettingsPanel({ studio, presetRequest, openStyleCatalog, textSty
         {!data?.verification?.running && data?.verification?.state==='complete' && <p role="status">Zkušební obnova zálohy {data.verification.backup_id?.slice(0,8)} byla úspěšná. Výsledek platí pro soubor v době kontroly.</p>}
         {!data?.verification?.running && data?.verification?.state==='failed' && <p role="alert" className="error-message">Kontrola zálohy {data.verification.backup_id?.slice(0,8)} se nezdařila: {data.verification.error || 'Zálohu nelze ověřit.'}</p>}
         {data.backup_offset !== backupOffset ? <p role="status">{pollError ? 'Stránku záloh se nepodařilo načíst.' : 'Načítání stránky záloh…'}</p> : !data.backups.length ? <p className="backup-empty">{backupOffset ? 'Na této stránce nejsou žádné zálohy.' : 'Zatím nejsou žádné zálohy.'}</p> : <ul className="article-list">{data.backups.map(item => <li key={item.id}><strong>{new Date(item.modified * 1000).toLocaleString('cs-CZ')}</strong> · {bytes(item.size)} · {item.id.slice(0, 8)} <a href={`/api/v1/backups/${encodeURIComponent(item.id)}/download`} download>Stáhnout zálohu</a> {data.verification_available && <button type="button" className="backup-action" aria-disabled={busy || backupBlocked || Boolean(data.verification?.running)} onClick={() => { if (!busy && !backupBlocked && !data.verification?.running) void verify(item.id) }} aria-label={`Zkontrolovat zálohu ${item.id.slice(0,8)}`}>Zkontrolovat zálohu</button>} {data.restore_available && <button type="button" className="backup-action" aria-disabled={busy || backupBlocked} onClick={event => { if (busy || backupBlocked || active.current || !restoreDialog.current) return; restoreTrigger.current = event.currentTarget; setRestoreCandidate(item.id); restoreDialog.current.showModal(); restoreCancelButton.current?.focus() }} aria-label={`Obnovit místní zálohu ${item.id.slice(0,8)}`}>Obnovit do nové složky</button>}</li>)}</ul>}
-        <dialog ref={restoreDialog} aria-labelledby="restore-confirm-title" aria-describedby="restore-confirm-description" onCancel={event => { event.preventDefault(); closeRestoreConfirmation() }}>
+        <dialog ref={restoreDialog} className={isRestoreClosing ? 'restore-dialog-closing' : undefined} aria-labelledby="restore-confirm-title" aria-describedby="restore-confirm-description"
+          onCancel={event => { event.preventDefault(); cancelRestoreConfirmation() }}
+          onKeyDownCapture={event => { if (restoreClosing.current) { event.preventDefault(); event.stopPropagation() } }}
+          onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'newsrs-dialog-exit' && restoreClosing.current) closeRestoreConfirmation() }}>
           <h3 id="restore-confirm-title">Obnovit místní zálohu?</h3>
           <p id="restore-confirm-description">Záloha {restoreCandidate?.slice(0, 8)} se obnoví do nové složky. Současná data zůstanou zachována.</p>
-          <div className="feed-actions"><button ref={restoreCancelButton} type="button" onClick={closeRestoreConfirmation}>Zrušit</button><button type="button" className="primary-button" aria-disabled={busy || backupBlocked || !restoreCandidate || !data.backups.some(item => item.id === restoreCandidate)} onClick={() => { const id = restoreCandidate; if (!id || busy || backupBlocked || active.current || !data.backups.some(item => item.id === id)) return; closeRestoreConfirmation(); void restoreLocal(id) }}>Obnovit do nové složky</button></div>
+          <div className="feed-actions"><button ref={restoreCancelButton} type="button" onClick={cancelRestoreConfirmation}>Zrušit</button><button type="button" className="primary-button" aria-disabled={busy || backupBlocked || !restoreCandidate || !data.backups.some(item => item.id === restoreCandidate)} onClick={() => { const id = restoreCandidate; if (!id || restoreClosing.current || busy || backupBlocked || active.current || !data.backups.some(item => item.id === id)) return; closeRestoreConfirmation(); void restoreLocal(id) }}>Obnovit do nové složky</button></div>
         </dialog>
         <div><p>Strana {Math.floor(backupOffset / 200) + 1}; při přidání či odebrání záloh se pořadí mezi stránkami může změnit.</p>
           <button type="button" disabled={busy || loading || backupOffset === 0} onClick={() => setBackupOffset(Math.max(0, backupOffset - 200))}>Novější zálohy</button>{' '}

@@ -18,6 +18,7 @@ target/
 dist/
 visual-dist/
 build/
+/src-tauri/gen/
 
 # User data, model weights, media, and databases
 data/

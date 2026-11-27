@@ -1,9 +1,12 @@
 import hashlib
 import json
+import os
 import sqlite3
+import subprocess
 import sys
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -28,6 +31,105 @@ def make_track(tmp_path, queue, spec, name):
     queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
                           {"bytes": len(raw), "frames": 100, "sample_rate": 48000, "channels": 2, "sample_width": 2})
     return job.id
+
+
+def test_playlist_envelope_requires_current_approval_and_checked_audio(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        artifact = make_track(tmp_path, queue, spec, 'envelope')
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        entry = client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': 0}).json()['entries'][0]['id']
+        url = f'/api/v1/playlist/entries/{entry}/envelope'
+        result = client.get(url)
+        assert result.status_code == 200
+        assert result.headers['cache-control'] == 'private, no-store'
+        assert result.json()['entry_id'] == entry
+        assert len(result.json()['peaks']) == 256
+        assert max(result.json()['peaks']) > 0
+        audio = tmp_path / 'music-artifacts' / f'{artifact}.wav'
+        raw = audio.read_bytes()
+        audio.write_bytes(raw[:-1] + b'\2')
+        assert client.get(url).status_code == 409
+        audio.write_bytes(raw)
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+        assert client.get(url).status_code == 409
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Persistent envelope cache is currently POSIX only')
+def test_envelope_cache_after_backend_restart_still_requires_approval(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    script = '''
+import json, sys
+from fastapi.testclient import TestClient
+import newsrs.audio_envelope as envelope
+from newsrs.main import app
+def forbidden(*args): raise RuntimeError('unexpected decode after backend restart')
+envelope._decode = forbidden
+with TestClient(app, base_url='http://127.0.0.1:18765', client=('127.0.0.1', 1234)) as client:
+    response = client.get(sys.argv[1])
+    print(json.dumps({'status': response.status_code, 'body': response.json()}))
+'''
+
+    def fresh_backend(path):
+        result = subprocess.run([sys.executable, '-c', script, path], env=dict(os.environ),
+                                capture_output=True, text=True, timeout=20, check=True)
+        return json.loads(result.stdout)
+
+    try:
+        artifact = make_track(tmp_path, queue, spec, 'persistent-envelope')
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        entry = client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': 0}).json()['entries'][0]['id']
+        path = f'/api/v1/playlist/entries/{entry}/envelope'
+        initial = client.get(path)
+        assert initial.status_code == 200
+        result = fresh_backend(path)
+        assert result['status'] == 200 and result['body'] == initial.json()
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+        assert fresh_backend(path)['status'] == 409
+    finally:
+        client.close()
+        engine.dispose()
+
+
+@pytest.mark.parametrize('change', ['approval', 'removed', 'replaced'])
+def test_playlist_envelope_rechecks_after_slow_decode(tmp_path, monkeypatch, change):
+    from newsrs import audio_envelope
+
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    decoding, release = Event(), Event()
+    original = audio_envelope.envelope
+
+    def slow_envelope(*args):
+        decoding.set()
+        assert release.wait(10)
+        return original(*args)
+
+    monkeypatch.setattr(audio_envelope, 'envelope', slow_envelope)
+    try:
+        artifact = make_track(tmp_path, queue, spec, 'slow-envelope')
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        entry = client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': 0}).json()['entries'][0]['id']
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(client.get, f'/api/v1/playlist/entries/{entry}/envelope')
+            assert decoding.wait(10)
+            try:
+                if change == 'approval':
+                    assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+                elif change == 'removed':
+                    assert client.post(f'/api/v1/playlist/entries/{entry}/remove', json={'expected_revision': 1}).status_code == 200
+                else:
+                    audio = tmp_path / 'music-artifacts' / f'{artifact}.wav'
+                    replacement = audio.with_suffix('.replacement')
+                    replacement.write_bytes(audio.read_bytes())
+                    replacement.replace(audio)
+            finally:
+                release.set()
+            assert future.result(timeout=10).status_code == 409
+    finally:
+        release.set()
+        engine.dispose()
 
 
 def test_local_decision_receipt_identifies_exact_committed_approval(tmp_path, monkeypatch):

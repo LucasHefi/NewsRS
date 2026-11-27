@@ -179,6 +179,9 @@ export function NewSongDialog({ studio, ...links }: { studio: Studio } & SongDia
 
 function SongDialog({ initial, studio, onOpenPresets, onOpenQueue, onOpenStudio }: { initial: SongInput; studio: Studio } & SongDialogLinks) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const closing = useRef(false)
+  const closeTimer = useRef<number | null>(null)
+  const [isClosing, setClosing] = useState(false)
   const stepHeading = useRef<HTMLHeadingElement>(null)
   const request = useRef<{ signature: string; id: string } | null>(null)
   const submitting = useRef(false)
@@ -216,6 +219,19 @@ function SongDialog({ initial, studio, onOpenPresets, onOpenQueue, onOpenStudio 
   const sourceTitle = source.lyric?.sourceTitle ?? source.article?.feed_title
 
   useEffect(() => { dialog.current?.showModal() }, [])
+  useEffect(() => () => { if (closeTimer.current !== null) window.clearTimeout(closeTimer.current) }, [])
+  function finishClose() {
+    if (closeTimer.current !== null) { window.clearTimeout(closeTimer.current); closeTimer.current = null }
+    if (dialog.current?.open) dialog.current.close()
+    studio.close()
+  }
+  function requestClose() {
+    if (closing.current || busy || submitting.current) return
+    closing.current = true
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { finishClose(); return }
+    setClosing(true)
+    closeTimer.current = window.setTimeout(finishClose, 220)
+  }
   useEffect(() => {
     const controller = new AbortController()
     void readMusicFormats(controller.signal).then(result => {
@@ -280,9 +296,13 @@ function SongDialog({ initial, studio, onOpenPresets, onOpenQueue, onOpenStudio 
     } finally { submitting.current = false; setBusy(false) }
   }
 
-  return <dialog ref={dialog} className="song-dialog" aria-labelledby="song-dialog-title" onCancel={event => { event.preventDefault(); if (!busy) studio.close() }}>
+  return <dialog ref={dialog} className={`song-dialog${isClosing ? ' song-dialog-closing' : ''}`} aria-labelledby="song-dialog-title"
+    onCancel={event => { event.preventDefault(); requestClose() }}
+    onKeyDownCapture={event => { if (closing.current) { event.preventDefault(); event.stopPropagation() } }}
+    onSubmitCapture={event => { if (closing.current) { event.preventDefault(); event.stopPropagation() } }}
+    onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'newsrs-dialog-exit' && closing.current) finishClose() }}>
     <header className="song-section-title"><h2 id="song-dialog-title">Nová skladba</h2>
-      <button type="button" className="song-secondary song-close" aria-label="Zavřít průvodce" disabled={busy} onClick={() => studio.close()}><X size={21} aria-hidden /></button>
+      <button type="button" className="song-secondary song-close" aria-label="Zavřít průvodce" disabled={busy} onClick={requestClose}><X size={21} aria-hidden /></button>
     </header>
     <ol className="song-steps" aria-label="Postup průvodce">{['Podklad', 'Předvolba', 'Průběh'].map((label, index) => <li key={label} aria-current={index + 1 === step ? 'step' : undefined}><span>{index + 1}</span>{label}</li>)}</ol>
     {step === 1 && <><h3 ref={stepHeading} tabIndex={-1}>Vyberte podklad</h3><SourcePicker onChoose={choose} /></>}
@@ -345,7 +365,7 @@ function SongDialog({ initial, studio, onOpenPresets, onOpenQueue, onOpenStudio 
       <footer className="song-dialog-footer">
         {current.stage === 'queued' && <button className="song-secondary" type="button" onClick={() => { studio.close(false); onOpenQueue() }}>Otevřít frontu</button>}
         {current.stage !== 'queued' && <button className="song-secondary" type="button" onClick={() => { studio.close(false); onOpenStudio() }}>Otevřít tvorbu</button>}
-        <button type="button" className="song-primary" onClick={() => studio.close()}>Zavřít</button>
+        <button type="button" className="song-primary" onClick={requestClose}>Zavřít</button>
       </footer>
     </>}
   </dialog>
