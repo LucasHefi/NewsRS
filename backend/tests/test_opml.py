@@ -21,8 +21,13 @@ def test_import_export_opml_is_safe_and_deduplicated(tmp_path, monkeypatch):
     response = client.post("/api/v1/feeds/import-opml", json={"content": opml})
     assert response.status_code == 200
     assert response.json() == {"added": 1, "skipped": 3}
+    feed = client.get("/api/v1/feeds").json()[0]
+    assert feed["title"] == "České & zprávy"
+    assert feed["refresh_interval_minutes"] == 10 and feed["next_refresh_at"] is not None
+    assert client.patch(f"/api/v1/feeds/{feed['id']}", json={"refresh_interval_minutes": None}).status_code == 200
     assert client.post("/api/v1/feeds/import-opml", json={"content": opml}).json() == {"added": 0, "skipped": 4}
-    assert client.get("/api/v1/feeds").json()[0]["title"] == "České & zprávy"
+    preserved = client.get("/api/v1/feeds").json()[0]
+    assert preserved["refresh_interval_minutes"] is None and preserved["next_refresh_at"] is None
     exported = client.get("/api/v1/feeds/export-opml")
     assert exported.status_code == 200
     assert "attachment" in exported.headers["content-disposition"]

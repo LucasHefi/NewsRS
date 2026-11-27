@@ -1,0 +1,52 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+rootdir: /run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-storage-final.AFpsTm9V/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collected 8 items
+
+tests/test_agent_audio_api.py .                                          [ 12%]
+tests/test_obs_local_broker.py .                                         [ 25%]
+tests/test_sandbox_audio_bridge.py .                                     [ 37%]
+tests/test_sandbox_av_rehearsal.py .                                     [ 50%]
+tests/test_sandbox_visual_bridge.py ..                                   [ 75%]
+tests/test_obs_hls_runtime.py FF                                         [100%]
+
+=================================== FAILURES ===================================
+___________________ test_real_flatpak_runtime_managed_bridge ___________________
+
+configured = (<starlette.testclient.TestClient object at 0x7bdbaed69150>, PosixPath('/run/user/1000/newsrs-optional-final.bPs1VLjw/...time_mana0/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.bPs1VLjw/pytest/test_real_flatpak_runtime_mana0'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bdbadfb5950>
+
+    @pytest.mark.skipif(not os.environ.get('NEWSRS_TEST_FLATPAK_FFMPEG'), reason='Explicit local Flatpak runtime test required')
+    def test_real_flatpak_runtime_managed_bridge(configured, monkeypatch):
+        client, _, _ = configured
+        monkeypatch.setattr('newsrs.obs_hls_runtime.verify_ffmpeg', verify_ffmpeg)
+        response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_source':'flatpak_runtime'})
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"HLS most se nepodařilo spustit. Ověřte databázi a FFmpeg."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_obs_hls_runtime.py:530: AssertionError
+____________ test_real_ffmpeg_managed_bridge_encodes_approved_audio ____________
+
+configured = (<starlette.testclient.TestClient object at 0x7bdbaed6a580>, PosixPath('/run/user/1000/newsrs-optional-final.bPs1VLjw/...ged_bridg0/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.bPs1VLjw/pytest/test_real_ffmpeg_managed_bridg0'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bdbae18a950>
+
+    @pytest.mark.skipif(not os.environ.get('NEWSRS_TEST_FFMPEG'), reason='Explicit real FFmpeg path required')
+    def test_real_ffmpeg_managed_bridge_encodes_approved_audio(configured, monkeypatch):
+        client, _, _ = configured
+        monkeypatch.setattr('newsrs.obs_hls_runtime.verify_ffmpeg', verify_ffmpeg)
+        encoder = os.environ['NEWSRS_TEST_FFMPEG']
+        response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':encoder})
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"FFmpeg se nepodařilo spustit. Zkontrolujte jeho instalaci a cestu."}
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+tests/test_obs_hls_runtime.py:551: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_obs_hls_runtime.py::test_real_flatpak_runtime_managed_bridge
+FAILED tests/test_obs_hls_runtime.py::test_real_ffmpeg_managed_bridge_encodes_approved_audio
+========================= 2 failed, 6 passed in 21.02s =========================

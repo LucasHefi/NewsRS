@@ -1,0 +1,251 @@
+{
+  "task": "NEWSRS-053",
+  "date": "2026-11-19",
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "obs": "32.1.0",
+    "audio_server": "PipeWire-Pulse 1.6.2",
+    "physical_outputs": [
+      "RØDE NT-USB+ (hw:NTUSB,0)",
+      "ALC1220 Digital (hw:Generic,1)"
+    ]
+  },
+  "installation": {
+    "package_sha256": "ca736573adaca095663f9022c9aa96cb3e9eea061b34d9553927f6a931e5a1a5",
+    "private_dpkg_status": "0.0.0~prototype20261119.9255 install ok installed",
+    "host_dpkg_before": "0.0.0~prototype20261116.4 install ok installed",
+    "host_dpkg_after": "0.0.0~prototype20261116.4 install ok installed",
+    "dpkg_audit_package_exit": 0,
+    "dpkg_verify_report_bytes": 0,
+    "procedure": "dpkg -i against an initially empty private install root with a separate dpkg database. Dependency metadata was copied from the read-only host and the NEWSRS record removed before install. Host system dependencies were available read-only in the test namespace. Unrelated desktop cache triggers were not executed.",
+    "launch": "The installed files were mounted read-only at their canonical /usr paths in the test namespace. The exact Exec line from the installed desktop file launched NewsRS, using real Zenity in private Xvfb. xdg-open was intercepted only to hand off the localhost URL to isolated Chromium."
+  },
+  "scope": {
+    "isolation": "Private audio graph, OBS profile, browser, package registry, data, network and PID namespaces. Only two idle ALSA playback/control endpoints were passed in.",
+    "no_public_stream": true,
+    "restart_scope": "NewsRS desktop, PipeWire-Pulse compatibility service, and OBS Studio, each in the private session.",
+    "limitations": "Short synthetic test; Windows/Flatpak and hours of live use are outside this acceptance. Disconnect simulated by removing private audio nodes. Physical signal measured at the digital device monitor before the DAC."
+  },
+  "obs_setup": "Dedicated PulseAudio-input source with monitor newsrs_obs.monitor. OBS monitoring was disabled for that source and Desktop Audio and microphones were disabled in this private test profile. After recreating a lost virtual sink, the OBS source was reattached and the playlist was resumed explicitly.",
+  "fixture_tones_hz_left_right": {
+    "playlist": [
+      500,
+      800
+    ],
+    "ordinary_system_control": [
+      1100,
+      1300
+    ],
+    "library_preview": [
+      1500,
+      1900
+    ]
+  },
+  "measurements": {
+    "obs_contiguous_program_intervals_seconds": [
+      [
+        0.5,
+        54.11
+      ],
+      [
+        57.74,
+        58.94
+      ]
+    ],
+    "obs_decoded_seconds": 59.3,
+    "obs_system_peak_s16": 166.75,
+    "obs_library_preview_peak_s16": 68.61,
+    "obs_detected_system_windows": 0,
+    "obs_detected_library_preview_windows": 0,
+    "system_detected_program_windows": 0,
+    "system_control_peak_s16": 1017.32,
+    "system_library_preview_intervals_seconds": [
+      [
+        12.76,
+        13.48
+      ]
+    ],
+    "physical_a_direct_program_intervals_seconds": [
+      [
+        2.07,
+        3.65
+      ]
+    ],
+    "physical_a_while_monitor_off": {
+      "windows": 85,
+      "min": 0.0,
+      "max": 0.0,
+      "median": [
+        0.0,
+        0.0
+      ]
+    },
+    "physical_b_while_monitor_off": {
+      "windows": 85,
+      "min": 0.0,
+      "max": 0.0,
+      "median": [
+        0.0,
+        0.0
+      ]
+    },
+    "physical_a_after_monitor_switch_off": {
+      "windows": 65,
+      "min": 0.0,
+      "max": 0.0,
+      "median": [
+        0.0,
+        0.0
+      ]
+    },
+    "physical_a_monitor_100_percent": {
+      "windows": 41,
+      "min": 1699.93,
+      "max": 1699.96,
+      "median": [
+        1699.93,
+        1699.96
+      ]
+    },
+    "physical_a_monitor_35_percent": {
+      "windows": 50,
+      "min": 595.06,
+      "max": 1049.93,
+      "median": [
+        595.06,
+        595.07
+      ]
+    },
+    "physical_b_monitor_after_switch": {
+      "windows": 13,
+      "min": 595.06,
+      "max": 595.07,
+      "median": [
+        595.06,
+        595.07
+      ]
+    },
+    "physical_a_sustained_monitor_55_percent": {
+      "windows": 3682,
+      "min": 935.02,
+      "max": 1650.19,
+      "median": [
+        935.11,
+        935.02
+      ]
+    },
+    "default_program_peak_while_virtual_or_missing_s16": 70.11,
+    "physical_a_program_peak_after_main_failure_s16": 0.0,
+    "sustained_monitor_relative_offsets_ms": [
+      -79.3,
+      -74.3,
+      -74.3,
+      -74.3,
+      -74.3,
+      -74.3,
+      -74.3
+    ],
+    "sustained_monitor_offset_variation_ms": 5.0,
+    "obs_recording_sha256": "ddf278a0041b8db9e72b893f90fa7b118767433a019b2d0c5e6b88089e978704",
+    "monitor_off_raw_peak_s16": {
+      "physical_a_initial": 0,
+      "physical_b_initial": 0,
+      "physical_a_after_switch_off": 0
+    }
+  },
+  "measurement_method": "Consecutive 10 ms PCM windows after decoding the OBS recording and in Pulse monitors. Program presence requires both expected tones above 900 s16. Control/preview presence in OBS and fallback in the default sink require both expected tones above 250 s16. Individual transition window peaks are recorded separately. Sustained monitor timing uses raised-amplitude markers every 5 seconds.",
+  "restarts": {
+    "obs_version": "32.1.0",
+    "restarted": [
+      "NewsRS desktop",
+      "PipeWire-Pulse",
+      "OBS Studio"
+    ],
+    "monitor_after_restart": {
+      "selected": "newsrs_a",
+      "volume": 55,
+      "enabled": false,
+      "state": "off",
+      "message": ""
+    },
+    "events": [
+      {
+        "label": "sound service restart and explicit virtual restore",
+        "at": 1795105066803
+      },
+      {
+        "label": "recorded program after NewsRS, PipeWire-Pulse and OBS restart",
+        "at": 1795105071522
+      }
+    ],
+    "obs_recording_sha256": "8a5920ac3ab58e99d91e3a872469ce7b5e881e614ade1ec12525ff23b5a4e526",
+    "stereo_windows_after_restart_10ms": 380,
+    "physical_monitor_peak_after_restart_s16": 0,
+    "observed_desktop_and_pulse_restart_events": [
+      "desktop restart preserves configuration with monitor off",
+      "sound service restart and explicit virtual restore"
+    ]
+  },
+  "events_from_first_record_start_seconds": [
+    {
+      "event": "physical main playback with shared Overview and Playlist controls",
+      "seconds": -1.817
+    },
+    {
+      "event": "virtual playback with monitor off",
+      "seconds": 0.884
+    },
+    {
+      "event": "monitor on RODE",
+      "seconds": 3.635
+    },
+    {
+      "event": "monitor gain 35 percent",
+      "seconds": 4.94
+    },
+    {
+      "event": "monitor off while OBS continues",
+      "seconds": 6.338
+    },
+    {
+      "event": "library preview played separately during native playlist",
+      "seconds": 8.266
+    },
+    {
+      "event": "monitor changed to ALC1220 during playback",
+      "seconds": 12.327
+    },
+    {
+      "event": "monitor removed and main remains open",
+      "seconds": 13.722
+    },
+    {
+      "event": "monitor manually rearmed on RODE for sustained test",
+      "seconds": 15.152
+    },
+    {
+      "event": "sustained playback verified",
+      "seconds": 53.175
+    },
+    {
+      "event": "primary removal pauses playlist with no fallback",
+      "seconds": 54.837
+    },
+    {
+      "event": "OBS receives playlist after explicit recovery and Play",
+      "seconds": 58.811
+    },
+    {
+      "event": "success",
+      "seconds": 59.22
+    },
+    {
+      "event": "desktop restart preserves configuration with monitor off",
+      "seconds": 64.119
+    },
+    {
+      "event": "sound service restart and explicit virtual restore",
+      "seconds": 66.118
+    }
+  ]
+}

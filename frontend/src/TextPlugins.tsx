@@ -84,7 +84,7 @@ export function TextPlugins() {
   return <section className="panel articles-panel"><div className="panel-heading"><h2>Textové pluginy</h2>
     <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void load()}>Obnovit seznam pluginů</button></div>
     <p>Experimentální místní pluginy spouštějí cizí kód. Přidávejte pouze pluginy, kterým důvěřujete; otisk nepotvrzuje jejich bezpečnost. Předání vybraných zpráv a promptu se potvrzuje u každého generování.</p>
-    <p>Seznam je uložen v právě používané datové složce a není součástí zálohy. Pluginy nastavené mimo rozhraní zde nelze odebrat. Samotné soubory se nekopírují ani nemažou; ve Flatpaku musí být pro aplikaci dostupné.</p>
+    <p>Seznam není součástí zálohy.</p><details><summary>Uložení a dostupnost pluginů</summary><p>Seznam je uložen v právě používané datové složce. Pluginy nastavené mimo rozhraní zde nelze odebrat. Samotné soubory se nekopírují ani nemažou; ve Flatpaku musí být pro aplikaci dostupné.</p></details>
     {error && <p role="alert" className="error-message">{error}</p>}{notice && <p role="status">{notice}</p>}
     {!state && !error && <p role="status">Načítání pluginů…</p>}
     {state && !state.supported && <p>Správa místních pluginů je zatím dostupná pouze na Linuxu.</p>}

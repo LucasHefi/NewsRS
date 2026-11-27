@@ -13,8 +13,12 @@ def test_each_summary_category_has_a_reachable_ui_heading():
     from pathlib import Path
     from newsrs.agent_pending_summary import KINDS
     frontend=Path(__file__).resolve().parents[2]/'frontend/src'
-    targets=dict(re.findall(r"^ '([^']+)':\['(settings|models|music)',",(frontend/'agentReviewTargets.ts').read_text(),re.M))
+    source=(frontend/'agentReviewTargets.ts').read_text()
+    database_source=source.split('const databaseReviewTargets = {',1)[1].split('} as const',1)[0]
+    targets=dict(re.findall(r"^ '([^']+)':\['(settings|models|music)',",database_source,re.M))
     assert set(targets)==KINDS
+    local_source=source.split('export const localReviewTargets = {',1)[1].split('} as const',1)[0]
+    targets.update(dict(re.findall(r"^ '([^']+)':\['(settings|models|music)',",local_source,re.M)))
     pages={'settings':(frontend/'SettingsPanel.tsx').read_text(),'models':(frontend/'ModelsPanel.tsx').read_text(),'music':(frontend/'MusicPanel.tsx').read_text()}
     for target,page in targets.items():
         matching=[p for p in frontend.glob('Agent*.tsx') if re.search(r'<h2\b[^>]*\bid=["\']'+re.escape(target)+r'["\']',p.read_text())]

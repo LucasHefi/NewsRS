@@ -1,0 +1,596 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+rootdir: /run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-storage-final.AFpsTm9V/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collected 19 items
+
+tests/test_managed_live_vst3.py FF.FFFFFFFFFFFF                          [ 78%]
+tests/test_agent_hls_control_live.py .                                   [ 84%]
+tests/test_agent_vst3_scan.py .                                          [ 89%]
+tests/test_agent_vst3_render.py .                                        [ 94%]
+tests/test_agent_vst3_preview.py .                                       [100%]
+
+=================================== FAILURES ===================================
+_ test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change[1] _
+
+configured = (<starlette.testclient.TestClient object at 0x7de83e519310>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...uns_isola0/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_managed_bridge_runs_isola0'))
+variant = 1
+
+    @pytest.mark.parametrize('variant', [1, 2])
+    def test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change(configured, variant):
+        host = os.environ.get('NEWSRS_TEST_VST3_HOST')
+        plugin = os.environ.get('NEWSRS_TEST_VST3_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional compiled realtime synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            track = constant_track(tmp_path, JobQueue(engine), lyric_id, 'live-effect-test', 2, seconds=3)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap:
+            signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':('NRSTESTLATENCY0' + str(variant)).encode().hex().upper(),
+                  'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        body = {'allow_local_clients':True, 'ffmpeg_path':str(encoder), 'live_vst3':config}
+        started = client.post('/api/v1/obs/hls-bridge/start', json=body)
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:77: AssertionError
+_ test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change[2] _
+
+configured = (<starlette.testclient.TestClient object at 0x7de83e18d350>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...uns_isola1/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_managed_bridge_runs_isola1'))
+variant = 2
+
+    @pytest.mark.parametrize('variant', [1, 2])
+    def test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change(configured, variant):
+        host = os.environ.get('NEWSRS_TEST_VST3_HOST')
+        plugin = os.environ.get('NEWSRS_TEST_VST3_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional compiled realtime synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            track = constant_track(tmp_path, JobQueue(engine), lyric_id, 'live-effect-test', 2, seconds=3)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap:
+            signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':('NRSTESTLATENCY0' + str(variant)).encode().hex().upper(),
+                  'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        body = {'allow_local_clients':True, 'ffmpeg_path':str(encoder), 'live_vst3':config}
+        started = client.post('/api/v1/obs/hls-bridge/start', json=body)
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:77: AssertionError
+______ test_managed_bridge_applies_real_lsp_parameter_to_stereo[default] _______
+
+configured = (<starlette.testclient.TestClient object at 0x7de83e390050>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...pplies_re0/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_managed_bridge_applies_re0'))
+failure_policy = 'default'
+
+    @pytest.mark.parametrize('failure_policy', ['default', 'dry'])
+    def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured, failure_policy):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LSP_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional compiled host and LSP VST3 not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            job, _ = queue.enqueue('live-real-effect', JobSpec(lyric_id, 'yue2', 'model', 10, 42))
+            lease = queue.claim()
+            path = tmp_path / 'music-artifacts' / f'{job.id}.wav'
+            pcm = b''.join(struct.pack('<hh', round(12000 * math.sin(2 * math.pi * 440 * n / 48000)),
+                                      round(8000 * math.sin(2 * math.pi * 660 * n / 48000))) for n in range(48000 * 2))
+            with wave.open(str(path), 'wb') as output:
+                output.setnchannels(2); output.setsampwidth(2); output.setframerate(48000); output.writeframes(pcm)
+            raw = path.read_bytes()
+            queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
+                                  {'bytes':len(raw), 'frames':96000, 'sample_rate':48000, 'channels':2, 'sample_width':2})
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':job.id,'expected_revision':2}).status_code == 201
+        assert client.put('/api/v1/playlist/rules', json={'repeat':True,'skip_invalid':False,'expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        blocks = []
+        for gain in (.3, .6):
+            config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                      'class_id':'647370206B31732020202020756E7363', 'snapshot_signature':signature,
+                      'parameters':[{'id':536350147, 'value':gain}], 'confirmed':True}
+            if failure_policy == 'dry': config['on_failure'] = 'dry'
+            result = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_path':str(encoder), 'live_vst3':config})
+>           assert result.status_code == 200
+E           assert 503 == 200
+E            +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:195: AssertionError
+________ test_managed_bridge_applies_real_lsp_parameter_to_stereo[dry] _________
+
+configured = (<starlette.testclient.TestClient object at 0x7de83e5bb240>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...pplies_re1/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_managed_bridge_applies_re1'))
+failure_policy = 'dry'
+
+    @pytest.mark.parametrize('failure_policy', ['default', 'dry'])
+    def test_managed_bridge_applies_real_lsp_parameter_to_stereo(configured, failure_policy):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LSP_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional compiled host and LSP VST3 not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            job, _ = queue.enqueue('live-real-effect', JobSpec(lyric_id, 'yue2', 'model', 10, 42))
+            lease = queue.claim()
+            path = tmp_path / 'music-artifacts' / f'{job.id}.wav'
+            pcm = b''.join(struct.pack('<hh', round(12000 * math.sin(2 * math.pi * 440 * n / 48000)),
+                                      round(8000 * math.sin(2 * math.pi * 660 * n / 48000))) for n in range(48000 * 2))
+            with wave.open(str(path), 'wb') as output:
+                output.setnchannels(2); output.setsampwidth(2); output.setframerate(48000); output.writeframes(pcm)
+            raw = path.read_bytes()
+            queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
+                                  {'bytes':len(raw), 'frames':96000, 'sample_rate':48000, 'channels':2, 'sample_width':2})
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{job.id}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':job.id,'expected_revision':2}).status_code == 201
+        assert client.put('/api/v1/playlist/rules', json={'repeat':True,'skip_invalid':False,'expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        blocks = []
+        for gain in (.3, .6):
+            config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                      'class_id':'647370206B31732020202020756E7363', 'snapshot_signature':signature,
+                      'parameters':[{'id':536350147, 'value':gain}], 'confirmed':True}
+            if failure_policy == 'dry': config['on_failure'] = 'dry'
+            result = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True, 'ffmpeg_path':str(encoder), 'live_vst3':config})
+>           assert result.status_code == 200
+E           assert 503 == 200
+E            +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:195: AssertionError
+____ test_effect_reset_discards_delayed_audio_and_continues[removed-False] _____
+
+configured = (<starlette.testclient.TestClient object at 0x7de83ff248d0>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...cards_del0/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_effect_reset_discards_del0'))
+trigger = 'removed', bypassed = False
+
+    @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                                   ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                                   ('fallback_removed', False)])
+    def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+            second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        entries = []
+        for revision, track in enumerate((first, second), start=2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+            assert response.status_code == 201
+            entries.append(response.json()['entries'][-1]['id'])
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        if trigger == 'fallback_removed': config['on_failure'] = 'dry'
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:328: AssertionError
+____ test_effect_reset_discards_delayed_audio_and_continues[rejected-True] _____
+
+configured = (<starlette.testclient.TestClient object at 0x7de83c688af0>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...cards_del1/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_effect_reset_discards_del1'))
+trigger = 'rejected', bypassed = True
+
+    @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                                   ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                                   ('fallback_removed', False)])
+    def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+            second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        entries = []
+        for revision, track in enumerate((first, second), start=2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+            assert response.status_code == 201
+            entries.append(response.json()['entries'][-1]['id'])
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        if trigger == 'fallback_removed': config['on_failure'] = 'dry'
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:328: AssertionError
+__ test_effect_reset_discards_delayed_audio_and_continues[changed_file-True] ___
+
+configured = (<starlette.testclient.TestClient object at 0x7de82fe52030>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...cards_del2/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_effect_reset_discards_del2'))
+trigger = 'changed_file', bypassed = True
+
+    @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                                   ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                                   ('fallback_removed', False)])
+    def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+            second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        entries = []
+        for revision, track in enumerate((first, second), start=2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+            assert response.status_code == 201
+            entries.append(response.json()['entries'][-1]['id'])
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        if trigger == 'fallback_removed': config['on_failure'] = 'dry'
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:328: AssertionError
+______ test_effect_reset_discards_delayed_audio_and_continues[skip-True] _______
+
+configured = (<starlette.testclient.TestClient object at 0x7de82fe52f10>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...cards_del3/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_effect_reset_discards_del3'))
+trigger = 'skip', bypassed = True
+
+    @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                                   ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                                   ('fallback_removed', False)])
+    def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+            second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        entries = []
+        for revision, track in enumerate((first, second), start=2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+            assert response.status_code == 201
+            entries.append(response.json()['entries'][-1]['id'])
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        if trigger == 'fallback_removed': config['on_failure'] = 'dry'
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:328: AssertionError
+__ test_effect_reset_discards_delayed_audio_and_continues[skip_strict-False] ___
+
+configured = (<starlette.testclient.TestClient object at 0x7de82fe50050>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...cards_del4/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_effect_reset_discards_del4'))
+trigger = 'skip_strict', bypassed = False
+
+    @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                                   ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                                   ('fallback_removed', False)])
+    def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+            second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        entries = []
+        for revision, track in enumerate((first, second), start=2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+            assert response.status_code == 201
+            entries.append(response.json()['entries'][-1]['id'])
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        if trigger == 'fallback_removed': config['on_failure'] = 'dry'
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:328: AssertionError
+_ test_effect_reset_discards_delayed_audio_and_continues[previous_removed-False] _
+
+configured = (<starlette.testclient.TestClient object at 0x7de82fe53130>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...cards_del5/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_effect_reset_discards_del5'))
+trigger = 'previous_removed', bypassed = False
+
+    @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                                   ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                                   ('fallback_removed', False)])
+    def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+            second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        entries = []
+        for revision, track in enumerate((first, second), start=2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+            assert response.status_code == 201
+            entries.append(response.json()['entries'][-1]['id'])
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        if trigger == 'fallback_removed': config['on_failure'] = 'dry'
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:328: AssertionError
+_ test_effect_reset_discards_delayed_audio_and_continues[fallback_removed-False] _
+
+configured = (<starlette.testclient.TestClient object at 0x7de83d39f350>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...cards_del6/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_effect_reset_discards_del6'))
+trigger = 'fallback_removed', bypassed = False
+
+    @pytest.mark.parametrize('trigger,bypassed', [('removed', False), ('rejected', True), ('changed_file', True),
+                                                   ('skip', True), ('skip_strict', False), ('previous_removed', False),
+                                                   ('fallback_removed', False)])
+    def test_effect_reset_discards_delayed_audio_and_continues(configured, trigger, bypassed):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        original = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, original['artifact_id']).lyric_revision_id
+            queue = JobQueue(engine)
+            first = constant_track(tmp_path, queue, lyric_id, 'long-delay-first', 1, seconds=3 if trigger == 'previous_removed' else 8)
+            second = constant_track(tmp_path, queue, lyric_id, 'long-delay-second', 2, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{original['id']}/remove", json={'expected_revision':1}).status_code == 200
+        entries = []
+        for revision, track in enumerate((first, second), start=2):
+            assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+            response = client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':revision})
+            assert response.status_code == 201
+            entries.append(response.json()['entries'][-1]['id'])
+        assert client.put('/api/v1/playlist/rules', json={'repeat':False,'skip_invalid':trigger != 'skip_strict','expected_revision':0}).status_code == 200
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature, 'parameters':[], 'confirmed':True}
+        if trigger == 'fallback_removed': config['on_failure'] = 'dry'
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:328: AssertionError
+______ test_changed_effect_during_reset_stops_instead_of_bypassing[stop] _______
+
+configured = (<starlette.testclient.TestClient object at 0x7de83ff26030>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...uring_res0/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_changed_effect_during_res0'))
+failure_policy = 'stop'
+
+    @pytest.mark.parametrize('failure_policy', ['stop','dry'])
+    def test_changed_effect_during_reset_stops_instead_of_bypassing(configured, failure_policy):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        initial = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, initial['artifact_id']).lyric_revision_id
+            track = constant_track(tmp_path, JobQueue(engine), lyric_id, 'changed-effect-reset', 1, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{initial['id']}/remove", json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
+        own_plugin = tmp_path / 'owned.vst3'; shutil.copytree(plugin, own_plugin)
+        # A VST3 bundle's binary has to match its directory basename.
+        binary = own_plugin / 'Contents/x86_64-linux' / (Path(plugin).stem + '.so')
+        binary.rename(binary.with_name('owned.so'))
+        own_host = tmp_path / 'host'; shutil.copyfile(host, own_host); own_host.chmod(0o700)
+        with stage_vst3(own_host, own_plugin) as snap: signature = snap['signature']
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        config = {'host_path':str(own_host), 'plugin_path':str(own_plugin),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature,'parameters':[],
+                  'on_failure':failure_policy,'confirmed':True}
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:462: AssertionError
+_______ test_changed_effect_during_reset_stops_instead_of_bypassing[dry] _______
+
+configured = (<starlette.testclient.TestClient object at 0x7de83e5ba9c0>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...uring_res1/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_changed_effect_during_res1'))
+failure_policy = 'dry'
+
+    @pytest.mark.parametrize('failure_policy', ['stop','dry'])
+    def test_changed_effect_during_reset_stops_instead_of_bypassing(configured, failure_policy):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_LONG_DELAY_PLUGIN')
+        if not host or not plugin:
+            pytest.skip('optional two-second synthetic VST3 fixture not configured')
+        client, encoder, tmp_path = configured
+        initial = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, initial['artifact_id']).lyric_revision_id
+            track = constant_track(tmp_path, JobQueue(engine), lyric_id, 'changed-effect-reset', 1, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{initial['id']}/remove", json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
+        own_plugin = tmp_path / 'owned.vst3'; shutil.copytree(plugin, own_plugin)
+        # A VST3 bundle's binary has to match its directory basename.
+        binary = own_plugin / 'Contents/x86_64-linux' / (Path(plugin).stem + '.so')
+        binary.rename(binary.with_name('owned.so'))
+        own_host = tmp_path / 'host'; shutil.copyfile(host, own_host); own_host.chmod(0o700)
+        with stage_vst3(own_host, own_plugin) as snap: signature = snap['signature']
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        config = {'host_path':str(own_host), 'plugin_path':str(own_plugin),
+                  'class_id':'4E5253544553544C4154454E43593031', 'snapshot_signature':signature,'parameters':[],
+                  'on_failure':failure_policy,'confirmed':True}
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:462: AssertionError
+_ test_stopping_bridge_during_slow_effect_reset_releases_owned_process_and_lease _
+
+configured = (<starlette.testclient.TestClient object at 0x7de82f8ce9c0>, PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/...during_sl0/ffmpeg'), PosixPath('/run/user/1000/newsrs-optional-final.GmJ4nLjS/pytest/test_stopping_bridge_during_sl0'))
+
+    def test_stopping_bridge_during_slow_effect_reset_releases_owned_process_and_lease(configured):
+        host, plugin = os.environ.get('NEWSRS_TEST_VST3_HOST'), os.environ.get('NEWSRS_TEST_SLOW_DELAY_PLUGIN')
+        if not host or not plugin or not hasattr(os, 'pidfd_open'):
+            pytest.skip('optional slow synthetic VST3 fixture or pidfd unavailable')
+        client, encoder, tmp_path = configured
+        initial = client.get('/api/v1/playlist').json()['entries'][0]
+        engine = create_sqlite_engine(tmp_path / 'newsrs.sqlite3')
+        try:
+            with Session(engine) as session:
+                lyric_id = session.get(GenerationJob, initial['artifact_id']).lyric_revision_id
+            track = constant_track(tmp_path, JobQueue(engine), lyric_id, 'stop-slow-reset', 1, seconds=8)
+        finally:
+            engine.dispose()
+        assert client.post(f"/api/v1/playlist/entries/{initial['id']}/remove", json={'expected_revision':1}).status_code == 200
+        assert client.post(f'/api/v1/tracks/{track}/decisions', json={'decision':'approved','expected_sequence':0}).status_code == 201
+        assert client.post('/api/v1/playlist/entries', json={'artifact_id':track,'expected_revision':2}).status_code == 201
+        encoder.write_text('#!/usr/bin/python3\nimport os\nwhile True:\n b=os.read(0,4096)\n if not b: break\n os.write(1,b)\n')
+        with stage_vst3(host, plugin) as snap: signature = snap['signature']
+        config = {'host_path':str(Path(host).resolve()), 'plugin_path':str(Path(plugin).resolve()),
+                  'class_id':'4E5253544553544C4154454E43593031','snapshot_signature':signature,'parameters':[],'confirmed':True}
+        started = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':str(encoder),'live_vst3':config})
+>       assert started.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests/test_managed_live_vst3.py:505: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_managed_live_vst3.py::test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change[1]
+FAILED tests/test_managed_live_vst3.py::test_managed_bridge_runs_isolated_realtime_effect_or_stops_on_latency_change[2]
+FAILED tests/test_managed_live_vst3.py::test_managed_bridge_applies_real_lsp_parameter_to_stereo[default]
+FAILED tests/test_managed_live_vst3.py::test_managed_bridge_applies_real_lsp_parameter_to_stereo[dry]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[removed-False]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[rejected-True]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[changed_file-True]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[skip-True]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[skip_strict-False]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[previous_removed-False]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[fallback_removed-False]
+FAILED tests/test_managed_live_vst3.py::test_changed_effect_during_reset_stops_instead_of_bypassing[stop]
+FAILED tests/test_managed_live_vst3.py::test_changed_effect_during_reset_stops_instead_of_bypassing[dry]
+FAILED tests/test_managed_live_vst3.py::test_stopping_bridge_during_slow_effect_reset_releases_owned_process_and_lease
+=================== 14 failed, 5 passed in 65.47s (0:01:05) ====================

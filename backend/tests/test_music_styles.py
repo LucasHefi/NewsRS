@@ -177,13 +177,13 @@ def test_old_schema_backup_restores_and_migrates_without_altering_jobs(tmp_path,
         db.execute('DROP TRIGGER music_style_revisions_no_delete')
         db.execute('DROP TABLE music_style_revisions')
         db.execute('DROP TABLE music_styles')
-        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0050_live_audio_alerts'")
+        db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS song_wizard_runs');db.execute('DROP TABLE IF EXISTS local_lyric_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0050_live_audio_alerts'")
     archive = tmp_path / 'old-backup.zip'
     create_backup(data, archive, source_schema='0050_live_audio_alerts')
     restored = tmp_path / 'restored-old'; restore_backup(archive, restored)
     with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
         assert db.execute('SELECT style, style_revision_id FROM generation_jobs WHERE id=?', (job.id,)).fetchone() == ('old input', None)
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0116_agent_work_link_cleanup',)
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0125_article_images',)
 
 
 @pytest.mark.parametrize('model', ['yue2-3b-q8_0', 'acestep-v15-turbo'])

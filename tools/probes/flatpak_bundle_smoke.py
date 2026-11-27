@@ -83,6 +83,7 @@ def main():
     parser.add_argument('--backup-verification-browser', action='store_true')
     parser.add_argument('--playback-start-timeout-browser', action='store_true')
     parser.add_argument('--expect-ace-unavailable', action='store_true')
+    parser.add_argument('--expect-linux-audio-bridge', action='store_true')
     parser.add_argument('--chromium', type=Path)
     parser.add_argument('--run-synthetic-local', action='store_true')
     args = parser.parse_args()
@@ -127,6 +128,7 @@ def main():
             path.mkdir(mode=0o700)
         env = {'HOME': str(home), 'XDG_DATA_HOME': str(data), 'XDG_CONFIG_HOME': str(config),
                'XDG_CACHE_HOME': str(cache), 'XDG_RUNTIME_DIR': str(runtime),
+               'TMPDIR': str(root),
                'FLATPAK_USER_DIR': str(installation), 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent',
                'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
         subprocess.run(['flatpak', 'install', '--user', '--bundle', '--noninteractive', '--no-related',
@@ -212,6 +214,8 @@ def main():
             '~/.local/share/localhost-recording-studio/engines/yue2.cpp/build:ro',
             '~/.local/share/localhost-recording-studio/models/yue2-3b/gguf:ro',
         }
+        if args.expect_linux_audio_bridge:
+            expected_filesystems.add('xdg-run/newsrs-audio:ro')
         actual_filesystems = set(filter(None, context.get('filesystems', '').split(';')))
         if ('network' not in context.get('shared', '') or 'wayland' not in context.get('sockets', '')
                 or actual_filesystems != expected_filesystems or context.get('devices', '')):
@@ -639,6 +643,7 @@ esac
                           'default_data_persists_between_runs': True,
                           'default_data_matches_host_companion': True,
                           'studio_directories_read_only': True, 'obs_and_other_studio_files_hidden': True,
+                          'audio_bridge_read_only_permission_checked': args.expect_linux_audio_bridge,
                           'external_worker_mode': True, 'external_worker_running': False,
                           'foreign_origin_refused': True, 'port_closed_on_exit': True,
                           'fake_dialogs_and_default_browser_launcher': True,

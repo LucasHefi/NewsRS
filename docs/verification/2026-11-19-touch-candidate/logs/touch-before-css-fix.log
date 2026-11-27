@@ -1,0 +1,11 @@
+{"writes":0,"trace":[{"event":"pointermove","x":194.52999877929688,"y":78,"id":1,"primary":true},{"event":"pointerdown","x":194.52999877929688,"y":78,"id":1,"primary":true},{"event":"pointerup","x":194.52999877929688,"y":78,"id":1,"primary":true},{"event":"pointerdown","x":342,"y":406,"id":2,"primary":true,"at":"1"},{"event":"pointerdown","x":342,"y":573,"id":3,"primary":false,"at":"2"},{"event":"pointermove","x":342,"y":585,"id":3,"primary":false,"at":"2"},{"event":"pointercancel","x":342,"y":406,"id":2,"primary":true,"at":"1"},{"event":"pointercancel","x":342,"y":585,"id":3,"primary":false,"at":"2"},{"event":"pointerdown","x":342,"y":406,"id":4,"primary":true,"at":"1"},{"event":"pointermove","x":342,"y":573,"id":4,"primary":true,"at":"2"},{"event":"pointerup","x":342,"y":573,"id":4,"primary":true,"at":"1"}],"status":["",""],"alerts":[]}
+locator.waitFor: Timeout 6000ms exceeded.
+Call log:
+[2m  - waiting for getByRole('status').filter({ hasText: 'přesunuta na pozici 2' }) to be visible[22m
+
+    at main (/tmp/newsrs-playlist-touch-cdp.cjs:71:87) {
+  log: [
+    "  - waiting for getByRole('status').filter({ hasText: 'přesunuta na pozici 2' }) to be visible"
+  ],
+  name: 'TimeoutError'
+}

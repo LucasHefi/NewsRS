@@ -114,19 +114,15 @@ def run_attempt(expected, request: YueRequest, work: Path, *, device='CPU', time
             raise ProcessError('Pracovní složka není prázdná.')
         with verified_inputs(expected) as (paths, _descriptors):
             if check is not None: check()
-            payload = {'style':request.style, 'lyrics':request.lyrics, 'cot':'off',
-                       'duration':request.duration_seconds, 'lm_seed':request.seed, 'seed':request.seed,
-                       'steps':request.steps, 'output_format':'wav16'}
-            if request.prevent_early_end:
-                payload['semantic_sampling'] = {'min_tokens':request.duration_seconds * 25}
+            payload = request.engine_payload()
             fd = create_new_regular_file(work / 'request.json')
             with os.fdopen(fd, 'wb') as target:
                 target.write(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
                 target.flush(); os.fsync(target.fileno())
             command = [str(paths['engine']), '--model', str(paths['model']), '--vae', str(paths['vae']),
                        '--request', str(work / 'request.json'), '--out', str(work / 'song.wav'),
-                       '--max-seq', str(request.max_sequence), '--device', device,
-                       '--duration', str(request.duration_seconds), '--lm-seed', str(request.seed),
+                       '--max-seq', str(request.engine_sequence), '--device', device,
+                       '--duration', str(request.engine_duration), '--lm-seed', str(request.seed),
                        '--seed', str(request.seed), '--steps', str(request.steps)]
             environment = {'SystemRoot':str(system.parent), 'PATH':str(system),
                            'TEMP':str(work), 'TMP':str(work)}

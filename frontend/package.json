@@ -9,6 +9,9 @@
     "test:obs-monitor": "node --experimental-transform-types tests/obsMonitor.test.mjs",
     "test:obs-video-compare": "node --experimental-transform-types tests/obsVideoCompare.test.mjs",
     "test:obs-alerts": "node --experimental-transform-types tests/obsAlert.test.mjs",
+    "test:hardware-history": "node --experimental-transform-types --test tests/historySegments.test.mjs",
+    "test:article-history": "node --experimental-transform-types --test tests/articleHistoryValidation.test.mjs",
+    "test:article-list": "node --experimental-transform-types --test tests/articleValidation.test.mjs",
     "test:stream-chart": "node --experimental-transform-types --test tests/streamChartData.test.mjs",
     "test:notifications": "node --experimental-transform-types tests/localNotifications.test.mjs",
     "test:music-submission": "node --experimental-transform-types tests/musicJobSubmission.test.mjs",
@@ -39,5 +42,6 @@
     "@vitejs/plugin-react": "6.2.1",
     "typescript": "7.0.2",
     "vite": "8.3.5"
-  }
+  },
+  "license": "MPL-2.0"
 }

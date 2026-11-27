@@ -21,13 +21,44 @@ def setup_feed(tmp_path, monkeypatch):
     upgrade_database(path)
     client = TestClient(app)
     feed = client.post("/api/v1/feeds", json={"title": "Zdroj", "url": "https://example.org/feed"}).json()
-    assert feed["refresh_interval_minutes"] is None
-    assert feed["next_refresh_at"] is None
+    assert feed["refresh_interval_minutes"] == 10
+    assert feed["next_refresh_at"] is not None
     assert client.patch(f"/api/v1/feeds/{feed['id']}", json={"refresh_interval_minutes": 1}).status_code == 422
     response = client.patch(f"/api/v1/feeds/{feed['id']}", json={"refresh_interval_minutes": 5})
     assert response.status_code == 200
     assert response.json()["next_refresh_at"] is not None
     return path, client, feed["id"]
+
+
+
+def test_new_default_and_existing_manual_survive_reopen(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWSRS_DATA_DIR", str(tmp_path))
+    path = tmp_path / "newsrs.sqlite3"
+    upgrade_database(path)
+    engine = create_sqlite_engine(path)
+    try:
+        with Session(engine) as session:
+            manual = Feed(title="Původní ruční", url="https://example.org/manual", enabled=True,
+                          refresh_interval_minutes=None, next_refresh_at=None)
+            session.add(manual)
+            session.commit()
+            manual_id = manual.id
+        with TestClient(app) as client:
+            created = client.post("/api/v1/feeds", json={"title": "Nový", "url": "https://example.org/new"})
+            assert created.status_code == 201
+            new = created.json()
+            assert new["refresh_interval_minutes"] == 10
+            assert new["next_refresh_at"] is not None
+        upgrade_database(path)
+        with TestClient(app) as client:
+            feeds = {feed["id"]: feed for feed in client.get("/api/v1/feeds").json()}
+            assert feeds[manual_id]["refresh_interval_minutes"] is None
+            assert feeds[manual_id]["next_refresh_at"] is None
+            assert feeds[new["id"]]["refresh_interval_minutes"] == 10
+            assert feeds[new["id"]]["next_refresh_at"] == new["next_refresh_at"]
+            assert client.patch(f"/api/v1/feeds/{new['id']}", json={"refresh_interval_minutes": None}).json()["next_refresh_at"] is None
+    finally:
+        engine.dispose()
 
 
 def test_overlong_feed_records_actionable_error_without_importing_articles(tmp_path, monkeypatch):
@@ -323,16 +354,29 @@ def test_expired_feed_does_not_block_other_due_feed(tmp_path, monkeypatch):
         engine.dispose()
 
 
-def test_application_lifespan_runs_due_opted_in_source(tmp_path, monkeypatch):
+def test_application_lifespan_restarts_scheduler_without_repeating_completed_refresh(tmp_path, monkeypatch):
     path, _client, feed_id = setup_feed(tmp_path, monkeypatch)
     engine = create_sqlite_engine(path)
     completed = threading.Event()
+    checked = threading.Event()
+    fetched = []
     try:
         with Session(engine) as session:
             session.get(Feed, feed_id).next_refresh_at = utc_now() - timedelta(seconds=1)
             session.commit()
-        monkeypatch.setattr("newsrs.refresh.fetch_feed", lambda url, **kw:
-                            FeedResponse(200, b"<rss><channel><item><title>Planned</title></item></channel></rss>", None, None, url))
+        def fetch(url, **kwargs):
+            fetched.append(url)
+            return FeedResponse(200, b"<rss><channel><item><title>Planned</title></item></channel></rss>", None, None, url)
+
+        monkeypatch.setattr("newsrs.refresh.fetch_feed", fetch)
+        original_run = scheduler.run_one
+
+        def notify_check(*args, **kwargs):
+            result = original_run(*args, **kwargs)
+            checked.set()
+            return result
+
+        monkeypatch.setattr(scheduler, "run_one", notify_check)
         original_finish = scheduler.finish_claim
 
         def notify_finish(*args, **kwargs):
@@ -343,6 +387,11 @@ def test_application_lifespan_runs_due_opted_in_source(tmp_path, monkeypatch):
         with TestClient(app) as client:
             assert completed.wait(5), "Scheduler did not complete its due task"
             assert client.get("/api/v1/articles").json()[0]["title"] == "Planned"
+        checked.clear()
+        with TestClient(app) as restarted:
+            assert checked.wait(5), "Restarted scheduler did not check for due sources"
+            assert [item["title"] for item in restarted.get("/api/v1/articles").json()] == ["Planned"]
+            assert len(fetched) == 1
         with Session(engine) as session:
             assert session.get(Feed, feed_id).refresh_lease_token is None
     finally:

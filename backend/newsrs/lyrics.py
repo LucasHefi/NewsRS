@@ -1,16 +1,18 @@
 """Manual lyrics, explicit approval, and immutable source-linked revisions."""
 from datetime import datetime
-from typing import Literal
+from hashlib import sha256
+from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.article_revisions import latest_revision
 from newsrs.feeds import session_for_request
-from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, LyricDocument,
-                           LyricDocumentSource, LyricGeneration, LyricRevision, LyricAgentRevision, PluginGeneration, PromptRevision)
+from newsrs.models import (Article, ArticleDecision, ArticleRevision, Feed, GenerationJob, LyricDocument,
+                           LyricDocumentSource, LyricGeneration, LyricRevision, LyricAgentRevision, PluginGeneration, PromptRevision, utc_now)
 from newsrs.prompts import clean_text
 from newsrs.source_selection import AdditionalSource, ensure_distinct_sources
 
@@ -107,9 +109,9 @@ class LyricView(BaseModel):
     generation: GenerationProvenance | None
 
 
-def _document(session: Session, document_id: str) -> LyricDocument:
+def _document(session: Session, document_id: str, *, include_deleted: bool = False) -> LyricDocument:
     document = session.get(LyricDocument, document_id)
-    if document is None:
+    if document is None or (document.deleted_at is not None and not include_deleted):
         raise HTTPException(status_code=404, detail="Text nebyl nalezen.")
     return document
 
@@ -218,7 +220,7 @@ def list_lyrics(limit: int = Query(default=100, ge=1, le=200), offset: int = Que
                 sources_current: bool = False,
                 session: Session = Depends(session_for_request)):
     session.execute(text("BEGIN"))
-    query = select(LyricDocument)
+    query = select(LyricDocument).where(LyricDocument.deleted_at.is_(None))
     if status is not None or (q and q.strip()):
         current_id = (select(LyricRevision.id).where(LyricRevision.document_id == LyricDocument.id)
                       .order_by(LyricRevision.sequence.desc()).limit(1).correlate(LyricDocument).scalar_subquery())
@@ -280,6 +282,26 @@ def get_lyric(document_id: str, session: Session = Depends(session_for_request))
     return _view(session, _document(session, document_id))
 
 
+@router.delete('/{document_id}', status_code=204)
+def delete_lyric(document_id: str, data: ApproveInput, session: Session = Depends(session_for_request)):
+    from newsrs import song_wizard
+
+    session.execute(text('BEGIN IMMEDIATE'))
+    document = _document(session, document_id, include_deleted=True)
+    if _current(session, document_id).id != data.expected_revision_id:
+        raise HTTPException(409, 'Text se mezitím změnil. Načtěte jeho aktuální znění.')
+    if document.deleted_at is None:
+        pending = session.scalar(select(GenerationJob.id).join(LyricRevision, LyricRevision.id == GenerationJob.lyric_revision_id)
+                                 .where(LyricRevision.document_id == document_id,
+                                        GenerationJob.status.in_(('queued', 'running', 'cancel_requested'))).limit(1))
+        if pending:
+            raise HTTPException(409, 'Text používá čekající nebo běžící hudební úloha. Nejprve ji dokončete nebo zrušte.')
+        song_wizard.abandon_deleted_input(session, lyric_id=document_id)
+        document.deleted_at = utc_now()
+    session.commit()
+    return Response(status_code=204)
+
+
 @router.get("/{document_id}/generation-input", response_model=GenerationInputView)
 def generation_input(document_id: str, response: Response, session: Session = Depends(session_for_request)):
     """Return the captured input on demand; manual texts have no generation."""
@@ -295,14 +317,88 @@ def generation_input(document_id: str, response: Response, session: Session = De
         output_limit=generation.output_limit, timeout_seconds=generation.timeout_seconds)
 
 
+class LocalLyricReceipt(BaseModel):
+    request_id: str
+    operation: Literal["create", "edit", "approve"]
+    document_id: str
+    expected_revision_id: str | None
+    result_revision_id: str
+
+
+def _local_request_id(value: str) -> str:
+    try:
+        if str(UUID(value)) == value:
+            return value
+    except ValueError:
+        pass
+    raise HTTPException(status_code=422, detail="Neplatný identifikátor zápisu textu.")
+
+
+def _local_lyric_receipt(session: Session, request_id: str):
+    return session.execute(
+        text("SELECT * FROM local_lyric_receipts WHERE request_id = :id"),
+        {"id": _local_request_id(request_id)},
+    ).mappings().first()
+
+
+@router.get("/mutation-receipts/{request_id}", response_model=LocalLyricReceipt)
+def local_lyric_receipt(request_id: str, response: Response, session: Session = Depends(session_for_request)):
+    response.headers["Cache-Control"] = "no-store"
+    receipt = _local_lyric_receipt(session, request_id)
+    if receipt is None:
+        raise HTTPException(status_code=404, detail="Potvrzení zápisu textu zatím není dostupné.",
+                            headers={"Cache-Control": "no-store"})
+    return LocalLyricReceipt.model_validate(dict(receipt))
+
+
+def _local_lyric_write(session: Session, request_id: str, data: BaseModel,
+                       operation: Literal["create", "edit", "approve"], document_id: str | None = None):
+    request_id = _local_request_id(request_id)
+    digest = sha256(data.model_dump_json().encode("utf-8")).hexdigest()
+    session.execute(text("BEGIN IMMEDIATE"))
+    existing = _local_lyric_receipt(session, request_id)
+    if existing is not None:
+        if (existing["operation"] != operation or existing["request_sha256"] != digest
+                or (document_id is not None and existing["document_id"] != document_id)):
+            raise HTTPException(status_code=409, detail="Identifikátor zápisu patří jiné změně textu.")
+        view = _view(session, _document(session, existing["document_id"]))
+        revision = session.get(LyricRevision, existing["result_revision_id"])
+        view = view.model_copy(update={"current": _revision_view(session, revision)})
+    else:
+        if operation == "create":
+            view, _, _ = _create_lyric_locked(data, session)
+        elif operation == "edit":
+            view, _ = _edit_lyric_locked(document_id, data, session)
+        else:
+            view = _approve_locked(document_id, data, session)
+        session.execute(text("""INSERT INTO local_lyric_receipts
+            (request_id, operation, request_sha256, document_id, expected_revision_id, result_revision_id)
+            VALUES (:request_id, :operation, :digest, :document_id, :expected, :result)"""), {
+                "request_id": request_id, "operation": operation, "digest": digest,
+                "document_id": view.id, "expected": getattr(data, "expected_revision_id", None),
+                "result": view.current.id,
+            })
+    session.commit()
+    return view
+
+
 @router.post("", response_model=LyricView, status_code=201)
-def create_lyric(data: LyricCreate, session: Session = Depends(session_for_request)):
+def create_lyric(data: LyricCreate, session: Session = Depends(session_for_request),
+                 request_id: Annotated[str | None, Header(alias="X-NewsRS-Request-ID", max_length=36)] = None):
+    if request_id is not None:
+        return _local_lyric_write(session, request_id, data, "create")
     result, _, _ = _create_lyric(data, session)
     return result
 
 
 def _create_lyric(data: LyricCreate, session: Session, *, agent_key: str | None = None, request_sha256: str | None = None):
     session.execute(text("BEGIN IMMEDIATE"))
+    result = _create_lyric_locked(data, session, agent_key=agent_key, request_sha256=request_sha256)
+    session.commit()
+    return result
+
+
+def _create_lyric_locked(data: LyricCreate, session: Session, *, agent_key=None, request_sha256=None):
     if agent_key is not None:
         previous = session.scalar(select(LyricAgentRevision).where(LyricAgentRevision.request_key == agent_key))
         if previous:
@@ -312,7 +408,6 @@ def _create_lyric(data: LyricCreate, session: Session, *, agent_key: str | None 
             if revision is None:
                 raise HTTPException(status_code=409, detail="Původní návrh není dostupný.")
             result = _view(session, _document(session, revision.document_id))
-            session.commit()
             return result, revision.id, False
     article = session.get(Article, data.article_id)
     if article is None:
@@ -339,7 +434,6 @@ def _create_lyric(data: LyricCreate, session: Session, *, agent_key: str | None 
         session.add(LyricAgentRevision(revision_id=revision.id, operation='create', request_key=agent_key, request_sha256=request_sha256))
         session.flush()
     result = _view(session, document)
-    session.commit()
     return result, revision.id, True
 
 
@@ -357,13 +451,22 @@ def lyric_history(document_id: str, limit: int = Query(default=100, ge=1, le=200
 
 
 @router.post("/{document_id}/revisions", response_model=LyricView)
-def edit_lyric(document_id: str, data: LyricEdit, session: Session = Depends(session_for_request)):
+def edit_lyric(document_id: str, data: LyricEdit, session: Session = Depends(session_for_request),
+               request_id: Annotated[str | None, Header(alias="X-NewsRS-Request-ID", max_length=36)] = None):
+    if request_id is not None:
+        return _local_lyric_write(session, request_id, data, "edit", document_id)
     result, _ = _edit_lyric(document_id, data, session)
     return result
 
 
 def _edit_lyric(document_id: str, data: LyricEdit, session: Session, *, agent: bool = False):
     session.execute(text("BEGIN IMMEDIATE"))
+    result = _edit_lyric_locked(document_id, data, session, agent=agent)
+    session.commit()
+    return result
+
+
+def _edit_lyric_locked(document_id: str, data: LyricEdit, session: Session, *, agent: bool = False):
     document = _document(session, document_id)
     current = _current(session, document.id)
     if current.id != data.expected_revision_id:
@@ -378,12 +481,14 @@ def _edit_lyric(document_id: str, data: LyricEdit, session: Session, *, agent: b
             session.add(LyricAgentRevision(revision_id=revision.id, operation='edit'))
             session.flush()
     result = _view(session, document)
-    session.commit()
     return result, changed
 
 
 @router.post("/{document_id}/approval", response_model=LyricView)
-def approve_lyric(document_id: str, data: ApproveInput, session: Session = Depends(session_for_request)):
+def approve_lyric(document_id: str, data: ApproveInput, session: Session = Depends(session_for_request),
+                  request_id: Annotated[str | None, Header(alias="X-NewsRS-Request-ID", max_length=36)] = None):
+    if request_id is not None:
+        return _local_lyric_write(session, request_id, data, "approve", document_id)
     session.execute(text("BEGIN IMMEDIATE"))
     result = _approve_locked(document_id, data, session)
     session.commit()

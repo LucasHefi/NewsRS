@@ -130,3 +130,35 @@ def test_manual_decisions_reject_unseen_revisions_atomically(tmp_path, monkeypat
             'article_ids': list(revisions), 'decision': 'rejected', 'expected_revisions': current}).json() == {'changed': 2}
     finally:
         engine.dispose()
+
+
+def test_stale_decisions_do_not_overwrite_another_client_and_bulk_is_atomic(tmp_path, monkeypatch):
+    from test_job_queue import fixture_queue
+
+    _, engine, _, _, client, feed, _, xml, _ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        xml[0] = b'<rss><channel><item><guid>1</guid><title>Prvni</title></item><item><guid>2</guid><title>Druha</title></item></channel></rss>'
+        assert client.post(f"/api/v1/feeds/{feed['id']}/refresh").status_code == 200
+        viewed = {item['title']: item for item in client.get('/api/v1/articles').json()}
+        first, second = viewed['Prvni'], viewed['Druha']
+        revisions = {item['id']: item['current_revision_id'] for item in (first, second)}
+        sequences = {item['id']: item['decision_sequence'] for item in (first, second)}
+        other = client.post(f"/api/v1/articles/{second['id']}/decision", json={'decision': 'rejected'})
+        assert other.status_code == 200
+        assert other.json()['decision_sequence'] == sequences[second['id']] + 1
+        stale = client.post(f"/api/v1/articles/{second['id']}/decision", json={
+            'decision': 'selected', 'expected_revision_id': second['current_revision_id'],
+            'expected_decision_sequence': sequences[second['id']]})
+        assert stale.status_code == 409
+        bulk = client.post('/api/v1/articles/decisions', json={
+            'article_ids': [first['id'], second['id']], 'decision': 'selected',
+            'expected_revisions': revisions, 'expected_decision_sequences': sequences})
+        assert bulk.status_code == 409
+        current = {item['id']: item for item in client.get('/api/v1/articles').json()}
+        assert current[first['id']]['decision_sequence'] == sequences[first['id']]
+        assert current[second['id']]['decision'] == 'rejected'
+        assert client.post('/api/v1/articles/decisions', json={
+            'article_ids': [first['id'], second['id']], 'decision': 'selected',
+            'expected_decision_sequences': {first['id']: sequences[first['id']]}}).status_code == 422
+    finally:
+        engine.dispose()

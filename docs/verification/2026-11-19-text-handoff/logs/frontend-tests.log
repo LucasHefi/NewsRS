@@ -1,0 +1,965 @@
+=== tests/agentReviewTargets.test.mjs ===
+TAP version 13
+# (node:224362) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: local journal lists reject duplicates, invalid identifiers, statuses, and limits
+ok 1 - local journal lists reject duplicates, invalid identifiers, statuses, and limits
+  ---
+  duration_ms: 0.959418
+  type: 'test'
+  ...
+# Subtest: database summary never claims to cover local journals
+ok 2 - database summary never claims to cover local journals
+  ---
+  duration_ms: 0.475349
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102.458826
+=== tests/articleChoiceLabel.test.mjs ===
+TAP version 13
+# (node:224396) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: distinguishes identical article names in the current list and reports missing dates
+ok 1 - distinguishes identical article names in the current list and reports missing dates
+  ---
+  duration_ms: 12.765032
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 114.323411
+=== tests/articleHistoryValidation.test.mjs ===
+TAP version 13
+# (node:224426) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: accepts valid history including an empty history
+ok 1 - accepts valid history including an empty history
+  ---
+  duration_ms: 0.896637
+  type: 'test'
+  ...
+# Subtest: rejects malformed history records
+ok 2 - rejects malformed history records
+  ---
+  duration_ms: 0.204174
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 98.874398
+=== tests/articleValidation.test.mjs ===
+TAP version 13
+# (node:224439) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: accepts current, bounded article pages
+ok 1 - accepts current, bounded article pages
+  ---
+  duration_ms: 0.902877
+  type: 'test'
+  ...
+# Subtest: rejects malformed or duplicate rows and unverifiable decision versions
+ok 2 - rejects malformed or duplicate rows and unverifiable decision versions
+  ---
+  duration_ms: 0.212824
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.860477
+=== tests/duplicateName.test.mjs ===
+TAP version 13
+# (node:224456) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: duplicate names respect code-point limits and do not split graphemes when supported
+ok 1 - duplicate names respect code-point limits and do not split graphemes when supported
+  ---
+  duration_ms: 10.399548
+  type: 'test'
+  ...
+# Subtest: fallback without Segmenter keeps valid code points within the limit
+ok 2 - fallback without Segmenter keeps valid code points within the limit
+  ---
+  duration_ms: 0.199233
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 112.458657
+=== tests/feedUpdateResolution.test.mjs ===
+TAP version 13
+# (node:224495) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: accepts only the requested successful update or a legitimate no-op
+ok 1 - accepts only the requested successful update or a legitimate no-op
+  ---
+  duration_ms: 0.882137
+  type: 'test'
+  ...
+# Subtest: does not present an uncertain or mismatched rejection as completed
+ok 2 - does not present an uncertain or mismatched rejection as completed
+  ---
+  duration_ms: 0.175224
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.246254
+=== tests/historySegments.test.mjs ===
+TAP version 13
+# (node:224511) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a missed observation and an unavailable value break the line
+ok 1 - a missed observation and an unavailable value break the line
+  ---
+  duration_ms: 1.594711
+  type: 'test'
+  ...
+# Subtest: empty history and unavailable metric produce no invented zero
+ok 2 - empty history and unavailable metric produce no invented zero
+  ---
+  duration_ms: 0.149293
+  type: 'test'
+  ...
+# Subtest: rejects out-of-order, duplicate and invalid observations
+ok 3 - rejects out-of-order, duplicate and invalid observations
+  ---
+  duration_ms: 0.341756
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.857055
+=== tests/localNotifications.test.mjs ===
+TAP version 13
+# (node:224526) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: new, escalating, persistent, downgraded and no-longer-reported states
+ok 1 - new, escalating, persistent, downgraded and no-longer-reported states
+  ---
+  duration_ms: 2.13365
+  type: 'test'
+  ...
+# Subtest: unavailable checks never count as recovered or erase previous severity
+ok 2 - unavailable checks never count as recovered or erase previous severity
+  ---
+  duration_ms: 0.312486
+  type: 'test'
+  ...
+# Subtest: newly available observations can report a problem without claiming unknown states were healthy
+ok 3 - newly available observations can report a problem without claiming unknown states were healthy
+  ---
+  duration_ms: 0.235805
+  type: 'test'
+  ...
+# Subtest: independent OBS monitors do not clear each other when one stops
+ok 4 - independent OBS monitors do not clear each other when one stops
+  ---
+  duration_ms: 0.258355
+  type: 'test'
+  ...
+# Subtest: VST3 failures and clipping are distinct from unavailable or malformed observations
+ok 5 - VST3 failures and clipping are distinct from unavailable or malformed observations
+  ---
+  duration_ms: 0.52835
+  type: 'test'
+  ...
+# Subtest: live audio distinguishes waiting, failure and skipped items from unknown state
+ok 6 - live audio distinguishes waiting, failure and skipped items from unknown state
+  ---
+  duration_ms: 0.428669
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 123.619908
+=== tests/localReviewReceipt.test.mjs ===
+TAP version 13
+# (node:224563) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: receipt identity, time, state and result revision must be coherent
+ok 1 - receipt identity, time, state and result revision must be coherent
+  ---
+  duration_ms: 0.824726
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 97.835778
+=== tests/lyricMutationResult.test.mjs ===
+TAP version 13
+# (node:224610) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: confirms only a recognizable response for the requested document and state
+ok 1 - confirms only a recognizable response for the requested document and state
+  ---
+  duration_ms: 0.813196
+  type: 'test'
+  ...
+# Subtest: checks the source revision and draft state for creation
+ok 2 - checks the source revision and draft state for creation
+  ---
+  duration_ms: 0.157703
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 98.191425
+=== tests/musicJobSubmission.test.mjs ===
+TAP version 13
+# (node:224625) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a valid reply confirms the job and sends the original request key
+ok 1 - a valid reply confirms the job and sends the original request key
+  ---
+  duration_ms: 19.771516
+  type: 'test'
+  ...
+# Subtest: an unreadable, incomplete or server-error reply is an uncertain outcome
+ok 2 - an unreadable, incomplete or server-error reply is an uncertain outcome
+  ---
+  duration_ms: 1.277395
+  type: 'test'
+  ...
+# Subtest: a rejected request preserves the server explanation
+ok 3 - a rejected request preserves the server explanation
+  ---
+  duration_ms: 0.449498
+  type: 'test'
+  ...
+# Subtest: a user can stop waiting without treating the server outcome as known
+ok 4 - a user can stop waiting without treating the server outcome as known
+  ---
+  duration_ms: 0.581661
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 121.355795
+=== tests/musicProgress.test.mjs ===
+TAP version 13
+# (node:224643) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: ACE phases never invent a percentage or an estimated completion time
+ok 1 - ACE phases never invent a percentage or an estimated completion time
+  ---
+  duration_ms: 1.136521
+  type: 'test'
+  ...
+# Subtest: missing progress stays unknown and YuE2 step count keeps its limitation
+ok 2 - missing progress stays unknown and YuE2 step count keeps its limitation
+  ---
+  duration_ms: 0.341707
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.02213
+=== tests/obsAlert.test.mjs ===
+TAP version 13
+# (node:224656) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: OBS is not reported as healthy or broken before explicit monitoring
+ok 1 - OBS is not reported as healthy or broken before explicit monitoring
+  ---
+  duration_ms: 0.877947
+  type: 'test'
+  ...
+# Subtest: failed monitoring remains unknown until it recovers or is stopped
+ok 2 - failed monitoring remains unknown until it recovers or is stopped
+  ---
+  duration_ms: 0.236665
+  type: 'test'
+  ...
+# Subtest: reconnecting is explicitly a previous OBS observation, not platform status
+ok 3 - reconnecting is explicitly a previous OBS observation, not platform status
+  ---
+  duration_ms: 0.216434
+  type: 'test'
+  ...
+# Subtest: a previously active output is reported without assuming why it stopped
+ok 4 - a previously active output is reported without assuming why it stopped
+  ---
+  duration_ms: 0.211654
+  type: 'test'
+  ...
+# Subtest: stale or future OBS snapshots do not claim current status
+ok 5 - stale or future OBS snapshots do not claim current status
+  ---
+  duration_ms: 0.257775
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 105.631016
+=== tests/obsMonitor.test.mjs ===
+TAP version 13
+# (node:224690) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: explicit monitoring reconnects with backoff, clears stale data, and stops
+ok 1 - explicit monitoring reconnects with backoff, clears stale data, and stops
+  ---
+  duration_ms: 25.749269
+  type: 'test'
+  ...
+# Subtest: inactive after active persists through retries and clears after activity or stop
+ok 2 - inactive after active persists through retries and clears after activity or stop
+  ---
+  duration_ms: 2.909235
+  type: 'test'
+  ...
+# Subtest: authentication and protocol failures stop without retrying credentials
+ok 3 - authentication and protocol failures stop without retrying credentials
+  ---
+  duration_ms: 2.451037
+  type: 'test'
+  ...
+# Subtest: stop cancels a pending request and ignores its late result
+ok 4 - stop cancels a pending request and ignores its late result
+  ---
+  duration_ms: 1.223213
+  type: 'test'
+  ...
+# Subtest: resuming monitoring clears old state, refreshes immediately, and ignores an older response
+ok 5 - resuming monitoring clears old state, refreshes immediately, and ignores an older response
+  ---
+  duration_ms: 1.519159
+  type: 'test'
+  ...
+# Subtest: resuming does not repeat a one-shot check or restart stopped monitoring
+ok 6 - resuming does not repeat a one-shot check or restart stopped monitoring
+  ---
+  duration_ms: 0.800935
+  type: 'test'
+  ...
+# Subtest: resuming still detects that a previously active stream became inactive
+ok 7 - resuming still detects that a previously active stream became inactive
+  ---
+  duration_ms: 0.960338
+  type: 'test'
+  ...
+# Subtest: one-shot check does not schedule retries or automatic polling
+ok 8 - one-shot check does not schedule retries or automatic polling
+  ---
+  duration_ms: 1.08341
+  type: 'test'
+  ...
+# Subtest: temporary backend or proxy failure can recover
+ok 9 - temporary backend or proxy failure can recover
+  ---
+  duration_ms: 1.10143
+  type: 'test'
+  ...
+# Subtest: broker monitoring sends no credentials, clears stale data and retries
+ok 10 - broker monitoring sends no credentials, clears stale data and retries
+  ---
+  duration_ms: 1.393476
+  type: 'test'
+  ...
+# Subtest: total bitrate uses source time and rejects resets, reconnects and long gaps
+ok 11 - total bitrate uses source time and rejects resets, reconnects and long gaps
+  ---
+  duration_ms: 3.504476
+  type: 'test'
+  ...
+# Subtest: live bitrate and chart break continuity on independent skipped-frame resets and impossible deltas
+ok 12 - live bitrate and chart break continuity on independent skipped-frame resets and impossible deltas
+  ---
+  duration_ms: 2.12344
+  type: 'test'
+  ...
+# Subtest: optional render stats are retained only when valid and never fabricated
+ok 13 - optional render stats are retained only when valid and never fabricated
+  ---
+  duration_ms: 1.183503
+  type: 'test'
+  ...
+# Subtest: delayed and duplicated broker observations do not invent a bitrate
+ok 14 - delayed and duplicated broker observations do not invent a bitrate
+  ---
+  duration_ms: 0.940017
+  type: 'test'
+  ...
+# Subtest: impossible frame totals are unknown rather than displayed
+ok 15 - impossible frame totals are unknown rather than displayed
+  ---
+  duration_ms: 0.975178
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 160.633401
+=== tests/obsVideoCompare.test.mjs ===
+TAP version 13
+# (node:224706) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: compares ratios exactly rather than rounding similar frame rates
+ok 1 - compares ratios exactly rather than rounding similar frame rates
+  ---
+  duration_ms: 1.274794
+  type: 'test'
+  ...
+# Subtest: missing or invalid values remain unknown independently
+ok 2 - missing or invalid values remain unknown independently
+  ---
+  duration_ms: 0.248605
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 98.741366
+=== tests/overviewMusicStatus.test.mjs ===
+TAP version 13
+# (node:224734) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: queue accepts valid and empty observations and rejects invalid or duplicate jobs
+ok 1 - queue accepts valid and empty observations and rejects invalid or duplicate jobs
+  ---
+  duration_ms: 1.014849
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.766364
+=== tests/overviewPreview.test.mjs ===
+TAP version 13
+# (node:224766) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: preview validates counts, identity, and deleted current item
+ok 1 - preview validates counts, identity, and deleted current item
+  ---
+  duration_ms: 1.292455
+  type: 'test'
+  ...
+# Subtest: workflow rejects impossible approved text counts
+ok 2 - workflow rejects impossible approved text counts
+  ---
+  duration_ms: 0.197884
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 107.748336
+=== tests/overviewPriority.test.mjs ===
+TAP version 13
+# overview priorities: ok
+# (node:224815) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: tests/overviewPriority.test.mjs
+ok 1 - tests/overviewPriority.test.mjs
+  ---
+  duration_ms: 84.446494
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 91.852385
+=== tests/playbackLease.test.mjs ===
+TAP version 13
+# (node:224830) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: acquire, renew, and close release the same lease
+ok 1 - acquire, renew, and close release the same lease
+  ---
+  duration_ms: 25.323931
+  type: 'test'
+  ...
+# Subtest: competing player is rejected before heartbeat
+ok 2 - competing player is rejected before heartbeat
+  ---
+  duration_ms: 0.683583
+  type: 'test'
+  ...
+# Subtest: lost renewal stops player and releases token
+ok 3 - lost renewal stops player and releases token
+  ---
+  duration_ms: 2.177082
+  type: 'test'
+  ...
+# Subtest: revoked current entry stops playback with a distinct reason
+ok 4 - revoked current entry stops playback with a distinct reason
+  ---
+  duration_ms: 2.11387
+  type: 'test'
+  ...
+# Subtest: a revoked old report does not stop a new entry or a pause
+ok 5 - a revoked old report does not stop a new entry or a pause
+  ---
+  duration_ms: 2.339234
+  type: 'test'
+  ...
+# Subtest: closing during acquisition releases any late token
+ok 6 - closing during acquisition releases any late token
+  ---
+  duration_ms: 2.274643
+  type: 'test'
+  ...
+# Subtest: closing during renewal ignores the late response
+ok 7 - closing during renewal ignores the late response
+  ---
+  duration_ms: 1.01278
+  type: 'test'
+  ...
+# Subtest: unusable lease duration is released and rejected
+ok 8 - unusable lease duration is released and rejected
+  ---
+  duration_ms: 0.852836
+  type: 'test'
+  ...
+# Subtest: a pause during an in-flight playback report sends the latest state next
+ok 9 - a pause during an in-flight playback report sends the latest state next
+  ---
+  duration_ms: 2.15298
+  type: 'test'
+  ...
+# Subtest: restarting the same entry during a pending report creates a distinct playback report
+ok 10 - restarting the same entry during a pending report creates a distinct playback report
+  ---
+  duration_ms: 2.131741
+  type: 'test'
+  ...
+# Subtest: returning to the tab checks the current lease immediately
+ok 11 - returning to the tab checks the current lease immediately
+  ---
+  duration_ms: 1.052631
+  type: 'test'
+  ...
+# Subtest: returning during a pending check revalidates after that response
+ok 12 - returning during a pending check revalidates after that response
+  ---
+  duration_ms: 0.986319
+  type: 'test'
+  ...
+# Subtest: heartbeat sends a consistent local pause sample without exposing a playing report
+ok 13 - heartbeat sends a consistent local pause sample without exposing a playing report
+  ---
+  duration_ms: 1.247534
+  type: 'test'
+  ...
+# Subtest: a delivered command is passed only to the lease owner
+ok 14 - a delivered command is passed only to the lease owner
+  ---
+  duration_ms: 0.992729
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 151.204492
+=== tests/playbackWatchdog.test.mjs ===
+TAP version 13
+# (node:224846) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a visible playing clock must remain still for twenty observed seconds
+ok 1 - a visible playing clock must remain still for twenty observed seconds
+  ---
+  duration_ms: 0.811565
+  type: 'test'
+  ...
+# Subtest: progress, seeks, pause, hidden tabs and delayed timers reset the observation
+ok 2 - progress, seeks, pause, hidden tabs and delayed timers reset the observation
+  ---
+  duration_ms: 0.228434
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.001769
+=== tests/playlistDuration.test.mjs ===
+TAP version 13
+# (node:224885) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: remaining pass uses actual player position and skips only when enabled
+ok 1 - remaining pass uses actual player position and skips only when enabled
+  ---
+  duration_ms: 1.450618
+  type: 'test'
+  ...
+# Subtest: unknown or inconsistent player state does not produce an estimate
+ok 2 - unknown or inconsistent player state does not produce an estimate
+  ---
+  duration_ms: 0.197604
+  type: 'test'
+  ...
+# Subtest: unknown future duration does not masquerade as zero; skipped items need no duration
+ok 3 - unknown future duration does not masquerade as zero; skipped items need no duration
+  ---
+  duration_ms: 0.241694
+  type: 'test'
+  ...
+# Subtest: an invalid or revoked current entry makes the estimate unknown
+ok 4 - an invalid or revoked current entry makes the estimate unknown
+  ---
+  duration_ms: 0.166633
+  type: 'test'
+  ...
+# Subtest: an empty playlist is zero; unknown recorded durations remain unknown
+ok 5 - an empty playlist is zero; unknown recorded durations remain unknown
+  ---
+  duration_ms: 0.234424
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 104.730879
+=== tests/playlistRules.test.mjs ===
+TAP version 13
+# (node:224909) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: order follows playlist, with at most one bounded repeat cycle
+ok 1 - order follows playlist, with at most one bounded repeat cycle
+  ---
+  duration_ms: 1.530239
+  type: 'test'
+  ...
+# Subtest: starting from a selected item follows current order and bounds wrapping
+ok 2 - starting from a selected item follows current order and bounds wrapping
+  ---
+  duration_ms: 0.553051
+  type: 'test'
+  ...
+# Subtest: previous follows current order, wraps only with repeat and restarts first track at the beginning
+ok 3 - previous follows current order, wraps only with repeat and restarts first track at the beginning
+  ---
+  duration_ms: 0.263856
+  type: 'test'
+  ...
+# Subtest: previous skips invalid tracks only when allowed, and never hides network failures
+ok 4 - previous skips invalid tracks only when allowed, and never hides network failures
+  ---
+  duration_ms: 0.575531
+  type: 'test'
+  ...
+# Subtest: previous checks at most one cycle and honours a stop while a check is pending
+ok 5 - previous checks at most one cycle and honours a stop while a check is pending
+  ---
+  duration_ms: 0.469509
+  type: 'test'
+  ...
+# Subtest: invalid entries stop by default; opt-in skips to first playable entry
+ok 6 - invalid entries stop by default; opt-in skips to first playable entry
+  ---
+  duration_ms: 0.324046
+  type: 'test'
+  ...
+# Subtest: all invalid entries are tried once even with repeat enabled
+ok 7 - all invalid entries are tried once even with repeat enabled
+  ---
+  duration_ms: 0.300415
+  type: 'test'
+  ...
+# Subtest: network and other unexpected failures are never skipped
+ok 8 - network and other unexpected failures are never skipped
+  ---
+  duration_ms: 0.207444
+  type: 'test'
+  ...
+# Subtest: stop and paused autoplay do not advance to later entries
+ok 9 - stop and paused autoplay do not advance to later entries
+  ---
+  duration_ms: 0.448829
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 114.104917
+=== tests/restoreResult.test.mjs ===
+TAP version 13
+# (node:224979) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: accepts a complete restore result with matching directory on supported path styles
+ok 1 - accepts a complete restore result with matching directory on supported path styles
+  ---
+  duration_ms: 0.964918
+  type: 'test'
+  ...
+# Subtest: rejects partial, inconsistent and invalid restore results
+ok 2 - rejects partial, inconsistent and invalid restore results
+  ---
+  duration_ms: 0.660452
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.745964
+=== tests/sceneTrackReport.test.mjs ===
+TAP version 13
+# (node:225014) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a fresh playback report has a fixed expiration based on its observation
+ok 1 - a fresh playback report has a fixed expiration based on its observation
+  ---
+  duration_ms: 1.264954
+  type: 'test'
+  ...
+# Subtest: unknown, invalid or implausibly future reports never produce a title
+ok 2 - unknown, invalid or implausibly future reports never produce a title
+  ---
+  duration_ms: 0.177134
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.302456
+=== tests/settingsReviewGroups.test.mjs ===
+TAP version 13
+# (node:225079) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: every settings review target belongs to exactly one disclosure
+ok 1 - every settings review target belongs to exactly one disclosure
+  ---
+  duration_ms: 1.211603
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 105.408221
+=== tests/streamChartData.test.mjs ===
+TAP version 13
+# (node:225096) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: stale and failed observations introduce one gap and recovery starts a new segment
+ok 1 - stale and failed observations introduce one gap and recovery starts a new segment
+  ---
+  duration_ms: 1.718773
+  type: 'test'
+  ...
+# Subtest: a backwards clock or delayed observation starts a new ordered series
+ok 2 - a backwards clock or delayed observation starts a new ordered series
+  ---
+  duration_ms: 0.155343
+  type: 'test'
+  ...
+# Subtest: a resumed tab cannot visually bridge observations it never rendered
+ok 3 - a resumed tab cannot visually bridge observations it never rendered
+  ---
+  duration_ms: 0.359747
+  type: 'test'
+  ...
+# Subtest: only shared intervals are ambiguous regardless of offset representation
+ok 4 - only shared intervals are ambiguous regardless of offset representation
+  ---
+  duration_ms: 0.194244
+  type: 'test'
+  ...
+# Subtest: bucket marker is a point within the visible portion, including clipped edge intervals
+ok 5 - bucket marker is a point within the visible portion, including clipped edge intervals
+  ---
+  duration_ms: 0.157283
+  type: 'test'
+  ...
+# Subtest: history accepts only buckets intersecting the requested window and server clock tolerance
+ok 6 - history accepts only buckets intersecting the requested window and server clock tolerance
+  ---
+  duration_ms: 0.244054
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 106.971612
+=== tests/textGenerationRequest.test.mjs ===
+TAP version 13
+# (node:225112) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a valid saved draft retains the original request key
+ok 1 - a valid saved draft retains the original request key
+  ---
+  duration_ms: 23.273932
+  type: 'test'
+  ...
+# Subtest: incomplete success, malformed JSON and server errors cannot confirm a write
+ok 2 - incomplete success, malformed JSON and server errors cannot confirm a write
+  ---
+  duration_ms: 1.274734
+  type: 'test'
+  ...
+# Subtest: validation rejection remains distinct and invalid status cannot report success
+ok 3 - validation rejection remains distinct and invalid status cannot report success
+  ---
+  duration_ms: 0.493679
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 132.938915
+=== tests/verifiedSessionTracking.test.mjs ===
+TAP version 13
+# (node:225129) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: review persistence detects storage errors and silent failures
+ok 1 - review persistence detects storage errors and silent failures
+  ---
+  duration_ms: 1.56671
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.624332

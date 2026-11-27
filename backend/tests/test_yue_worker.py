@@ -103,7 +103,7 @@ def test_in_place_model_change_is_detected_before_publication(tmp_path):
             verify_unchanged(files)
 
 
-@pytest.mark.parametrize("kwargs", [{"duration_seconds": 4}, {"duration_seconds": 121}, {"steps": 0},
+@pytest.mark.parametrize("kwargs", [{"duration_seconds": 4}, {"duration_seconds": 242}, {"steps": 0},
                                     {"seed": -1}, {"max_sequence": 100}, {"lyrics": "bad\x00text"}])
 def test_request_validation(kwargs):
     values = {"lyrics": "Text", "style": "pop", "duration_seconds": 10, **kwargs}

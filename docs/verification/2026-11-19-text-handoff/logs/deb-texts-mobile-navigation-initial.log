@@ -1,0 +1,41 @@
+locator.fill: Timeout 30000ms exceeded.
+Call log:
+  - waiting for getByLabel('Hledat ve zprávách')
+    - locator resolved to <input type="search" maxlength="200" value="Archiv A starsi" placeholder="Hledat ve zprávách…"/>
+    - fill("Archiv B druhy")
+  - attempting fill action
+    2 × waiting for element to be visible, enabled and editable
+      - element is not visible
+    - retrying fill action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and editable
+      - element is not visible
+    - retrying fill action
+      - waiting 100ms
+    60 × waiting for element to be visible, enabled and editable
+       - element is not visible
+     - retrying fill action
+       - waiting 500ms
+
+    at handoffFromNews (/run/media/jolanda/Work/Projekty/NewsRS/docs/verification/2026-11-19-model-storage/texts-revisions-browser.cjs:73:20)
+    at async main (/run/media/jolanda/Work/Projekty/NewsRS/docs/verification/2026-11-19-model-storage/texts-revisions-browser.cjs:101:5) {
+  log: [
+    "  - waiting for getByLabel('Hledat ve zprávách')",
+    '    - locator resolved to <input type="search" maxlength="200" value="Archiv A starsi" placeholder="Hledat ve zprávách…"/>',
+    '    - fill("Archiv B druhy")',
+    '  - attempting fill action',
+    '    2 × waiting for element to be visible, enabled and editable',
+    '      - element is not visible',
+    '    - retrying fill action',
+    '    - waiting 20ms',
+    '    2 × waiting for element to be visible, enabled and editable',
+    '      - element is not visible',
+    '    - retrying fill action',
+    '      - waiting 100ms',
+    '    60 × waiting for element to be visible, enabled and editable',
+    '       - element is not visible',
+    '     - retrying fill action',
+    '       - waiting 500ms'
+  ],
+  name: 'TimeoutError'
+}

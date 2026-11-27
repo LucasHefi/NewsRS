@@ -1,0 +1,240 @@
+{
+  "task": "NEWSRS-055",
+  "date": "2026-11-19",
+  "status": "validated in a Windows 11 virtual machine",
+  "environment": {
+    "windows": "Windows 11 Enterprise LTSC Evaluation, x64 build 26100",
+    "python": "3.14.0 amd64 from the official Windows embeddable build",
+    "hypervisor": "QEMU 10.2.1 with KVM, virtual TPM and UEFI",
+    "obs_studio": "33.0.1",
+    "vb_cable_driver": {
+      "DeviceName": "VB-Audio Virtual Cable",
+      "DriverVersion": "3.5.2.0",
+      "IsSigned": true,
+      "DriverProviderName": "VB-Audio Software"
+    },
+    "guest_output_endpoints": [
+      {
+        "name": "{0.0.0.00000000}.{1573b162-1b7a-41a3-bcba-3a41914a36ce}",
+        "label": "Speakers (2- High Definition Audio Device)",
+        "index": 0,
+        "monitor": "",
+        "hardware": true,
+        "owner": ""
+      },
+      {
+        "name": "{0.0.0.00000000}.{7b1c9c0b-6284-42df-88cd-6bf2e18624e6}",
+        "label": "Speakers (High Definition Audio Device)",
+        "index": 0,
+        "monitor": "",
+        "hardware": true,
+        "owner": ""
+      }
+    ],
+    "observed_source": "CABLE Output (VB-Audio Virtual Cable)",
+    "network": "Isolated QEMU user network with result transfer through a host loopback port. OBS control and NewsRS API both used guest loopback."
+  },
+  "source_artifacts": {
+    "obs_zip_sha256": "0d9436451c2d772b33428e3fdae9776f071895c335de17283176306fb72651d3",
+    "vb_cable_pack46_zip_sha256": "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90",
+    "playlist_module_sha256": "ae1aa11576fa990ad679c2de92cadf1a0baec247b9fceccb8a57211c50d7b49d",
+    "recording_path_relative_to_workspace": "data/build/newsrs-055-vm.3z9lde/results/2026-11-19 18-17-58.mkv"
+  },
+  "results": {
+    "driver_before_installation": "absent",
+    "direct_selected_hda_output_before_installation": true,
+    "driver_after_reboot": "ready",
+    "endpoint_loss": {
+      "monitor_lost_main_continued": true,
+      "main_loss_phase": "device_lost",
+      "did_not_restart_automatically": true,
+      "explicit_resume": true
+    },
+    "monitor_state_after_newsrs_restart": {
+      "selected": "{0.0.0.00000000}.{7b1c9c0b-6284-42df-88cd-6bf2e18624e6}",
+      "volume": 35,
+      "enabled": false,
+      "state": "off",
+      "message": ""
+    },
+    "public_stream_active": false,
+    "regression_tests_passed": 8
+  },
+  "scope": "Native Windows with signed VB-CABLE and real OBS. The two output cards are emulated Intel HDA endpoints, measured digitally by separate OBS loopback audio tracks. NewsRS controls were exercised through the local APIs that the Stream panel uses. Physical speakers, browser preview and UI clicks were outside this run.",
+  "observed_fix": "File path and file descriptor ctime differed for the same NTFS WAV. Playlist revalidation now reopens the selected path using the existing Windows regular-file helper and compares two descriptor-derived signatures.",
+  "analysis_method": "OBS recorded three separate stereo AAC tracks with monitoring disabled. Decoded 48 kHz S16LE PCM was evaluated in 10 ms windows. Program detection required the 500/800 Hz pair above 900 S16. The 1100/1300 Hz system-control pair needed 200 S16 in OBS and 220 S16 on output A. Each stable phase excluded 650 ms at both boundaries. Off tracks had absolute decoded peak 1 S16, with no program tone detected.",
+  "measurements": {
+    "main_contiguous_stereo_seconds": 20.57,
+    "main_intervals": [
+      [
+        0.33,
+        20.9
+      ]
+    ],
+    "phase_measurements": {
+      "0": {
+        "initially_off": {
+          "peak_pcm_s16": 1708,
+          "stereo_median_s16": [
+            1698.41,
+            1699.7
+          ]
+        },
+        "monitor_a_full": {
+          "peak_pcm_s16": 1708,
+          "stereo_median_s16": [
+            1698.55,
+            1700.2
+          ]
+        },
+        "monitor_a_reduced": {
+          "peak_pcm_s16": 1708,
+          "stereo_median_s16": [
+            1698.56,
+            1699.7
+          ]
+        },
+        "monitor_b": {
+          "peak_pcm_s16": 1708,
+          "stereo_median_s16": [
+            1698.39,
+            1700.21
+          ]
+        },
+        "switched_off": {
+          "peak_pcm_s16": 1708,
+          "stereo_median_s16": [
+            1698.76,
+            1700.21
+          ]
+        }
+      },
+      "1": {
+        "initially_off": {
+          "peak_pcm_s16": 1,
+          "stereo_median_s16": [
+            0.04,
+            0.0
+          ]
+        },
+        "monitor_a_full": {
+          "peak_pcm_s16": 1708,
+          "stereo_median_s16": [
+            1701.19,
+            1699.9
+          ]
+        },
+        "monitor_a_reduced": {
+          "peak_pcm_s16": 599,
+          "stereo_median_s16": [
+            595.49,
+            593.97
+          ]
+        },
+        "monitor_b": {
+          "peak_pcm_s16": 1,
+          "stereo_median_s16": [
+            0.04,
+            0.0
+          ]
+        },
+        "switched_off": {
+          "peak_pcm_s16": 1,
+          "stereo_median_s16": [
+            0.04,
+            0.0
+          ]
+        }
+      },
+      "2": {
+        "initially_off": {
+          "peak_pcm_s16": 1,
+          "stereo_median_s16": [
+            0.04,
+            0.0
+          ]
+        },
+        "monitor_a_full": {
+          "peak_pcm_s16": 1,
+          "stereo_median_s16": [
+            0.04,
+            0.0
+          ]
+        },
+        "monitor_a_reduced": {
+          "peak_pcm_s16": 1,
+          "stereo_median_s16": [
+            0.04,
+            0.0
+          ]
+        },
+        "monitor_b": {
+          "peak_pcm_s16": 599,
+          "stereo_median_s16": [
+            595.41,
+            595.08
+          ]
+        },
+        "switched_off": {
+          "peak_pcm_s16": 1,
+          "stereo_median_s16": [
+            0.04,
+            0.0
+          ]
+        }
+      }
+    },
+    "system_tone_intervals": {
+      "obs_main": [],
+      "first_output": [
+        [
+          16.35,
+          17.44
+        ]
+      ]
+    },
+    "recording_sha256": "b9fd7590c466f0fc0101a00348268b8170cf2f3d97a8ca8737e299e691492f66"
+  },
+  "events": [
+    {
+      "event": "OBS recording started",
+      "seconds_relative_to_recording": 0.0
+    },
+    {
+      "event": "virtual stereo playing with monitor off",
+      "seconds_relative_to_recording": 0.172
+    },
+    {
+      "event": "monitor A on at 100 percent",
+      "seconds_relative_to_recording": 3.576
+    },
+    {
+      "event": "monitor A gain reduced to 35 percent",
+      "seconds_relative_to_recording": 6.679
+    },
+    {
+      "event": "monitor B on at 35 percent",
+      "seconds_relative_to_recording": 10.043
+    },
+    {
+      "event": "monitor off after switch",
+      "seconds_relative_to_recording": 13.12
+    },
+    {
+      "event": "separate Windows default output control tone",
+      "seconds_relative_to_recording": 16.219
+    },
+    {
+      "event": "playlist stopped explicitly",
+      "seconds_relative_to_recording": 20.919
+    },
+    {
+      "event": "device endpoint loss probe completed",
+      "seconds_relative_to_recording": 24.4
+    },
+    {
+      "event": "NewsRS restart preserved selection and kept monitoring disabled",
+      "seconds_relative_to_recording": 28.272
+    }
+  ]
+}

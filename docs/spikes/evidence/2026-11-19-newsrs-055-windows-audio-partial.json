@@ -1,0 +1,85 @@
+{
+  "task": "NEWSRS-055",
+  "date": "2026-11-19",
+  "acceptance": "pending Windows with third-party VB-CABLE driver and OBS recording",
+  "wine_compatibility": {
+    "wine": "wine-10.0 (Ubuntu 10.0~repack-12ubuntu1)",
+    "windows_python": "3.13.10 amd64 embeddable",
+    "source": "Windows Core Audio calls through the NewsRS ctypes connection and playback classes under Wine, with simulated endpoints in an isolated PipeWire-Pulse graph.",
+    "limits": "The probe exercises separate PCM streams at the transport level. Its synthetic sink marked as a cable does not use the VB-CABLE driver. No OBS or Windows kernel was involved.",
+    "method": "10 ms stereo PCM windows. Main detection threshold 900 S16 per channel and independent monitor threshold 450 S16 per channel, with left 500 Hz and right 800 Hz.",
+    "measurements": {
+      "A": {
+        "detected_intervals_seconds": [
+          [
+            1.68,
+            8.87
+          ]
+        ],
+        "raw_peak_s16": 1700
+      },
+      "B": {
+        "detected_intervals_seconds": [
+          [
+            2.87,
+            4.27
+          ]
+        ],
+        "raw_peak_s16": 760
+      },
+      "C": {
+        "detected_intervals_seconds": [
+          [
+            4.21,
+            5.56
+          ]
+        ],
+        "raw_peak_s16": 760
+      },
+      "Default": {
+        "detected_intervals_seconds": [],
+        "raw_peak_s16": 0
+      },
+      "program_seconds": 7.19
+    },
+    "events": [
+      {
+        "label": "missing endpoint rejected",
+        "seconds_relative_to_main_start": -0.014
+      },
+      {
+        "label": "main with monitor off",
+        "seconds_relative_to_main_start": 0.0
+      },
+      {
+        "label": "monitor starts 055B",
+        "seconds_relative_to_main_start": 1.294
+      },
+      {
+        "label": "previous monitor closed",
+        "seconds_relative_to_main_start": 2.707
+      },
+      {
+        "label": "monitor starts 055C",
+        "seconds_relative_to_main_start": 2.741
+      },
+      {
+        "label": "previous monitor closed",
+        "seconds_relative_to_main_start": 4.097
+      },
+      {
+        "label": "main drained",
+        "seconds_relative_to_main_start": 7.206
+      }
+    ]
+  },
+  "development_checks": {
+    "frontend": "TypeScript and Vite production bundle passed in an isolated tree.",
+    "pytest": {
+      "passed": 8,
+      "windows_endpoint_cases": 3,
+      "linux_monitor_and_playlist_cases": 5
+    },
+    "native_windows_obs_recording": null
+  }
+}

@@ -1,6 +1,7 @@
 """Import and export source lists without accessing the imported URLs."""
 import xml.etree.ElementTree as ET
 from io import BytesIO
+from datetime import timedelta
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from defusedxml import ElementTree
@@ -11,7 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request, validate_feed_url
-from newsrs.models import Feed
+from newsrs.models import Feed, utc_now
 
 router = APIRouter(prefix="/api/v1/feeds", tags=["feeds"])
 MAX_OPML_BYTES = 512 * 1024
@@ -91,11 +92,12 @@ def import_opml(data: OpmlInput, session: Session = Depends(session_for_request)
     session.execute(text("BEGIN IMMEDIATE"))
     existing = set(session.scalars(select(Feed.url)))
     added = 0
+    next_refresh = utc_now() + timedelta(minutes=10)
     for title, url in feeds:
         if url in existing:
             skipped += 1
             continue
-        session.add(Feed(title=title, url=url, enabled=True))
+        session.add(Feed(title=title, url=url, enabled=True, refresh_interval_minutes=10, next_refresh_at=next_refresh))
         existing.add(url)
         added += 1
     session.commit()

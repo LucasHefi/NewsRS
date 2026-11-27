@@ -26,7 +26,7 @@ function PartialResults({ jobId, noFinal }: { jobId: string; noFinal: boolean })
   return <div><p>{noFinal ? 'Konečný soubor nebyl nalezen. ' : ''}Lze samostatně zkontrolovat i soubory, jejichž zápis mohl být přerušen.</p>
     <button type="button" disabled={busy} onClick={() => void inspect()}>Zkontrolovat nedokončené soubory</button>
     {busy && <p role="status">Kontroluji soubory…</p>}{error && <p role="alert">{error}</p>}
-    {items && <>{items.length ? <ol>{items.map((item, index) => <li key={item.id}>Možný soubor {index + 1}: {item.file_state === 'candidate' ? <a href={`/api/v1/music/recovery/unregistered/${encodeURIComponent(jobId)}/partials/${item.id}/download`}>Stáhnout po kontrole úplnosti WAV</a> : 'Nelze bezpečně nabídnout ke stažení.'}</li>)}</ol> : <p>Nebyl nalezen žádný nedokončený soubor.</p>}{truncated && <p>Další soubory nejsou zobrazeny.</p>}
+    {items && <>{items.length ? <ol>{items.map((item, index) => <li key={item.id}>Možný soubor {index + 1}: {item.file_state === 'candidate' ? <a href={`/api/v1/music/recovery/unregistered/${encodeURIComponent(jobId)}/partials/${item.id}/download`}>Stáhnout po kontrole úplnosti souboru</a> : 'Nelze bezpečně nabídnout ke stažení.'}</li>)}</ol> : <p>Nebyl nalezen žádný nedokončený soubor.</p>}{truncated && <p>Další soubory nejsou zobrazeny.</p>}
       <p>Kontrola formátu nedokazuje dokončení generování, původ ani kvalitu. Soubor zůstává neschválený a mimo knihovnu.</p></>}
   </div>
 }

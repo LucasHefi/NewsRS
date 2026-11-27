@@ -83,10 +83,10 @@ def test_0071_backup_and_policy_staleness(tmp_path,monkeypatch):
             c.execute('DROP TABLE agent_feed_conflict_requests')
             c.execute('DROP TABLE agent_feed_conflict_policy')
             c.execute('DROP TABLE agent_opml_requests');c.execute('DROP TABLE agent_opml_policy')
-            c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0071_agent_feed_delete'")
+            c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0071_agent_feed_delete'")
         engine.dispose();archive=tmp_path/'old.zip';create_backup(tmp_path,archive,source_schema='0071_agent_feed_delete');restore_backup(archive,tmp_path/'old-restored')
         with sqlite3.connect(tmp_path/'old-restored'/'newsrs.sqlite3') as c:
-            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
             assert c.execute('SELECT count(*) FROM agent_opml_requests').fetchone()[0]==0
     finally:engine.dispose()
 
@@ -171,3 +171,37 @@ def test_export_multiple_chunks_rejects_changed_source_list(tmp_path,monkeypatch
         assert ui.post('/api/v1/feeds',json={'title':'Změna','url':'https://example.org/change'}).status_code==201
         assert agent.get('/api/v1/opml/export',headers=auth(READ),params={'offset':first['next_offset'],'expected_hash':first['sha256']}).status_code==409
     finally:engine.dispose()
+
+
+@pytest.mark.parametrize('mode', ['review', 'direct'])
+def test_agent_import_schedules_only_new_sources_and_replay_preserves_settings(tmp_path, monkeypatch, mode):
+    from datetime import datetime, timedelta, timezone
+
+    _, engine, ui, agent = setup(tmp_path, monkeypatch)
+    try:
+        existing = next(item for item in ui.get('/api/v1/feeds').json() if item['url'] == 'https://example.org/rss')
+        assert ui.patch('/api/v1/feeds/' + existing['id'], json={'refresh_interval_minutes': None}).status_code == 200
+        if mode == 'direct':
+            assert ui.put('/api/v1/agent-opml/settings', json={'mode': 'direct', 'expected_revision': 0}).status_code == 200
+        data = {'content': DOC, 'request_id': str(uuid4())}
+        before = datetime.now(timezone.utc)
+        result = agent.post('/api/v1/opml/requests', json=data, headers=auth(WRITE))
+        assert result.status_code == 200
+        if mode == 'review':
+            assert result.json()['status'] == 'pending'
+            assert not any(item['url'] == 'https://example.org/new' for item in ui.get('/api/v1/feeds').json())
+            result = ui.post('/api/v1/agent-opml/requests/' + data['request_id'] + '/accept')
+        after = datetime.now(timezone.utc)
+        assert result.status_code == 200 and result.json()['status'] == 'accepted'
+        feeds = {item['url']: item for item in ui.get('/api/v1/feeds').json()}
+        assert feeds[existing['url']]['refresh_interval_minutes'] is None
+        new = feeds['https://example.org/new']
+        assert new['refresh_interval_minutes'] == 10
+        scheduled = datetime.fromisoformat(new['next_refresh_at'].replace('Z', '+00:00'))
+        assert before + timedelta(minutes=10) <= scheduled <= after + timedelta(minutes=10)
+        assert ui.patch('/api/v1/feeds/' + new['id'], json={'refresh_interval_minutes': None}).status_code == 200
+        assert agent.post('/api/v1/opml/requests', json=data, headers=auth(WRITE)).json() == result.json()
+        replayed = next(item for item in ui.get('/api/v1/feeds').json() if item['id'] == new['id'])
+        assert replayed['refresh_interval_minutes'] is None and replayed['next_refresh_at'] is None
+    finally:
+        engine.dispose()

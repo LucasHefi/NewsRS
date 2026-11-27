@@ -1,5 +1,7 @@
 """Identify verified redundant work links without exposing filenames or tokens."""
 from hashlib import sha256
+
+from newsrs.music_encoding import audio_name
 import os
 import sys
 from fastapi import HTTPException
@@ -40,16 +42,16 @@ def _identity(name, job_id, info):
 def _scan(session, folder):
     rows = orphan_results._completed_publication_links(session, folder)
     found = []
-    for name, job_id, dev, ino in rows:
+    for name, job_id, dev, ino, encoding in rows:
         part = os.stat(name, dir_fd=folder, follow_symlinks=False)
-        final = os.stat(job_id + '.wav', dir_fd=folder, follow_symlinks=False)
+        final = os.stat(audio_name(job_id, encoding), dir_fd=folder, follow_symlinks=False)
         if (not orphan_results._safe_file(part) or not orphan_results._safe_file(final)
             or part.st_nlink != 2 or final.st_nlink != 2
             or (part.st_dev, part.st_ino) != (dev, ino)
             or (final.st_dev, final.st_ino) != (dev, ino)
             or part.st_size != final.st_size):
             raise HTTPException(409, 'Pracovní odkaz se během kontroly změnil.')
-        found.append((name, _identity(name, job_id, part)))
+        found.append((name, _identity(name, job_id, part), encoding))
     return found
 
 def candidates(session):
@@ -61,7 +63,7 @@ def candidates(session):
             if folder is None: return Candidates(items=[], truncated=False)
             try:
                 session.execute(text('BEGIN'))
-                found = [candidate for _, candidate in _scan(session, folder)]
+                found = [candidate for _, candidate, _ in _scan(session, folder)]
                 session.rollback()
             finally:
                 os.close(folder)
@@ -91,14 +93,14 @@ def check_or_remove(expected: Candidate, remove: bool):
                 try:
                     with Session(engine) as session:
                         session.execute(text('BEGIN'))
-                        matches = [(name, candidate) for name, candidate in _scan(session, folder) if candidate.id == expected.id]
+                        matches = [(name, candidate, encoding) for name, candidate, encoding in _scan(session, folder) if candidate.id == expected.id]
                         if len(matches) != 1 or matches[0][1] != expected:
                             raise HTTPException(409, 'Pracovní odkaz se změnil nebo již není dostupný.')
-                        name, _ = matches[0]
+                        name, _, encoding = matches[0]
                         # Recheck both names immediately before unlink; outside
                         # processes do not participate in our advisory lock.
                         part = os.stat(name, dir_fd=folder, follow_symlinks=False)
-                        final = os.stat(expected.job_id + '.wav', dir_fd=folder, follow_symlinks=False)
+                        final = os.stat(audio_name(expected.job_id, encoding), dir_fd=folder, follow_symlinks=False)
                         if (not orphan_results._safe_file(part) or not orphan_results._safe_file(final)
                             or part.st_nlink != 2 or final.st_nlink != 2
                             or (part.st_dev, part.st_ino) != (final.st_dev, final.st_ino)

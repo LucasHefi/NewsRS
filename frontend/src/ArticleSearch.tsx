@@ -1,3 +1,4 @@
+import { articleChoiceLabel } from './articleChoiceLabel'
 import { useEffect, useId, useRef, useState } from 'react'
 import { apiRequest } from './api'
 import type { SelectedArticle } from './selectedArticles'
@@ -46,16 +47,16 @@ export function ArticleSearch({ onPrimary, onAdditional, busy = false }: {
     <summary>Vyhledat mezi všemi potvrzenými zprávami</summary>
     <label htmlFor={id}>Název zprávy, souhrn nebo zdroj</label>
     <input id={id} value={query} maxLength={200} disabled={busy || loading} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (!busy && !loading) search() } }} />
-    <button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={search}>Hledat zprávy</button>
+    <button type="button" className="subtle-button enabled-button article-search-submit" aria-disabled={busy || loading} onClick={() => { if (!busy && !loading) search() }}>Hledat zprávy</button>
     <p>Prázdné hledání zobrazí všechny potvrzené zprávy po stránkách.</p>
     {loading && <div role="status">Vyhledávám zprávy… <button type="button" onClick={cancelSearch}>Zrušit hledání</button></div>}
     {error && <p role="alert" className="error-message">{error}</p>}
     {items && <>
       <p>Výsledky hledání: {committed || 'všechny potvrzené zprávy'}.</p>
-      {items.length === 0 ? <p>Na této stránce nejsou žádné odpovídající zprávy.</p> : <ul className="article-list">{items.slice(0, pageSize).map(article => <li key={article.id}>
-        <strong>{article.feed_title}: {article.title}</strong>
-        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => onPrimary(article)}>Použít jako hlavní</button>
-          {onAdditional && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => onAdditional(article)}>Přidat jako další</button>}</div>
+      {items.length === 0 ? <p>Na této stránce nejsou žádné odpovídající zprávy.</p> : <ul className="article-list">{items.slice(0, pageSize).map((article, index) => <li key={article.id}>
+        <strong>{articleChoiceLabel(article, index)}</strong>
+        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" aria-label={`Použít jako hlavní: ${articleChoiceLabel(article, index)}`} disabled={busy} onClick={() => onPrimary(article)}>Použít jako hlavní</button>
+          {onAdditional && <button type="button" className="subtle-button enabled-button" aria-label={`Přidat jako další: ${articleChoiceLabel(article, index)}`} disabled={busy} onClick={() => onAdditional(article)}>Přidat jako další</button>}</div>
       </li>)}</ul>}
       <div className="article-pagination"><button type="button" className="subtle-button enabled-button" disabled={busy || loading || page === 0} onClick={() => setPage(value => value - 1)}>Předchozí zprávy</button><span>Strana {page + 1}</span><button type="button" className="subtle-button enabled-button" disabled={busy || loading || items.length <= pageSize} onClick={() => setPage(value => value + 1)}>Další zprávy</button></div>
       <p>Při souběžném přidávání nebo změně výběru se zprávy mezi stránkami mohou přesunout.</p>

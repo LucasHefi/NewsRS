@@ -1,0 +1,10 @@
+locator.waitFor: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('#lyrics-list').getByText('Dva zdroje', { exact: true }) to be visible[22m
+
+    at main (/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/article_lyrics_browser.cjs:63:59) {
+  log: [
+    "  - waiting for locator('#lyrics-list').getByText('Dva zdroje', { exact: true }) to be visible"
+  ],
+  name: 'TimeoutError'
+}

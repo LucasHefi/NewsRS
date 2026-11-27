@@ -65,12 +65,12 @@ def test_noop_replay_after_later_edits_and_backup(tmp_path,monkeypatch,kind):
 def test_migration_and_restore_0111_create_empty_receipts(tmp_path,monkeypatch):
     data,ui,agent,_,_=setup(tmp_path,monkeypatch);ui.close();agent.close();db=data/'newsrs.sqlite3'
     with sqlite3.connect(db) as c:
-        c.execute('DROP TABLE agent_style_edit_receipts');c.execute('DROP TABLE agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0111_local_player_buffering'")
+        c.execute('DROP TABLE agent_style_edit_receipts');c.execute('DROP TABLE agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0111_local_player_buffering'")
     archive=tmp_path/'old.zip';create_backup(data,archive,source_schema='0111_local_player_buffering');upgrade_database(db)
     restore_backup(archive,tmp_path/'restored')
     for path in (db,tmp_path/'restored'/'newsrs.sqlite3'):
         with sqlite3.connect(path) as c:
-            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
             assert c.execute('SELECT count(*) FROM agent_style_edit_receipts').fetchone()[0]==0
             assert c.execute('SELECT count(*) FROM agent_set_edit_receipts').fetchone()[0]==0
 
@@ -97,7 +97,7 @@ def test_downgrade_refuses_to_discard_edit_receipts(tmp_path,monkeypatch,kind):
                     command.downgrade(config,'0111_local_player_buffering')
         finally:engine.dispose()
         with sqlite3.connect(data/'newsrs.sqlite3') as db:
-            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
     finally:ui.close();agent.close()
 
 @pytest.mark.parametrize('kind',['style','set'])

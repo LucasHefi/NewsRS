@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.obs_video_apply import _local
+from newsrs.music_encoding import audio_name, decode_flac
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track
 from newsrs.models import GenerationJob, LyricRevision, MusicArtifact, Vst3Derivation, Vst3Publication, utc_now
 from newsrs.vst3_process import Vst3Error, scan_vst3_classes, scan_vst3_parameters
@@ -229,6 +230,7 @@ def _preview(data: PreviewInput, request: Request, session: Session, *, expected
         if artifact.frames + data.tail_seconds * 48_000 > 48_000 * 600 or artifact.size_bytes > 48_000 * 600 * 4 + 1024 * 1024:
             raise HTTPException(409, 'Skladba je pro tento náhled příliš dlouhá.')
         fd = _open_artifact(artifact)
+        encoding, frames = artifact.audio_format, artifact.frames
         before = _stat_identity(os.fstat(fd))
         session.rollback()  # Never hold a SQLite read transaction during processing.
         temporary = tempfile.TemporaryDirectory(prefix='newsrs-vst3-preview-')
@@ -239,7 +241,8 @@ def _preview(data: PreviewInput, request: Request, session: Session, *, expected
             source = root / 'source.wav'
             digest = hashlib.sha256()
             os.lseek(fd, 0, os.SEEK_SET)
-            with source.open('xb') as output:
+            stored = root / 'source.flac' if encoding == 'flac' else source
+            with stored.open('xb') as output:
                 remaining = expected[2]
                 while remaining:
                     block = os.read(fd, min(1024 * 1024, remaining))
@@ -252,6 +255,10 @@ def _preview(data: PreviewInput, request: Request, session: Session, *, expected
                     raise HTTPException(409, 'Skladba se během kontroly změnila.')
             if digest.hexdigest() != expected[1] or _stat_identity(os.fstat(fd)) != before:
                 raise HTTPException(409, 'Skladba se během kontroly změnila.')
+            if encoding == 'flac':
+                with stored.open('rb') as compressed, source.open('xb') as output:
+                    decode_flac(compressed.fileno(), output, frames)
+                stored.unlink()
             parameters = normalize_parameters([item.model_dump() for item in data.parameters])
             result = render_wav(source, root / 'preview.wav', host=snapshot['host'],
                                 plugin=snapshot['plugin'], class_id=data.class_id,
@@ -260,7 +267,7 @@ def _preview(data: PreviewInput, request: Request, session: Session, *, expected
         session.rollback()
         _, actual = _approved_source(session, data.artifact_id, data.expected_decision_sequence)
         try:
-            path_info = (default_database_path().parent / 'music-artifacts' / f'{data.artifact_id}.wav').lstat()
+            path_info = (default_database_path().parent / 'music-artifacts' / audio_name(data.artifact_id, encoding)).lstat()
         except OSError:
             raise HTTPException(409, 'Původní skladba již není dostupná.') from None
         if actual != expected or _stat_identity(os.fstat(fd)) != before or (

@@ -12,6 +12,7 @@ from newsrs.feeds import session_for_request
 from newsrs.models import PlaylistEntry
 from newsrs.music_styles import canonical_id
 from newsrs.playlist import MAX_ENTRIES, _entries, _record, _state, _valid_source
+from newsrs.music_encoding import audio_name
 from newsrs.tracks import _latest_decision, _open_artifact, _track
 from newsrs.db import default_database_path
 
@@ -149,7 +150,7 @@ def _apply(data,session,prepared):
         fd,metadata,before=prepared
         artifact,_=_track(session,data.artifact_id)
         if (artifact.id,artifact.sha256,artifact.size_bytes)!=metadata:raise HTTPException(409,'Záznam skladby se mezitím změnil.')
-        try:path_info=(default_database_path().parent/'music-artifacts'/f'{artifact.id}.wav').lstat()
+        try:path_info=(default_database_path().parent/'music-artifacts'/audio_name(artifact.id, artifact.audio_format)).lstat()
         except OSError:raise HTTPException(409,'Zvukový soubor již není dostupný.') from None
         after=os.fstat(fd)
         if ((before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_size,after.st_mtime_ns,after.st_ctime_ns)

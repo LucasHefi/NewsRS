@@ -1,0 +1,39 @@
+locator.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator('details.agent-review-group > summary').filter({ hasText: 'Playlist a místní přehrávání' })
+    - locator resolved to <summary>…</summary>
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is not visible
+    - retrying click action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is not visible
+    - retrying click action
+      - waiting 100ms
+    58 × waiting for element to be visible, enabled and stable
+       - element is not visible
+     - retrying click action
+       - waiting 500ms
+
+    at scenario (/run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-storage-final.AFpsTm9V/tools/probes/agent_playlist_entry_browser.cjs:11:213)
+    at async main (/run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-storage-final.AFpsTm9V/tools/probes/agent_playlist_entry_browser.cjs:47:452) {
+  log: [
+    "  - waiting for locator('details.agent-review-group > summary').filter({ hasText: 'Playlist a místní přehrávání' })",
+    '    - locator resolved to <summary>…</summary>',
+    '  - attempting click action',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is not visible',
+    '    - retrying click action',
+    '    - waiting 20ms',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is not visible',
+    '    - retrying click action',
+    '      - waiting 100ms',
+    '    58 × waiting for element to be visible, enabled and stable',
+    '       - element is not visible',
+    '     - retrying click action',
+    '       - waiting 500ms'
+  ],
+  name: 'TimeoutError'
+}

@@ -1,6 +1,6 @@
 import { SectionJump } from './SectionJump'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Radio } from 'lucide-react'
+import { AudioLines, Radio } from 'lucide-react'
 import { apiRequest } from './api'
 import { ObsStatus, type useObsMonitor } from './ObsStatus'
 import { VisualScenes } from './VisualScenes'
@@ -8,6 +8,9 @@ import { compareObsVideo } from './obsVideoCompare'
 import { ObsVideoApply } from './ObsVideoApply'
 import { ObsOutputInspect } from './ObsOutputInspect'
 import { ObsVstPanel } from './ObsVstPanel'
+import { LinuxAudioOutput, type OutputStatus } from './LinuxAudioOutput'
+import { useStreamAudioStatus } from './useStreamAudioStatus'
+import { isObsSnapshotFresh } from './obsAlert'
 import { ObsStreamControl } from './ObsStreamControl'
 import { StreamDashboard } from './StreamDashboard'
 import { StreamMetricsHistory } from './StreamMetricsHistory'
@@ -34,7 +37,7 @@ function datetimeLocal(value: string | null) {
   return local.toISOString().slice(0, 16)
 }
 
-export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: { onDirtyChange: (dirty: boolean) => void; obs: ReturnType<typeof useObsMonitor>; initialArea?: 'operation' | 'profiles' }) {
+export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: { onDirtyChange: (dirty: boolean) => void; obs: ReturnType<typeof useObsMonitor>; initialArea?: 'operation' | 'scenes' | 'profiles' }) {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [draft, setDraft] = useState<Draft>({ ...empty })
   const [baseline, setBaseline] = useState<Draft>({ ...empty })
@@ -44,6 +47,8 @@ export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [saveUncertain, setSaveUncertain] = useState(false)
+  const [verifiedAfterSave, setVerifiedAfterSave] = useState(false)
   const [message, setMessage] = useState('')
   const [visualDirty, setVisualDirty] = useState(false)
   const [area, setArea] = useState<'operation' | 'scenes' | 'profiles'>(initialArea)
@@ -53,20 +58,20 @@ export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: {
   const comparison = compareObsVideo(draft, snapshot)
   const comparisonLabel = (value: 'same' | 'different' | 'unknown') => value === 'same' ? 'Shoda' : value === 'different' ? 'Liší se' : 'Nelze porovnat'
 
-  useEffect(() => { onDirtyChange(dirty || visualDirty) }, [dirty, visualDirty, onDirtyChange])
+  useEffect(() => { onDirtyChange(dirty || visualDirty || saveUncertain) }, [dirty, visualDirty, saveUncertain, onDirtyChange])
   useEffect(() => {
-    if (!dirty) return
+    if (!dirty && !saveUncertain) return
     const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
-  }, [dirty])
+  }, [dirty, saveUncertain])
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const response = await apiRequest('/api/v1/stream-profiles?limit=100', { signal, cache: 'no-store' })
       const result: unknown = await response.json()
       if (!Array.isArray(result)) throw new Error('Seznam profilů není platný.')
-      if (!signal?.aborted) setProfiles(result as Profile[])
+      if (!signal?.aborted) { setProfiles(result as Profile[]); setVerifiedAfterSave(true) }
     } catch (err) { if (!signal?.aborted) setError(err instanceof Error ? err.message : 'Profily nelze načíst.') }
     finally { if (!signal?.aborted) setLoading(false) }
   }, [])
@@ -87,17 +92,28 @@ export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: {
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (active.current) return
-    active.current = true; setBusy(true); setError(''); setMessage('')
+    if (active.current || saveUncertain) return
+    active.current = true; setBusy(true); setError(''); setMessage(''); setVerifiedAfterSave(false)
     try {
-      const response = await apiRequest(selected ? `/api/v1/stream-profiles/${encodeURIComponent(selected.id)}` : '/api/v1/stream-profiles', {
-        method: selected ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
+      const response = await fetch(selected ? `/api/v1/stream-profiles/${encodeURIComponent(selected.id)}` : '/api/v1/stream-profiles', {
+        method: selected ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000),
         body: JSON.stringify(selected ? { ...draft, expected_revision: selected.revision } : draft),
       })
+      if (!response.ok) {
+        if (response.status === 408 || response.status >= 500) throw new TypeError('Výsledek není známý.')
+        const body: unknown = await response.json().catch(() => null)
+        throw new Error(typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string' ? body.detail : 'Profil nelze uložit.')
+      }
       const saved = await response.json() as Profile
+      const expected = { ...draft, name: draft.name.trim(), account_label: draft.account_label.trim() }
+      const sameField = (key: keyof Draft) => key === 'measured_at' && expected.measured_at !== null && saved.draft.measured_at !== null
+        ? Date.parse(expected.measured_at) === Date.parse(saved.draft.measured_at) : saved.draft[key] === expected[key]
+      if (!saved || typeof saved.id !== 'string' || !Number.isInteger(saved.revision) || !saved.draft ||
+          (selected ? saved.id !== selected.id || saved.revision !== selected.revision + 1 : saved.revision !== 1) ||
+          !(Object.keys(expected) as (keyof Draft)[]).every(sameField)) throw new TypeError('Výsledek není známý.')
       setSelected(saved); setDraft({ ...saved.draft }); setBaseline({ ...saved.draft }); setHistory(null); setMessage('Návrh je uložený v aplikaci. Do OBS se nic nezapsalo.')
       await load()
-    } catch (err) { setError(err instanceof TypeError ? 'Spojení se přerušilo. Uložení mohlo proběhnout; před opakováním obnovte seznam.' : err instanceof Error ? err.message : 'Profil nelze uložit.') }
+    } catch (err) { const unknown = err instanceof TypeError || err instanceof SyntaxError || (err instanceof DOMException && err.name === 'TimeoutError'); if (unknown) setSaveUncertain(true); setError(unknown ? 'Uložení mohlo proběhnout. Obnovte a zkontrolujte seznam návrhů před dalším pokusem.' : err instanceof Error ? err.message : 'Profil nelze uložit.') }
     finally { active.current = false; setBusy(false) }
   }
   async function showHistory() {
@@ -112,25 +128,32 @@ export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: {
     setValidation(null); setMessage('Příklad je vložen do návrhu. Před použitím jej zkontrolujte.')
   }
 
+  const currentScene = obs.state.snapshot && isObsSnapshotFresh(obs.state.snapshot.checked_at, Date.now()) ? obs.state.snapshot.current_scene : null
   return <>
-    <div className="page-heading"><p className="eyebrow">VYSÍLÁNÍ</p><h1>Stream a kvalita</h1><p>Připravte si návrhy kvality pro jednotlivé cíle.</p></div>
+    <div className="text-page-heading stream-page-heading"><div className="page-heading"><h1>Vysílání</h1></div>
     <nav className="stream-areas" aria-label="Oblasti vysílání">
       <button type="button" className="subtle-button enabled-button" aria-pressed={area === 'operation'} onClick={() => setArea('operation')}>Provoz</button>
-      <button type="button" className="subtle-button enabled-button" aria-pressed={area === 'scenes'} onClick={() => setArea('scenes')}>Scény a zvuk{visualDirty ? ' · neuloženo' : ''}</button>
-      <button type="button" className="subtle-button enabled-button" aria-pressed={area === 'profiles'} onClick={() => setArea('profiles')}>Profily{dirty ? ' · neuloženo' : ''}</button>
-    </nav>
-    <div data-section-scope hidden={area !== 'operation'}><SectionJump />
-    <StreamDashboard state={obs.state} />
-    <StreamMetricsHistory />
-    <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav vysílání</h2></div></div><div className="article-content"><p>Ovládání i čtení stavu OBS jsou experimentální. Profily v samostatné části neověřují účet, enkodér ani skutečný přenos; obrazové hodnoty lze v OBS změnit samostatně po kontrole.</p></div></section>
-    <ObsStatus {...obs} />
-    <ObsStreamControl />
+      <button id="stream-area-scenes" type="button" className="subtle-button enabled-button" aria-pressed={area === 'scenes'} onClick={() => setArea('scenes')}>Scény a zvuk{visualDirty ? ' · neuloženo' : ''}</button>
+      <button id="stream-area-profiles" type="button" className="subtle-button enabled-button" aria-pressed={area === 'profiles'} onClick={() => setArea('profiles')}>Profily{dirty ? ' · neuloženo' : ''}</button>
+    </nav><SectionJump /></div>
+    <div data-section-scope hidden={area !== 'operation'}>
+      <div className="broadcast-workspace">
+        <section className="panel broadcast-scene"><h2>Aktivní scéna</h2>
+          <div className="scene-slate" data-known={Boolean(currentScene)}><Radio aria-hidden size={54}/><strong>{currentScene || 'Scéna není ověřena'}</strong></div>
+          <button type="button" className="outline-action" onClick={() => setArea('scenes')}>Otevřít scény</button>
+        </section>
+        {area === 'operation' && <BroadcastSound onOpen={() => setArea('scenes')}/>}
+      </div>
+      <details className="workspace-details broadcast-controls"><summary>Vysílání OBS <span>Ovládání vysílání</span></summary><ObsStreamControl/></details>
+      <details className="workspace-details"><summary>Připojení k OBS</summary><ObsStatus {...obs}/></details>
+      <details className="workspace-details"><summary>Metriky a historie</summary><StreamDashboard state={obs.state}/><StreamMetricsHistory/></details>
     </div>
-    <div data-section-scope hidden={area !== 'scenes'}><SectionJump />
+    <div data-section-scope hidden={area !== 'scenes'}>
+    {area === 'scenes' && <LinuxAudioOutput />}
     <ObsVstPanel />
     <VisualScenes onDirtyChange={setVisualDirty} />
     </div>
-    <div data-section-scope hidden={area !== 'profiles'}><SectionJump />
+    <div data-section-scope hidden={area !== 'profiles'}>
     <ObsOutputInspect target={draft} initialPort={obs.state.port ?? 4455} />
     <ObsVideoApply target={{ width: draft.width, height: draft.height, fps_numerator: draft.fps_numerator, fps_denominator: draft.fps_denominator }} initialPort={obs.state.port ?? 4455} />
     <section className="panel articles-panel"><div className="panel-heading"><h2>Uložené návrhy</h2><button type="button" className="subtle-button enabled-button" disabled={busy || loading} onClick={() => void load()}>Obnovit seznam</button></div><div className="article-content">
@@ -175,12 +198,22 @@ export function StreamPanel({ onDirtyChange, obs, initialArea = 'operation' }: {
         <label htmlFor="stream-reserve">Rezerva v procentech</label><input id="stream-reserve" type="number" required min={0} max={100} value={draft.reserve_percent} onChange={event => update('reserve_percent', Number(event.target.value))} />
         <label htmlFor="stream-upload">Naměřený upload v kb/s (volitelné)</label><input id="stream-upload" type="number" min={1} max={10000000} value={draft.measured_upload_kbps ?? ''} onChange={event => update('measured_upload_kbps', event.target.value ? Number(event.target.value) : null)} />
         <label htmlFor="stream-upload-time">Čas měření (společně s uploadem)</label><input id="stream-upload-time" type="datetime-local" value={datetimeLocal(draft.measured_at)} onChange={event => update('measured_at', event.target.value ? new Date(event.target.value).toISOString() : null)} />
-        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void check()}>Zkontrolovat návrh</button><button type="submit" className="primary-button" disabled={busy}>Uložit návrh</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie verzí</button>}</div>
-        {busy && <p role="status">Pracuji…</p>}{error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}
+        <div className="feed-actions"><button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void check()}>Zkontrolovat návrh</button><button type="submit" className="primary-button" disabled={busy || saveUncertain}>Uložit návrh</button>{selected && <button type="button" className="subtle-button enabled-button" disabled={busy} onClick={() => void showHistory()}>Historie verzí</button>}</div>
+        {saveUncertain && verifiedAfterSave && <button type="button" onClick={() => { setSaveUncertain(false); setError('') }}>Zkontroloval(a) jsem seznam a chci pokračovat</button>}{busy && <p role="status">Pracuji…</p>}{error && <p role="alert" className="error-message">{error}</p>}{message && <p role="status">{message}</p>}
         {validation && <div aria-live="polite"><h3>Výsledek kontroly</h3><p>{validation.verdict === 'unsupported' ? 'Podle datovaných podkladů obsahuje návrh nepodporované hodnoty.' : 'Skutečná podpora není ověřena.'} Poměr stran {validation.aspect_ratio}; snímky {validation.fps.numerator}/{validation.fps.denominator} za sekundu. Odhad potřebného uploadu: {validation.estimate_kbps.toLocaleString('cs-CZ')} kb/s.</p><p>Podklady ověřeny {validation.catalog_checked}{validation.catalog_stale ? ' — zastaralé' : ''}; stav OBS a účtu není znám.</p><ul>{validation.issues.map((issue, index) => <li key={`${issue.code}-${index}`}><strong>{issue.severity === 'unsupported' ? 'Nepodporováno' : issue.severity === 'warning' ? 'Upozornění' : 'Neověřeno'}:</strong> {issue.message} {issue.source && <a href={issue.source} target="_blank" rel="noopener noreferrer">Zdroj</a>}</li>)}</ul></div>}
         {history && <div><h3>Historie verzí</h3><p>Zobrazuje se nejvýše 200 posledních verzí.</p><ul>{history.map(item => <li key={item.revision}>Verze {item.revision} · {new Date(item.created_at).toLocaleString('cs-CZ')} · {item.draft.width} × {item.draft.height} · video {item.draft.video_kbps} kb/s</li>)}</ul></div>}
       </form>
     </section>
     </div>
   </>
+}
+
+function BroadcastSound({onOpen}: {onOpen: () => void}) {
+  const {data, readFailed} = useStreamAudioStatus<OutputStatus>('/api/v1/linux-audio-output', 2500)
+  const output = !readFailed && (data?.state === 'ready' || data?.state === 'missing') ? data : null
+  const device = output?.devices.find(item => item.id === output.selected)
+  return <section className="panel broadcast-sound"><h2>Zvuk</h2>
+    <div className="audio-route"><AudioLines size={37} aria-hidden/><div><small>Hlavní výstup</small><strong>{output ? device?.label || output.selected || 'Výstup prohlížeče' : data?.state === 'unsupported' ? 'Výstup prohlížeče' : readFailed ? 'Stav výstupu nelze ověřit' : !data ? 'Ověřuji výstup…' : 'Výstup není dostupný'}</strong></div></div>
+    {output?.state === 'missing' && <p role="status">Vybrané zařízení je odpojené.</p>}
+    <button type="button" className="outline-action" onClick={onOpen}>Otevřít nastavení zvuku</button></section>
 }

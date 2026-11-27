@@ -61,7 +61,7 @@ from newsrs.agent_scene_schema import STATEMENTS as AGENT_SCENE_SCHEMA
 from newsrs.live_alert_history_schema import STATEMENTS as LIVE_ALERT_SCHEMA
 from newsrs.music_style_schema import STATEMENTS as MUSIC_STYLE_SCHEMA
 from newsrs.obs_metrics_schema import STATEMENTS as OBS_METRICS_SCHEMA
-from newsrs.creation_set_schema import STATEMENTS as CREATION_SET_SCHEMA
+from newsrs.creation_set_schema import STATEMENTS as CREATION_SET_SCHEMA, rebuild_duration_constraint
 from newsrs.agent_review_schema import STATEMENTS as AGENT_REVIEW_SCHEMA
 from newsrs.agent_playlist_rules_schema import STATEMENTS as AGENT_PLAYLIST_RULE_SCHEMA
 from newsrs.agent_prompt_metadata_schema import STATEMENTS as AGENT_PROMPT_METADATA_SCHEMA
@@ -134,10 +134,28 @@ from newsrs.agent_obs_vst_control_schema import STATEMENTS as AGENT_OBS_VST_CONT
 from newsrs.agent_obs_vst_dialog_schema import STATEMENTS as AGENT_OBS_VST_DIALOG_SCHEMA
 from newsrs.agent_obs_scene_create_schema import STATEMENTS as AGENT_OBS_SCENE_CREATE_SCHEMA
 
-SCHEMA = '0116_agent_work_link_cleanup'
+from newsrs.local_lyric_receipt_schema import STATEMENTS as LOCAL_LYRIC_RECEIPT_SCHEMA
+
+from newsrs.song_wizard_schema import STATEMENT as SONG_WIZARD_SCHEMA
+from newsrs.catalog_deletion_schema import STATEMENTS as CATALOG_DELETION_SCHEMA
+from newsrs.catalog_deletion_schema import TABLES as CATALOG_DELETION_TABLES
+from newsrs.catalog_deletion_schema import LIBRARY_STATEMENTS, LIBRARY_TABLES, ensure_deletion_columns, ensure_track_purge_column
+
+from newsrs.music_encoding import audio_name, ensure_audio_format_columns
+
+SCHEMA = '0125_article_images'
 VISUAL_PREVIOUS_0098 = '0098_agent_engine_import'
 VISUAL_SCHEMAS = {'0016_visual_media', '0017_playback_lease', '0018_playback_report', '0019_visual_transition', '0020_lyric_sources', '0021_plugin_generation', '0022_visual_overlays', '0023_feed_conflicts', '0024_feed_conflict_records', '0025_job_retries', '0026_feed_assignments', '0027_feed_creations', '0028_playlist_rules', '0029_playback_history', '0030_playlist_autofill', '0031_vst3_derivations', '0032_vst3_publications', '0033_visual_text_layers', '0034_vst3_parameters', '0035_vst3_tail'}
 VISUAL_SCHEMAS.add(SCHEMA)
+VISUAL_SCHEMAS.add('0124_music_audio_format')
+VISUAL_SCHEMAS.add('0122_track_audio_purge')
+VISUAL_SCHEMAS.add('0123_suno_style_catalog')
+VISUAL_SCHEMAS.add('0121_library_deletion')
+VISUAL_SCHEMAS.add('0120_catalog_deletion')
+VISUAL_SCHEMAS.add('0119_music_duration')
+VISUAL_SCHEMAS.add('0118_song_wizard')
+VISUAL_SCHEMAS.add('0117_local_lyric_receipts')
+VISUAL_SCHEMAS.add('0116_agent_work_link_cleanup')
 VISUAL_SCHEMAS.add('0115_agent_backup_upload')
 VISUAL_SCHEMAS.add('0114_agent_backup_cleanup')
 VISUAL_SCHEMAS.add('0113_agent_prompt_edits')
@@ -254,6 +272,29 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 raise BackupError('Databáze obsahuje neplatné vazby.')
             if db.execute('SELECT version_num FROM alembic_version').fetchall() != [(expected_schema,)]:
                 raise BackupError('Verze databáze neodpovídá této verzi aplikace.')
+            if int(expected_schema[:4]) >= 118:
+                from newsrs.song_wizard import validate_backup
+                db.row_factory = sqlite3.Row
+                try: validate_backup(db)
+                except (TypeError, ValueError, OverflowError, KeyError):
+                    raise BackupError('Uložené postupy skladeb nejsou platné.') from None
+                db.row_factory = None
+            if int(expected_schema[:4]) >= 117:
+                mismatch = db.execute("""SELECT 1 FROM local_lyric_receipts AS receipt
+                    JOIN lyric_revisions AS result ON result.id = receipt.result_revision_id
+                    LEFT JOIN lyric_revisions AS previous ON previous.id = receipt.expected_revision_id
+                    WHERE result.document_id <> receipt.document_id
+                       OR previous.document_id <> receipt.document_id
+                       OR (receipt.operation = 'create' AND (result.sequence <> 1 OR result.status <> 'draft'))
+                       OR (receipt.operation = 'approve' AND (result.status <> 'approved'
+                           OR result.title <> previous.title OR result.body <> previous.body))
+                       OR (receipt.operation <> 'create' AND result.id <> previous.id
+                           AND result.sequence <> previous.sequence + 1)
+                       OR (receipt.operation = 'edit' AND result.id <> previous.id AND result.status <> 'draft')
+                       OR receipt.request_sha256 GLOB '*[^0-9a-f]*'
+                    LIMIT 1""").fetchone()
+                if mismatch:
+                    raise BackupError('Potvrzení ručních zápisů textů nejsou platná.')
             if int(expected_schema[:4]) >= 116:
                 from newsrs.agent_work_link_cleanup import validate_backup
                 db.row_factory = sqlite3.Row
@@ -742,6 +783,19 @@ def _db_info(path: Path, expected_schema: str | None = None):
                 except (TypeError, ValueError, OverflowError, KeyError):
                     raise BackupError('Knihovna sad není platná.') from None
                 db.row_factory = None
+            if int(expected_schema[:4]) >= 120:
+                deletion_tables = CATALOG_DELETION_TABLES + LIBRARY_TABLES if int(expected_schema[:4]) >= 121 else CATALOG_DELETION_TABLES
+                for table in deletion_tables:
+                    for (value,) in db.execute(f'SELECT deleted_at FROM {table} WHERE deleted_at IS NOT NULL'):
+                        try:
+                            saved = datetime.fromisoformat(value.replace('Z', '+00:00'))
+                            if saved.tzinfo is None or value != saved.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z'):
+                                raise ValueError
+                        except (TypeError, ValueError, AttributeError, OverflowError):
+                            raise BackupError('Datum smazání položky v katalogu není platné.') from None
+                if int(expected_schema[:4]) >= 121 and db.execute('''SELECT 1 FROM playlist_entries AS entry
+                    JOIN music_artifacts AS track ON track.id = entry.artifact_id WHERE track.deleted_at IS NOT NULL LIMIT 1''').fetchone():
+                    raise BackupError('Playlist obsahuje smazanou skladbu.')
             if int(expected_schema[:4]) >= 52:
                 from newsrs.obs_metrics import valid_sample, MAX_SAMPLES
                 db.row_factory = sqlite3.Row
@@ -1023,17 +1077,32 @@ def _db_info(path: Path, expected_schema: str | None = None):
                             raise ValueError
                     except (ValueError, TypeError, KeyError, StopIteration, AttributeError, RecursionError):
                         raise BackupError('Databáze obsahuje neplatné přiřazení zprávy.') from None
-            rows = db.execute('''SELECT a.id, a.size_bytes, a.sha256, j.status, j.result_id
+            purge_columns = 'a.audio_purge, a.deleted_at' if int(expected_schema[:4]) >= 122 else 'NULL, NULL'
+            formats = "a.audio_format, j.audio_format" if int(expected_schema[:4]) >= 124 else "'wav', 'wav'"
+            if int(expected_schema[:4]) >= 124 and db.execute(
+                    "SELECT 1 FROM generation_jobs WHERE audio_format IS NULL OR audio_format NOT IN ('wav', 'flac') LIMIT 1").fetchone():
+                raise BackupError('Zadání skladby obsahuje neplatný formát zvuku.')
+            rows = db.execute(f'''SELECT a.id, a.size_bytes, a.sha256, j.status, j.result_id, {purge_columns}, {formats}
                 FROM music_artifacts AS a LEFT JOIN generation_jobs AS j ON j.id=a.job_id ORDER BY a.id LIMIT ?''', (MAX_ASSETS + 1,)).fetchall()
             if len(rows) > MAX_ASSETS:
                 raise BackupError('Záloha obsahuje příliš mnoho skladeb.')
             artifacts = []
-            for identifier, size, digest, status, result_id in rows:
+            for identifier, size, digest, status, result_id, purge, deleted, encoding, requested in rows:
                 if (not _uuid(identifier) or type(size) is not int or not 0 < size <= MAX_ASSET
                     or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)
-                    or status != 'succeeded' or result_id != identifier):
+                    or status != 'succeeded' or result_id != identifier
+                    or encoding not in ('wav', 'flac') or encoding != requested):
                     raise BackupError('Záznam skladby v databázi není platný.')
-                artifacts.append({'id': identifier, 'size': size, 'sha256': digest})
+                if purge is not None:
+                    if purge not in ('pending', 'done') or deleted is None:
+                        raise BackupError('Záznam trvalého smazání skladby není platný.')
+                    if purge == 'pending':
+                        raise BackupError('Dokončete trvalé smazání skladby v části Smazané a zopakujte zálohu.')
+                    continue
+                item = {'id': identifier, 'size': size, 'sha256': digest}
+                if encoding != 'wav':
+                    item['audio_format'] = encoding
+                artifacts.append(item)
             dangling = db.execute('''SELECT 1 FROM generation_jobs AS j LEFT JOIN music_artifacts AS a ON a.id=j.result_id
                 WHERE j.status='succeeded' AND (a.id IS NULL OR a.job_id != j.id) LIMIT 1''').fetchone()
             if dangling:
@@ -1182,7 +1251,11 @@ def _require_space(directory: Path, needed: int):
         raise BackupError('Pro bezpečné dokončení není v cílovém úložišti dost místa.')
 
 
-def _write_assets(output, source: Path, directory: str, extension: str, items: list[dict]):
+def _music_filename(item: dict) -> str:
+    return audio_name(item['id'], item.get('audio_format', 'wav'))
+
+
+def _write_assets(output, source: Path, directory: str, extension: str | None, items: list[dict]):
     if not items:
         return
     def write_file(fd, item, filename):
@@ -1200,7 +1273,7 @@ def _write_assets(output, source: Path, directory: str, extension: str, items: l
         with hold_directory_tree(source, folder):
             require_private_directory_acl(folder)
             for item in items:
-                filename = item['id'] + extension
+                filename = _music_filename(item) if extension is None else item['id'] + extension
                 write_file(open_existing_regular_file(folder / filename), item, filename)
         return
     dir_fd = os.open(source / directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -1209,7 +1282,7 @@ def _write_assets(output, source: Path, directory: str, extension: str, items: l
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise BackupError('Složka souborů není soukromá.')
         for item in items:
-            filename = item['id'] + extension
+            filename = _music_filename(item) if extension is None else item['id'] + extension
             file_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
             write_file(file_fd, item, filename)
     finally:
@@ -1286,7 +1359,7 @@ def _create_backup_from_verified_source(data_dir: Path, destination: Path, *, so
             with zipfile.ZipFile(archive, 'w', allowZip64=True) as output:
                 with db_snapshot.open('rb') as src, output.open(_entry('newsrs.sqlite3'), 'w', force_zip64=True) as dst:
                     db_hash = _copy_and_hash(src, dst, db_size)
-                _write_assets(output, source, 'music-artifacts', '.wav', artifacts)
+                _write_assets(output, source, 'music-artifacts', None, artifacts)
                 _write_assets(output, source, 'visual-assets', '.bin', visuals)
                 manifest = {'format': 'newsrs-backup-v1', 'schema': schema,
                     'created_at': datetime.now(timezone.utc).isoformat(), 'database': {'size': db_size, 'sha256': db_hash},
@@ -1336,6 +1409,8 @@ def _validate_manifest(raw: bytes):
             if (not isinstance(item, dict) or not _uuid(item.get('id')) or item['id'] in seen
                 or type(item.get('size')) is not int or not 0 < item['size'] <= MAX_ASSET
                 or not isinstance(item.get('sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', item['sha256'])):
+                raise ValueError
+            if 'audio_format' in item and (int(manifest['schema'][:4]) < 124 or item['audio_format'] != 'flac'):
                 raise ValueError
             seen.add(item['id']); total += item['size']
         if not isinstance(visuals, list) or len(visuals) > MAX_VISUALS:
@@ -1495,6 +1570,10 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         for statement in AGENT_BACKUP_UPLOAD_SCHEMA if version < 115 else ():
             db.execute(statement)
+        if version < 118:
+            db.execute(SONG_WIZARD_SCHEMA)
+        for statement in LOCAL_LYRIC_RECEIPT_SCHEMA if version < 117 else ():
+            db.execute(statement)
         for statement in AGENT_WORK_LINK_CLEANUP_SCHEMA if version < 116 else ():
             db.execute(statement)
         for statement in AGENT_LIBRARY_EDIT_SCHEMA if version < 112 else ():
@@ -1591,6 +1670,19 @@ def _upgrade_restored_database(path: Path, source_schema: str):
             db.execute(statement)
         for statement in AGENT_REVIEW_SCHEMA if version < 54 else ():
             db.execute(statement)
+        if version < 119:
+            rebuild_duration_constraint(db.execute)
+        if version < 120:
+            ensure_deletion_columns(db.execute, CATALOG_DELETION_TABLES, CATALOG_DELETION_SCHEMA)
+        if version < 121:
+            ensure_deletion_columns(db.execute, LIBRARY_TABLES, LIBRARY_STATEMENTS)
+        if version < 122:
+            ensure_track_purge_column(db.execute)
+        if version < 124:
+            ensure_audio_format_columns(db.execute)
+        if version < 125 and not any(row[1] == 'image_url' for row in db.execute('PRAGMA table_info(articles)')):
+            db.execute('ALTER TABLE articles ADD COLUMN image_url VARCHAR(2048)')
+            db.execute('UPDATE feeds SET etag = NULL, last_modified = NULL')
         db.execute('UPDATE alembic_version SET version_num=?', (SCHEMA,))
         db.commit()
 
@@ -1601,6 +1693,7 @@ def _interrupt_restored_work(path: Path):
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA trusted_schema=OFF')
         db.execute('BEGIN IMMEDIATE')
+        db.execute("UPDATE song_wizard_runs SET claim=NULL, available_at=0, error='Po obnovení zálohy potvrďte pokračování.' WHERE stage!='queued'")
         jobs = db.execute("SELECT id, status, attempt FROM generation_jobs WHERE status IN ('queued','running','cancel_requested')").fetchall()
         for job_id, old_status, attempt in jobs:
             code = 'cancel_unconfirmed' if old_status == 'cancel_requested' else 'restore_interrupted'
@@ -1769,14 +1862,14 @@ def _restore_backup_impl(archive_path: Path, destination: Path, *, source_fd: in
                 if info.file_size > MAX_MANIFEST:
                     raise BackupError('Soupis zálohy je příliš velký.')
                 manifest = _validate_manifest(archive.read(info))
-                expected = ({'manifest.json', 'newsrs.sqlite3'} | {'music-artifacts/' + row['id'] + '.wav' for row in manifest['artifacts']}
+                expected = ({'manifest.json', 'newsrs.sqlite3'} | {'music-artifacts/' + _music_filename(row) for row in manifest['artifacts']}
                             | {'visual-assets/' + row['id'] + '.bin' for row in manifest['visual_assets']})
                 if set(names) != expected:
                     raise BackupError('Soubory v záloze neodpovídají soupisu.')
                 if archive.getinfo('newsrs.sqlite3').file_size != manifest['database']['size']:
                     raise BackupError('Velikost databáze v záloze nesouhlasí.')
                 for item in manifest['artifacts']:
-                    if archive.getinfo('music-artifacts/' + item['id'] + '.wav').file_size != item['size']:
+                    if archive.getinfo('music-artifacts/' + _music_filename(item)).file_size != item['size']:
                         raise BackupError('Velikost skladby v záloze nesouhlasí.')
                 for item in manifest['visual_assets']:
                     if archive.getinfo('visual-assets/' + item['id'] + '.bin').file_size != item['size']:
@@ -1806,7 +1899,7 @@ def _restore_backup_impl(archive_path: Path, destination: Path, *, source_fd: in
                         assets.mkdir(mode=0o700)
                         visuals.mkdir(mode=0o700)
                     for item in manifest['artifacts']:
-                        name = item['id'] + '.wav'
+                        name = _music_filename(item)
                         _read_archive_file(archive, 'music-artifacts/' + name, assets / name, item['size'], item['sha256'], guard_root=destination.parent)
                     for item in manifest['visual_assets']:
                         name = item['id'] + '.bin'

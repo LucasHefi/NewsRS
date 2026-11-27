@@ -21,7 +21,9 @@ from newsrs import vst3_api,visual_media
 from newsrs.agent_vst3_render import Proposal,Source,_input,_source
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
+from newsrs.models import MusicArtifact
 from newsrs.music_styles import canonical_id
+from newsrs.music_encoding import audio_name
 from newsrs.tracks import _open_artifact
 
 router=APIRouter(prefix='/api/v1/agent-vst3-preview',tags=['agent-vst3-preview'])
@@ -323,7 +325,11 @@ def read_chunk(identifier,offset,length,expected_sha256,session):
     if _source(receipt.proposal,session)!=receipt.source:raise HTTPException(409,'Zdroj náhledu se změnil.')
     session.commit();fd=None;source_fd=None
     try:
-        source=SimpleNamespace(id=receipt.source.artifact_id,size_bytes=receipt.source.size_bytes,sha256=receipt.source.sha256)
+        artifact = session.get(MusicArtifact, receipt.source.artifact_id)
+        if artifact is None:
+            raise HTTPException(409, 'Zdroj náhledu se změnil.')
+        source=SimpleNamespace(id=receipt.source.artifact_id,size_bytes=receipt.source.size_bytes,
+                               sha256=receipt.source.sha256,audio_format=artifact.audio_format)
         source_fd,source_signature=_open_artifact(source,with_signature=True)
         if _sig(os.fstat(source_fd))!=source_signature:raise HTTPException(409,'Zdroj se po ověření změnil.')
         fd,signature=_open_verified(identifier,receipt.result)
@@ -337,7 +343,7 @@ def read_chunk(identifier,offset,length,expected_sha256,session):
         if latest is None:raise HTTPException(409,'Náhled již není dostupný.')
         current=_view(latest)
         if current.status!='ready' or current.result!=receipt.result or _source(current.proposal,session)!=current.source:raise HTTPException(409,'Náhled nebo jeho zdroj se změnil.')
-        source_path=default_database_path().parent/'music-artifacts'/(receipt.source.artifact_id+'.wav')
+        source_path=default_database_path().parent/'music-artifacts'/audio_name(receipt.source.artifact_id, source.audio_format)
         named=os.stat(source_path,follow_symlinks=False)
         if _sig(os.fstat(fd))!=signature or _sig(os.fstat(source_fd))!=source_signature or _sig(named)!=source_signature:raise HTTPException(409,'Náhled nebo jeho zdroj se během čtení změnil.')
         session.commit();data=b''.join(parts);end=offset+len(data)

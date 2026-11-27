@@ -1,0 +1,8 @@
+7.0.0-43-generic x86_64
+               total        used        free      shared  buff/cache   available
+Mem:            60Gi        31Gi       2.0Gi       2.3Gi        30Gi        29Gi
+Swap:           16Gi       9.6Gi       6.4Gi
+0b:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA104 [GeForce RTX 3070] [10de:2484] (rev a1)
+crw-rw----+ 1 root render 226, 128 Nov 15 13:06 /dev/dri/renderD128
+crw-rw-rw-  1 root root   195, 255 Nov 15 13:06 /dev/nvidiactl
+NVIDIA GeForce RTX 3070, 595.99.02, 8192 MiB, 6484 MiB

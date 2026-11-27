@@ -1,0 +1,43 @@
+Traceback (most recent call last):
+  File "/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/flatpak_real_pipeline.py", line 324, in <module>
+    if __name__=='__main__':sys.exit(main())
+                                     ~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/flatpak_real_pipeline.py", line 273, in main
+    if browser.returncode:raise RuntimeError('Browser test failed: '+errors.read()[-1500:])
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Browser test failed: ng fill action[22m
+[2m    2 × waiting for element to be visible, enabled and editable[22m
+[2m      - element is not visible[22m
+[2m    - retrying fill action[22m
+[2m    - waiting 20ms[22m
+[2m    2 × waiting for element to be visible, enabled and editable[22m
+[2m      - element is not visible[22m
+[2m    - retrying fill action[22m
+[2m      - waiting 100ms[22m
+[2m    40 × waiting for element to be visible, enabled and editable[22m
+[2m       - element is not visible[22m
+[2m     - retrying fill action[22m
+[2m       - waiting 500ms[22m
+
+    at main (/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/flatpak_real_pipeline_browser.cjs:18:56) {
+  log: [
+    "  - waiting for getByLabel('Název zdroje', { exact: true })",
+    '    - locator resolved to <input value="" required="" id="feed-title" maxlength="300" placeholder="Například Zpravodajství"/>',
+    '    - fill("RSS zkušební zdroj")',
+    '  - attempting fill action',
+    '    2 × waiting for element to be visible, enabled and editable',
+    '      - element is not visible',
+    '    - retrying fill action',
+    '    - waiting 20ms',
+    '    2 × waiting for element to be visible, enabled and editable',
+    '      - element is not visible',
+    '    - retrying fill action',
+    '      - waiting 100ms',
+    '    40 × waiting for element to be visible, enabled and editable',
+    '       - element is not visible',
+    '     - retrying fill action',
+    '       - waiting 500ms'
+  ],
+  name: 'TimeoutError'
+}
+

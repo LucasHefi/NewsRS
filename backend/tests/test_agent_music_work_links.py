@@ -174,7 +174,7 @@ def test_backup_restores_inflight_request_conservatively(tmp_path, monkeypatch, 
         restored=tmp_path/'restored';restore_backup(archive,restored)
         import sqlite3
         with sqlite3.connect(restored/'newsrs.sqlite3') as db:
-            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
             assert db.execute('SELECT status FROM agent_work_link_cleanup_requests WHERE id=?',(proposal.request_id,)).fetchone()[0]==expected
         assert work.exists() and final.exists()
     finally:engine.dispose()
@@ -276,6 +276,6 @@ def test_previous_schema_migrates_and_old_backup_restores(tmp_path, monkeypatch)
         upgrade_database(tmp_path/'newsrs.sqlite3');restore_backup(archive,tmp_path/'restored-old')
         for database in (tmp_path/'newsrs.sqlite3',tmp_path/'restored-old'/'newsrs.sqlite3'):
             with sqlite3.connect(database) as db:
-                assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+                assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
                 assert db.execute('SELECT count(*) FROM agent_work_link_cleanup_requests').fetchone()[0]==0
     finally:engine.dispose()

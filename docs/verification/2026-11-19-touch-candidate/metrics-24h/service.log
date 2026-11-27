@@ -1,0 +1,148 @@
+Sledování OBS se nezdařilo; další pokus bude odložen.
+--- Logging error ---
+Could not reconcile expired music jobs
+Traceback (most recent call last):
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/engine/base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+                             ~~~~~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/engine/base.py", line 3299, in raw_connection
+    return self.pool.connect()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 445, in connect
+    return _ConnectionFairy._checkout(self)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 1324, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 709, in checkout
+    rec = pool._do_get()
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/impl.py", line 176, in _do_get
+    with util.safe_reraise():
+         ~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/impl.py", line 174, in _do_get
+    return self._create_connection()
+           ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 386, in _create_connection
+    return _ConnectionRecord(self)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 671, in __init__
+    self.__connect()
+    ~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 939, in __connect
+    with util.safe_reraise():
+         ~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 931, in __connect
+    )._exec_w_sync_on_first_run(self.dbapi_connection, self)
+      ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/event/attr.py", line 500, in _exec_w_sync_on_first_run
+    self(*args, **kw)
+    ~~~~^^^^^^^^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/event/attr.py", line 514, in __call__
+    fn(*args, **kw)
+    ~~^^^^^^^^^^^^^
+  File "/tmp/newsrs-20261118-soak/backend/newsrs/db.py", line 27, in configure_sqlite
+    cursor.execute("PRAGMA journal_mode=WAL")
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: disk I/O error
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/newsrs-20261118-soak/backend/newsrs/music_recovery.py", line 44, in run
+    recover_if_idle()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/newsrs-20261118-soak/backend/newsrs/music_recovery.py", line 32, in recover_if_idle
+    return JobQueue(engine).recover_expired()
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/tmp/newsrs-20261118-soak/backend/newsrs/job_queue.py", line 442, in recover_expired
+    session.execute(text("BEGIN IMMEDIATE")); now = self.clock()
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/orm/session.py", line 2473, in execute
+    return self._execute_internal(
+           ~~~~~~~~~~~~~~~~~~~~~~^
+        statement,
+        ^^^^^^^^^^
+    ...<4 lines>...
+        _add_event=_add_event,
+        ^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/orm/session.py", line 2350, in _execute_internal
+    conn = self._connection_for_bind(bind)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/orm/session.py", line 2173, in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<sqlalchemy generated _go() wrapper for sqlalchemy.orm.session.SessionTransaction._connection_for_bind>", line 2, in _connection_for_bind
+    return target(fn, self, bind, execution_options)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/orm/state_changes.py", line 137, in _go
+    ret_value = fn(self, *arg, **kw)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/orm/session.py", line 1203, in _connection_for_bind
+    conn = bind.connect()
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/engine/base.py", line 3275, in connect
+    return self._connection_cls(self)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/engine/base.py", line 151, in __init__
+    Connection._handle_dbapi_exception_noconnection(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        err, dialect, engine
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/engine/base.py", line 2432, in _handle_dbapi_exception_noconnection
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/engine/base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+                             ~~~~~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/engine/base.py", line 3299, in raw_connection
+    return self.pool.connect()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 445, in connect
+    return _ConnectionFairy._checkout(self)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 1324, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 709, in checkout
+    rec = pool._do_get()
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/impl.py", line 176, in _do_get
+    with util.safe_reraise():
+         ~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/impl.py", line 174, in _do_get
+    return self._create_connection()
+           ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 386, in _create_connection
+    return _ConnectionRecord(self)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 671, in __init__
+    self.__connect()
+    ~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 939, in __connect
+    with util.safe_reraise():
+         ~~~~~~~~~~~~~~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py", line 166, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/pool/base.py", line 931, in __connect
+    )._exec_w_sync_on_first_run(self.dbapi_connection, self)
+      ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/event/attr.py", line 500, in _exec_w_sync_on_first_run
+    self(*args, **kw)
+    ~~~~^^^^^^^^^^^^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/sqlalchemy/event/attr.py", line 514, in __call__
+    fn(*args, **kw)
+    ~~^^^^^^^^^^^^^
+  File "/tmp/newsrs-20261118-soak/backend/newsrs/db.py", line 27, in configure_sqlite
+    cursor.execute("PRAGMA journal_mode=WAL")
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) disk I/O error
+(Background on this error at: https://sqlalche.me/e/21/e3q8)
+--- Logging error ---
+Plánovač zdrojů se nemohl spustit; další pokus bude odložen.
+--- Logging error ---
+Sledování průběžného zvuku se nezdařilo; další pokus bude odložen.
+--- Logging error ---
+Sledování upozornění se nezdařilo; další pokus bude odložen.
+--- Logging error ---
+Sledování OBS se nezdařilo; další pokus bude odložen.
+--- Logging error ---

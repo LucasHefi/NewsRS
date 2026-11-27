@@ -12,6 +12,7 @@ async function main(){
   const listUnavailable=route=>route.fulfill({status:503,json:{detail:'Testovací výpadek záloh'}})
   await page.route('**/api/v1/backups',listUnavailable);await page.goto(config.origin)
   await page.getByRole('button',{name:'Nastavení',exact:true}).click()
+  await page.getByRole('button',{name:'Zálohy a obnova',exact:true}).click()
   const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Záloha a obnova'})})
   await panel.getByText('Testovací výpadek záloh').waitFor()
   assert.equal(await panel.getByText('Zatím nejsou žádné zálohy.').count(),0)
@@ -60,25 +61,50 @@ async function main(){
   if(!external){
    const fs=require('node:fs')
    const localRestore=panel.getByRole('button',{name:`Obnovit místní zálohu ${config.good.slice(0,8)}`})
-   page.once('dialog',dialog=>dialog.dismiss());await localRestore.click()
+   const restoreDialog=page.getByRole('dialog',{name:'Obnovit místní zálohu?'})
+   const confirmRestore=restoreDialog.getByRole('button',{name:'Obnovit do nové složky'})
+   await localRestore.click()
+   await restoreDialog.getByRole('button',{name:'Zrušit'}).click()
    assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores.length,0)
-   page.once('dialog',dialog=>dialog.accept());await localRestore.click()
+   await localRestore.click()
+   await confirmRestore.click()
    await panel.getByText('Obnova do nové složky je dokončena.').waitFor({timeout:30000})
    const restored=(await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores
    assert.equal(restored.length,1)
    const names=fs.readdirSync(join(dir,'music-artifacts'));assert.equal(names.length,1)
    assert.deepEqual(fs.readFileSync(join(restored[0].directory,'music-artifacts',names[0])),fs.readFileSync(join(dir,'music-artifacts',names[0])))
    assert.equal(fs.existsSync(join(dir,'backup-incoming')),false)
-   let restoreRequests=0
-   const lostReply=async route=>{restoreRequests++;const response=await route.fetch();assert.equal(response.status(),200);await route.fulfill({status:503,json:{detail:'Testovací výpadek po obnově'}})}
-   await page.route('**/api/v1/backups/*/restore-local',lostReply)
-   page.once('dialog',dialog=>dialog.accept());await localRestore.click()
-   await panel.getByText('Výsledek může být nejistý; před opakováním zkontrolujte obnovené složky.',{exact:false}).waitFor()
-   assert.equal(await localRestore.isDisabled(),true);assert.equal(restoreRequests,1)
-   await page.unroute('**/api/v1/backups/*/restore-local',lostReply)
+   let restoreRequests=0, releaseReply, markCommitted
+   const heldReply=new Promise(resolve=>{releaseReply=resolve})
+   const committed=new Promise(resolve=>{markCommitted=resolve})
+   const restoreRoute='**/api/v1/backups/*/restore-local'
+   const lostReply=async route=>{
+    restoreRequests++
+    const response=await route.fetch()
+    markCommitted(response.status())
+    await heldReply
+    await route.abort().catch(()=>{})
+   }
+   await page.route(restoreRoute,lostReply)
+   try {
+    await localRestore.click()
+    await confirmRestore.click()
+    assert.equal(await committed,200)
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('newsrs-restore-needs-review')),'1')
+    const reloaded=page.reload({waitUntil:'domcontentloaded'})
+    releaseReply()
+    await reloaded
+   } finally { releaseReply() }
+   await page.unroute(restoreRoute,lostReply)
+   await page.getByRole('button',{name:'Nastavení',exact:true}).click()
+  await page.getByRole('button',{name:'Zálohy a obnova',exact:true}).click()
+   await panel.getByText('Předchozí obnova může ještě dobíhat.',{exact:false}).waitFor()
+   assert.equal(await localRestore.isDisabled(),true)
    await panel.getByRole('button',{name:'Obnovit seznam'}).click()
    assert.equal((await (await page.request.get(config.origin+'/api/v1/backups')).json()).restores.length,2)
    assert.equal(restoreRequests,1)
+   await panel.getByRole('button',{name:'Zkontroloval(a) jsem obnovené složky'}).click()
+   assert.equal(await page.evaluate(()=>sessionStorage.getItem('newsrs-restore-needs-review')),null)
    for(let n=1;n<=201;n++){
     const id=`00000000-0000-4000-8000-${n.toString(16).padStart(12,'0')}`
     const path=join(dir,'backups',id+'.zip');fs.writeFileSync(path,'syntetický archiv',{mode:0o600});fs.utimesSync(path,100000+n,100000+n)
@@ -109,7 +135,7 @@ async function main(){
    await panel.locator('code').filter({hasText:'00000000-0000-4000-8000-0000000000cb'}).waitFor()
 
   }
-  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,verification_did_not_publish_restore:true,local_restore_from_saved_archive:!external,local_restore_uncertain_result_not_retried:!external,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,restored_folders_pagination:!external,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
+  console.log(JSON.stringify({ok:true,failed_list_not_shown_as_empty:true,retry_succeeded:true,slow_poll_does_not_overlap:true,unknown_state_blocks_changes_and_recovers:true,synthetic_archives:true,good_test_restore_passed:true,corrupt_rejected:true,verification_did_not_publish_restore:true,local_restore_from_saved_archive:!external,restore_review_survives_reload:!external,local_restore_uncertain_result_not_retried:!external,cleanup_requires_confirmation:true,partial_failure_warning:true,marked_removed:true,unmarked_preserved:true,archives_preserved:true,restored_folders_pagination:!external,packaged_flatpak:external,packaged_backend_and_ui:external||!!process.env.NEWSRS_TEST_BACKEND_ROOT}))
  }finally{if(browser)await browser.close();if(server){server.kill('SIGTERM');await new Promise(r=>{if(server.exitCode!==null)return r();server.once('exit',r);setTimeout(r,5000)})}if(dir)rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

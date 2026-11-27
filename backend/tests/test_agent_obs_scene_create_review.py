@@ -87,13 +87,13 @@ def test_upgrade_0109_backup_and_restore(tmp_path, monkeypatch):
     with sqlite3.connect(tmp_path / 'newsrs.sqlite3') as db:
         db.execute('DROP TABLE agent_obs_scene_create_requests')
         db.execute('DROP TABLE agent_obs_scene_create_policy')
-        db.execute('ALTER TABLE local_player_report DROP COLUMN buffering');db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0109_agent_obs_vst_dialog'")
+        db.execute('ALTER TABLE local_player_report DROP COLUMN buffering');db.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');db.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');db.execute('DROP TABLE IF EXISTS song_wizard_runs');db.execute('DROP TABLE IF EXISTS local_lyric_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');db.execute("UPDATE alembic_version SET version_num='0109_agent_obs_vst_dialog'")
     archive = tmp_path / 'old.zip'
     create_backup(tmp_path, archive, source_schema='0109_agent_obs_vst_dialog')
     restored = tmp_path / 'restored'
     restore_backup(archive, restored)
     with sqlite3.connect(restored / 'newsrs.sqlite3') as db:
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0116_agent_work_link_cleanup',)
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0125_article_images',)
         assert db.execute('SELECT count(*) FROM agent_obs_scene_create_requests').fetchone() == (0,)
 
 

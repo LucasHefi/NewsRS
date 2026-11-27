@@ -1,7 +1,7 @@
 import { apiRequest } from './api'
 
 export type ArticleHandoff = { id: string; revisionId: string; focusLyrics?: boolean }
-export type SelectedArticle = { id: string; title: string; feed_title: string; current_revision_id: string }
+export type SelectedArticle = { id: string; title: string; feed_title: string; current_revision_id: string; published_at?: string | null }
 
 export async function loadSelectedArticles(handoff: ArticleHandoff | null, signal?: AbortSignal, retain: Pick<SelectedArticle, 'id' | 'current_revision_id'>[] = []) {
   const base = apiRequest('/api/v1/articles?decision=selected&current_only=true&limit=200', { signal })

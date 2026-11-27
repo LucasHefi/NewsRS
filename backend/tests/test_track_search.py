@@ -28,6 +28,13 @@ def test_filter_by_text_includes_old_versions_before_pagination(tmp_path, monkey
     found = {row['id']: row for row in first + second}
     assert set(found) == {old, current}
     assert not found[old]['lyric_current'] and found[current]['lyric_current']
+    detail = client.get(f'/api/v1/tracks/{old}/detail').json()
+    assert detail['lyric']['id'] == lyric['id']
+    assert detail['lyric']['revision_id'] == lyric['current']['id']
+    assert detail['lyric']['body'] == lyric['current']['body']
+    assert not detail['lyric']['current']
+    assert detail['playback']['total'] == 0
+    assert client.get('/api/v1/tracks/not-a-valid-id/detail').status_code == 404
     assert [row['id'] for row in client.get('/api/v1/tracks', params={'lyric_document_id':lyric['id'], 'status':'approved'}).json()] == [current]
     assert [row['id'] for row in client.get('/api/v1/tracks', params={'lyric_document_id':lyric['id'], 'q':'nová verze'}).json()] == [current]
     assert client.get('/api/v1/tracks', params={'lyric_document_id':str(uuid4())}).json() == []

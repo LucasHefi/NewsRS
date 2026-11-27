@@ -46,6 +46,10 @@ async function main(){
   await panel.getByText('Rozpracované části byly odstraněny.').waitFor()
   assert.equal(existsSync(partial),false);assert.equal(readFileSync(join(folder,'YuE2-Vae-F32.gguf'),'utf8'),'synthetic vae contents')
   await panel.getByRole('button',{name:'Stáhnout nebo pokračovat'}).click()
+  await panel.getByRole('alert').filter({hasText:'V úložišti modelů došlo místo'}).waitFor({timeout:15000})
+  assert.equal(readFileSync(partial,'utf8'),'syntheti')
+  assert.equal(existsSync(final),false)
+  await panel.getByRole('button',{name:'Stáhnout nebo pokračovat'}).click()
   await panel.getByText('Soubory v úložišti NewsRS byly zkontrolovány.',{exact:false}).waitFor({timeout:15000})
   assert.equal(readFileSync(final,'utf8'),'synthetic model contents');assert.equal(existsSync(partial),false)
   // Recreate only the exact old interrupted state, inside disposable data.
@@ -60,7 +64,7 @@ async function main(){
   await page.waitForFunction(async()=>{const r=await fetch('/api/v1/models',{cache:'no-store'});const d=await r.json();return d.download.state==='complete'&&!d.download.running},null,{timeout:15000})
   assert.equal(readFileSync(final,'utf8'),'synthetic model contents')
   assert.equal(readFileSync(join(folder,'YuE2-Vae-F32.gguf'),'utf8'),'synthetic vae contents')
-  console.log(JSON.stringify({ok:true,invalid_catalog_refused_and_actions_blocked:true,actual_manager_and_ui:true,synthetic_manifest_and_http:true,corrupt_partial_preserved:true,explicit_reset_required:true,vae_preserved:true,redownload_verified:true,legacy_link_recovered:true,packaged_backend_and_ui:!!(process.env.NEWSRS_TEST_BACKEND_ROOT&&process.env.NEWSRS_TEST_WEB_ROOT),no_real_model_or_user_consent:true}))
+  console.log(JSON.stringify({ok:true,invalid_catalog_refused_and_actions_blocked:true,actual_manager_and_ui:true,synthetic_manifest_and_http:true,corrupt_partial_preserved:true,explicit_reset_required:true,capacity_error_announced:true,capacity_fault_partial_resumed:true,vae_preserved:true,redownload_verified:true,legacy_link_recovered:true,packaged_backend_and_ui:!!(process.env.NEWSRS_TEST_BACKEND_ROOT&&process.env.NEWSRS_TEST_WEB_ROOT),no_real_model_or_user_consent:true}))
  }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

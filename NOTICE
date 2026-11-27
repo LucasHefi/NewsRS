@@ -1,0 +1,16 @@
+NewsRS — project source code
+SPDX-License-Identifier: MPL-2.0
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+The project owner selected MPL-2.0 on 2026-11-18. This notice applies
+to original NewsRS source files unless a file states otherwise.
+Existing third-party notices remain applicable. Dependencies, model
+weights, external music engines, plugins, news and media retain their
+own terms; they are not relicensed by this notice.
+
+For a binary distribution, provide the corresponding NewsRS source
+under MPL-2.0 and tell recipients how to obtain it. Packaging this
+notice alone does not complete the third-party distribution review.

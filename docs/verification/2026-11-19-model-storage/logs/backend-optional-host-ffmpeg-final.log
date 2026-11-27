@@ -1,0 +1,10 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+rootdir: /run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-storage-final.AFpsTm9V/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collected 1 item
+
+tests/test_obs_hls_runtime.py .                                          [100%]
+
+============================== 1 passed in 4.79s ===============================

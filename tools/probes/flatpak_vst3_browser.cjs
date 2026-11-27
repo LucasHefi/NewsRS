@@ -85,7 +85,7 @@ async function main() {
     assert.equal(copy.vst3_derivation.tail_seconds, 1)
     const library = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Knihovna skladeb' }) })
     const firstCopyRow = library.locator('li').filter({ hasText: 'Upravená kopie VST3' }).first()
-    await firstCopyRow.getByRole('button', { name: /Schválit skladbu/ }).click()
+    await firstCopyRow.getByRole('button', { name: /Schválit \d+\. skladbu/ }).click()
     await panel.locator('option[value="' + copy.id + '"]').waitFor({ state: 'attached', timeout: 30000 })
     await panel.getByLabel('Skladba pro náhled').selectOption(copy.id)
     await inputGain.fill('0.4')

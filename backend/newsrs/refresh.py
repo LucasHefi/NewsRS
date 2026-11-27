@@ -177,6 +177,7 @@ def refresh_feed_with_lease(feed_id: str, session: Session, lease_token: str | N
                               title=entry.title, summary=entry.summary, published_at=entry.published_at)
             session.add(article)
             added += 1
+        article.image_url = entry.image_url
         # The revision needs the persisted article identifier.
         session.flush()
         current = ensure_current_revision(session, article)

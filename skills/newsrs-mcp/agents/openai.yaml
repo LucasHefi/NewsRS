@@ -1,0 +1,4 @@
+interface:
+  display_name: "NewsRS MCP"
+  short_description: "Ovládání NewsRS přes místní MCP"
+  default_prompt: "Použij NewsRS MCP k provedení mého požadavku."

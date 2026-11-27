@@ -8,3 +8,4 @@ keyring==25.7.0
 cryptography==50.0.2
 websockets==17.3
 mcp==2.3.0
+pillow==13.0.0

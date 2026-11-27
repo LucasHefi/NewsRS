@@ -1,0 +1,104 @@
+{
+  "task": "NEWSRS-052",
+  "date": "2026-11-19",
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "pipewire_pulse": "1.6.2",
+    "obs": "32.1.0",
+    "physical_monitor_endpoints": [
+      "RØDE NT-USB+",
+      "ALC1220 Digital"
+    ],
+    "isolation": "Private PipeWire graph, OBS scene/profile, Uvicorn network, browser, and fixture database. Both audio endpoints were checked idle before use."
+  },
+  "package": {
+    "version": "0.0.0~prototype20261119.9255",
+    "sha256": "ca736573adaca095663f9022c9aa96cb3e9eea061b34d9553927f6a931e5a1a5",
+    "execution": "extracted DEB, real launcher, isolated fixture data"
+  },
+  "ui_checks": [
+    "live main opened and changes locked",
+    "keyboard on and off during live playback",
+    "live monitor device changed",
+    "monitor loss shown with main uninterrupted",
+    "stale status shown and off remains available",
+    "primary loss and recovery action visible",
+    "primary resumed only after explicit play",
+    "main changed after stopping",
+    "restart preserves both device choices and monitor volume, switch off"
+  ],
+  "viewport_checks": {
+    "mobile_width_px": 390,
+    "mobile_columns": 1,
+    "panel_overflow": false,
+    "desktop_width_px": 1420,
+    "desktop_columns": 2
+  },
+  "accessible_controls": {
+    "switch_keyboard": [
+      "Tab",
+      "Space",
+      "Enter"
+    ],
+    "focus_visible_while_toggling": true,
+    "keyboard_restore": true
+  },
+  "events_from_record_start_seconds": [
+    {
+      "event": "live main opened and changes locked",
+      "seconds": 2.692
+    },
+    {
+      "event": "keyboard on and off during live playback",
+      "seconds": 4.108
+    },
+    {
+      "event": "live monitor device changed",
+      "seconds": 6.002
+    },
+    {
+      "event": "monitor loss shown with main uninterrupted",
+      "seconds": 6.732
+    },
+    {
+      "event": "stale status shown and off remains available",
+      "seconds": 8.387
+    },
+    {
+      "event": "primary loss and recovery action visible",
+      "seconds": 9.884
+    },
+    {
+      "event": "primary resumed only after explicit play",
+      "seconds": 12.446
+    },
+    {
+      "event": "main changed after stopping",
+      "seconds": 13.431
+    },
+    {
+      "event": "success",
+      "seconds": 13.539
+    }
+  ],
+  "local_obs_recording": {
+    "sha256": "bc704e192d9f37c4e08f8213136af5a9893718fa3cb078d7797b3b2994e1b6bb",
+    "tone_hz_left_right": [
+      500,
+      800
+    ],
+    "continuous_stereo_intervals_seconds": [
+      [
+        1.67,
+        8.55
+      ],
+      [
+        11.42,
+        12.6
+      ]
+    ],
+    "system_default_pcm_peak_s16": 0,
+    "method": "Adjacent 10 ms windows from decoded OBS AAC. Both program bins had to exceed 650 s16. The expected pause is the intentionally removed primary output."
+  },
+  "limits": "Synthetic PCM on extracted DEB; device removal simulated by removing nodes; public streaming and installed package acceptance remain separate."
+}

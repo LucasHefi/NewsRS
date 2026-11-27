@@ -18,6 +18,8 @@ from newsrs.model_catalog import FILES, MODEL_IDS, REPOSITORY, REVISION, ModelFi
 BUFFER = 1024 * 1024
 RESERVE = 128 * 1024 * 1024
 ALLOWED_HOSTS = frozenset({"huggingface.co", "us.aws.cdn.hf.co", "eu.aws.cdn.hf.co", "cas-bridge.xethub.hf.co", "cdn-lfs.huggingface.co"})
+_CAPACITY_ERRORS = (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC))
+_CAPACITY_MESSAGE = 'V úložišti modelů došlo místo nebo byla vyčerpána kvóta. Uvolněte místo a zkuste pokračovat v přípravě.'
 
 
 class DownloadError(Exception):
@@ -93,7 +95,9 @@ def _digest(fd: int, cancel: Event, expected_size: int) -> str:
 def _open_owned(dir_fd: int, name: str, flags: int) -> int:
     try:
         fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dir_fd)
-    except OSError:
+    except OSError as error:
+        if flags & os.O_CREAT and error.errno in _CAPACITY_ERRORS:
+            raise DownloadError(_CAPACITY_MESSAGE) from None
         raise DownloadError("Soubor modelu nelze bezpečně otevřít.") from None
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
@@ -111,8 +115,11 @@ def _publish_model(directory: int, partial: str, destination: str) -> None:
     except (AttributeError, OSError):
         raise DownloadError('Tento systém nepodporuje bezpečné uložení modelu.') from None
     if rename(directory, os.fsencode(partial), directory, os.fsencode(destination), 1) != 0:
-        if ctypes.get_errno() in (errno.EEXIST, errno.ENOTEMPTY):
+        failure = ctypes.get_errno()
+        if failure in (errno.EEXIST, errno.ENOTEMPTY):
             raise DownloadError('Cílový soubor již existuje; nebyl přepsán.')
+        if failure in _CAPACITY_ERRORS:
+            raise DownloadError(_CAPACITY_MESSAGE)
         raise DownloadError('Model nelze bezpečně zveřejnit; rozpracovaná část zůstala zachována.')
     try:
         os.fsync(directory)
@@ -274,7 +281,9 @@ def download_one(client: httpx.Client, directory: Path | int, file: ModelFile, c
         if cancel.is_set():
             raise DownloadCancelled()
         _publish_model(dir_fd, part_name, file.name)
-    except (httpx.HTTPError, OSError):
+    except (httpx.HTTPError, OSError) as error:
+        if isinstance(error, OSError) and error.errno in _CAPACITY_ERRORS:
+            raise DownloadError(_CAPACITY_MESSAGE) from None
         raise DownloadError("Stahování nebo zápis selhaly; rozpracovaný soubor zůstal zachován.") from None
     finally:
         if fd is not None:
@@ -352,7 +361,9 @@ def import_one(directory: int, source_directory: Path, file: ModelFile, cancel: 
         if cancel.is_set():
             raise DownloadCancelled()
         _publish_model(directory, part_name, file.name)
-    except OSError:
+    except OSError as error:
+        if error.errno in _CAPACITY_ERRORS:
+            raise DownloadError(_CAPACITY_MESSAGE) from None
         raise DownloadError('Místní model nelze přečíst nebo kopii uložit; rozpracovaný soubor zůstal zachován.') from None
     finally:
         if source_fd is not None:

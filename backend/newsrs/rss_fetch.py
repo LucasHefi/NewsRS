@@ -124,7 +124,7 @@ def _decompress_gzip(data: bytes, deadline: float) -> bytes:
 
 
 def fetch_feed(url: str, *, etag: str | None = None, last_modified: str | None = None,
-               resolver=_resolve, connector=_connect) -> FeedResponse:
+               resolver=_resolve, connector=_connect, image=False) -> FeedResponse:
     deadline = time.monotonic() + TOTAL_TIMEOUT
     try:
         current = validate_feed_url(url)
@@ -151,6 +151,8 @@ def fetch_feed(url: str, *, etag: str | None = None, last_modified: str | None =
             raise FetchError("Překlad adresy nevrátil žádný použitelný výsledek.")
         headers = {"User-Agent": "NewsRS/0.x", "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.2",
                    "Accept-Encoding": "gzip, identity", "Connection": "close"}
+        if image:
+            headers["Accept"] = "image/jpeg, image/png, image/webp"
         if origin == initial_origin:
             if clean := _safe_header(etag, 1024):
                 headers["If-None-Match"] = clean

@@ -1,0 +1,112 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+rootdir: /tmp/newsrs-20261119-regression.CRu81ZQL/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collected 7 items
+
+tests/test_agent_audio_api.py .                                          [ 14%]
+tests/test_agent_sessions_integration.py F                               [ 28%]
+tests/test_obs_local_broker.py .                                         [ 42%]
+tests/test_sandbox_audio_bridge.py .                                     [ 57%]
+tests/test_sandbox_av_rehearsal.py .                                     [ 71%]
+tests/test_sandbox_visual_bridge.py ..                                   [100%]
+
+=================================== FAILURES ===================================
+_______ test_real_mcp_and_authenticated_browser_revoke_synthetic_session _______
+  + Exception Group Traceback (most recent call last):
+  |   File "/tmp/newsrs-20261119-regression.CRu81ZQL/backend/tests/test_agent_sessions_integration.py", line 182, in test_real_mcp_and_authenticated_browser_revoke_synthetic_session
+  |     asyncio.run(scenario())
+  |     ~~~~~~~~~~~^^^^^^^^^^^^
+  |   File "/usr/lib/python3.14/asyncio/runners.py", line 204, in run
+  |     return runner.run(main)
+  |            ~~~~~~~~~~^^^^^^
+  |   File "/usr/lib/python3.14/asyncio/runners.py", line 127, in run
+  |     return self._loop.run_until_complete(task)
+  |            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  |   File "/usr/lib/python3.14/asyncio/base_events.py", line 719, in run_until_complete
+  |     return future.result()
+  |            ~~~~~~~~~~~~~^^
+  |   File "/tmp/newsrs-20261119-regression.CRu81ZQL/backend/tests/test_agent_sessions_integration.py", line 158, in scenario
+  |     async with Client(params) as mcp:
+  |                ~~~~~~^^^^^^^^
+  |   File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/mcp/client/client.py", line 480, in __aexit__
+  |     await self._exit_stack.__aexit__(exc_type, exc_val, exc_tb)
+  |   File "/usr/lib/python3.14/contextlib.py", line 768, in __aexit__
+  |     raise exc
+  |   File "/usr/lib/python3.14/contextlib.py", line 751, in __aexit__
+  |     cb_suppress = await cb(*exc_details)
+  |                   ^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/usr/lib/python3.14/contextlib.py", line 235, in __aexit__
+  |     await self.gen.athrow(value)
+  |   File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/mcp/client/stdio.py", line 201, in stdio_client
+  |     async with anyio.create_task_group() as tg:
+  |                ~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Exception Group Traceback (most recent call last):
+    |   File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/mcp/client/stdio.py", line 205, in stdio_client
+    |     yield read_stream, write_stream
+    |   File "/usr/lib/python3.14/contextlib.py", line 751, in __aexit__
+    |     cb_suppress = await cb(*exc_details)
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/mcp/client/session.py", line 514, in __aexit__
+    |     result = await self._task_group.__aexit__(exc_type, exc_val, exc_tb)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/run/media/jolanda/Work/Projekty/NewsRS/.venv/lib/python3.14/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+    |     raise BaseExceptionGroup(
+    |         "unhandled errors in a TaskGroup", self._exceptions
+    |     ) from None
+    | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+    +-+---------------- 1 ----------------
+      | Traceback (most recent call last):
+      |   File "/tmp/newsrs-20261119-regression.CRu81ZQL/backend/tests/test_agent_sessions_integration.py", line 160, in scenario
+      |     if browser.poll() is not None: raise AssertionError('Browser stopped: '+browser.stderr.read().decode())
+      |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      | AssertionError: Browser stopped: locator.click: Timeout 30000ms exceeded.
+      | Call log:
+      | [2m  - waiting for locator('details.agent-review-group > summary').filter({ hasText: 'Zálohy, přístup a místní nastavení' })[22m
+      | [2m    - locator resolved to <summary>…</summary>[22m
+      | [2m  - attempting click action[22m
+      | [2m    2 × waiting for element to be visible, enabled and stable[22m
+      | [2m      - element is not visible[22m
+      | [2m    - retrying click action[22m
+      | [2m    - waiting 20ms[22m
+      | [2m    2 × waiting for element to be visible, enabled and stable[22m
+      | [2m      - element is not visible[22m
+      | [2m    - retrying click action[22m
+      | [2m      - waiting 100ms[22m
+      | [2m    58 × waiting for element to be visible, enabled and stable[22m
+      | [2m       - element is not visible[22m
+      | [2m     - retrying click action[22m
+      | [2m       - waiting 500ms[22m
+      | 
+      |     at main (/tmp/newsrs-20261119-regression.CRu81ZQL/tools/probes/agent_sessions_real_browser.cjs:20:194) {
+      |   log: [
+      |     "  - waiting for locator('details.agent-review-group > summary').filter({ hasText: 'Zálohy, přístup a místní nastavení' })",
+      |     '    - locator resolved to <summary>…</summary>',
+      |     '  - attempting click action',
+      |     '    2 × waiting for element to be visible, enabled and stable',
+      |     '      - element is not visible',
+      |     '    - retrying click action',
+      |     '    - waiting 20ms',
+      |     '    2 × waiting for element to be visible, enabled and stable',
+      |     '      - element is not visible',
+      |     '    - retrying click action',
+      |     '      - waiting 100ms',
+      |     '    58 × waiting for element to be visible, enabled and stable',
+      |     '       - element is not visible',
+      |     '     - retrying click action',
+      |     '       - waiting 500ms'
+      |   ],
+      |   name: 'TimeoutError'
+      | }
+      | 
+      +------------------------------------
+=========================== short test summary info ============================
+FAILED tests/test_agent_sessions_integration.py::test_real_mcp_and_authenticated_browser_revoke_synthetic_session
+========================= 1 failed, 6 passed in 52.90s =========================

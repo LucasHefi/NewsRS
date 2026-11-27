@@ -31,6 +31,8 @@ def main():
     if not (web / 'index.html').is_file() or not (packages / 'fastapi').is_dir() or not (base / 'python.exe').is_file():
         parser.error('Built frontend, backend dependencies or Python runtime missing.')
     stage.mkdir(parents=True)
+    for name in ('LICENSE', 'NOTICE'):
+        shutil.copy2(ROOT / name, stage / name)
     runtime = stage / 'runtime'; runtime.mkdir()
     for name in ('python.exe', 'pythonw.exe', 'python3.dll', 'python314.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt'):
         source = base / name

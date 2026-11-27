@@ -1,0 +1,61 @@
+<frozen site>:107: RuntimeWarning: Unexpected value in sys.prefix, expected /run/media/jolanda/Work/Projekty/NewsRS/.venv, got /run/media/jolanda/Work/Projekty/NewsRS/backend/../.venv
+<frozen site>:107: RuntimeWarning: Unexpected value in sys.exec_prefix, expected /run/media/jolanda/Work/Projekty/NewsRS/.venv, got /run/media/jolanda/Work/Projekty/NewsRS/backend/../.venv
+........................................................................ [  2%]
+......................s................................................. [  5%]
+........................................................................ [  8%]
+................s....................................................... [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+............................s........................................... [ 26%]
+........................................................s............... [ 29%]
+...s.............s...................................................... [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+..............................................................ss.sssssss [ 50%]
+sssss................................................................... [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+.....................................ss..............s.................. [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+......................................ss................................ [ 83%]
+...........................................ss........................... [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+...........................................                              [100%]
+=============================== warnings summary ===============================
+tests/test_agent_module_entrypoint.py::test_module_entrypoint_registers_all_imported_http_routes
+  <frozen runpy>:128: RuntimeWarning: 'newsrs.agent_audio_api' found in sys.modules after import of package 'newsrs', but prior to execution of 'newsrs.agent_audio_api'; this may result in unpredictable behaviour
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_agent_audio_api.py:591: explicit Linux Flatpak integration test
+SKIPPED [1] tests/test_agent_hls_control_live.py:17: synthetic VST3 fixture not configured
+SKIPPED [1] tests/test_agent_sessions_integration.py:127: Opt-in disposable browser integration
+SKIPPED [1] tests/test_agent_vst3_preview.py:128: Compiled synthetic VST3 fixture not configured
+SKIPPED [1] tests/test_agent_vst3_render.py:114: Compiled synthetic VST3 fixture not configured
+SKIPPED [1] tests/test_agent_vst3_scan.py:170: Compiled synthetic VST3 fixture not configured
+SKIPPED [2] tests/test_managed_live_vst3.py:56: optional compiled realtime synthetic VST3 fixture not configured
+SKIPPED [2] tests/test_managed_live_vst3.py:162: optional compiled host and LSP VST3 not configured
+SKIPPED [7] tests/test_managed_live_vst3.py:302: optional two-second synthetic VST3 fixture not configured
+SKIPPED [2] tests/test_managed_live_vst3.py:438: optional two-second synthetic VST3 fixture not configured
+SKIPPED [1] tests/test_managed_live_vst3.py:487: optional slow synthetic VST3 fixture or pidfd unavailable
+SKIPPED [1] tests/test_obs_hls_runtime.py:525: Explicit local Flatpak runtime test required
+SKIPPED [1] tests/test_obs_hls_runtime.py:545: Explicit real FFmpeg path required
+SKIPPED [1] tests/test_obs_local_broker.py:169: explicit Flatpak integration test
+SKIPPED [1] tests/test_sandbox_audio_bridge.py:182: explicit Linux Flatpak test
+SKIPPED [1] tests/test_sandbox_av_rehearsal.py:45: explicit synthetic Linux Flatpak rehearsal
+SKIPPED [1] tests/test_sandbox_visual_bridge.py:212: explicit Linux Flatpak test
+SKIPPED [1] tests/test_sandbox_visual_bridge.py:278: explicit Linux Flatpak test
+2392 passed, 27 skipped, 1 warning in 1637.93s (0:27:17)

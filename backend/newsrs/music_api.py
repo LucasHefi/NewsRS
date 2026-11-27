@@ -14,6 +14,8 @@ from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import create_sqlite_engine, default_database_path
+from newsrs.music_encoding import AudioFormat, flac_available
+from newsrs.music_duration import FULL_TEXT_DURATION, duration_supported
 from newsrs import acestep_catalog, acestep_settings, acestep_worker, music_watch_ace, vst3_flatpak
 from newsrs.feeds import session_for_request
 from newsrs.job_queue import JobConflict, JobNotFound, JobQueue, JobSpec, _agent_queued
@@ -40,10 +42,11 @@ class MusicRequest(BaseModel):
     style: str = Field(default="", max_length=500)
     style_revision_id: str | None = Field(default=None, min_length=36, max_length=36)
     creation_set_revision_id: str | None = Field(default=None, min_length=36, max_length=36)
-    duration_seconds: int = Field(default=45, ge=5, le=120)
+    duration_seconds: int = Field(default=45, ge=5, le=FULL_TEXT_DURATION)
     steps: int = Field(default=32, ge=1, le=64)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     prevent_early_end: bool = False
+    audio_format: AudioFormat = "wav"
     model: Literal['yue2-3b-q8_0', 'yue2-3b-q5_k_m', 'yue2-3b-q6_k', 'acestep-v15-turbo'] = 'yue2-3b-q8_0'
 
     @field_validator("request_key", "lyric_document_id", "lyric_revision_id")
@@ -86,6 +89,7 @@ class MusicJobView(BaseModel):
     progress_stage: Literal['nar_steps', 'ace_preparing', 'ace_generating', 'ace_decoding', 'ace_finishing'] | None = None
     failure_code: str | None
     result_id: str | None
+    audio_format: AudioFormat = "wav"
     queue_origin: Literal['agent', 'unknown'] = 'unknown'
 
 
@@ -198,10 +202,10 @@ def _view(session: Session, job: GenerationJob, retry_job_id: str | None = None)
         stage = 'nar_steps'
     return MusicJobView(id=job.id, lyric_revision_id=job.lyric_revision_id, title=lyric.title, engine='yue2' if job.engine == 'yue2_len' else job.engine,
         retry_of_job_id=job.retry_of_job_id, retry_job_id=retry_job_id,
-        status=job.status, model=job.model, duration_seconds=job.duration_seconds, steps=job.steps, prevent_early_end=job.prevent_early_end,
+        status=job.status, model=job.model, duration_seconds=job.duration_seconds, audio_format=job.audio_format, steps=job.steps, prevent_early_end=job.prevent_early_end,
         queue_origin='agent' if _agent_queued(session, job.id) else 'unknown',
         actual_duration_seconds=actual_duration, progress=progress, progress_stage=stage,
-        failure_code=job.failure_code, result_id=job.result_id)
+        failure_code=job.failure_code, result_id=job.result_id if artifact and artifact.deleted_at is None else None)
 
 
 def launch_worker() -> subprocess.Popen:
@@ -216,6 +220,10 @@ def launch_worker() -> subprocess.Popen:
         # The process was already started; do not misreport or retry it.
         pass
     return process
+
+
+def allow_flac_generation() -> bool:
+    return sys.platform.startswith("linux") and worker_mode() == "local" and flac_available()
 
 
 def worker_mode() -> Literal['local', 'external']:
@@ -235,6 +243,11 @@ def ace_preflight():
     return bool(root and music_watch_ace.request(default_database_path().parent,'preflight',root,timeout=2))
 
 
+@router.get("/formats")
+def music_formats():
+    return {"flac_available": allow_flac_generation()}
+
+
 @router.get("/runtime")
 def runtime_status(response: Response, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'no-store'
@@ -252,6 +265,7 @@ def runtime_status(response: Response, session: Session = Depends(session_for_re
                                        bool(preference and runtime_for_source(preference.source, model_id)))}
                          for model_id, model in MODEL_IDS.items()],
             "source": preference.source if preference else None, "worker_mode": mode,
+            "flac_available": allow_flac_generation(),
             "acestep": {"detected": ace_preflight(),
                          "external_verifier_required": external_acestep(),
                          "license_acknowledged": acestep_catalog.license_acknowledged(session),
@@ -394,16 +408,20 @@ def _create_job(data: MusicRequest, session: Session, retry_of_job_id: str | Non
     lyric = session.get(LyricRevision, data.lyric_revision_id)
     if document is None or lyric is None or lyric.document_id != document.id:
         raise HTTPException(status_code=409, detail="Text nebyl nalezen nebo se změnil.")
-    if data.model == acestep_worker.MODEL_ID and data.prevent_early_end:
-        raise HTTPException(422, 'Potlačení předčasného ukončení je dostupné pouze pro YuE2.')
+    if not duration_supported(data.model, data.duration_seconds, data.prevent_early_end):
+        raise HTTPException(422, 'Tuto délku nebo režim ukončení zvolený model nepodporuje.')
     job_engine = 'acestep' if data.model == acestep_worker.MODEL_ID else 'yue2'
     spec = JobSpec(data.lyric_revision_id, job_engine, data.model, data.duration_seconds,
-                   data.seed, style=data.style, style_revision_id=data.style_revision_id, creation_set_revision_id=data.creation_set_revision_id, steps=data.steps, retry_of_job_id=retry_of_job_id, prevent_early_end=data.prevent_early_end)
+                   data.seed, style=data.style, style_revision_id=data.style_revision_id, creation_set_revision_id=data.creation_set_revision_id, steps=data.steps, retry_of_job_id=retry_of_job_id, prevent_early_end=data.prevent_early_end, audio_format=data.audio_format)
     existing = session.scalar(select(GenerationJob).where(GenerationJob.idempotency_key == data.request_key))
     if existing:
         if existing.request_hash != spec.fingerprint() or (agent and not _agent_queued(session, existing.id)):
             raise HTTPException(status_code=409, detail="Identifikátor již patří jinému požadavku.")
         return {"job_id": existing.id, "status": existing.status, "created": False, "worker_started": False, "worker_mode": mode}
+    if data.audio_format == "flac" and not allow_flac_generation():
+        raise HTTPException(409, "FLAC vyžaduje místní hudební proces s dostupným kodekem libsndfile. Zvolte WAV.")
+    if document.deleted_at is not None:
+        raise HTTPException(409, 'Text byl smazán z knihovny. Vyberte jiný text.')
     if not sys.platform.startswith('linux'):
         raise HTTPException(501, 'Generování hudby zatím není na tomto systému dostupné.')
     if not license_for_model(session, data.model):
@@ -478,7 +496,7 @@ def _retry_job(job_id: str, data: RetryRequest, session: Session, *, agent: bool
     try:
         request = MusicRequest(request_key=data.request_key, lyric_document_id=lyric.document_id,
                                lyric_revision_id=lyric.id, style=parent.style, style_revision_id=parent.style_revision_id, creation_set_revision_id=parent.creation_set_revision_id, duration_seconds=parent.duration_seconds,
-                               steps=parent.steps, seed=parent.seed, model=parent.model, prevent_early_end=parent.prevent_early_end)
+                               steps=parent.steps, seed=parent.seed, model=parent.model, prevent_early_end=parent.prevent_early_end, audio_format=parent.audio_format)
     except ValidationError:
         raise HTTPException(409, "Původní zadání už není podporované.") from None
     return _create_job(request, session, retry_of_job_id=parent.id, agent=agent, expected_parent=expected_parent)

@@ -8,7 +8,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
-from newsrs.models import MusicStyle, MusicStyleRevision
+from newsrs.models import MusicStyle, MusicStyleRevision, utc_now
 from newsrs.prompts import clean_text
 
 router = APIRouter(prefix='/api/v1/music/styles', tags=['music-styles'])
@@ -59,6 +59,12 @@ class StyleDuplicate(BaseModel):
     _name = field_validator('name')(clean_text)
 
 
+class CatalogDelete(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    expected_revision_id: str = Field(min_length=36, max_length=36)
+    _id = field_validator('expected_revision_id')(canonical_id)
+
+
 class StyleRevisionView(StyleContent):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -67,9 +73,11 @@ class StyleRevisionView(StyleContent):
     created_at: datetime
 
 
-def _current(session: Session, style_id: str) -> MusicStyleRevision:
-    current = session.scalar(select(MusicStyleRevision).where(MusicStyleRevision.style_id == style_id)
-                             .order_by(MusicStyleRevision.sequence.desc()).limit(1))
+def _current(session: Session, style_id: str, *, include_deleted: bool = False) -> MusicStyleRevision:
+    query = select(MusicStyleRevision).join(MusicStyle).where(MusicStyleRevision.style_id == style_id)
+    if not include_deleted:
+        query = query.where(MusicStyle.deleted_at.is_(None))
+    current = session.scalar(query.order_by(MusicStyleRevision.sequence.desc()).limit(1))
     if current is None:
         raise HTTPException(404, 'Hudební styl nebyl nalezen.')
     return current
@@ -90,8 +98,8 @@ def list_styles(response: Response, limit: int = Query(default=100, ge=1, le=200
                 enabled: bool | None = None, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'private, no-store'
     latest = select(MusicStyleRevision.style_id, func.max(MusicStyleRevision.sequence).label('seq')).group_by(MusicStyleRevision.style_id).subquery()
-    query = select(MusicStyleRevision).join(latest, (MusicStyleRevision.style_id == latest.c.style_id) &
-        (MusicStyleRevision.sequence == latest.c.seq))
+    query = (select(MusicStyleRevision).join(latest, (MusicStyleRevision.style_id == latest.c.style_id) &
+        (MusicStyleRevision.sequence == latest.c.seq)).join(MusicStyle).where(MusicStyle.deleted_at.is_(None)))
     if q.strip(): query = query.where(func.newsrs_casefold(MusicStyleRevision.name).contains(q.strip().casefold(), autoescape=True))
     if enabled is not None: query = query.where(MusicStyleRevision.enabled.is_(enabled))
     return list(session.scalars(query.order_by(MusicStyleRevision.name, MusicStyleRevision.style_id).offset(offset).limit(limit)))
@@ -147,6 +155,34 @@ def update_style(style_id: str, data: StyleUpdate, session: Session = Depends(se
         current = MusicStyleRevision(style_id=style_id, sequence=current.sequence + 1, **content)
         session.add(current); session.flush()
     result = StyleRevisionView.model_validate(current); session.commit(); return result
+
+
+@router.delete('/{style_id}', status_code=204)
+def delete_style(style_id: str, data: CatalogDelete, session: Session = Depends(session_for_request)):
+    try: canonical_id(style_id)
+    except ValueError: raise HTTPException(422, 'Neplatný identifikátor.') from None
+    session.execute(text('BEGIN IMMEDIATE'))
+    current = _current(session, style_id, include_deleted=True)
+    if current.id != data.expected_revision_id:
+        raise HTTPException(409, 'Styl se mezitím změnil. Načtěte jej znovu.')
+    style = session.get(MusicStyle, style_id)
+    if style.deleted_at is None:
+        using = session.execute(text('''SELECT preset.name FROM creation_set_revisions AS preset
+            JOIN creation_sets AS catalog ON catalog.id = preset.set_id
+            JOIN music_style_revisions AS used ON used.id = preset.style_revision_id
+            WHERE used.style_id = :id AND catalog.deleted_at IS NULL AND preset.enabled = 1
+              AND preset.sequence = (SELECT MAX(sequence) FROM creation_set_revisions WHERE set_id = catalog.id)
+            ORDER BY preset.name LIMIT 1'''), {'id': style_id}).scalar_one_or_none()
+        if using is not None:
+            raise HTTPException(409, f'Styl používá aktivní předvolba „{using}“. Nejprve v ní vyberte jiný styl nebo ji pozastavte.')
+        pending = session.execute(text('''SELECT 1 FROM song_wizard_runs AS run
+            JOIN music_style_revisions AS used ON used.id = json_extract(run.settings, '$.style_revision_id')
+            WHERE used.style_id = :id AND run.stage != 'queued' AND run.error IS NULL LIMIT 1'''), {'id': style_id}).first()
+        if pending:
+            raise HTTPException(409, 'Styl používá rozpracovaná skladba v průvodci.')
+        style.deleted_at = utc_now()
+    session.commit()
+    return Response(status_code=204)
 
 
 def update_style_with_revision_id(style_id: str, data, session: Session) -> StyleRevisionView:

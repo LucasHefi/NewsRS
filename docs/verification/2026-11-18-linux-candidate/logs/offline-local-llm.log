@@ -1,0 +1,1 @@
+{"ok": true, "isolated_network_namespace": true, "slow_loopback_endpoint": "timeout", "closed_loopback_endpoint": "network", "cloud_unreachable": true}

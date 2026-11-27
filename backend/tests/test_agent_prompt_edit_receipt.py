@@ -58,11 +58,11 @@ def test_migration_restore_0112_preserves_style_receipts(tmp_path,monkeypatch):
         assert agent.post('/api/v1/music/styles/'+style['style_id']+'/recoverable-edits',headers=auth(WRITE_STYLE),json=body).status_code==200
     finally:ui.close();agent.close()
     db=data/'newsrs.sqlite3'
-    with sqlite3.connect(db) as c:c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0112_agent_library_edits'")
+    with sqlite3.connect(db) as c:c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0112_agent_library_edits'")
     archive=tmp_path/'old.zip';create_backup(data,archive,source_schema='0112_agent_library_edits');upgrade_database(db);restore_backup(archive,tmp_path/'restored')
     for path in (db,tmp_path/'restored'/'newsrs.sqlite3'):
         with sqlite3.connect(path) as c:
-            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
             assert c.execute('SELECT count(*) FROM agent_prompt_edit_receipts').fetchone()[0]==0
             assert c.execute('SELECT count(*) FROM agent_style_edit_receipts').fetchone()[0]==1
 

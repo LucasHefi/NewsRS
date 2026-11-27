@@ -1,0 +1,410 @@
+{
+  "task": "NEWSRS-056",
+  "package": "0.0.0~prototype20261119.9255 install ok installed",
+  "obs": "32.1.0",
+  "soak_seconds": 7200.79,
+  "recording_sha256": "8d29b0626a6ef88b957117d54572bf3343d303c002b2bd4c4530b13f029ef1ac",
+  "recording_path": "data/build/newsrs-056-soak.um3hbB/hardware/recordings/2026-11-19 20-47-35.mkv",
+  "public_stream_active": false,
+  "method": "48 kHz stereo S16LE; non-overlapping 10 ms windows. Program stereo 500/800 Hz above 900 S16 in OBS, above 200 S16 on active monitor. Independent control stereo 1100/1300 Hz above 250 S16 in OBS. Central continuity excludes 0.5 s from the start and stop and phase level and drift measurements exclude 2 s around controls. Markers are 90 ms amplitude steps every 5 s; offsets are aligned using the recorded start timestamps.",
+  "capture_windows_by_source": {
+    "obs": 719902,
+    "physical_a": 719876,
+    "physical_b": 719874,
+    "system": 719901
+  },
+  "obs_10ms_windows": 719902,
+  "obs_below_threshold_10ms_windows": 31,
+  "obs_longest_gap_ms": 50,
+  "obs_first_gap_sample_indices": [
+    [
+      66882,
+      66884
+    ],
+    [
+      91255,
+      91257
+    ],
+    [
+      162414,
+      162419
+    ],
+    [
+      186370,
+      186372
+    ],
+    [
+      209954,
+      209958
+    ],
+    [
+      233245,
+      233248
+    ],
+    [
+      303754,
+      303756
+    ],
+    [
+      466969,
+      466973
+    ],
+    [
+      489849,
+      489851
+    ],
+    [
+      513070,
+      513073
+    ],
+    [
+      628795,
+      628797
+    ]
+  ],
+  "obs_nominal_level_variation_db_left_right": [
+    0.0011,
+    0.0011
+  ],
+  "obs_markers": 1439,
+  "system_control_windows_in_obs": 0,
+  "system_control_windows_on_default": 713097,
+  "program_windows_on_default": 0,
+  "phases": [
+    {
+      "action": "soak started with monitoring off",
+      "start_s": 2.0,
+      "duration_s": 7.361,
+      "enabled_branch": null,
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.261,
+        1699.346
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 0.0,
+          "windows": 736,
+          "program_windows": 0
+        },
+        "physical_b": {
+          "peak_s16": 0.0,
+          "windows": 737,
+          "program_windows": 0
+        }
+      }
+    },
+    {
+      "action": "monitor on newsrs_a",
+      "start_s": 13.361,
+      "duration_s": 1786.37,
+      "enabled_branch": "physical_a",
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.194,
+        1699.329
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 1650.0,
+          "windows": 178637,
+          "program_windows": 178601,
+          "marker_matches": 358,
+          "lag_median_ms": -503.009,
+          "lag_min_ms": -1373.008,
+          "lag_max_ms": -83.009,
+          "lag_range_ms": 1290.0,
+          "lag_trend_ms_per_hour": -2550.251
+        },
+        "physical_b": {
+          "peak_s16": 935.0,
+          "windows": 178637,
+          "program_windows": 177
+        }
+      }
+    },
+    {
+      "action": "monitor switch newsrs_monitor_b",
+      "start_s": 1803.731,
+      "duration_s": 1794.339,
+      "enabled_branch": "physical_b",
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.181,
+        1699.284
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 0.0,
+          "windows": 179434,
+          "program_windows": 0
+        },
+        "physical_b": {
+          "peak_s16": 1650.0,
+          "windows": 179433,
+          "program_windows": 179233,
+          "marker_matches": 274,
+          "lag_median_ms": 1305.728,
+          "lag_min_ms": 735.728,
+          "lag_max_ms": 1475.728,
+          "lag_range_ms": 740.0,
+          "lag_trend_ms_per_hour": -2226.58
+        }
+      }
+    },
+    {
+      "action": "monitor off",
+      "start_s": 3602.07,
+      "duration_s": 17.44,
+      "enabled_branch": null,
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.07,
+        1699.262
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 935.0,
+          "windows": 1744,
+          "program_windows": 293
+        },
+        "physical_b": {
+          "peak_s16": 0.0,
+          "windows": 1744,
+          "program_windows": 0
+        }
+      }
+    },
+    {
+      "action": "monitor on newsrs_a",
+      "start_s": 3623.51,
+      "duration_s": 576.441,
+      "enabled_branch": "physical_a",
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.053,
+        1699.263
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 1650.0,
+          "windows": 57644,
+          "program_windows": 57299,
+          "marker_matches": 115,
+          "lag_median_ms": 696.991,
+          "lag_min_ms": 586.992,
+          "lag_max_ms": 996.991,
+          "lag_range_ms": 410.0,
+          "lag_trend_ms_per_hour": -3178.271
+        },
+        "physical_b": {
+          "peak_s16": 935.0,
+          "windows": 57645,
+          "program_windows": 330
+        }
+      }
+    },
+    {
+      "action": "monitor switch newsrs_monitor_b",
+      "start_s": 4203.951,
+      "duration_s": 594.172,
+      "enabled_branch": "physical_b",
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.077,
+        1699.267
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 0.0,
+          "windows": 59418,
+          "program_windows": 0
+        },
+        "physical_b": {
+          "peak_s16": 1650.0,
+          "windows": 59417,
+          "program_windows": 59417,
+          "marker_matches": 119,
+          "lag_median_ms": 600.728,
+          "lag_min_ms": 390.728,
+          "lag_max_ms": 700.728,
+          "lag_range_ms": 310.0,
+          "lag_trend_ms_per_hour": -1814.88
+        }
+      }
+    },
+    {
+      "action": "monitor gain 35",
+      "start_s": 4802.123,
+      "duration_s": 595.957,
+      "enabled_branch": "physical_b",
+      "monitor_gain_percent": 35,
+      "obs_normal_median_s16": [
+        1701.199,
+        1699.396
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 0.0,
+          "windows": 59595,
+          "program_windows": 0
+        },
+        "physical_b": {
+          "peak_s16": 1050.0,
+          "windows": 59595,
+          "program_windows": 59349,
+          "marker_matches": 119,
+          "lag_median_ms": 370.728,
+          "lag_min_ms": 250.728,
+          "lag_max_ms": 390.728,
+          "lag_range_ms": 140.0,
+          "lag_trend_ms_per_hour": -664.369
+        }
+      }
+    },
+    {
+      "action": "monitor off",
+      "start_s": 5402.08,
+      "duration_s": 17.412,
+      "enabled_branch": null,
+      "monitor_gain_percent": 35,
+      "obs_normal_median_s16": [
+        1701.197,
+        1699.187
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 595.0,
+          "windows": 1742,
+          "program_windows": 383
+        },
+        "physical_b": {
+          "peak_s16": 0.0,
+          "windows": 1742,
+          "program_windows": 0
+        }
+      }
+    },
+    {
+      "action": "monitor on newsrs_a",
+      "start_s": 5423.492,
+      "duration_s": 574.683,
+      "enabled_branch": "physical_a",
+      "monitor_gain_percent": 35,
+      "obs_normal_median_s16": [
+        1701.204,
+        1699.187
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 1050.0,
+          "windows": 57468,
+          "program_windows": 57468,
+          "marker_matches": 115,
+          "lag_median_ms": 86.992,
+          "lag_min_ms": -3.008,
+          "lag_max_ms": 106.992,
+          "lag_range_ms": 110.0,
+          "lag_trend_ms_per_hour": -273.615
+        },
+        "physical_b": {
+          "peak_s16": 0.0,
+          "windows": 57468,
+          "program_windows": 0
+        }
+      }
+    },
+    {
+      "action": "monitor gain 55",
+      "start_s": 6002.175,
+      "duration_s": 597.281,
+      "enabled_branch": "physical_a",
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.202,
+        1699.232
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 1650.0,
+          "windows": 59728,
+          "program_windows": 59301,
+          "marker_matches": 119,
+          "lag_median_ms": -23.008,
+          "lag_min_ms": -273.008,
+          "lag_max_ms": -3.008,
+          "lag_range_ms": 270.0,
+          "lag_trend_ms_per_hour": -2102.22
+        },
+        "physical_b": {
+          "peak_s16": 935.0,
+          "windows": 59728,
+          "program_windows": 418
+        }
+      }
+    },
+    {
+      "action": "monitor switch newsrs_monitor_b",
+      "start_s": 6603.456,
+      "duration_s": 564.604,
+      "enabled_branch": "physical_b",
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.1,
+        1699.332
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 0.0,
+          "windows": 56460,
+          "program_windows": 0
+        },
+        "physical_b": {
+          "peak_s16": 1650.0,
+          "windows": 56460,
+          "program_windows": 56132,
+          "marker_matches": 113,
+          "lag_median_ms": -304.272,
+          "lag_min_ms": -504.272,
+          "lag_max_ms": -189.272,
+          "lag_range_ms": 315.0,
+          "lag_trend_ms_per_hour": -2280.691
+        }
+      }
+    },
+    {
+      "action": "monitor off",
+      "start_s": 7172.06,
+      "duration_s": 25.958,
+      "enabled_branch": null,
+      "monitor_gain_percent": 55,
+      "obs_normal_median_s16": [
+        1701.096,
+        1699.332
+      ],
+      "outputs": {
+        "physical_a": {
+          "peak_s16": 0.0,
+          "windows": 2596,
+          "program_windows": 0
+        },
+        "physical_b": {
+          "peak_s16": 0.0,
+          "windows": 2596,
+          "program_windows": 0
+        }
+      }
+    }
+  ],
+  "checks": {
+    "capture_coverage": false,
+    "minimum_duration": true,
+    "continuous_obs": false,
+    "system_source_separate": true,
+    "silent_when_off": false,
+    "both_chosen_cards_received": true,
+    "only_selected_card_receives_program": false,
+    "no_unexplained_monitor_dropouts": false,
+    "obs_stable_level": true
+  }
+}

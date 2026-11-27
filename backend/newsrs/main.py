@@ -17,6 +17,7 @@ from newsrs.opml_api import router as opml_router
 from newsrs.feed_scheduler import start_scheduler
 from newsrs.prompts import router as prompts_router
 from newsrs.music_styles import router as music_styles_router
+from newsrs.song_wizard import router as song_wizard_router, start_worker as start_song_wizard
 from newsrs.creation_sets import router as creation_sets_router
 from newsrs.creation_set_export import router as creation_set_export_router
 from newsrs.creation_set_import import router as creation_set_import_router
@@ -84,6 +85,10 @@ from newsrs.backup_api import router as backup_router
 from newsrs.provider_credentials import router as provider_credentials_router
 from newsrs.stream_profiles import router as stream_profiles_router
 from newsrs.obs_status import router as obs_status_router
+from newsrs.linux_audio_output import router as linux_audio_output_router
+from newsrs.linux_audio_monitor import router as linux_audio_monitor_router
+from newsrs.playlist_preview import router as playlist_preview_router
+from newsrs.linux_playlist_output import router as linux_playlist_output_router
 from newsrs.obs_scene import router as obs_scene_router
 from newsrs.obs_hls_runtime import router as obs_hls_runtime_router, manager as hls_runtime_manager
 from newsrs.obs_visual_runtime import router as obs_visual_runtime_router, manager as visual_runtime_manager
@@ -95,6 +100,7 @@ from newsrs.obs_stream_control import router as obs_stream_control_router
 from newsrs.obs_scene_control import router as obs_scene_control_router
 from newsrs.obs_playlist_sync import router as obs_playlist_sync_router
 from newsrs.system_metrics import router as system_metrics_router
+from newsrs.system_history import router as system_history_router, start_history
 from newsrs.vst3_settings import router as vst3_settings_router
 from newsrs.visual_media import router as visual_media_router
 from newsrs.alerts import router as alerts_router
@@ -110,26 +116,32 @@ from newsrs.access_events import router as access_events_router
 @asynccontextmanager
 async def lifespan(_app):
     stop, thread = start_scheduler()
+    history_stop, history_thread = start_history()
     music_stop, music_thread = start_recovery()
     alert_stop, alert_thread = start_alert_monitor()
     obs_alert_stop, obs_alert_thread = start_obs_alert_monitor()
     live_alert_stop, live_alert_thread = start_live_alert_monitor()
+    wizard_stop, wizard_thread = start_song_wizard()
     try:
         yield
     finally:
         stop.set()
+        history_stop.set()
         music_stop.set()
         alert_stop.set()
         obs_alert_stop.set()
         live_alert_stop.set()
+        wizard_stop.set()
         await asyncio.to_thread(hls_runtime_manager.close)
         await asyncio.to_thread(visual_runtime_manager.close)
         await asyncio.to_thread(model_download_manager.close)
         await asyncio.to_thread(thread.join, 20)
+        await asyncio.to_thread(history_thread.join, 10)
         await asyncio.to_thread(music_thread.join, 10)
         await asyncio.to_thread(alert_thread.join, 10)
         await asyncio.to_thread(obs_alert_thread.join, 15)
         await asyncio.to_thread(live_alert_thread.join, 10)
+        await asyncio.to_thread(wizard_thread.join, 130)
 
 
 app = FastAPI(title="NewsRS", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -144,6 +156,7 @@ app.include_router(opml_router)
 app.include_router(prompts_router)
 app.include_router(music_styles_router)
 app.include_router(creation_sets_router)
+app.include_router(song_wizard_router)
 app.include_router(creation_set_export_router)
 app.include_router(creation_set_import_router)
 app.include_router(agent_review_router)
@@ -207,6 +220,10 @@ app.include_router(backup_router)
 app.include_router(provider_credentials_router)
 app.include_router(stream_profiles_router)
 app.include_router(obs_status_router)
+app.include_router(linux_audio_output_router)
+app.include_router(linux_audio_monitor_router)
+app.include_router(linux_playlist_output_router)
+app.include_router(playlist_preview_router)
 app.include_router(obs_video_apply_router)
 app.include_router(obs_output_inspect_router)
 app.include_router(obs_vst_router)
@@ -218,6 +235,7 @@ app.include_router(obs_hls_runtime_router)
 app.include_router(obs_visual_runtime_router)
 app.include_router(obs_playlist_sync_router)
 app.include_router(system_metrics_router)
+app.include_router(system_history_router)
 app.include_router(vst3_settings_router)
 app.include_router(visual_media_router)
 app.include_router(alerts_router)

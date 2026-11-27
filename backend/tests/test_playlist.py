@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -27,6 +28,41 @@ def make_track(tmp_path, queue, spec, name):
     queue.finish_artifact(job.id, lease.token, hashlib.sha256(raw).hexdigest(),
                           {"bytes": len(raw), "frames": 100, "sample_rate": 48000, "channels": 2, "sample_width": 2})
     return job.id
+
+
+def test_local_decision_receipt_identifies_exact_committed_approval(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, *_ = fixture_queue(tmp_path, monkeypatch)
+    try:
+        a = make_track(tmp_path, queue, spec, 'tracked-decision')
+        b = make_track(tmp_path, queue, spec, 'other-track')
+        assert client.put('/api/v1/playlist/rules', json={
+            'repeat': False, 'skip_invalid': False, 'auto_add_approved': True, 'expected_revision': 0,
+        }).status_code == 200
+        request_id = str(uuid4())
+        receipt_path = f'/api/v1/tracks/{a}/decision-receipts/{request_id}'
+        assert client.get(receipt_path).status_code == 404
+        headers = {'X-NewsRS-Request-ID': request_id}
+        approval = {'decision': 'approved', 'expected_sequence': 0}
+        path = f'/api/v1/tracks/{a}/decisions'
+        assert client.post(path, json=approval, headers={'X-NewsRS-Request-ID': 'invalid'}).status_code == 422
+        response = client.post(path, json=approval, headers=headers)
+        assert response.status_code == 201
+        assert response.json()['playlist_result'] == 'added'
+        assert client.post(path, json=approval, headers=headers).status_code == 409
+        assert client.post(f'/api/v1/tracks/{b}/decisions', json=approval, headers=headers).status_code == 409
+        assert client.get(f'/api/v1/tracks/{b}/decision-receipts/{request_id}').status_code == 404
+        assert [entry['artifact_id'] for entry in client.get('/api/v1/playlist').json()['entries']] == [a]
+        assert client.post(path, json={'decision': 'rejected', 'expected_sequence': 1}).status_code == 201
+        with TestClient(app) as reopened:
+            receipt = reopened.get(receipt_path)
+            assert receipt.headers['cache-control'] == 'private, no-store'
+            assert receipt.json() == {
+                'request_id': request_id, 'artifact_id': a, 'sequence': 1, 'decision': 'approved',
+                'created_at': response.json()['created_at'],
+            }
+        assert [item['sequence'] for item in client.get(path).json()] == [2, 1]
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX permission and symlink semantics')
@@ -319,3 +355,21 @@ def test_playlist_batches_keep_decisions_at_boundary(tmp_path, monkeypatch):
         assert [entry['approved'] for entry in preview['entries']] == [True, False, True]
     finally:
         client.close(); engine.dispose()
+
+
+def test_playlist_lyric_matches_the_exact_approved_revision(tmp_path, monkeypatch):
+    _, engine, queue, spec, client, _, _, _, lyric = fixture_queue(tmp_path, monkeypatch)
+    try:
+        artifact = make_track(tmp_path, queue, spec, 'lyric-display')
+        assert client.post(f'/api/v1/tracks/{artifact}/decisions', json={'decision': 'approved', 'expected_sequence': 0}).status_code == 201
+        entry = client.post('/api/v1/playlist/entries', json={'artifact_id': artifact, 'expected_revision': 0}).json()['entries'][0]
+        url = f"/api/v1/playlist/entries/{entry['id']}/lyric"
+        result = client.get(url)
+        assert result.status_code == 200 and result.headers['cache-control'] == 'private, no-store'
+        assert result.json() == {'entry_id': entry['id'], 'artifact_id': artifact, 'revision_id': lyric['current']['id'], 'sequence': lyric['current']['sequence'], 'title': lyric['current']['title'], 'body': lyric['current']['body']}
+        changed = client.post(f"/api/v1/lyrics/{lyric['id']}/revisions", json={'expected_revision_id': lyric['current']['id'], 'title': 'Nový text', 'body': 'Jiné znění'})
+        assert changed.status_code == 200
+        assert client.get(url).status_code == 409
+        assert client.get('/api/v1/playlist/entries/not-an-id/lyric').status_code == 404
+    finally:
+        engine.dispose()

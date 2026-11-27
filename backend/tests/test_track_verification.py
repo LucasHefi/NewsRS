@@ -16,7 +16,7 @@ def test_growing_audio_is_rejected_without_reading_unbounded_data(tmp_path, monk
     audio = folder / f'{artifact_id}.wav'
     original_bytes = b'synthetic track'
     audio.write_bytes(original_bytes)
-    artifact = SimpleNamespace(id=artifact_id, size_bytes=len(original_bytes),
+    artifact = SimpleNamespace(id=artifact_id, audio_format="wav", size_bytes=len(original_bytes),
                                sha256=sha256(original_bytes).hexdigest())
     monkeypatch.setattr(tracks, 'default_database_path', lambda: tmp_path / 'newsrs.sqlite3')
     inode = audio.stat().st_ino
@@ -44,7 +44,7 @@ def test_download_snapshot_is_stable_after_source_changes(tmp_path, monkeypatch)
     folder = tmp_path / 'music-artifacts'; folder.mkdir(mode=0o700)
     artifact_id = str(uuid4()); audio = folder / f'{artifact_id}.wav'
     raw = b'synthetic track'; audio.write_bytes(raw)
-    artifact = SimpleNamespace(id=artifact_id, size_bytes=len(raw), sha256=sha256(raw).hexdigest())
+    artifact = SimpleNamespace(id=artifact_id, audio_format="wav", size_bytes=len(raw), sha256=sha256(raw).hexdigest())
     monkeypatch.setattr(tracks, 'default_database_path', lambda: tmp_path / 'newsrs.sqlite3')
     snapshot = tracks._snapshot_artifact(artifact)
     try:

@@ -8,8 +8,9 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.feeds import session_for_request
-from newsrs.models import CreationSet, CreationSetRevision, MusicStyleRevision, PromptRevision, PromptTemplate
-from newsrs.music_styles import canonical_id
+from newsrs.models import CreationSet, CreationSetRevision, MusicStyle, MusicStyleRevision, PromptRevision, PromptTemplate, utc_now
+from newsrs.music_styles import CatalogDelete, canonical_id
+from newsrs.music_duration import FULL_TEXT_DURATION, duration_supported
 from newsrs.prompts import clean_text, current_revision
 
 router = APIRouter(prefix='/api/v1/creation-sets', tags=['creation-sets'])
@@ -26,7 +27,7 @@ class SetContent(BaseModel):
     output_limit: int = Field(default=1024, ge=16, le=8192)
     timeout_seconds: int = Field(default=60, ge=1, le=120)
     model: Literal['yue2-3b-q8_0','yue2-3b-q5_k_m','yue2-3b-q6_k','acestep-v15-turbo'] = 'yue2-3b-q8_0'
-    duration_seconds: int = Field(default=45, ge=5, le=120)
+    duration_seconds: int = Field(default=45, ge=5, le=FULL_TEXT_DURATION)
     steps: int = Field(default=32, ge=1, le=64)
     seed: int = Field(default=42, ge=0, le=2**31-1)
     prevent_early_end: bool = False
@@ -42,7 +43,8 @@ class SetContent(BaseModel):
 
     @model_validator(mode='after')
     def compatible(self):
-        if self.model == 'acestep-v15-turbo' and self.prevent_early_end: raise ValueError('Volba je dostupná pouze pro YuE2.')
+        if not duration_supported(self.model, self.duration_seconds, self.prevent_early_end):
+            raise ValueError('Tuto délku nebo režim ukončení zvolený model nepodporuje.')
         return self
 
 
@@ -109,9 +111,11 @@ def _id_or_422(value):
     except ValueError: raise HTTPException(422, 'Neplatný identifikátor.') from None
 
 
-def _current(session: Session, set_id: str):
-    row = session.scalar(select(CreationSetRevision).where(CreationSetRevision.set_id == set_id)
-                         .order_by(CreationSetRevision.sequence.desc()).limit(1))
+def _current(session: Session, set_id: str, *, include_deleted: bool = False):
+    query = select(CreationSetRevision).join(CreationSet).where(CreationSetRevision.set_id == set_id)
+    if not include_deleted:
+        query = query.where(CreationSet.deleted_at.is_(None))
+    row = session.scalar(query.order_by(CreationSetRevision.sequence.desc()).limit(1))
     if row is None: raise HTTPException(404, 'Sada nebyla nalezena.')
     return row
 
@@ -120,6 +124,8 @@ def resolve(session: Session, content: SetContent):
     prompt = session.get(PromptRevision, content.prompt_revision_id)
     style = session.get(MusicStyleRevision, content.style_revision_id)
     if prompt is None or style is None: raise HTTPException(409, 'Verze promptu nebo hudebního stylu nebyla nalezena.')
+    if session.get(MusicStyle, style.style_id).deleted_at is not None:
+        raise HTTPException(409, 'Hudební styl byl smazán. Vyberte jiný styl.')
     template = session.get(PromptTemplate, prompt.template_id)
     current_style = session.scalar(select(MusicStyleRevision).where(MusicStyleRevision.style_id == style.style_id)
                                    .order_by(MusicStyleRevision.sequence.desc()).limit(1))
@@ -138,8 +144,9 @@ def _new(session, identifier, content):
 
 def require_current_revision(session: Session, revision_id: str) -> CreationSetRevision:
     row = session.get(CreationSetRevision, revision_id)
-    if row is None or not row.enabled or _current(session, row.set_id).id != row.id:
-        raise HTTPException(409, 'Sada se změnila nebo je pozastavená. Připravte ji znovu.')
+    if (row is None or not row.enabled or session.get(CreationSet, row.set_id).deleted_at is not None
+            or _current(session, row.set_id).id != row.id):
+        raise HTTPException(409, 'Sada se změnila, je pozastavená nebo byla smazána. Vyberte dostupnou předvolbu.')
     content = SetContent.model_validate({key:getattr(row, key) for key in SetContent.model_fields})
     _, _, _, prompt_current, style_current = resolve(session, content)
     if not prompt_current or not style_current:
@@ -153,8 +160,8 @@ def list_sets(response: Response, limit: int = Query(default=100, ge=1, le=200),
               enabled: bool | None = None, session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'private, no-store'
     latest = select(CreationSetRevision.set_id, func.max(CreationSetRevision.sequence).label('seq')).group_by(CreationSetRevision.set_id).subquery()
-    query = select(CreationSetRevision).join(latest, (CreationSetRevision.set_id == latest.c.set_id) &
-        (CreationSetRevision.sequence == latest.c.seq))
+    query = (select(CreationSetRevision).join(latest, (CreationSetRevision.set_id == latest.c.set_id) &
+        (CreationSetRevision.sequence == latest.c.seq)).join(CreationSet).where(CreationSet.deleted_at.is_(None)))
     if q.strip(): query = query.where(func.newsrs_casefold(CreationSetRevision.name).contains(q.strip().casefold(), autoescape=True))
     if enabled is not None: query = query.where(CreationSetRevision.enabled.is_(enabled))
     return list(session.scalars(query.order_by(CreationSetRevision.name, CreationSetRevision.set_id).offset(offset).limit(limit)))
@@ -197,6 +204,25 @@ def update_set(set_id: str, data: SetUpdate, session: Session = Depends(session_
         current = CreationSetRevision(set_id=identifier, sequence=current.sequence + 1, **content.model_dump())
         session.add(current); session.flush()
     result = SetView.model_validate(current); session.commit(); return result
+
+
+@router.delete('/{set_id}', status_code=204)
+def delete_set(set_id: str, data: CatalogDelete, session: Session = Depends(session_for_request)):
+    identifier = _id_or_422(set_id)
+    session.execute(text('BEGIN IMMEDIATE'))
+    current = _current(session, identifier, include_deleted=True)
+    if current.id != data.expected_revision_id:
+        raise HTTPException(409, 'Sada se mezitím změnila. Načtěte ji znovu.')
+    preset = session.get(CreationSet, identifier)
+    if preset.deleted_at is None:
+        pending = session.execute(text('''SELECT 1 FROM song_wizard_runs AS run
+            JOIN creation_set_revisions AS used ON used.id = json_extract(run.settings, '$.creation_set_revision_id')
+            WHERE used.set_id = :id AND run.stage != 'queued' AND run.error IS NULL LIMIT 1'''), {'id': identifier}).first()
+        if pending:
+            raise HTTPException(409, 'Předvolbu používá rozpracovaná skladba v průvodci.')
+        preset.deleted_at = utc_now()
+    session.commit()
+    return Response(status_code=204)
 
 
 def update_set_with_revision_id(set_id: str, data, session: Session) -> SetView:

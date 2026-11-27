@@ -1,0 +1,11 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /run/media/jolanda/Work/Projekty/NewsRS/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /run/media/jolanda/Work/Projekty/NewsRS/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collecting ... collected 3 items
+
+tests/test_system_history.py::test_history_retains_values_gaps_and_prunes PASSED
+tests/test_system_history.py::test_history_is_bounded_rejects_stale_and_does_not_reorder PASSED
+tests/test_system_history.py::test_history_is_not_archived_or_restored_and_new_process_starts_empty 

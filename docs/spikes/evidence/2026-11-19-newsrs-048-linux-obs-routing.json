@@ -1,0 +1,547 @@
+{
+  "task": "NEWSRS-048",
+  "date": "2026-11-19",
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "pipewire": "1.6.2",
+    "wireplumber": "0.5.13",
+    "obs": "32.1.0",
+    "obs_websocket": "5.7.2",
+    "audio_format": "48 kHz stereo",
+    "physical_output": "RØDE NT-USB+ headphone playback, ALSA hw:NTUSB,0"
+  },
+  "isolation": "Private PipeWire, PipeWire-Pulse and WirePlumber, disposable OBS profile, Xvfb/llvmpipe, separate PID/network/IPC. Only the idle playback and control nodes of RØDE were exposed. No host sound socket, capture node, profile or stream.",
+  "routing": {
+    "program": "module-null-sink newsrs_program; OBS pulse_input_capture device newsrs_program.monitor",
+    "monitor_a": "module-alsa-sink newsrs_a through the real RØDE output",
+    "monitor_b": "separate virtual module-null-sink newsrs_b",
+    "system_control": "separate default module-null-sink newsrs_system",
+    "monitor_switch": "load/unload module-loopback source=newsrs_program.monitor sink=explicit_output source_dont_move=true sink_dont_move=true",
+    "obs_monitor": "OBS_MONITORING_TYPE_NONE",
+    "obs_global_sources": {
+      "desktop1": null,
+      "desktop2": null,
+      "mic1": null,
+      "mic2": null,
+      "mic3": null,
+      "mic4": null
+    }
+  },
+  "signal_hz": {
+    "program_left": 500,
+    "program_right": 800,
+    "system_left": 1100,
+    "system_right": 1300
+  },
+  "events_since_start_request_s": [
+    {
+      "name": "off_initial",
+      "time_s": 0.1007
+    },
+    {
+      "name": "on_a",
+      "time_s": 2.3281
+    },
+    {
+      "name": "off_a",
+      "time_s": 4.5559
+    },
+    {
+      "name": "on_a_again",
+      "time_s": 6.7832
+    },
+    {
+      "name": "switch_b",
+      "time_s": 9.0348
+    },
+    {
+      "name": "off_b",
+      "time_s": 11.2623
+    },
+    {
+      "name": "on_b",
+      "time_s": 13.489
+    },
+    {
+      "name": "device_b_removed",
+      "time_s": 15.716
+    },
+    {
+      "name": "on_a_before_removal",
+      "time_s": 17.9683
+    },
+    {
+      "name": "device_a_removed",
+      "time_s": 20.2108
+    },
+    {
+      "name": "primary_test_after_recording",
+      "time_s": 22.4392
+    }
+  ],
+  "recording": {
+    "sha256": "5ef6cfc5aff320adf1da6d22b2d869e138b048587fceb75329ee36f21a53b136",
+    "bytes": 555243,
+    "decoded_audio_s": 22.35,
+    "container": "Matroska, AAC 192 kb/s stereo"
+  },
+  "measurement": "Adjacent 10 ms PCM tone measurements on decoded OBS audio, excluding recording boundaries; steady state phase results exclude 0.4 seconds around each event. Amplitude variation within measurement resolution is not a proof of sample-identical delivery. Monitor PCM measured before the physical DAC.",
+  "obs_measurements": {
+    "frames": 2235,
+    "central_windows": {
+      "frames": 2185,
+      "median_tone_peaks": [
+        3390.98,
+        3380.07
+      ],
+      "lowest_tone_db": [
+        -1.032,
+        -0.647
+      ],
+      "highest_tone_db": [
+        0.429,
+        0.333
+      ],
+      "frames_below_minus_1db": [
+        1,
+        0
+      ],
+      "below_minus_1db_at_s": [
+        [
+          1.38
+        ],
+        []
+      ],
+      "frames_above_plus_1db": [
+        0,
+        0
+      ],
+      "strongest_system_tone_relative_db": [
+        -50.316,
+        -50.491
+      ]
+    },
+    "events": {
+      "off_initial": {
+        "n_10ms_frames": 143,
+        "program_peak_median": [
+          3308.28,
+          3373.47
+        ],
+        "system_peak_median": [
+          3.6,
+          2.27
+        ],
+        "change_from_first_audible_db": [
+          0.0,
+          0.0
+        ]
+      },
+      "on_a": {
+        "n_10ms_frames": 143,
+        "program_peak_median": [
+          3313.63,
+          3379.34
+        ],
+        "system_peak_median": [
+          2.97,
+          1.91
+        ],
+        "change_from_first_audible_db": [
+          0.014,
+          0.015
+        ]
+      },
+      "off_a": {
+        "n_10ms_frames": 142,
+        "program_peak_median": [
+          3388.51,
+          3379.27
+        ],
+        "system_peak_median": [
+          1.81,
+          1.93
+        ],
+        "change_from_first_audible_db": [
+          0.208,
+          0.015
+        ]
+      },
+      "on_a_again": {
+        "n_10ms_frames": 145,
+        "program_peak_median": [
+          3398.91,
+          3378.96
+        ],
+        "system_peak_median": [
+          1.54,
+          1.85
+        ],
+        "change_from_first_audible_db": [
+          0.235,
+          0.014
+        ]
+      },
+      "switch_b": {
+        "n_10ms_frames": 143,
+        "program_peak_median": [
+          3402.26,
+          3372.67
+        ],
+        "system_peak_median": [
+          1.79,
+          1.89
+        ],
+        "change_from_first_audible_db": [
+          0.243,
+          -0.002
+        ]
+      },
+      "off_b": {
+        "n_10ms_frames": 143,
+        "program_peak_median": [
+          3397.1,
+          3380.8
+        ],
+        "system_peak_median": [
+          2.24,
+          2.03
+        ],
+        "change_from_first_audible_db": [
+          0.23,
+          0.019
+        ]
+      },
+      "on_b": {
+        "n_10ms_frames": 143,
+        "program_peak_median": [
+          3393.78,
+          3380.8
+        ],
+        "system_peak_median": [
+          2.58,
+          2.13
+        ],
+        "change_from_first_audible_db": [
+          0.222,
+          0.019
+        ]
+      },
+      "device_b_removed": {
+        "n_10ms_frames": 145,
+        "program_peak_median": [
+          3395.69,
+          3388.09
+        ],
+        "system_peak_median": [
+          2.46,
+          2.13
+        ],
+        "change_from_first_audible_db": [
+          0.227,
+          0.038
+        ]
+      },
+      "on_a_before_removal": {
+        "n_10ms_frames": 144,
+        "program_peak_median": [
+          3397.29,
+          3388.67
+        ],
+        "system_peak_median": [
+          1.87,
+          2.25
+        ],
+        "change_from_first_audible_db": [
+          0.231,
+          0.039
+        ]
+      },
+      "device_a_removed": {
+        "n_10ms_frames": 143,
+        "program_peak_median": [
+          3395.94,
+          3388.11
+        ],
+        "system_peak_median": [
+          0.76,
+          2.29
+        ],
+        "change_from_first_audible_db": [
+          0.227,
+          0.038
+        ]
+      }
+    }
+  },
+  "monitor_a_intervals": {
+    "off_initial": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": null,
+      "max_absolute_s16": 0
+    },
+    "on_a": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        3399.31,
+        3399.4
+      ],
+      "system_peak_median": [
+        0.0,
+        0.01
+      ],
+      "change_from_first_audible_db": [
+        0.0,
+        0.0
+      ],
+      "max_absolute_s16": 3400
+    },
+    "off_a": {
+      "n_10ms_frames": 142,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": [
+        -140.0,
+        -140.0
+      ],
+      "max_absolute_s16": 0
+    },
+    "on_a_again": {
+      "n_10ms_frames": 145,
+      "program_peak_median": [
+        3399.31,
+        3399.4
+      ],
+      "system_peak_median": [
+        0.0,
+        0.01
+      ],
+      "change_from_first_audible_db": [
+        -0.0,
+        -0.0
+      ],
+      "max_absolute_s16": 3400
+    },
+    "switch_b": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": [
+        -140.0,
+        -140.0
+      ],
+      "max_absolute_s16": 0
+    },
+    "off_b": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": [
+        -140.0,
+        -140.0
+      ],
+      "max_absolute_s16": 0
+    },
+    "on_b": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": [
+        -140.0,
+        -140.0
+      ],
+      "max_absolute_s16": 0
+    },
+    "device_b_removed": {
+      "n_10ms_frames": 145,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": [
+        -140.0,
+        -140.0
+      ],
+      "max_absolute_s16": 0
+    },
+    "on_a_before_removal": {
+      "n_10ms_frames": 144,
+      "program_peak_median": [
+        3399.31,
+        3399.4
+      ],
+      "system_peak_median": [
+        0.0,
+        0.01
+      ],
+      "change_from_first_audible_db": [
+        0.0,
+        0.0
+      ],
+      "max_absolute_s16": 3400
+    }
+  },
+  "monitor_b_intervals": {
+    "off_initial": {
+      "n_10ms_frames": 142,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": null,
+      "max_absolute_s16": 0
+    },
+    "on_a": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": null,
+      "max_absolute_s16": 0
+    },
+    "off_a": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": null,
+      "max_absolute_s16": 0
+    },
+    "on_a_again": {
+      "n_10ms_frames": 145,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": null,
+      "max_absolute_s16": 0
+    },
+    "switch_b": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        3399.31,
+        3399.4
+      ],
+      "system_peak_median": [
+        0.0,
+        0.01
+      ],
+      "change_from_first_audible_db": [
+        0.0,
+        0.0
+      ],
+      "max_absolute_s16": 3400
+    },
+    "off_b": {
+      "n_10ms_frames": 143,
+      "program_peak_median": [
+        0.0,
+        0.0
+      ],
+      "system_peak_median": [
+        0.0,
+        0.0
+      ],
+      "change_from_first_audible_db": [
+        -140.0,
+        -140.0
+      ],
+      "max_absolute_s16": 0
+    },
+    "on_b": {
+      "n_10ms_frames": 142,
+      "program_peak_median": [
+        3399.31,
+        3399.4
+      ],
+      "system_peak_median": [
+        0.0,
+        0.01
+      ],
+      "change_from_first_audible_db": [
+        -0.0,
+        -0.0
+      ],
+      "max_absolute_s16": 3400
+    }
+  },
+  "physical_alsa_state_with_monitor_on": "state: RUNNING",
+  "primary_removal": {
+    "action": "Unload the program sink after stopping the OBS recording, continue monitoring separate system output",
+    "client_flags": "node.dont-move=true node.dont-fallback=true",
+    "writer_error": "Entity killed",
+    "fallback_monitor": {
+      "duration_s": 1.0,
+      "program_tone_peak_s16": [
+        0.0138,
+        0.0
+      ],
+      "system_tone_peak_s16": [
+        949.3206,
+        949.3206
+      ]
+    }
+  },
+  "limitations": [
+    "single short final run with corrected frequencies",
+    "loss injected by unloading device nodes, no USB cable unplug",
+    "one hardware headphone endpoint; second alternate monitor endpoint virtual",
+    "no listening test after DAC",
+    "no NewsRS player, Flatpak or Windows integration"
+  ],
+  "public_stream_active": false
+}

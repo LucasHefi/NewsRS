@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
 from newsrs.lyrics import _current, _document_sources_confirmed, _source_is_confirmed
-from newsrs.models import (ArticleRevision, GenerationJob, LyricDocument, LyricDocumentSource, LyricRevision, MusicArtifact,
+from newsrs.models import (Article, MusicStyleRevision, ArticleRevision, GenerationJob, LyricDocument, LyricDocumentSource, LyricRevision, MusicArtifact,
                            PlaylistEntry, PlaylistEvent, PlaylistAgentEvent, PlaylistRules, PlaylistState, TrackDecision)
+from newsrs.music_encoding import audio_name
 from newsrs.tracks import _artifact_present, _canonical, _latest_decision, _open_artifact, _track, stream_track
 
 router = APIRouter(prefix="/api/v1/playlist", tags=["playlist"])
@@ -125,6 +126,17 @@ def _view(session: Session, state: PlaylistState, limit: int | None = None, afte
     source_list = list(source_ids)
     for start in range(0,len(source_list),400):
         source_rows.update({row.id:row for row in session.scalars(select(ArticleRevision).where(ArticleRevision.id.in_(source_list[start:start+400])))})
+    images = {}
+    article_ids = list({row.article_id for row in source_rows.values()})
+    for start in range(0, len(article_ids), 400):
+        images.update(session.execute(select(Article.id, Article.image_url).where(
+            Article.id.in_(article_ids[start:start + 400]))).all())
+    styles = {}
+    style_ids = list({job.style_revision_id for _, job in tracks.values() if job.style_revision_id})
+    for start in range(0, len(style_ids), 400):
+        styles.update(session.execute(select(MusicStyleRevision.id, MusicStyleRevision.name).where(
+            MusicStyleRevision.id.in_(style_ids[start:start + 400]))).all())
+
     def source_confirmed(revision_id, selection_id):
         key = (revision_id, selection_id)
         if key not in source_checks:
@@ -155,6 +167,8 @@ def _view(session: Session, state: PlaylistState, limit: int | None = None, afte
         source_current, lyric_current = validity[key]
         present = _file_present(artifact)
         entries.append({"id": entry.id, "artifact_id": artifact.id, "title": lyric.title,
+                        "image_url": f"/api/v1/articles/{article.article_id}/cover" if images.get(article.article_id) else None,
+                        "style_name": styles.get(job.style_revision_id),
                         "source_title": document.source_title, "article_title": article.title,
                         "duration_seconds": artifact.frames / artifact.sample_rate,
                         "approved": bool(decision and decision.decision == "approved"),
@@ -266,6 +280,26 @@ def checked_local_m3u(session: Session, port: int):
     return ('\n'.join(lines)+'\n').encode('utf-8'),view['revision'],len(view['entries'])
 
 
+@router.get("/entries/{entry_id}/lyric")
+def playlist_lyric(entry_id: str, response: Response, session: Session = Depends(session_for_request)):
+    """Return only the approved lyric revision attached to this playlist entry."""
+    response.headers['Cache-Control'] = 'private, no-store'
+    if not _canonical(entry_id):
+        raise HTTPException(404, "Položka nebyla nalezena.")
+    session.execute(text("BEGIN"))
+    entry = session.get(PlaylistEntry, entry_id)
+    if entry is None:
+        raise HTTPException(404, "Položka v playlistu nebyla nalezena.")
+    artifact, job = _track(session, entry.artifact_id)
+    decision = _latest_decision(session, artifact.id)
+    source_current, lyric_current = _valid_source(session, job)
+    if not decision or decision.decision != 'approved' or not source_current or not lyric_current:
+        raise HTTPException(409, "Skladba, její text nebo zdroj již nejsou aktuálně schválené.")
+    lyric = session.get(LyricRevision, job.lyric_revision_id)
+    return {'entry_id': entry.id, 'artifact_id': artifact.id, 'revision_id': lyric.id,
+            'sequence': lyric.sequence, 'title': lyric.title, 'body': lyric.body}
+
+
 @router.api_route("/entries/{entry_id}/audio", methods=["GET", "HEAD"])
 def playlist_audio(entry_id: str, request: Request, session: Session = Depends(session_for_request)):
     if not _canonical(entry_id):
@@ -312,7 +346,7 @@ def _add_entry(data: AddEntry, session: Session, *, agent: bool):
         if not decision or decision.decision != "approved" or not source_current or not lyric_current:
             raise HTTPException(409, "Skladba, její text nebo zdroj nejsou aktuálně schválené.")
         try:
-            path_info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
+            path_info = (default_database_path().parent / "music-artifacts" / audio_name(artifact.id, artifact.audio_format)).lstat()
         except OSError:
             raise HTTPException(409, "Zvukový soubor již není dostupný.") from None
         after = os.fstat(fd)

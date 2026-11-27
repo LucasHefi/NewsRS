@@ -138,10 +138,10 @@ def test_previous_backup_and_tampered_receipt(tmp_path,monkeypatch):
             c.execute('DROP TABLE agent_opml_requests')
             c.execute('DROP TABLE agent_opml_policy')
             c.execute('DROP TABLE agent_feed_delete_requests');c.execute('DROP TABLE agent_feed_delete_policy')
-            c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0070_agent_feed_refresh'")
+            c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0070_agent_feed_refresh'")
         engine.dispose();archive=tmp_path/'old.zip';create_backup(tmp_path,archive,source_schema='0070_agent_feed_refresh');restore_backup(archive,tmp_path/'restored-old')
         with sqlite3.connect(tmp_path/'restored-old'/'newsrs.sqlite3') as c:
-            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+            assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
             assert c.execute('SELECT count(*) FROM agent_feed_delete_requests').fetchone()[0]==0
     finally:engine.dispose()
 

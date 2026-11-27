@@ -1,0 +1,75 @@
+ M README.md
+ M backend/newsrs/agent_feed_create.py
+ M backend/newsrs/agent_opml.py
+ M backend/newsrs/articles.py
+ M backend/newsrs/feeds.py
+ M backend/newsrs/main.py
+ M backend/newsrs/mcp_audio_server.py
+ M backend/newsrs/opml_api.py
+ M backend/newsrs/playlist.py
+ M backend/tests/test_agent_feed_create.py
+ M backend/tests/test_agent_model_transfer.py
+ M backend/tests/test_agent_opml.py
+ M backend/tests/test_agent_pending_summary.py
+ M backend/tests/test_articles.py
+ M backend/tests/test_feed_scheduler.py
+ M backend/tests/test_mcp_scope_policy.py
+ M backend/tests/test_opml.py
+ M backend/tests/test_playlist.py
+ M docs/design/mcp-nastroje-index.md
+ M docs/spikes/2026-11-02-mcp-audio.md
+ M frontend/package-lock.json
+ M frontend/package.json
+ M frontend/src/ActivityPanel.tsx
+ M frontend/src/AdditionalSources.tsx
+ M frontend/src/AgentOpmlPanel.tsx
+ M frontend/src/ArticleSearch.tsx
+ M frontend/src/CreationSets.tsx
+ M frontend/src/HardwareStatus.tsx
+ M frontend/src/LocalTextGeneration.tsx
+ M frontend/src/LyricsPanel.tsx
+ M frontend/src/ModelsPanel.tsx
+ M frontend/src/MusicPanel.tsx
+ M frontend/src/MusicStyles.tsx
+ M frontend/src/ObsStatus.tsx
+ M frontend/src/OverviewStatus.tsx
+ M frontend/src/PlaylistPanel.tsx
+ M frontend/src/PlaylistPlayback.tsx
+ M frontend/src/PromptPanel.tsx
+ M frontend/src/ProviderCredentials.tsx
+ M frontend/src/SectionJump.tsx
+ M frontend/src/SettingsPanel.tsx
+ M frontend/src/StatisticsPanel.tsx
+ M frontend/src/StreamDashboard.tsx
+ M frontend/src/StreamMetricsHistory.tsx
+ M frontend/src/StreamPanel.tsx
+ M frontend/src/TextPlugins.tsx
+ M frontend/src/main.tsx
+ M frontend/src/selectedArticles.ts
+ M frontend/src/styles.css
+ M native/vst3_host/README.md
+ M tools/build_linux_deb.py
+ M tools/build_linux_flatpak.py
+ M tools/build_windows_prototype.py
+?? LICENSE
+?? NOTICE
+?? backend/newsrs/system_history.py
+?? backend/tests/test_feed_ui_concurrency.py
+?? backend/tests/test_system_history.py
+?? docs/plans/
+?? docs/verification/
+?? frontend/src/articleChoiceLabel.ts
+?? frontend/src/articleHistoryValidation.ts
+?? frontend/src/articleValidation.ts
+?? frontend/src/historySegments.ts
+?? frontend/src/lyricMutationResult.ts
+?? frontend/src/restoreResult.ts
+?? frontend/src/studio.css
+?? frontend/tests/articleChoiceLabel.test.mjs
+?? frontend/tests/articleHistoryValidation.test.mjs
+?? frontend/tests/articleValidation.test.mjs
+?? frontend/tests/historySegments.test.mjs
+?? frontend/tests/lyricMutationResult.test.mjs
+?? frontend/tests/restoreResult.test.mjs
+?? skills/
+?? tools/codex_newsrs_mcp.py

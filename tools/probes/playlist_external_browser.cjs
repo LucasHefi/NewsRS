@@ -7,10 +7,10 @@ async function main(){
  try{
   const page=await browser.newPage({viewport:{width:390,height:850}});await page.goto(origin)
   await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
-  const remaining=page.locator('dt').filter({hasText:'Zbývá v tomto průchodu'}).locator('..').locator('dd')
-  await remaining.waitFor();assert.equal(await remaining.innerText(),'Nelze určit')
-  await page.getByText('NewsRS nezná jeho stav ani polohu.',{exact:false}).waitFor()
-  assert.equal(await page.locator('section.solo-player').getByRole('button',{name:'Přehrát playlist',exact:true}).count(),1)
+  await page.getByText('Jak funguje místní playlist',{exact:true}).click()
+  await page.getByText('NewsRS nezná stav ani polohu externího přehrávače.',{exact:false}).waitFor()
+  assert.equal(await page.locator('dt').filter({hasText:'Zbývá v tomto průchodu'}).count(),0)
+  assert.equal(await page.locator('section.persistent-player').getByRole('button',{name:'Přehrát playlist',exact:true}).count(),1)
   console.log(JSON.stringify({ok:true,external_position_unknown:true,local_player_idle:true,viewport_width:390}))
  }finally{await browser.close()}
 }

@@ -1,6 +1,7 @@
 """Verified WAV artifacts and explicit, versioned editorial decisions."""
 from hashlib import sha256
 from collections import OrderedDict
+from datetime import datetime, time, timedelta, timezone
 import os
 from pathlib import Path
 import re
@@ -8,25 +9,29 @@ import stat
 import sys
 import tempfile
 from uuid import UUID
-from typing import Literal
+from typing import Annotated, Literal
 from threading import BoundedSemaphore, Lock
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
+from newsrs.music_encoding import MEDIA_TYPE, audio_name, decode_flac
+from newsrs.music_duration import FULL_TEXT_DURATION
+from newsrs.track_audio_deletion import prepare_audio_deletion
 from newsrs.vst3_parameters import decode_parameters
 from newsrs.feeds import session_for_request
-from newsrs.lyrics import _current, _document_sources_confirmed
-from newsrs.models import ArticleRevision, GenerationJob, GenerationJobEvent, LyricDocument, LyricRevision, MusicArtifact, PlaylistEntry, PlaylistRules, TrackAgentDecision, TrackDecision, Vst3Derivation
+from newsrs.lyrics import _current, _document_sources_confirmed, _view as lyric_view
+from newsrs.models import ArticleRevision, CreationSetRevision, GenerationJob, GenerationJobEvent, LyricDocument, LyricRevision, MusicArtifact, MusicStyleRevision, PlaylistEntry, PlaylistPlaybackEvent, PlaylistRules, TrackAgentDecision, TrackDecision, Vst3Derivation, utc_now
 
 router = APIRouter(prefix="/api/v1/tracks", tags=["tracks"])
 _verified_files: OrderedDict[tuple, None] = OrderedDict()
 _verified_lock = Lock()
 _download_slots = BoundedSemaphore(2)
+_decode_slots = BoundedSemaphore(2)
 _MAX_DOWNLOAD = 512 * 1024 * 1024
 
 
@@ -36,11 +41,17 @@ class DecisionInput(BaseModel):
     expected_sequence: int = Field(ge=0, le=1000000)
 
 
-def _track(session: Session, artifact_id: str):
+class TrackDelete(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    expected_sequence: int = Field(ge=0, le=1000000)
+    permanent: bool = False
+
+
+def _track(session: Session, artifact_id: str, *, include_deleted: bool = False):
     if not _canonical(artifact_id):
         raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
     artifact = session.get(MusicArtifact, artifact_id)
-    if artifact is None:
+    if artifact is None or (artifact.deleted_at is not None and not include_deleted):
         raise HTTPException(status_code=404, detail="Skladba nebyla nalezena.")
     job = session.get(GenerationJob, artifact.job_id)
     if job is None or job.status != "succeeded" or job.result_id != artifact.id:
@@ -74,14 +85,14 @@ def _artifact_present(artifact: MusicArtifact) -> bool:
                 return False
             with hold_directory_tree(Path(directory.anchor), directory):
                 require_private_directory_acl(directory)
-                fd = open_existing_regular_file(directory / f'{artifact.id}.wav')
+                fd = open_existing_regular_file(directory / audio_name(artifact.id, artifact.audio_format))
         else:
             directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 info = os.fstat(directory_fd)
                 if info.st_uid != os.getuid() or info.st_mode & 0o077:
                     return False
-                fd = os.open(f'{artifact.id}.wav', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+                fd = os.open(audio_name(artifact.id, artifact.audio_format), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
             finally:
                 os.close(directory_fd)
         info = os.fstat(fd)
@@ -103,7 +114,7 @@ def _open_artifact(artifact: MusicArtifact, *, with_signature: bool = False):
                 raise OSError('Invalid artifact path')
             with hold_directory_tree(Path(directory.anchor), directory):
                 require_private_directory_acl(directory)
-                fd = open_existing_regular_file(directory / f'{artifact.id}.wav')
+                fd = open_existing_regular_file(directory / audio_name(artifact.id, artifact.audio_format))
         else:
             directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
@@ -111,7 +122,7 @@ def _open_artifact(artifact: MusicArtifact, *, with_signature: bool = False):
                 if directory_info.st_uid != os.getuid() or directory_info.st_mode & 0o077:
                     raise HTTPException(status_code=409, detail="Složka skladeb není bezpečně dostupná.")
                 # Inspect unusual files without waiting for a writer on a FIFO.
-                fd = os.open(f"{artifact.id}.wav", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+                fd = os.open(audio_name(artifact.id, artifact.audio_format), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
             finally:
                 os.close(directory_fd)
     except FileNotFoundError:
@@ -171,7 +182,7 @@ def _range(value: str | None, size: int) -> tuple[int, int, int]:
 
 
 class FdResponse(StreamingResponse):
-    def __init__(self, fd: int, start: int, length: int, *, status_code: int, headers: dict[str, str]):
+    def __init__(self, fd: int, start: int, length: int, *, status_code: int, headers: dict[str, str], media_type: str = "audio/wav"):
         self._fd = fd
         os.lseek(fd, start, os.SEEK_SET)
         def chunks():
@@ -182,7 +193,7 @@ class FdResponse(StreamingResponse):
                     break
                 remaining -= len(block)
                 yield block
-        super().__init__(chunks(), status_code=status_code, headers=headers, media_type="audio/wav")
+        super().__init__(chunks(), status_code=status_code, headers=headers, media_type=media_type)
 
     async def __call__(self, scope, receive, send):
         try:
@@ -234,9 +245,10 @@ def download_track(artifact_id: str, session: Session = Depends(session_for_requ
         artifact, _ = _track(session, artifact_id)
         output_fd = _snapshot_artifact(artifact)
         headers = {'Content-Length': str(artifact.size_bytes), 'Cache-Control': 'private, no-store',
-                   'Content-Disposition': f'attachment; filename="newsrs-{artifact_id}.wav"',
+                   'Content-Disposition': f'attachment; filename="newsrs-{audio_name(artifact_id, artifact.audio_format)}"',
                    'X-Content-Type-Options': 'nosniff', 'ETag': f'"{artifact.sha256}"'}
-        response = DownloadResponse(output_fd, 0, artifact.size_bytes, status_code=200, headers=headers)
+        response = DownloadResponse(output_fd, 0, artifact.size_bytes, status_code=200, headers=headers,
+                                    media_type=MEDIA_TYPE[artifact.audio_format])
         transferred = True
         return response
     finally:
@@ -252,6 +264,7 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
                 playlist_eligible: bool = False,
                 artifact_id: str | None = Query(default=None, max_length=36),
                 lyric_document_id: str | None = Query(default=None, max_length=36),
+                deleted: bool = False,
                 session: Session = Depends(session_for_request)):
     response.headers['Cache-Control'] = 'private, no-store'
     session.execute(text("BEGIN"))
@@ -261,6 +274,12 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
         .join(LyricDocument, LyricDocument.id == LyricRevision.document_id)
         .join(ArticleRevision, ArticleRevision.id == LyricDocument.article_revision_id)
         .where(GenerationJob.status == "succeeded", GenerationJob.result_id == MusicArtifact.id))
+    if deleted:
+        if playlist_eligible:
+            raise HTTPException(422, 'Smazané skladby nejsou dostupné pro playlist.')
+        query = query.where(MusicArtifact.deleted_at.is_not(None), MusicArtifact.audio_purge.is_distinct_from('done'))
+    else:
+        query = query.where(MusicArtifact.deleted_at.is_(None))
     if q and (search := q.strip().casefold()):
         query = query.where(or_(func.newsrs_casefold(LyricRevision.title).contains(search, autoescape=True),
                                 func.newsrs_casefold(LyricDocument.source_title).contains(search, autoescape=True),
@@ -284,7 +303,7 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
         # Keep historical revisions and VST3 descendants discoverable; their
         # current approval and source validity are reported separately below.
         query = query.where(LyricDocument.id == lyric_document_id)
-    query = query.order_by(MusicArtifact.created_at.desc(), MusicArtifact.id)
+    query = query.order_by((MusicArtifact.deleted_at if deleted else MusicArtifact.created_at).desc(), MusicArtifact.id)
     # Eligibility also depends on the filesystem and on the complete source
     # and effect lineage. Apply pagination only after those checks.
     if not playlist_eligible:
@@ -312,10 +331,12 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
                        "status": decision.decision if decision else "draft", "decision_sequence": decision.sequence if decision else 0,
                        "decision_origin": 'agent' if decision and session.get(TrackAgentDecision, decision.id) else 'unknown',
                        "duration_seconds": artifact.frames / artifact.sample_rate,
-                       "requested_duration_seconds": job.duration_seconds if job.engine != 'vst3' else None,
+                       "audio_format": artifact.audio_format,
+                       "requested_duration_seconds": job.duration_seconds if job.engine != 'vst3' and job.duration_seconds != FULL_TEXT_DURATION else None,
                        "created_at": artifact.created_at,
                        "source_title": document.source_title, "article_title": article.title, "file_present": present,
                        "source_current": source_current, "lyric_current": lyric_current,
+                       "purge_pending": artifact.audio_purge == 'pending',
                        "vst3_chain": ([{"artifact_id": item.artifact_id, "source_artifact_id": item.source_artifact_id,
                            "source_decision_sequence": item.source_decision_sequence, "class_id": item.class_id,
                            "snapshot_signature": item.snapshot_signature, "parameters": decode_parameters(item.parameters_json),
@@ -335,6 +356,106 @@ def list_tracks(response: Response, limit: int = Query(default=50, ge=1, le=200)
     return result
 
 
+@router.get('/{artifact_id}/detail')
+def track_detail(artifact_id: str, response: Response, session: Session = Depends(session_for_request)):
+    response.headers['Cache-Control'] = 'private, no-store'
+    session.execute(text('BEGIN'))
+    artifact, job = _track(session, artifact_id)
+    revision = session.get(LyricRevision, job.lyric_revision_id)
+    document = session.get(LyricDocument, revision.document_id)
+    lyric = lyric_view(session, document)
+    style = session.get(MusicStyleRevision, job.style_revision_id) if job.style_revision_id else None
+    preset = session.get(CreationSetRevision, job.creation_set_revision_id) if job.creation_set_revision_id else None
+    events = session.scalars(select(GenerationJobEvent).where(GenerationJobEvent.job_id == job.id)
+                             .order_by(GenerationJobEvent.sequence)).all()
+    started = next((event.created_at for event in reversed(events)
+                    if event.event == 'started' and event.attempt == job.attempt), None)
+    finished = next((event.created_at for event in reversed(events)
+                     if event.event == 'succeeded' and event.attempt == job.attempt), None)
+    queued = next((event.created_at for event in events if event.event == 'queued'), None)
+    first_started = next((event.created_at for event in events if event.event == 'started'), None)
+    utc_today = datetime.now(timezone.utc).date()
+    first_day = utc_today - timedelta(days=6)
+    playback = select(PlaylistPlaybackEvent).where(PlaylistPlaybackEvent.artifact_id == artifact.id)
+    total, last = session.execute(playback.with_only_columns(func.count(), func.max(PlaylistPlaybackEvent.created_at))).one()
+    day = func.date(PlaylistPlaybackEvent.created_at)
+    counts = dict(session.execute(playback.with_only_columns(day, func.count()).where(
+        PlaylistPlaybackEvent.created_at >= datetime.combine(first_day, time.min, timezone.utc)).group_by(day)).all())
+    days = [(first_day + timedelta(days=index)).isoformat() for index in range(7)]
+    return {
+        'id': artifact.id,
+        'lyric': {'id': document.id, 'revision_id': revision.id, 'title': revision.title,
+                  'body': revision.body, 'sequence': revision.sequence, 'current': revision.id == lyric.current.id,
+                  'available': document.deleted_at is None,
+                  'generation': lyric.generation, 'sources': lyric.sources},
+        'generation': {
+            'engine': job.engine, 'model': job.model, 'instruction': job.style,
+            'style': {'id': style.style_id, 'name': style.name, 'sequence': style.sequence} if style else None,
+            'preset': {'id': preset.set_id, 'name': preset.name, 'sequence': preset.sequence} if preset else None,
+            'full_text': job.engine != 'vst3' and job.duration_seconds == FULL_TEXT_DURATION,
+            'steps': job.steps, 'seed': job.seed,
+            'wait_seconds': (first_started - queued).total_seconds() if queued and first_started and first_started >= queued else None,
+            'render_seconds': (finished - started).total_seconds() if started and finished and finished >= started else None,
+            'events': [{'kind': event.event, 'at': event.created_at, 'attempt': event.attempt} for event in events],
+        },
+        'playback': {'total': total, 'last': last,
+                     'days': [{'date': date, 'count': counts.get(date, 0)} for date in days]},
+    }
+
+
+def _archive_track(session, artifact, job):
+    from newsrs import playlist, song_wizard
+
+    if artifact.deleted_at is not None:
+        return
+    entry = session.scalar(select(PlaylistEntry).where(PlaylistEntry.artifact_id == artifact.id))
+    if entry:
+        playing = session.execute(text('''SELECT 1 FROM playlist_playback_lease
+            WHERE reported_entry_id = :entry AND expires_unix > :now'''),
+            {'entry': entry.id, 'now': utc_now().timestamp()}).first()
+        if playing:
+            raise HTTPException(409, 'Skladba se právě přehrává. Před smazáním přehrávání zastavte.')
+    song_wizard.abandon_deleted_input(session, artifact_id=artifact.id, job_id=job.id)
+    if entry:
+        session.delete(entry)
+        playlist._record(session, playlist._state(session), 'removed', artifact.id)
+    artifact.deleted_at = utc_now()
+
+
+@router.delete('/{artifact_id}', status_code=204)
+def delete_track(artifact_id: str, data: TrackDelete, session: Session = Depends(session_for_request)):
+    session.execute(text('BEGIN IMMEDIATE'))
+    artifact, job = _track(session, artifact_id, include_deleted=True)
+    decision = _latest_decision(session, artifact_id)
+    if data.expected_sequence != (decision.sequence if decision else 0):
+        raise HTTPException(409, 'Stav skladby se mezitím změnil. Obnovte seznam.')
+    if not data.permanent or artifact.audio_purge == 'done':
+        _archive_track(session, artifact, job)
+        session.commit()
+        return Response(status_code=204)
+
+    pending = artifact.audio_purge == 'pending'
+    try:
+        with prepare_audio_deletion(default_database_path().parent, artifact_id, artifact.audio_format) as remove_audio:
+            _archive_track(session, artifact, job)
+            artifact.audio_purge = 'pending'
+            session.commit()
+            pending = True
+
+            # A committed intent keeps a failed write or a crash retryable.
+            session.execute(text('BEGIN IMMEDIATE'))
+            artifact, _ = _track(session, artifact_id, include_deleted=True)
+            if artifact.audio_purge != 'done':
+                remove_audio()
+                artifact.audio_purge = 'done'
+            session.commit()
+    except OSError:
+        message = ('Trvalé smazání zvuku čeká na dokončení. Zkuste ho znovu v části Smazané.' if pending else
+                   'Zvukový soubor nelze bezpečně smazat. Ověřte přístup k souboru a případné další odkazy na něj.')
+        raise HTTPException(409, message) from None
+    return Response(status_code=204)
+
+
 @router.get("/{artifact_id}/decisions")
 def decision_history(artifact_id: str, limit: int = Query(default=100, ge=1, le=200),
                      offset: int = Query(default=0, ge=0, le=1000000),
@@ -347,11 +468,30 @@ def decision_history(artifact_id: str, limit: int = Query(default=100, ge=1, le=
 
 
 @router.post("/{artifact_id}/decisions", status_code=201)
-def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depends(session_for_request)):
-    return _decide_track(artifact_id, data, session)
+def decide_track(artifact_id: str, data: DecisionInput, session: Session = Depends(session_for_request),
+                 request_id: Annotated[str | None, Header(alias="X-NewsRS-Request-ID", max_length=36)] = None):
+    if request_id is not None and not _canonical(request_id):
+        raise HTTPException(status_code=422, detail="Neplatný identifikátor rozhodnutí o skladbě.")
+    return _decide_track(artifact_id, data, session, request_id=request_id)
 
 
-def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, agent: bool = False, expected_sha256: str | None = None, review_id: str | None = None, submit_request: bool = False):
+@router.get("/{artifact_id}/decision-receipts/{request_id}")
+def decision_receipt(artifact_id: str, request_id: str, response: Response,
+                     session: Session = Depends(session_for_request)):
+    _track(session, artifact_id)
+    decision = session.get(TrackDecision, request_id) if _canonical(request_id) else None
+    if decision is None or decision.artifact_id != artifact_id or session.get(TrackAgentDecision, request_id):
+        raise HTTPException(status_code=404, detail="Potvrzení tohoto rozhodnutí zatím není k dispozici.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return _decision_receipt(decision)
+
+
+def _decision_receipt(decision: TrackDecision):
+    return {"request_id": decision.id, "artifact_id": decision.artifact_id, "sequence": decision.sequence,
+            "decision": decision.decision, "created_at": decision.created_at}
+
+
+def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, agent: bool = False, expected_sha256: str | None = None, review_id: str | None = None, submit_request: bool = False, request_id: str | None = None):
     # Verify bytes before acquiring the database write lock. Keep the descriptor
     # open to detect ordinary in-place writes until the decision is committed.
     artifact, _ = _track(session, artifact_id)
@@ -366,6 +506,8 @@ def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, ag
         artifact, job = _track(session, artifact_id)
         if (artifact.id, artifact.sha256, artifact.size_bytes) != expected_file:
             raise HTTPException(status_code=409, detail="Záznam skladby se během kontroly změnil.")
+        if request_id is not None and session.get(TrackDecision, request_id) is not None:
+            raise HTTPException(status_code=409, detail="Tento identifikátor rozhodnutí už byl použit.")
         if agent:
             from newsrs.agent_review import require_track_execution
             prior_result = require_track_execution(session, artifact_id, data.decision, data.expected_sequence, expected_sha256, review_id, submit_request)
@@ -385,13 +527,13 @@ def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, ag
                 raise HTTPException(status_code=409, detail="Zdroj nebo text už nejsou aktuálně schválené.")
             after = os.fstat(fd)
             try:
-                path_info = (default_database_path().parent / "music-artifacts" / f"{artifact.id}.wav").lstat()
+                path_info = (default_database_path().parent / "music-artifacts" / audio_name(artifact.id, artifact.audio_format)).lstat()
             except OSError:
                 raise HTTPException(status_code=409, detail="Zvukový soubor již není dostupný.") from None
             if ((before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
                 or (after.st_dev, after.st_ino) != (path_info.st_dev, path_info.st_ino)):
                 raise HTTPException(status_code=409, detail="Zvukový soubor se během kontroly změnil.")
-        decision = TrackDecision(artifact_id=artifact.id, sequence=sequence + 1, decision=data.decision)
+        decision = TrackDecision(id=request_id, artifact_id=artifact.id, sequence=sequence + 1, decision=data.decision)
         session.add(decision)
         if agent:
             session.flush()
@@ -420,6 +562,8 @@ def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, ag
             from newsrs.agent_review import accept_in_transaction
             accept_in_transaction(session, review_id, decision.sequence, playlist_result)
         session.commit()
+        if request_id is not None:
+            return {**_decision_receipt(decision), "playlist_result": playlist_result}
         return {"sequence": decision.sequence, "decision": decision.decision, "created_at": decision.created_at,
                 "playlist_result": playlist_result}
     finally:
@@ -427,29 +571,60 @@ def _decide_track(artifact_id: str, data: DecisionInput, session: Session, *, ag
             os.close(fd)
 
 
+def _wave_stream(fd: int, frames: int):
+    """Prepare a bounded WAV view for existing PCM consumers."""
+    if not _decode_slots.acquire(blocking=False):
+        raise HTTPException(429, 'Právě se připravují jiné zvukové soubory.')
+    try:
+        before = os.fstat(fd)
+        with tempfile.TemporaryFile(mode='w+b') as output:
+            decode_flac(fd, output, frames)
+            after = os.fstat(fd)
+            if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+                    after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                raise OSError('Zvukový soubor se během čtení změnil.')
+            output.seek(0)
+            digest = sha256()
+            while block := output.read(1024 * 1024):
+                digest.update(block)
+            return os.dup(output.fileno()), output.tell(), digest.hexdigest()
+    except OSError:
+        raise HTTPException(409, 'Skladbu FLAC nelze bezpečně připravit k přehrávání.') from None
+    finally:
+        _decode_slots.release()
+
+
 @router.api_route("/{artifact_id}/audio", methods=["GET", "HEAD"])
-def stream_track(artifact_id: str, request: Request, session: Session = Depends(session_for_request)):
+def stream_track(artifact_id: str, request: Request, session: Session = Depends(session_for_request), native: bool = False):
     artifact, _ = _track(session, artifact_id)
     fd = _open_artifact(artifact)
-    etag = f'"{artifact.sha256}"'
+    size, digest, media_type = artifact.size_bytes, artifact.sha256, MEDIA_TYPE[artifact.audio_format]
+    if artifact.audio_format == 'flac' and not native:
+        try:
+            wave_fd, size, digest = _wave_stream(fd, artifact.frames)
+        finally:
+            os.close(fd)
+        fd = wave_fd
+        media_type = 'audio/wav'
+    etag = f'"{digest}"'
     value = request.headers.get("range")
     if request.headers.get("if-range") not in (None, etag):
         value = None
     try:
-        start, end, code = _range(value, artifact.size_bytes)
+        start, end, code = _range(value, size)
     except (ValueError, OverflowError):
         os.close(fd)
-        return Response(status_code=416, headers={"Content-Range": f"bytes */{artifact.size_bytes}"})
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
     length = end - start + 1
     headers = {"Accept-Ranges": "bytes", "Content-Length": str(length), "ETag": etag,
                "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
     if code == 206:
-        headers["Content-Range"] = f"bytes {start}-{end}/{artifact.size_bytes}"
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     if request.method == "HEAD":
         os.close(fd)
-        return Response(status_code=code, headers=headers, media_type="audio/wav")
+        return Response(status_code=code, headers=headers, media_type=media_type)
     try:
-        return FdResponse(fd, start, length, status_code=code, headers=headers)
+        return FdResponse(fd, start, length, status_code=code, headers=headers, media_type=media_type)
     except Exception:
         os.close(fd)
         raise

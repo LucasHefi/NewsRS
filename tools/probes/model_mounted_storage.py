@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in Linux model-space test in a private mount namespace with disposable data."""
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -8,8 +9,67 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Event
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def resume_after_full_volume(root: Path, target: Path, operation: str) -> int:
+    import httpx
+    from newsrs.model_catalog import ModelFile
+    from newsrs.model_downloads import DownloadError, download_one, import_one
+
+    content = bytes(range(256)) * (10 * 1024 * 1024 // 256)
+    spec = ModelFile(f'synthetic-{operation}.gguf', len(content), sha256(content).hexdigest(), 'test')
+    partial = target / (spec.name + '.part')
+    published = target / spec.name
+    ranges = []
+
+    def mock_response(request):
+        start = request.headers.get('Range')
+        ranges.append(start)
+        if start is None:
+            return httpx.Response(200, content=content)
+        offset = int(start.removeprefix('bytes=').removesuffix('-'))
+        return httpx.Response(206, content=content[offset:],
+                              headers={'Content-Range': f'bytes {offset}-{len(content)-1}/{len(content)}'})
+
+    source = root / 'synthetic-source'
+    source.mkdir(exist_ok=True)
+    (source / spec.name).write_bytes(content)
+    filler = target / 'synthetic-space-pressure'
+    filler.write_bytes(b'\0' * (8 * 1024 * 1024))
+    directory = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+    cancel = Event()
+
+    def prepare():
+        if operation == 'import':
+            import_one(directory, source, spec, cancel, lambda *_: None)
+        else:
+            with httpx.Client(transport=httpx.MockTransport(mock_response)) as client:
+                download_one(client, directory, spec, cancel, lambda *_: None)
+
+    try:
+        try:
+            prepare()
+        except DownloadError as error:
+            if 'došlo místo' not in str(error):
+                raise
+        else:
+            raise RuntimeError(f'{operation} unexpectedly fit on the temporary filesystem')
+        retained = partial.stat().st_size
+        if not 0 < retained < len(content) or published.exists() or partial.read_bytes() != content[:retained]:
+            raise RuntimeError(f'{operation} did not preserve a valid unpublished partial')
+        filler.unlink()
+        prepare()
+        if partial.exists() or published.read_bytes() != content:
+            raise RuntimeError(f'{operation} did not publish the verified result')
+        if operation == 'download' and ranges != [None, f'bytes={retained}-']:
+            raise RuntimeError('The retry did not request exactly the remaining bytes')
+        published.unlink()
+        return retained
+    finally:
+        os.close(directory)
 
 
 def child(root: Path, parent_ns: int, parent_net: int):
@@ -57,11 +117,15 @@ def child(root: Path, parent_ns: int, parent_net: int):
             refused = client.post('/api/v1/models/download', json={'model': 'yue2-3b-q8_0'})
             if refused.status_code != 409 or 'není dost místa' not in refused.json().get('detail', '') or list(target.glob('*.part')):
                 raise RuntimeError(f'Insufficient mounted space was not rejected before starting: {refused.status_code} {refused.json()}')
+            retained = {operation: resume_after_full_volume(root, target, operation)
+                        for operation in ('download', 'import')}
             print(json.dumps({'ok': True, 'private_mount_namespace': True, 'temporary_filesystem': 'tmpfs',
                 'catalog_equals_mounted_volume': True, 'different_parent_free_space': True,
                 'catalog_tracks_actual_consumption': True, 'initial_free_bytes': initial,
                 'free_after_synthetic_mebibyte': new_free, 'insufficient_space_rejected': True,
-                'private_network_namespace': True, 'test_acknowledgment_only': True, 'user_data_used': False}))
+                'private_network_namespace': True, 'test_acknowledgment_only': True, 'user_data_used': False,
+                'disk_full_during_transfer_reported': True, 'retained_partial_bytes': retained,
+                'both_operations_resumed_and_verified': True, 'remote_download_used': False}))
     finally:
         subprocess.run(['umount', str(mountpoint)], check=True, timeout=5)
 

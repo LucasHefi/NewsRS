@@ -1,0 +1,30 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+rootdir: /run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-storage-final.AFpsTm9V/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collected 2 items
+
+tests/test_obs_hls_runtime.py .F                                         [100%]
+
+=================================== FAILURES ===================================
+____________ test_real_ffmpeg_managed_bridge_encodes_approved_audio ____________
+
+configured = (<starlette.testclient.TestClient object at 0x7b876d02aea0>, PosixPath('/tmp/p/test_real_ffmpeg_managed_bridg0/ffmpeg'), PosixPath('/tmp/p/test_real_ffmpeg_managed_bridg0'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b876db8a2c0>
+
+    @pytest.mark.skipif(not os.environ.get('NEWSRS_TEST_FFMPEG'), reason='Explicit real FFmpeg path required')
+    def test_real_ffmpeg_managed_bridge_encodes_approved_audio(configured, monkeypatch):
+        client, _, _ = configured
+        monkeypatch.setattr('newsrs.obs_hls_runtime.verify_ffmpeg', verify_ffmpeg)
+        encoder = os.environ['NEWSRS_TEST_FFMPEG']
+        response = client.post('/api/v1/obs/hls-bridge/start', json={'allow_local_clients':True,'ffmpeg_path':encoder})
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"FFmpeg se nepodařilo spustit. Zkontrolujte jeho instalaci a cestu."}
+E       assert 409 == 200
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+tests/test_obs_hls_runtime.py:551: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_obs_hls_runtime.py::test_real_ffmpeg_managed_bridge_encodes_approved_audio
+========================= 1 failed, 1 passed in 5.35s ==========================

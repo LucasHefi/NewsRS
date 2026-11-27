@@ -1,4 +1,5 @@
 """Disposable model manager with tiny synthetic manifest and transport."""
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -33,9 +34,28 @@ directory.parent.chmod(0o700); directory.parent.parent.chmod(0o700)
 for name, content in ((files[0].name + '.part', b'x' * len(weights)), (files[1].name, vae)):
     target = directory / name; target.write_bytes(content); target.chmod(0o600)
 original = model_downloads.download_one
+model_downloads.BUFFER = 8
+fail_next_transfer = True
+
+
+class InterruptedTransfer(httpx.SyncByteStream):
+    def __iter__(self):
+        yield weights[:8]
+        raise OSError(errno.ENOSPC, 'synthetic capacity fault')
+
+
 def synthetic_download(_client, directory_fd, spec, cancel, report):
     def handler(request):
+        global fail_next_transfer
         if not str(request.url).endswith('/' + files[0].name): raise RuntimeError('Unexpected synthetic URL')
+        if fail_next_transfer:
+            fail_next_transfer = False
+            return httpx.Response(200, stream=InterruptedTransfer())
+        if request.headers.get('Range') == 'bytes=8-':
+            return httpx.Response(206, content=weights[8:],
+                                  headers={'Content-Range': f'bytes 8-{len(weights)-1}/{len(weights)}'})
+        if 'Range' in request.headers:
+            raise RuntimeError('Unexpected synthetic range')
         return httpx.Response(200, content=weights)
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         return original(client, directory_fd, spec, cancel, report)

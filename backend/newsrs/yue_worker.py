@@ -4,6 +4,7 @@ Runs only operator-provided, checksum-pinned files in a fresh bubblewrap
 namespace. The output is private staging data, not a published library item.
 """
 from dataclasses import dataclass
+from newsrs.music_duration import FULL_TEXT_DURATION, MAX_FIXED_DURATION
 from contextlib import contextmanager
 import hashlib
 import json
@@ -56,13 +57,35 @@ class YueRequest:
         if (not isinstance(self.lyrics, str) or not self.lyrics.strip() or len(self.lyrics) > 20000
                 or not isinstance(self.style, str) or len(self.style) > 500
                 or any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in self.lyrics + self.style)
-                or type(self.duration_seconds) is not int or not 5 <= self.duration_seconds <= 120
+                or type(self.duration_seconds) is not int or not 5 <= self.duration_seconds <= FULL_TEXT_DURATION
                 or type(self.seed) is not int or not 0 <= self.seed <= 2**31 - 1
                 or type(self.steps) is not int or not 1 <= self.steps <= 64
                 or type(self.max_sequence) is not int or not 1024 <= self.max_sequence <= 8192):
             raise ValueError("Neplatné parametry hudební úlohy.")
-        if type(self.prevent_early_end) is not bool:
+        if type(self.prevent_early_end) is not bool or (self.duration_seconds == FULL_TEXT_DURATION and self.prevent_early_end):
             raise ValueError("Neplatná volba délky hudební úlohy.")
+
+    @property
+    def engine_duration(self) -> int:
+        return 0 if self.duration_seconds == FULL_TEXT_DURATION else self.duration_seconds
+
+    @property
+    def engine_sequence(self) -> int:
+        if self.duration_seconds > 180:
+            return 8192
+        if self.duration_seconds > 120:
+            return max(self.max_sequence, 6144)
+        return self.max_sequence
+
+    def engine_payload(self) -> dict:
+        data = {"style": self.style, "lyrics": self.lyrics, "cot": "off", "duration": self.engine_duration,
+                "lm_seed": self.seed, "seed": self.seed, "steps": self.steps, "output_format": "wav16"}
+        # The pinned YuE2 runtime uses one semantic frame per 40 ms.
+        if self.duration_seconds == FULL_TEXT_DURATION:
+            data["semantic_sampling"] = {"max_tokens": MAX_FIXED_DURATION * 25}
+        elif self.prevent_early_end:
+            data["semantic_sampling"] = {"min_tokens": self.duration_seconds * 25}
+        return data
 
 
 def _hash_fd(fd: int) -> str:
@@ -125,15 +148,10 @@ def verified_files(runtime: YueRuntime):
 
 
 def _write_request(work: Path, request: YueRequest) -> None:
-    data = {"style": request.style, "lyrics": request.lyrics, "cot": "off", "duration": request.duration_seconds,
-            "lm_seed": request.seed, "seed": request.seed, "steps": request.steps, "output_format": "wav16"}
-    if request.prevent_early_end:
-        # The pinned YuE2 runtime uses one semantic frame per 40 ms.
-        data['semantic_sampling'] = {'min_tokens': request.duration_seconds * 25}
     path = work / "request.json"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump(data, out, ensure_ascii=False)
+        json.dump(request.engine_payload(), out, ensure_ascii=False)
 
 
 def build_command(files: VerifiedFiles, work: Path, request: YueRequest) -> list[str]:
@@ -149,8 +167,8 @@ def build_command(files: VerifiedFiles, work: Path, request: YueRequest) -> list
                 "--bind", str(work), "/work", "--chdir", "/work", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
                 "--setenv", "LD_LIBRARY_PATH", "/engine", "--setenv", "XDG_CACHE_HOME", "/tmp/cache",
                 "/engine/yue-synth", "--model", "/models/model.gguf", "--vae", "/models/vae.gguf",
-                "--request", "/work/request.json", "--out", "/work/song.wav", "--max-seq", str(request.max_sequence),
-                "--device", "Vulkan0", "--duration", str(request.duration_seconds), "--lm-seed", str(request.seed),
+                "--request", "/work/request.json", "--out", "/work/song.wav", "--max-seq", str(request.engine_sequence),
+                "--device", "Vulkan0", "--duration", str(request.engine_duration), "--lm-seed", str(request.seed),
                 "--seed", str(request.seed), "--steps", str(request.steps)]
     return command
 

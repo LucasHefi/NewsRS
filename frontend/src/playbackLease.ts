@@ -47,6 +47,7 @@ export class PlaybackLease {
       if (this.controller === controller) this.controller = null
     }
   }
+  get credential() { return this.token }
   private queue(seconds: number) {
     this.timer = this.deps.schedule(() => { this.timer = null; void this.heartbeat() }, Math.min(5000, seconds * 250))
   }

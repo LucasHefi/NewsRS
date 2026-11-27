@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/run/media/jolanda/Work/Projekty/NewsRS/docs/verification/2026-11-19-text-handoff/flatpak_gpu_current.py", line 345, in <module>
+    if __name__=='__main__':sys.exit(main())
+                                     ~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/docs/verification/2026-11-19-text-handoff/flatpak_gpu_current.py", line 198, in main
+    acknowledgment_path.write_bytes(Path('/tmp/newsrs-20261118-soak/existing-model-ack.json').read_bytes())
+                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 778, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 772, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/newsrs-20261118-soak/existing-model-ack.json'

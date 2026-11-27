@@ -1,0 +1,14 @@
+
+> build:visual
+> vite build --config vite.visual.config.ts && node scripts/secure-visual-output.mjs
+
+vite v8.3.5 building client environment for production...
+transforming...
+✓ 20 modules transformed.
+rendering chunks...
+computing gzip size...
+visual-dist/visual-output.html    0.38 kB │ gzip:  0.26 kB
+visual-dist/visual.css           37.91 kB │ gzip:  8.76 kB
+visual-dist/visual.js           228.76 kB │ gzip: 71.46 kB
+
+✓ built in 153ms

@@ -22,6 +22,7 @@ from newsrs.models import GenerationJob, GenerationJobEvent, MusicArtifact, Vst3
 from newsrs.vst3_parameters import decode_parameters
 from newsrs.vst3_chain import MAX_EFFECTS, approved_depth
 from newsrs.playlist import _valid_source
+from newsrs.music_encoding import audio_name
 from newsrs.tracks import _canonical, _latest_decision, _open_artifact, _track
 
 MAX_BYTES = 48_000 * 600 * 4 + 1024 * 1024
@@ -288,7 +289,7 @@ def publish(session: Session, request_id: str, *, recovered: bool):
         if (actual_source != expected_source or depth is None or depth >= MAX_EFFECTS or original.sha256 != row.source_sha256
                 or row.frames != original.frames + row.tail_seconds * 48000):
             raise HTTPException(409, 'Původní skladba se změnila.')
-        source_path = os.stat(f'{original.id}.wav',dir_fd=folder,follow_symlinks=False)
+        source_path = os.stat(audio_name(original.id, original.audio_format),dir_fd=folder,follow_symlinks=False)
         if stat_identity(os.fstat(source_fd)) != before or (source_path.st_dev,source_path.st_ino) != before[:2]:
             raise HTTPException(409, 'Původní skladba se během kontroly změnila.')
         stage_name, final_name = _names(row)
@@ -318,7 +319,7 @@ def publish(session: Session, request_id: str, *, recovered: bool):
             class_id=row.class_id,parameters_json=row.parameters_json,tail_seconds=row.tail_seconds,clipped_samples=row.clipped_samples,latency_samples=row.latency_samples,created_at=now))
         session.add(GenerationJobEvent(job_id=row.artifact_id,sequence=1,event='vst3_recovered' if recovered else 'vst3_rendered',attempt=1,created_at=now))
         session.flush()
-        source_path = os.stat(f'{original.id}.wav',dir_fd=folder,follow_symlinks=False)
+        source_path = os.stat(audio_name(original.id, original.audio_format),dir_fd=folder,follow_symlinks=False)
         if stat_identity(os.fstat(source_fd)) != before or (source_path.st_dev,source_path.st_ino) != before[:2]:
             raise HTTPException(409, 'Původní skladba se během uložení změnila.')
         linked_audio = os.stat(final_name,dir_fd=folder,follow_symlinks=False)

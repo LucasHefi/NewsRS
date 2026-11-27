@@ -1,5 +1,5 @@
-"""Idempotent agent source creation without implicit network requests."""
-from datetime import datetime, timezone
+"""Idempotent agent source creation; automatic refresh is scheduled separately."""
+from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from pydantic import ConfigDict, field_validator
 from sqlalchemy import select, text
@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from newsrs.alert_history import timestamp
 from newsrs.feeds import FeedCreate
-from newsrs.models import Feed
+from newsrs.models import Feed, utc_now
 from newsrs.music_styles import canonical_id
 
 MAX_RECEIPTS = 100000
@@ -53,7 +53,8 @@ def create(data: Create, session):
     if session.get(Feed, data.request_id) or session.scalar(select(Feed.id).where(Feed.url == data.url)):
         raise HTTPException(409, 'Zdroj s touto adresou nebo identifikátorem již existuje.')
     stamp = timestamp(datetime.now(timezone.utc).isoformat())
-    session.add(Feed(id=data.request_id, title=data.title, url=data.url, enabled=True))
+    session.add(Feed(id=data.request_id, title=data.title, url=data.url, enabled=True,
+                     refresh_interval_minutes=10, next_refresh_at=utc_now() + timedelta(minutes=10)))
     try:
         session.flush()
         session.execute(text('INSERT INTO agent_feed_creations(id,title,url,created_at) VALUES(:id,:title,:url,:stamp)'),

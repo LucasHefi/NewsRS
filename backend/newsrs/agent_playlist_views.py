@@ -10,6 +10,8 @@ class PlaylistItemView(BaseModel):
     title: str
     source_title: str
     article_title: str
+    image_url: str | None = Field(default=None, pattern=r'^/api/v1/articles/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/cover$')
+    style_name: str | None = Field(default=None, max_length=160)
     duration_seconds: float = Field(ge=0, allow_inf_nan=False)
     approved: bool
     source_current: bool

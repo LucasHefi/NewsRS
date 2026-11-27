@@ -1,0 +1,377 @@
+TAP version 13
+# Subtest: local journal lists reject duplicates, invalid identifiers, statuses, and limits
+ok 1 - local journal lists reject duplicates, invalid identifiers, statuses, and limits
+  ---
+  duration_ms: 0.965608
+  type: 'test'
+  ...
+# Subtest: database summary never claims to cover local journals
+ok 2 - database summary never claims to cover local journals
+  ---
+  duration_ms: 0.475929
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 98.541042
+TAP version 13
+# Subtest: distinguishes identical article names in the current list and reports missing dates
+ok 1 - distinguishes identical article names in the current list and reports missing dates
+  ---
+  duration_ms: 14.655519
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 106.989532
+TAP version 13
+# Subtest: accepts valid history including an empty history
+ok 1 - accepts valid history including an empty history
+  ---
+  duration_ms: 1.60533
+  type: 'test'
+  ...
+# Subtest: rejects malformed history records
+ok 2 - rejects malformed history records
+  ---
+  duration_ms: 0.203734
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 89.949738
+TAP version 13
+# Subtest: accepts current, bounded article pages
+ok 1 - accepts current, bounded article pages
+  ---
+  duration_ms: 1.660931
+  type: 'test'
+  ...
+# Subtest: rejects malformed or duplicate rows and unverifiable decision versions
+ok 2 - rejects malformed or duplicate rows and unverifiable decision versions
+  ---
+  duration_ms: 0.206984
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 96.392581
+TAP version 13
+# Subtest: duplicate names respect code-point limits and do not split graphemes when supported
+ok 1 - duplicate names respect code-point limits and do not split graphemes when supported
+  ---
+  duration_ms: 11.504788
+  type: 'test'
+  ...
+# Subtest: fallback without Segmenter keeps valid code points within the limit
+ok 2 - fallback without Segmenter keeps valid code points within the limit
+  ---
+  duration_ms: 0.196713
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 103.838343
+TAP version 13
+# Subtest: accepts only the requested successful update or a legitimate no-op
+ok 1 - accepts only the requested successful update or a legitimate no-op
+  ---
+  duration_ms: 1.540649
+  type: 'test'
+  ...
+# Subtest: does not present an uncertain or mismatched rejection as completed
+ok 2 - does not present an uncertain or mismatched rejection as completed
+  ---
+  duration_ms: 0.151452
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 87.833058
+TAP version 13
+# Subtest: a missed observation and an unavailable value break the line
+ok 1 - a missed observation and an unavailable value break the line
+  ---
+  duration_ms: 2.248973
+  type: 'test'
+  ...
+# Subtest: empty history and unavailable metric produce no invented zero
+ok 2 - empty history and unavailable metric produce no invented zero
+  ---
+  duration_ms: 0.144633
+  type: 'test'
+  ...
+# Subtest: rejects out-of-order, duplicate and invalid observations
+ok 3 - rejects out-of-order, duplicate and invalid observations
+  ---
+  duration_ms: 0.409408
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 89.790966
+TAP version 13
+# Subtest: new, escalating, persistent, downgraded and no-longer-reported states
+ok 1 - new, escalating, persistent, downgraded and no-longer-reported states
+  ---
+  duration_ms: 1.635511
+  type: 'test'
+  ...
+# Subtest: unavailable checks never count as recovered or erase previous severity
+ok 2 - unavailable checks never count as recovered or erase previous severity
+  ---
+  duration_ms: 0.231344
+  type: 'test'
+  ...
+# Subtest: newly available observations can report a problem without claiming unknown states were healthy
+ok 3 - newly available observations can report a problem without claiming unknown states were healthy
+  ---
+  duration_ms: 0.220094
+  type: 'test'
+  ...
+# Subtest: independent OBS monitors do not clear each other when one stops
+ok 4 - independent OBS monitors do not clear each other when one stops
+  ---
+  duration_ms: 0.252425
+  type: 'test'
+  ...
+# Subtest: VST3 failures and clipping are distinct from unavailable or malformed observations
+ok 5 - VST3 failures and clipping are distinct from unavailable or malformed observations
+  ---
+  duration_ms: 0.432239
+  type: 'test'
+  ...
+# Subtest: live audio distinguishes waiting, failure and skipped items from unknown state
+ok 6 - live audio distinguishes waiting, failure and skipped items from unknown state
+  ---
+  duration_ms: 0.422299
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101.526978
+TAP version 13
+# Subtest: receipt identity, time, state and result revision must be coherent
+ok 1 - receipt identity, time, state and result revision must be coherent
+  ---
+  duration_ms: 1.423437
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 87.987621
+TAP version 13
+# Subtest: confirms only a recognizable response for the requested document and state
+ok 1 - confirms only a recognizable response for the requested document and state
+  ---
+  duration_ms: 1.475258
+  type: 'test'
+  ...
+# Subtest: checks the source revision and draft state for creation
+ok 2 - checks the source revision and draft state for creation
+  ---
+  duration_ms: 0.152583
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 89.282456
+TAP version 13
+# Subtest: a valid reply confirms the job and sends the original request key
+ok 1 - a valid reply confirms the job and sends the original request key
+  ---
+  duration_ms: 20.173793
+  type: 'test'
+  ...
+# Subtest: an unreadable, incomplete or server-error reply is an uncertain outcome
+ok 2 - an unreadable, incomplete or server-error reply is an uncertain outcome
+  ---
+  duration_ms: 1.267234
+  type: 'test'
+  ...
+# Subtest: a rejected request preserves the server explanation
+ok 3 - a rejected request preserves the server explanation
+  ---
+  duration_ms: 0.457319
+  type: 'test'
+  ...
+# Subtest: a user can stop waiting without treating the server outcome as known
+ok 4 - a user can stop waiting without treating the server outcome as known
+  ---
+  duration_ms: 0.518819
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 115.670137
+TAP version 13
+# Subtest: ACE phases never invent a percentage or an estimated completion time
+ok 1 - ACE phases never invent a percentage or an estimated completion time
+  ---
+  duration_ms: 1.56036
+  type: 'test'
+  ...
+# Subtest: missing progress stays unknown and YuE2 step count keeps its limitation
+ok 2 - missing progress stays unknown and YuE2 step count keeps its limitation
+  ---
+  duration_ms: 0.252425
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 89.662113
+TAP version 13
+# Subtest: OBS is not reported as healthy or broken before explicit monitoring
+ok 1 - OBS is not reported as healthy or broken before explicit monitoring
+  ---
+  duration_ms: 0.824205
+  type: 'test'
+  ...
+# Subtest: failed monitoring remains unknown until it recovers or is stopped
+ok 2 - failed monitoring remains unknown until it recovers or is stopped
+  ---
+  duration_ms: 0.265445
+  type: 'test'
+  ...
+# Subtest: reconnecting is explicitly a previous OBS observation, not platform status
+ok 3 - reconnecting is explicitly a previous OBS observation, not platform status
+  ---
+  duration_ms: 0.210314
+  type: 'test'
+  ...
+# Subtest: a previously active output is reported without assuming why it stopped
+ok 4 - a previously active output is reported without assuming why it stopped
+  ---
+  duration_ms: 0.216214
+  type: 'test'
+  ...
+# Subtest: stale or future OBS snapshots do not claim current status
+ok 5 - stale or future OBS snapshots do not claim current status
+  ---
+  duration_ms: 0.245854
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 92.032509
+TAP version 13
+# node:internal/modules/run_main:123
+#     triggerUncaughtException(
+#     ^
+# file:///run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-handoff.EIR1I9n3/frontend/src/obsMonitor.ts:19
+# }
+# class Failure extends Error { constructor(readonly code: string) { super(code) } }
+#                                                    ^^^^^^^^^^^^
+# SyntaxError [ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX]: TypeScript parameter property is not supported in strip-only mode
+#     at parseTypeScript (node:internal/modules/typescript:63:40)
+#     at processTypeScriptCode (node:internal/modules/typescript:133:42)
+#     at stripTypeScriptModuleTypes (node:internal/modules/typescript:163:10)
+#     at ModuleLoader.<anonymous> (node:internal/modules/esm/translators:656:29)
+#     at \#translate (node:internal/modules/esm/loader:559:20)
+#     at afterLoad (node:internal/modules/esm/loader:612:29)
+#     at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:617:12)
+#     at \#createModuleJob (node:internal/modules/esm/loader:640:36)
+#     at \#getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+#     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:321:41) {
+#   code: 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX'
+# }
+# Node.js v22.23.1
+# Subtest: tests/obsMonitor.test.mjs
+not ok 1 - tests/obsMonitor.test.mjs
+  ---
+  duration_ms: 82.938405
+  type: 'test'
+  location: '/run/media/jolanda/Work/Projekty/NewsRS/data/build/.newsrs-20261119-handoff.EIR1I9n3/frontend/tests/obsMonitor.test.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 90.221404

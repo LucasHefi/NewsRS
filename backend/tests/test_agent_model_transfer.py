@@ -143,8 +143,26 @@ from newsrs.main import app
 import sys,uvicorn
 uvicorn.run(app,host='127.0.0.1',port=int(sys.argv[1]),proxy_headers=False,access_log=False)
 '''
+    # Close the client only after the endpoint has committed, while withholding
+    # its reply. A bare sendall followed by close can race request delivery and
+    # leave an approved request that was never executed.
+    flag = tmp_path / 'transfer-endpoint-committed'
+    env['NEWSRS_TEST_TRANSFER_FLAG'] = str(flag)
+    agent_bootstrap = '''import asyncio,os
+from pathlib import Path
+from newsrs.agent_audio_api import app
+@app.middleware('http')
+async def delay_reply(request,call_next):
+ response=await call_next(request)
+ if request.method=='POST' and request.url.path.endswith(('/execute-import','/cancel')) and response.status_code==200:
+  Path(os.environ['NEWSRS_TEST_TRANSFER_FLAG']).write_text('committed')
+  await asyncio.sleep(2)
+ return response
+import sys,uvicorn
+uvicorn.run(app,host='127.0.0.1',port=int(sys.argv[1]),proxy_headers=False,access_log=False)
+'''
     processes=[subprocess.Popen([sys.executable,'-c',bootstrap,str(ui_port)],cwd=backend,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL),
-               subprocess.Popen([sys.executable,'-m','uvicorn','newsrs.agent_audio_api:app','--host','127.0.0.1','--port',str(agent_port),'--no-proxy-headers'],cwd=backend,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)]
+               subprocess.Popen([sys.executable,'-c',agent_bootstrap,str(agent_port)],cwd=backend,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)]
     try:
         for port,url,headers in [(ui_port,'/api/v1/health',{}),(agent_port,'/api/v1/model-transfers/context',auth(READ))]:
             for _ in range(200):
@@ -166,9 +184,13 @@ uvicorn.run(app,host='127.0.0.1',port=int(sys.argv[1]),proxy_headers=False,acces
                     wrong='import' if operation=='download' else 'download'
                     assert (await mcp.call_tool('execute_model_'+wrong,{'request_id':data['request_id']})).is_error
                     if operation=='import':
-                        body=b'{}'
+                        body=b'{}';flag.unlink(missing_ok=True)
                         with socket.create_connection(('127.0.0.1',agent_port),timeout=2) as connection:
                             headers=(f'POST /api/v1/model-transfers/{data["request_id"]}/execute-import HTTP/1.1\r\nHost: 127.0.0.1:{agent_port}\r\nAuthorization: Bearer {IMPORT}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n').encode();connection.sendall(headers+body)
+                            for _ in range(200):
+                                if flag.exists():break
+                                time.sleep(.05)
+                            else:raise AssertionError('Import did not commit before disconnect')
                         for _ in range(200):
                             done=await mcp.call_tool('get_model_transfer_request',{'request_id':data['request_id']})
                             if not done.is_error and done.structured_content['status'] in ('completed','failed','cancelled','uncertain'):break
@@ -177,9 +199,13 @@ uvicorn.run(app,host='127.0.0.1',port=int(sys.argv[1]),proxy_headers=False,acces
                         started=await mcp.call_tool('execute_model_'+operation,{'request_id':data['request_id']})
                         assert not started.is_error and started.structured_content['status']=='running'
                         assert api.post('/api/v1/model-transfers/'+data['request_id']+'/cancel',headers=auth(DOWNLOAD)).status_code==403
-                        body=b'{}'
+                        body=b'{}';flag.unlink(missing_ok=True)
                         with socket.create_connection(('127.0.0.1',agent_port),timeout=2) as connection:
                             headers=(f'POST /api/v1/model-transfers/{data["request_id"]}/cancel HTTP/1.1\r\nHost: 127.0.0.1:{agent_port}\r\nAuthorization: Bearer {CANCEL}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n').encode();connection.sendall(headers+body)
+                            for _ in range(200):
+                                if flag.exists():break
+                                time.sleep(.05)
+                            else:raise AssertionError('Cancellation did not commit before disconnect')
                         for _ in range(200):
                             done=await mcp.call_tool('get_model_transfer_request',{'request_id':data['request_id']})
                             if not done.is_error and done.structured_content['status']=='cancelled':break

@@ -55,10 +55,97 @@ async function main(){
   await page.waitForFunction(el=>!el.disabled,await page.locator('#prompt-enabled').elementHandle())
   await page.waitForFunction(([el,id])=>el.value===id && el.selectedOptions[0]?.textContent?.includes('verze 1'),[await chosen.elementHandle(),config.prompt_id])
   assert.equal(await page.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false)
-  let warning='';page.once('dialog',async dialog=>{warning=dialog.message();await dialog.dismiss()})
   await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
-  assert(warning.includes('zadání generování'));assert.equal(await page.locator('#local-gen-title').inputValue(),'Rozepsaný návrh')
-  page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Playlist',exact:true}).first().click();await page.getByRole('heading',{name:'Playlist',exact:true}).waitFor()
+  await page.getByRole('heading',{name:'Playlist',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Texty',exact:true}).first().click()
+  assert.equal(await page.locator('#local-gen-title').inputValue(),'Rozepsaný návrh')
+  assert.equal(await chosen.inputValue(),config.prompt_id)
+  const detail=page.getByRole('region',{name:'Detail vybraného textu'})
+  await detail.getByRole('button',{name:'Upravit',exact:true}).click()
+  const body=detail.getByLabel("Text písně",{exact:true})
+  await body.fill('Moje rozepsaná sloka')
+  const lyricPath=`/api/v1/lyrics/${config.lyric_id}`
+  const secondEdit=await page.request.post(config.url+lyricPath+'/revisions',{data:{
+   expected_revision_id:config.lyric_revision,title:'Píseň',body:'Souběžná sloka od druhého klienta'
+  }})
+  assert.equal(secondEdit.status(),200)
+  const save=detail.getByRole('button',{name:'Uložit změny'})
+  await save.click()
+  await detail.getByText('Souběžná sloka od druhého klienta',{exact:true}).waitFor()
+  assert.equal(await body.inputValue(),'Moje rozepsaná sloka')
+  assert(await save.isDisabled())
+  await detail.getByRole('button',{name:'Použít uloženou verzi jako základ dalšího uložení'}).click()
+  assert.equal(await body.inputValue(),'Moje rozepsaná sloka')
+  let releaseReply
+  const holdReply=new Promise(resolve=>{releaseReply=resolve})
+  let notifyCommitted
+  const committed=new Promise(resolve=>{notifyCommitted=resolve})
+  await page.route('**'+lyricPath+'/revisions',async route=>{
+   const response=await route.fetch()
+   notifyCommitted(response.status())
+   await holdReply
+   await route.fulfill({response})
+  })
+  try {
+   await save.click()
+   assert.equal(await committed,200)
+   await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
+   await page.getByRole('heading',{name:'Playlist',exact:true}).waitFor()
+  } finally { releaseReply() }
+  await page.getByRole('button',{name:'Texty',exact:true}).first().click()
+  assert.equal(await detail.locator('.lyric-editor-column > p.prompt-instruction').textContent(),'Moje rozepsaná sloka')
+  await page.getByRole('status').filter({hasText:'Text je uložený.'}).waitFor()
+  await page.unroute('**'+lyricPath+'/revisions')
+  const receipts = []
+  async function loseReplyAndRecover(endpoint, submit, expectedStatus) {
+   let requestId, writeCount = 0
+   const loseReply = async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    writeCount++
+    requestId = route.request().headers()['x-newsrs-request-id']
+    assert.match(requestId,/^[0-9a-f-]{36}$/)
+    const response = await route.fetch()
+    assert.equal(response.status(),expectedStatus,(await response.text()).slice(0,500))
+    await route.fulfill({status:503,json:{detail:'Zkušební ztráta odpovědi'}})
+   }
+   await page.route(endpoint,loseReply)
+   await submit()
+   const find = page.getByRole('button',{name:'Dohledat potvrzení zápisu'})
+   await find.waitFor()
+   await page.reload()
+   await page.getByRole('button',{name:'Texty',exact:true}).first().click()
+   if (receipts.length === 0) {
+    const lookup = '**/api/v1/lyrics/mutation-receipts/' + requestId
+    const notReady = route => route.fulfill({status:404,json:{detail:'Zkušební prodleva potvrzení'}})
+    await page.route(lookup,notReady)
+    await find.click()
+    await page.getByText('Potvrzení zatím není dostupné.',{exact:false}).waitFor()
+    assert.equal(await page.getByRole('button',{name:'Uložit návrh',exact:true}).getAttribute('aria-disabled'),'true')
+    await page.unroute(lookup,notReady)
+   }
+   await find.click()
+   await page.getByRole('status').filter({hasText:'Server potvrdil uložení předchozí změny textu.'}).waitFor()
+   const response = await page.request.get(config.url + '/api/v1/lyrics/mutation-receipts/' + requestId)
+   assert.equal(response.status(),200)
+   receipts.push(await response.json())
+   assert.equal(writeCount,1)
+   await page.unroute(endpoint,loseReply)
+  }
+  const source=page.locator('#lyric-article')
+  await source.locator('option[value]:not([value=""])').first().waitFor({state:'attached'})
+  await source.selectOption({index:1})
+  await page.locator('#lyric-title').fill('Ruční návrh po reloadu')
+  await page.locator('#lyric-body').fill('První znění')
+  await loseReplyAndRecover('**/api/v1/lyrics',()=>page.getByRole('button',{name:'Uložit návrh',exact:true}).click(),201)
+  const createdPath='/api/v1/lyrics/'+receipts[0].document_id
+  await detail.getByRole('button',{name:'Upravit',exact:true}).click()
+  await body.fill('Druhé znění')
+  await loseReplyAndRecover('**'+createdPath+'/revisions',()=>save.click(),200)
+  await loseReplyAndRecover('**'+createdPath+'/approval',
+    ()=>detail.getByRole('button',{name:'Schválit text',exact:true}).click(),200)
+  const history = await (await page.request.get(config.url+createdPath+'/revisions')).json()
+  assert.deepEqual(receipts.map(receipt=>receipt.operation),['create','edit','approve'])
+  assert.deepEqual(history.map(revision=>revision.id),receipts.map(receipt=>receipt.result_revision_id).reverse())
   const unavailable=await browser.newPage({viewport:{width:390,height:850}})
   await unavailable.addInitScript(()=>{const get=Storage.prototype.getItem;Storage.prototype.getItem=function(key){if(key==='newsrs-last-local-text-request')throw new DOMException('blocked','SecurityError');return get.call(this,key)}})
   await unavailable.goto(config.url);await unavailable.getByRole('button',{name:'Texty',exact:true}).first().click()
@@ -76,7 +163,7 @@ async function main(){
   await unavailable.getByRole('button',{name:'Dohledat pokus',exact:true}).click()
   await unavailable.getByText(`Pokus ${requestKey}: Návrh byl uložen.`,{exact:false}).waitFor()
   await unavailable.close()
-  console.log(JSON.stringify({ok:true,unresolved_request_survives_reload:true,running_stays_blocked:true,completed_unlocks:true,storage_unavailable_warned:true,prepared_prompt_pinned:true,scope_change_preserves:true,new_revision_not_silently_selected:true,draft_guard:true,synthetic_data:true,no_generation:true,viewport_width:390}))
+  console.log(JSON.stringify({ok:true,unresolved_request_survives_reload:true,running_stays_blocked:true,completed_unlocks:true,storage_unavailable_warned:true,prepared_prompt_pinned:true,scope_change_preserves:true,new_revision_not_silently_selected:true,draft_guard:true,navigation_preserves_draft:true,edit_conflict_preserves_draft:true,inflight_edit_survives_navigation:true,manual_create_edit_approval_recovered_after_reload:true,missing_manual_receipt_keeps_write_blocked:true,synthetic_data:true,no_generation:true,viewport_width:390}))
  }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(done=>{if(server.exitCode!==null)return done();server.once('exit',done);setTimeout(done,5000)});rmSync(dir,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

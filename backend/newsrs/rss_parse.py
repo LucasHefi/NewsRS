@@ -1,5 +1,5 @@
 """Parse untrusted RSS/Atom without expanding DTDs or fetching article pages."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -31,6 +31,7 @@ class ParsedArticle:
     title: str
     summary: str | None
     published_at: datetime | None
+    image_url: str | None = field(default=None, compare=False)
 
 
 def _local_name(tag) -> str:
@@ -178,6 +179,36 @@ def _article_url(node, base_url: str, atom: bool, root=None, *, xml_base=True, p
         return None
 
 
+def _image_url(entry, root, base_url, atom):
+    media = '{http://search.yahoo.com/mrss/}'
+    xml_base = '{http://www.w3.org/XML/1998/namespace}base'
+    def candidates(node, base):
+        for child in node:
+            try:
+                child_base = urljoin(base, child.get(xml_base, '')) if atom else base
+                if child.tag == media + 'group':
+                    yield from candidates(child, child_base)
+                    continue
+                image_type = child.get('type', '').lower().startswith('image/')
+                if child.tag == media + 'thumbnail' or (
+                    child.tag == media + 'content' and (image_type or child.get('medium') == 'image')
+                ) or (not atom and child.tag == 'enclosure' and image_type):
+                    value = child.get('url')
+                elif atom and _local_name(child.tag) == 'link' and child.get('rel') == 'enclosure' and image_type:
+                    value = child.get('href')
+                else:
+                    continue
+                if value:
+                    yield validate_feed_url(urljoin(child_base, value))
+            except ValueError:
+                continue
+    try:
+        base = urljoin(urljoin(base_url, root.get(xml_base, '')), entry.get(xml_base, '')) if atom else base_url
+        return next(candidates(entry, base), None)
+    except ValueError:
+        return None
+
+
 def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
     if len(data) > MAX_BYTES:
         raise FeedParseError("XML zdroje je příliš velké.")
@@ -235,7 +266,7 @@ def parse_feed(data: bytes, base_url: str) -> list[ParsedArticle]:
         fallback = "\n".join((title, legacy_summary or "", legacy_published.isoformat() if legacy_published else ""))
         source = "id:" + external_id if external_id else "url:" + legacy_url if legacy_url else "content:" + fallback
         identity = hashlib.sha256(unicodedata.normalize("NFC", source).encode("utf-8")).hexdigest()
-        entry = ParsedArticle(identity, external_id or None, url, title, summary, published)
+        entry = ParsedArticle(identity, external_id or None, url, title, summary, published, _image_url(node, root, base_url, atom))
         # Exact duplicate observations carry no new information. Distinct
         # observations sharing a key must reach the refresh transaction, which
         # records them for review instead of silently preferring one.

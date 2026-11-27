@@ -16,7 +16,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator, model_validator
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 from urllib.parse import urlencode
 
 from pydantic import TypeAdapter
@@ -248,6 +248,8 @@ class PlaylistItem(TypedDict):
     title: str
     source_title: str
     article_title: str
+    image_url: NotRequired[str | None]
+    style_name: NotRequired[str | None]
     duration_seconds: float
     approved: bool
     source_current: bool
@@ -635,7 +637,7 @@ def get_feed_creation(request_id: str) -> FeedCreationReceipt:
 
 @mcp.tool(annotations=WRITE)
 def create_feed(request: FeedCreation) -> FeedCreationReceipt:
-    """Založí zdroj bez jeho načtení. UUID slouží k bezpečnému opakování a dohledání; FEEDS_WRITE."""
+    """Založí zdroj; backend jej začne automaticky obnovovat po 10 minutách. UUID umožní bezpečné opakování; FEEDS_WRITE."""
     def read(response):
         if response.status_code != 200: raise ToolError('Odpověď založení zdroje není platná.')
         result = TypeAdapter(FeedCreationReceipt).validate_json(_bytes(response, 16384))
@@ -3467,7 +3469,7 @@ def get_opml_import(request_id: str) -> OpmlReview:
 
 @mcp.tool(annotations=WRITE)
 def request_opml_import(request: OpmlProposal) -> OpmlReview:
-    """Požádá o import zdrojů bez jejich načítání; výchozí režim vyžaduje potvrzení. OPML_WRITE."""
+    """Požádá o import; nové zdroje se automaticky obnovují po 10 minutách. Výchozí režim vyžaduje potvrzení; OPML_WRITE."""
     def read(response):
         if response.status_code!=200:raise ToolError('Odpověď importu není platná; ověřte stav podle UUID.')
         result=TypeAdapter(OpmlReview).validate_json(_bytes(response,2097152))

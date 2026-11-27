@@ -1,0 +1,198 @@
+{
+  "task": "NEWSRS-050",
+  "date": "2026-11-19",
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "obs": "32.1.0",
+    "pipewire_pulse": "1.6.2",
+    "wireplumber": "0.5.13",
+    "physical_output": "RØDE NT-USB+ headphone PCM via ALSA",
+    "isolation": "Private PipeWire, OBS scene and profile, browser, network and application data. Only the idle RØDE playback and control nodes were exposed. Host PCM returned to closed."
+  },
+  "debian_candidate": {
+    "version": "0.0.0~prototype20261119.9152",
+    "sha256": "46f2d7501d0e7e59bc24146442aecc050be3724006961f2cef5f7738d9f00716",
+    "execution": "extracted into isolated environment"
+  },
+  "recording_sha256": "3c9cc2e50e146d9915f03eafc9c6331ef66f7692796efa27f53a9c9e75150e14",
+  "checks": [
+    "Start from Overview, transport control from Playlist applies to same active run.",
+    "Physical selection produces only the first playlist tone on the monitored physical output during its test.",
+    "Existing browser player lease refuses another acquisition. Device selection and test tone are refused while the lease is held.",
+    "Pause, seek while paused, resume, next, natural transition, repeat and concurrent playlist reorder and rule changes verified in Chromium.",
+    "Invalid reordered entry was skipped and did not reach OBS; revocation of active entry stopped playback.",
+    "Removing the virtual output held the transport paused, with no fallback. Recreating it did not auto-play. OBS source was manually rebound in the private profile before confirming play.",
+    "A Library preview produced its distinct stereo tone on the default output and no matching windows in OBS.",
+    "After clearing the selected output, normal HTML playlist playback was verified and its signal reached the separate default output."
+  ],
+  "tone_hz_left_right": {
+    "first": [
+      400,
+      700
+    ],
+    "rejected": [
+      600,
+      900
+    ],
+    "second_playable": [
+      800,
+      1100
+    ],
+    "third_playable": [
+      1000,
+      1300
+    ],
+    "library_preview": [
+      1500,
+      1900
+    ]
+  },
+  "audio_analysis": {
+    "obs": {
+      "duration_seconds": 14.954666666666666,
+      "stereo_10ms_windows_above_600_s16": {
+        "first": 226,
+        "rejected": 0,
+        "second_playable": 401,
+        "third_playable": 108,
+        "library_preview": 0
+      },
+      "tone_intervals_seconds": {
+        "first": [
+          [
+            0.87,
+            2.24
+          ],
+          [
+            3.13,
+            3.84
+          ],
+          [
+            13.66,
+            13.84
+          ]
+        ],
+        "rejected": [],
+        "second_playable": [
+          [
+            4.01,
+            6.01
+          ],
+          [
+            11.14,
+            13.15
+          ]
+        ],
+        "third_playable": [
+          [
+            6.46,
+            6.62
+          ],
+          [
+            8.97,
+            9.89
+          ]
+        ],
+        "library_preview": []
+      }
+    },
+    "physical": {
+      "duration_seconds": 17.9,
+      "stereo_10ms_windows_above_600_s16": {
+        "first": 93,
+        "rejected": 0,
+        "second_playable": 0,
+        "third_playable": 0,
+        "library_preview": 0
+      },
+      "tone_intervals_seconds": {
+        "first": [
+          [
+            1.49,
+            2.42
+          ]
+        ],
+        "rejected": [],
+        "second_playable": [],
+        "third_playable": [],
+        "library_preview": []
+      }
+    },
+    "system": {
+      "duration_seconds": 17.79,
+      "stereo_10ms_windows_above_600_s16": {
+        "first": 52,
+        "rejected": 0,
+        "second_playable": 0,
+        "third_playable": 0,
+        "library_preview": 56
+      },
+      "tone_intervals_seconds": {
+        "first": [
+          [
+            17.24,
+            17.76
+          ]
+        ],
+        "rejected": [],
+        "second_playable": [],
+        "third_playable": [],
+        "library_preview": [
+          [
+            13.06,
+            13.62
+          ]
+        ]
+      }
+    }
+  },
+  "events_relative_to_obs_start_seconds": [
+    {
+      "event": "physical complete",
+      "seconds": -0.237
+    },
+    {
+      "event": "virtual started",
+      "seconds": 1.404
+    },
+    {
+      "event": "virtual paused and seeked",
+      "seconds": 2.313
+    },
+    {
+      "event": "next and invalid track skipped",
+      "seconds": 3.987
+    },
+    {
+      "event": "automatic next",
+      "seconds": 6.438
+    },
+    {
+      "event": "target restored remains paused",
+      "seconds": 8.703
+    },
+    {
+      "event": "active track revoked",
+      "seconds": 9.872
+    },
+    {
+      "event": "library preview rendered separately",
+      "seconds": 10.715
+    },
+    {
+      "event": "repeat wraps from last playable entry",
+      "seconds": 13.666
+    },
+    {
+      "event": "browser playback without saved output",
+      "seconds": 14.91
+    },
+    {
+      "event": "success",
+      "seconds": 14.91
+    }
+  ],
+  "measurement": "Stereo frequency bins in contiguous 10 ms windows after decoding the real, local OBS MKV and on PulseAudio monitor PCM. Both expected channel peaks must exceed 600 s16. Segment intervals use their own source clocks.",
+  "limitations": "Short synthetic tones, physical measurement before the headphone DAC, simulated hot-unplug by removing a PipeWire node. Real OBS needed a source rebind after recreating that virtual device. No installed package, long-running play, live monitor toggle, new public stream, Flatpak or Windows validation.",
+  "public_stream_active": false
+}

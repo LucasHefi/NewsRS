@@ -1,0 +1,142 @@
+[
+  {
+    "file": "agentReviewTargets.test.mjs",
+    "returncode": 0,
+    "seconds": 0.1
+  },
+  {
+    "file": "articleChoiceLabel.test.mjs",
+    "returncode": 0,
+    "seconds": 0.1
+  },
+  {
+    "file": "articleHistoryValidation.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "articleValidation.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "duplicateName.test.mjs",
+    "returncode": 0,
+    "seconds": 0.1
+  },
+  {
+    "file": "feedUpdateResolution.test.mjs",
+    "returncode": 0,
+    "seconds": 0.08
+  },
+  {
+    "file": "historySegments.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "localNotifications.test.mjs",
+    "returncode": 0,
+    "seconds": 0.14
+  },
+  {
+    "file": "localReviewReceipt.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "lyricMutationResult.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "musicJobSubmission.test.mjs",
+    "returncode": 0,
+    "seconds": 0.11
+  },
+  {
+    "file": "musicProgress.test.mjs",
+    "returncode": 0,
+    "seconds": 0.11
+  },
+  {
+    "file": "obsAlert.test.mjs",
+    "returncode": 0,
+    "seconds": 0.11
+  },
+  {
+    "file": "obsMonitor.test.mjs",
+    "returncode": 0,
+    "seconds": 0.15
+  },
+  {
+    "file": "obsVideoCompare.test.mjs",
+    "returncode": 0,
+    "seconds": 0.1
+  },
+  {
+    "file": "overviewMusicStatus.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "overviewPreview.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "overviewPriority.test.mjs",
+    "returncode": 0,
+    "seconds": 0.08
+  },
+  {
+    "file": "playbackLease.test.mjs",
+    "returncode": 0,
+    "seconds": 0.14
+  },
+  {
+    "file": "playbackWatchdog.test.mjs",
+    "returncode": 0,
+    "seconds": 0.11
+  },
+  {
+    "file": "playlistDuration.test.mjs",
+    "returncode": 0,
+    "seconds": 0.1
+  },
+  {
+    "file": "playlistRules.test.mjs",
+    "returncode": 0,
+    "seconds": 0.13
+  },
+  {
+    "file": "restoreResult.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "sceneTrackReport.test.mjs",
+    "returncode": 0,
+    "seconds": 0.11
+  },
+  {
+    "file": "settingsReviewGroups.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  },
+  {
+    "file": "streamChartData.test.mjs",
+    "returncode": 0,
+    "seconds": 0.1
+  },
+  {
+    "file": "textGenerationRequest.test.mjs",
+    "returncode": 0,
+    "seconds": 0.11
+  },
+  {
+    "file": "verifiedSessionTracking.test.mjs",
+    "returncode": 0,
+    "seconds": 0.09
+  }
+]

@@ -1,0 +1,448 @@
+TAP version 13
+# Subtest: frontend/tests/agentReviewTargets.test.mjs
+ok 1 - frontend/tests/agentReviewTargets.test.mjs
+  ---
+  duration_ms: 94.083537
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101.900365
+TAP version 13
+# Subtest: frontend/tests/articleChoiceLabel.test.mjs
+ok 1 - frontend/tests/articleChoiceLabel.test.mjs
+  ---
+  duration_ms: 104.920572
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 112.178471
+TAP version 13
+# Subtest: frontend/tests/articleHistoryValidation.test.mjs
+ok 1 - frontend/tests/articleHistoryValidation.test.mjs
+  ---
+  duration_ms: 91.760513
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.226215
+TAP version 13
+# Subtest: frontend/tests/articleValidation.test.mjs
+ok 1 - frontend/tests/articleValidation.test.mjs
+  ---
+  duration_ms: 95.241539
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102.553837
+TAP version 13
+# Subtest: frontend/tests/duplicateName.test.mjs
+ok 1 - frontend/tests/duplicateName.test.mjs
+  ---
+  duration_ms: 103.576427
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 111.045539
+TAP version 13
+# Subtest: frontend/tests/feedUpdateResolution.test.mjs
+ok 1 - frontend/tests/feedUpdateResolution.test.mjs
+  ---
+  duration_ms: 94.610177
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101.964707
+TAP version 13
+# Subtest: frontend/tests/historySegments.test.mjs
+ok 1 - frontend/tests/historySegments.test.mjs
+  ---
+  duration_ms: 95.3188
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102.570499
+TAP version 13
+# Subtest: frontend/tests/localNotifications.test.mjs
+ok 1 - frontend/tests/localNotifications.test.mjs
+  ---
+  duration_ms: 117.336888
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 124.990674
+TAP version 13
+# Subtest: frontend/tests/localReviewReceipt.test.mjs
+ok 1 - frontend/tests/localReviewReceipt.test.mjs
+  ---
+  duration_ms: 88.902189
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 96.200467
+TAP version 13
+# Subtest: frontend/tests/lyricMutationResult.test.mjs
+ok 1 - frontend/tests/lyricMutationResult.test.mjs
+  ---
+  duration_ms: 93.806151
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101.11727
+TAP version 13
+# Subtest: frontend/tests/musicJobSubmission.test.mjs
+ok 1 - frontend/tests/musicJobSubmission.test.mjs
+  ---
+  duration_ms: 117.554523
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 126.161736
+TAP version 13
+# Subtest: frontend/tests/musicProgress.test.mjs
+ok 1 - frontend/tests/musicProgress.test.mjs
+  ---
+  duration_ms: 92.220211
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.549761
+TAP version 13
+# Subtest: frontend/tests/obsAlert.test.mjs
+ok 1 - frontend/tests/obsAlert.test.mjs
+  ---
+  duration_ms: 94.873682
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102.233892
+TAP version 13
+# Subtest: frontend/tests/obsMonitor.test.mjs
+ok 1 - frontend/tests/obsMonitor.test.mjs
+  ---
+  duration_ms: 157.088913
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 164.548676
+TAP version 13
+# Subtest: frontend/tests/obsVideoCompare.test.mjs
+ok 1 - frontend/tests/obsVideoCompare.test.mjs
+  ---
+  duration_ms: 92.16758
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.634142
+TAP version 13
+# Subtest: frontend/tests/overviewMusicStatus.test.mjs
+ok 1 - frontend/tests/overviewMusicStatus.test.mjs
+  ---
+  duration_ms: 93.1559
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.645652
+TAP version 13
+# Subtest: frontend/tests/overviewPreview.test.mjs
+ok 1 - frontend/tests/overviewPreview.test.mjs
+  ---
+  duration_ms: 93.145429
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.578091
+TAP version 13
+# Subtest: frontend/tests/overviewPriority.test.mjs
+ok 1 - frontend/tests/overviewPriority.test.mjs
+  ---
+  duration_ms: 82.767322
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 90.711193
+TAP version 13
+# Subtest: frontend/tests/playbackLease.test.mjs
+ok 1 - frontend/tests/playbackLease.test.mjs
+  ---
+  duration_ms: 138.235105
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 146.323129
+TAP version 13
+# Subtest: frontend/tests/playbackWatchdog.test.mjs
+ok 1 - frontend/tests/playbackWatchdog.test.mjs
+  ---
+  duration_ms: 89.573862
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 97.284478
+TAP version 13
+# Subtest: frontend/tests/playlistDuration.test.mjs
+ok 1 - frontend/tests/playlistDuration.test.mjs
+  ---
+  duration_ms: 93.476916
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 100.910387
+TAP version 13
+# Subtest: frontend/tests/playlistRules.test.mjs
+ok 1 - frontend/tests/playlistRules.test.mjs
+  ---
+  duration_ms: 105.82308
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 113.582397
+TAP version 13
+# Subtest: frontend/tests/restoreResult.test.mjs
+ok 1 - frontend/tests/restoreResult.test.mjs
+  ---
+  duration_ms: 91.723722
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.214494
+TAP version 13
+# Subtest: frontend/tests/sceneTrackReport.test.mjs
+ok 1 - frontend/tests/sceneTrackReport.test.mjs
+  ---
+  duration_ms: 89.964638
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 97.250817
+TAP version 13
+# Subtest: frontend/tests/settingsReviewGroups.test.mjs
+ok 1 - frontend/tests/settingsReviewGroups.test.mjs
+  ---
+  duration_ms: 95.690138
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102.970305
+TAP version 13
+# Subtest: frontend/tests/streamChartData.test.mjs
+ok 1 - frontend/tests/streamChartData.test.mjs
+  ---
+  duration_ms: 99.559971
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 107.015082
+TAP version 13
+# Subtest: frontend/tests/textGenerationRequest.test.mjs
+ok 1 - frontend/tests/textGenerationRequest.test.mjs
+  ---
+  duration_ms: 116.780019
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 124.059477
+TAP version 13
+# Subtest: frontend/tests/verifiedSessionTracking.test.mjs
+ok 1 - frontend/tests/verifiedSessionTracking.test.mjs
+  ---
+  duration_ms: 88.519102
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 96.302289

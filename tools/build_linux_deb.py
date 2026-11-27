@@ -2,7 +2,7 @@
 """Build a local-only Ubuntu 26.04 amd64 DEB prototype from an offline wheelhouse.
 
 No system installation, migration, model download or release is performed.
-The application license and third-party distribution review are undecided.
+Original NewsRS source is MPL-2.0; third-party distribution review remains open.
 """
 import argparse
 from datetime import datetime
@@ -25,10 +25,10 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: NewsRS local prototype <newsrs@invalid>
-Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6, zenity, xdg-utils, openssh-client
+Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6, libpulse0, libsndfile1, zenity, xdg-utils, openssh-client
 Description: Local NewsRS prototype for Ubuntu 26.04 amd64
  Browser interface and backend, for local testing only.
- Application license and redistribution review are undecided.
+ Original NewsRS source: MPL-2.0; third-party redistribution review remains open.
 '''
 LAUNCHER = '''#!/bin/sh
 set -eu
@@ -87,7 +87,7 @@ Icon=applications-multimedia
 Terminal=false
 Categories=AudioVideo;Audio;
 '''
-NOTICE = '''NewsRS local package prototype; application license is not yet decided.
+NOTICE = '''NewsRS local package prototype; original NewsRS source is licensed MPL-2.0.
 Not a release. Do not redistribute this prototype until applicable rights,
 third-party license terms and package completeness have been reviewed.
 Third-party distribution metadata and included license files are in the
@@ -195,6 +195,8 @@ def build(wheelhouse: Path, output: Path, version: str) -> None:
         (applications_dir / 'newsrs-prototype.desktop').write_text(DESKTOP_ENTRY, encoding='utf-8')
         (applications_dir / 'newsrs-flatpak-worker.desktop').write_text(WORKER_DESKTOP_ENTRY, encoding='utf-8')
         (doc_dir / 'PROTOTYPE.txt').write_text(NOTICE, encoding='utf-8')
+        for name in ('LICENSE', 'NOTICE'):
+            shutil.copyfile(PROJECT / name, doc_dir / name)
         shutil.copyfile(PROJECT / 'backend/requirements.txt', doc_dir / 'python-requirements.lock.txt')
         shutil.copyfile(lock_path, doc_dir / 'frontend-package-lock.json')
         licenses_dir = doc_dir / 'frontend-licenses'

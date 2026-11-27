@@ -42,13 +42,57 @@ async function main() {
     assert.equal(await order.locator('[data-playlist-entry]').count(),1)
     assert.equal(await order.locator('[data-playlist-entry]').first().getAttribute('data-playlist-entry'),list.entries[1].id)
     assert((await order.locator('[data-playlist-entry]').first().innerText()).includes('2. '))
-    await order.getByRole('button',{name:/Posunout skladbu .* nahoru/}).click()
-    await order.getByText('Pořadí bylo uloženo.').waitFor()
+    await order.getByRole('button',{name:/Posunout \d+\. skladbu .* nahoru/}).click()
+    await order.getByRole('status').filter({hasText:'byla přesunuta na pozici 1 z 3'}).waitFor()
     await page.waitForFunction(id=>document.querySelector('[data-playlist-entry]')?.getAttribute('data-playlist-entry')===id && document.querySelector('[data-playlist-entry] strong')?.textContent?.startsWith('1.'),list.entries[1].id)
-    await order.getByRole('button',{name:/Posunout skladbu .* dolů/}).click()
+    await order.getByRole('button',{name:/Posunout \d+\. skladbu .* dolů/}).click()
     await page.waitForFunction(id=>document.querySelector('[data-playlist-entry]')?.getAttribute('data-playlist-entry')===id && document.querySelector('[data-playlist-entry] strong')?.textContent?.startsWith('2.'),list.entries[1].id)
     await filter.focus();await page.keyboard.press('Space')
     assert.equal(await order.locator('[data-playlist-entry]').count(),3)
+    if (process.argv.includes('--order-only')) {
+      const requested = [list.entries[1].id, list.entries[0].id, list.entries[2].id]
+      const endpoint='**/api/v1/playlist/order'
+      let writes = 0
+      const intercept = async route => {
+        writes++
+        const response = await route.fetch()
+        assert.equal(response.status(),200)
+        await route.fulfill({status:503,json:{detail:'Simulovaný výpadek po zápisu'}})
+      }
+      const secondRow=order.locator(`[data-playlist-entry="${list.entries[1].id}"]`)
+      await page.route(endpoint,intercept)
+      await secondRow.getByRole('button',{name:/Posunout \d+\. skladbu .* nahoru/}).click()
+      await order.getByRole('alert').filter({hasText:'Výsledek změny není známý'}).waitFor()
+      await page.unroute(endpoint,intercept)
+      await page.reload()
+      await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
+      await order.getByRole('status').filter({hasText:'Aktuální playlist odpovídá požadované změně.'}).waitFor()
+      const latest = await (await page.request.get(config.url+'/api/v1/playlist')).json()
+      assert.deepEqual(latest.entries.map(item=>item.id),requested)
+      assert.equal(writes,1)
+      const duplicate=await page.request.post(config.url+'/api/v1/playlist/entries',{data:{
+        artifact_id:latest.entries[1].artifact_id,expected_revision:latest.revision
+      }})
+      assert.equal(duplicate.status(),409)
+      assert.match((await duplicate.json()).detail,/Skladba už v playlistu je/)
+      assert.deepEqual((await (await page.request.get(config.url+'/api/v1/playlist')).json()).entries.map(item=>item.id),requested)
+      const trackingKey='newsrs-playlist-mutation-review'
+      assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),trackingKey),null)
+      const recentIds=latest.entries.map(item=>item.id)
+      await page.evaluate(([key,previous,ids])=>sessionStorage.setItem(key,JSON.stringify({
+        previous,path:'/api/v1/playlist/order',payload:{entry_ids:[ids[1],ids[0],ids[2]]}
+      })),[trackingKey,latest,recentIds])
+      await page.reload()
+      await page.getByRole('button',{name:'Playlist',exact:true}).first().click()
+      await order.getByRole('alert').filter({hasText:'výsledek předchozí změny se nepodařilo potvrdit'}).waitFor()
+      const dismiss=order.getByRole('button',{name:/Zkontroloval.*pořadí/})
+      assert(await order.getByRole('button',{name:/Posunout 2\. skladbu .* nahoru/}).isDisabled())
+      await dismiss.click()
+      await dismiss.waitFor({state:'hidden'})
+      assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),trackingKey),null)
+      console.log(JSON.stringify({ok:true,filtered_numbering_matches_full_order:true,actual_order_after_missing_reply_and_reload:true,unconfirmed_write_waits_for_manual_review:true,single_order_write:true,duplicate_rejected_with_reason:true,viewport_width:390,synthetic_data:true}))
+      return
+    }
     const player = page.locator('section.solo-player')
     const remaining = page.locator('dt').filter({hasText:'Zbývá v tomto průchodu'}).locator('..').locator('dd')
     await remaining.waitFor(); assert.equal(await remaining.innerText(), 'Nelze určit')

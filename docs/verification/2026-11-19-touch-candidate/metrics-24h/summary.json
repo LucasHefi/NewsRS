@@ -1,0 +1,21 @@
+{
+  "service_observed_start": "2026-11-18T23:05:48.726985+01:00",
+  "service_observed_end": "2026-11-19T23:05:48.727025+01:00",
+  "elapsed_seconds": 86400.0,
+  "checkpoints": 289,
+  "history_request_errors": 0,
+  "startup_empty_before_first_sample": true,
+  "samples_at_end": 8419,
+  "first_to_last_sample_seconds": 86395.040242,
+  "max_gap_seconds": 14.326454,
+  "process_session_exit_code": 143,
+  "service_log_notable_error": "SQLite disk I/O error during music-job reconciliation; service log modified after completion marker",
+  "isolated_database_quick_check_after_run": "ok",
+  "schema": "0116_agent_work_link_cleanup",
+  "files": {
+    "completed.json": "8d13690bbd69c74bc32fd1dd2a0d9311c98acfe50c2bb8cc5cc270b009104b45",
+    "measurements.jsonl": "1d4a34b839b16b949a47eb218c685f18401e1ba5b0aed269b3e488fa7541d433",
+    "probe.py": "9c5bfd02c2f90438bccd9d32b4b43673d9a2e0e260ecc3f8ea0f0cd09903bfa3",
+    "service.log": "cd7328c317cff9214bc919129820462e0627d819b77a207158f43dfa8a7f341a"
+  }
+}

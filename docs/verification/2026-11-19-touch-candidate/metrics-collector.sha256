@@ -1,0 +1,3 @@
+6e4d2c944de1cf15fc41c4e78ef0a879e8020d036463f1bb74b79e13d75ff548  backend/newsrs/system_history.py
+79daede9883fa6668d87ee0bb7fd4f4da1cdd109ea7068e6cc68d6d8217395f5  backend/newsrs/system_metrics.py
+b993d6345ddbe6261530d3936b44993c4d0598450f0066f83952e2fbc8740416  backend/newsrs/windows_metrics.py

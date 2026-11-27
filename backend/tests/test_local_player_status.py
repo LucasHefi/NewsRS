@@ -104,17 +104,17 @@ def test_restore_0110_adds_buffering_column(tmp_path,monkeypatch):
     engine.dispose()
     with sqlite3.connect(database) as c:
         c.execute('ALTER TABLE local_player_report DROP COLUMN buffering')
-        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0110_agent_obs_scene_create'")
+        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0110_agent_obs_scene_create'")
     archive=tmp_path/'old-0110.zip'
     create_backup(tmp_path,archive,source_schema='0110_agent_obs_scene_create')
     upgrade_database(database)
     with sqlite3.connect(database) as c:
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
         assert 'buffering' in {row[1] for row in c.execute('PRAGMA table_info(local_player_report)')}
         assert c.execute('SELECT count(*) FROM feeds').fetchone()[0]==1
     restore_backup(archive,tmp_path/'restored-0110')
     with sqlite3.connect(tmp_path/'restored-0110'/'newsrs.sqlite3') as c:
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
         assert 'buffering' in {row[1] for row in c.execute('PRAGMA table_info(local_player_report)')}
         assert c.execute('SELECT count(*) FROM local_player_report').fetchone()[0]==0
 
@@ -139,8 +139,8 @@ def test_restore_0073_creates_empty_local_report(tmp_path,monkeypatch):
         c.execute('DROP TABLE agent_local_control_requests')
         c.execute('DROP TABLE agent_local_control_policy')
         c.execute('DROP TABLE local_player_report')
-        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0073_agent_feed_conflict'")
+        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0073_agent_feed_conflict'")
     archive=tmp_path/'old.zip';create_backup(tmp_path,archive,source_schema='0073_agent_feed_conflict');restore_backup(archive,tmp_path/'restored-old')
     with sqlite3.connect(tmp_path/'restored-old'/'newsrs.sqlite3') as c:
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
         assert c.execute('SELECT count(*) FROM local_player_report').fetchone()[0]==0

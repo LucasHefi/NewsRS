@@ -1,0 +1,5 @@
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.gtk.vfs.Daemon' requested by ':1.6' (uid=0 pid=9 comm="/usr/bin/wireplumber" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Successfully activated service 'org.gtk.vfs.Daemon'
+fuse: device /dev/fuse not found. Kernel module not loaded?
+{"provisioned": true, "idempotent": true, "default_sink_preserved": true, "verification_pcm_drained": true, "helper_unix_protocol_pcm_drained": true, "removed_selection_retained": true, "missing_selection_refused": true, "physical_audio_devices": false, "isolated_profile": true}
+A connection to the bus can't be made

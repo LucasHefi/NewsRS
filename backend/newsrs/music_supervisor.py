@@ -7,6 +7,7 @@ module never overwrites it or silently retries. Recovery requires reconciliation
 from dataclasses import dataclass
 from hashlib import sha256
 import os
+from contextlib import nullcontext
 from pathlib import Path
 import shutil
 import stat
@@ -17,6 +18,7 @@ import time
 
 from newsrs.job_queue import JobConflict, JobQueue, LeaseLost
 from newsrs import acestep_worker
+from newsrs.music_encoding import AudioFormat, audio_name, encode_flac
 from newsrs.yue_worker import (MAX_WAV_BYTES, SandboxExitUnconfirmed, WorkerError, YueRequest, YueRuntime, inspect_wav_fd,
                                start_verified, verified_files, verify_unchanged)
 
@@ -64,33 +66,51 @@ def _remove_own_final(path: Path, inode: tuple[int, int]) -> None:
         pass
 
 
-def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: Path) -> tuple[Path, tuple[int, int]]:
+def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: Path, *, audio_format: AudioFormat = "wav") -> tuple[Path, tuple[int, int]]:
     source_fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
     partial = artifacts / f".{job_id}.{token}.partial"
-    final = artifacts / f"{job_id}.wav"
+    final = artifacts / audio_name(job_id, audio_format)
     partial_created = False
     try:
         before = os.fstat(source_fd)
         metadata = inspect_wav_fd(source_fd)
-        os.lseek(source_fd, 0, os.SEEK_SET)
-        out_fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        partial_created = True
-        digest = sha256(); copied = 0; last_beat = time.monotonic()
-        with os.fdopen(out_fd, "wb") as output:
-            while chunk := os.read(source_fd, 1024 * 1024):
-                copied += len(chunk)
-                if copied > MAX_WAV_BYTES:
-                    raise WorkerError("Výstup je příliš velký.")
-                output.write(chunk); digest.update(chunk)
-                if time.monotonic() - last_beat >= 5:
-                    if queue.heartbeat(job_id, token):
-                        raise JobConflict("Storno bylo požadováno.")
-                    last_beat = time.monotonic()
-            output.flush(); os.fsync(output.fileno())
+        last_beat = time.monotonic()
+
+        def checkpoint():
+            nonlocal last_beat
+            if time.monotonic() - last_beat >= 5:
+                if queue.heartbeat(job_id, token):
+                    raise JobConflict("Storno bylo požadováno.")
+                last_beat = time.monotonic()
+
+        compression = tempfile.TemporaryFile(dir=artifacts) if audio_format == "flac" else nullcontext()
+        with compression as encoded:
+            input_fd = source_fd
+            if encoded is not None:
+                encode_flac(source_fd, encoded.fileno(), metadata["frames"], checkpoint)
+                input_fd = encoded.fileno()
+            size = os.fstat(input_fd).st_size
+            os.lseek(input_fd, 0, os.SEEK_SET)
+            out_fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            partial_created = True
+            digest = sha256()
+            copied = 0
+            with os.fdopen(out_fd, "wb") as output:
+                while chunk := os.read(input_fd, 1024 * 1024):
+                    copied += len(chunk)
+                    if copied > MAX_WAV_BYTES:
+                        raise WorkerError("Výstup je příliš velký.")
+                    output.write(chunk)
+                    digest.update(chunk)
+                    checkpoint()
+                output.flush()
+                os.fsync(output.fileno())
         after = os.fstat(source_fd)
-        if ((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) !=
-                (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) or copied != metadata["bytes"]):
+        if ((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
+                (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                or before.st_size != metadata["bytes"] or copied != size or copied == 0):
             raise WorkerError("Výstup se během ověřování změnil.")
+        metadata["bytes"] = copied
         if queue.heartbeat(job_id, token):
             raise JobConflict("Storno bylo požadováno.")
         # Hard link publishes the complete file atomically and fails if it exists.
@@ -102,7 +122,8 @@ def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: 
         finally:
             os.close(directory_fd)
         try:
-            queue.finish_artifact(job_id, token, digest.hexdigest(), metadata)
+            result_format = {'audio_format': audio_format} if audio_format != 'wav' else {}
+            queue.finish_artifact(job_id, token, digest.hexdigest(), metadata, **result_format)
         except Exception:
             # Never remove a result when the commit outcome cannot be read.
             try:
@@ -119,8 +140,8 @@ def _publish(queue: JobQueue, job_id: str, token: str, source: Path, artifacts: 
             partial.unlink(missing_ok=True)
 
 
-def run_one(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, *, timeout_seconds: int = 600, worker_lock_fd: int | None = None, target_job: str | None = None, expected_sequence: int | None = None, not_after: float | None = None, expected_preference_revision: int | None = None) -> RunOutcome:
-    if type(timeout_seconds) is not int or not 10 <= timeout_seconds <= 1800:
+def run_one(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, *, timeout_seconds: int | None = None, worker_lock_fd: int | None = None, target_job: str | None = None, expected_sequence: int | None = None, not_after: float | None = None, expected_preference_revision: int | None = None) -> RunOutcome:
+    if timeout_seconds is not None and (type(timeout_seconds) is not int or not 10 <= timeout_seconds <= 1800):
         raise ValueError("Neplatný časový limit procesu.")
     if not_after is not None and time.time()>=not_after:
         return RunOutcome('idle', None)
@@ -132,7 +153,7 @@ def run_one(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, da
         return _run_verified(queue, runtime, data_dir, files, timeout_seconds, worker_lock_fd, target_job=target_job, expected_sequence=expected_sequence, not_after=not_after, expected_preference_revision=expected_preference_revision)
 
 
-def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, files, timeout_seconds: int, worker_lock_fd: int | None, *, ace: bool = False, target_job: str | None = None, expected_sequence: int | None = None, not_after: float | None = None, expected_preference_revision: int | None = None) -> RunOutcome:
+def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRuntime, data_dir: Path, files, timeout_seconds: int | None, worker_lock_fd: int | None, *, ace: bool = False, target_job: str | None = None, expected_sequence: int | None = None, not_after: float | None = None, expected_preference_revision: int | None = None) -> RunOutcome:
     root = data_dir.resolve(strict=True)
     if not root.is_dir():
         raise WorkerError("Datová složka není dostupná.")
@@ -143,6 +164,8 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRunti
     if lease is None:
         return RunOutcome("idle", None)
     job = lease.job
+    if timeout_seconds is None:
+        timeout_seconds = 1200 if not ace and job.duration_seconds > 120 else 600
     staging = Path(tempfile.mkdtemp(prefix=f"{job.id}-", dir=staging_root))
     running = None
     started = time.monotonic(); low_count = 0; highest_nar_step = 0; highest_ace_phase = 0
@@ -188,7 +211,7 @@ def _run_verified(queue: JobQueue, runtime: YueRuntime | acestep_worker.AceRunti
         verify(files)
         if queue.heartbeat(job.id, lease.token):
             return RunOutcome(queue.acknowledge_cancel(job.id, lease.token).status, job.id, True)
-        _publish(queue, job.id, lease.token, staging / "song.wav", artifacts)
+        _publish(queue, job.id, lease.token, staging / "song.wav", artifacts, audio_format=job.audio_format)
         shutil.rmtree(staging)
         return RunOutcome("succeeded", job.id)
     except SandboxExitUnconfirmed:

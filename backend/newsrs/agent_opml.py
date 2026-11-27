@@ -1,5 +1,6 @@
 """Reviewable, idempotent OPML imports and consistency-fenced exports."""
 import base64
+from datetime import timedelta
 from hashlib import sha256
 import json
 from typing import Literal
@@ -11,7 +12,7 @@ from newsrs.agent_feed_refresh import PolicyInput
 from newsrs.agent_feed_update import now
 from newsrs.alert_history import timestamp
 from newsrs.feeds import session_for_request,validate_feed_title,validate_feed_url
-from newsrs.models import Feed
+from newsrs.models import Feed, utc_now
 from newsrs.music_styles import canonical_id
 from newsrs.opml_api import MAX_OPML_BYTES,MAX_SOURCES,parse_opml,export_opml
 
@@ -115,9 +116,10 @@ def apply(session,item):
     request=view(item);existing=set(session.scalars(select(Feed.url)))
     if any((entry.url in existing)!=entry.exists for entry in request.snapshot.entries):raise HTTPException(409,'Seznam zdrojů se změnil; vyžádejte nový návrh.')
     created=[]
+    next_refresh=utc_now()+timedelta(minutes=10)
     for entry in request.snapshot.entries:
         if not entry.exists:
-            feed=Feed(title=entry.title,url=entry.url,enabled=True);session.add(feed);session.flush();created.append(feed.id)
+            feed=Feed(title=entry.title,url=entry.url,enabled=True,refresh_interval_minutes=10,next_refresh_at=next_refresh);session.add(feed);session.flush();created.append(feed.id)
     result=Result(added=len(created),skipped=request.snapshot.skipped+sum(entry.exists for entry in request.snapshot.entries),feed_ids=created)
     session.execute(text("UPDATE agent_opml_requests SET status='accepted',result_json=:result,resolved_at=:stamp WHERE id=:id AND status='pending'"),{'result':encode(result),'stamp':now(),'id':item['id']})
 def submit(data,session):

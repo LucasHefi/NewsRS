@@ -1,0 +1,714 @@
+{
+  "task": "NEWSRS-051",
+  "date": "2026-11-19",
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "obs": "32.1.0",
+    "pipewire_pulse": "1.6.2",
+    "physical_monitor_a": "RØDE NT-USB+ headphone output",
+    "physical_monitor_b": "ALC1220 Digital",
+    "isolation": "Private PipeWire-Pulse, OBS profile, Xvfb, network and application data. Only two unused ALSA playback endpoints and their control nodes were attached."
+  },
+  "package": {
+    "version": "0.0.0~prototype20261119.9254",
+    "sha256": "5520c2ca70b5afbc615905ebb920160caea64576a3ceb169394020149e3000f3",
+    "execution": "extracted DEB, isolated Chromium and NewsRS"
+  },
+  "routing": {
+    "main": "newsrs_obs.monitor, real OBS PulseAudio input with OBS monitoring off",
+    "monitor": "Independent bounded PCM queue, PipeWire device-clock adaptation, queue relief, separate Pulse playback, gain and 10 ms ramp",
+    "format": "s16le stereo 48 kHz, L=500 Hz and R=800 Hz. 90 ms raised-amplitude markers every 5 seconds."
+  },
+  "checks": {
+    "can_reject_primary_and_virtual_as_monitor": true,
+    "can_turn_on_off_switch_adjust_and_mute_during_same_track": true,
+    "losing_monitor_did_not_pause_main": true,
+    "explicitly_rearmed_after_loss": true,
+    "restart_switch_off_even_when_enabled_before_restart": true,
+    "saved_target_and_volume_survived_restart": true,
+    "public_stream_used": false
+  },
+  "events_from_record_start_seconds": [
+    {
+      "event": "initial off",
+      "seconds": 1.784
+    },
+    {
+      "event": "first on A",
+      "seconds": 3.923
+    },
+    {
+      "event": "volume 40",
+      "seconds": 6.134
+    },
+    {
+      "event": "muted",
+      "seconds": 7.851
+    },
+    {
+      "event": "volume 100",
+      "seconds": 9.417
+    },
+    {
+      "event": "live switch B",
+      "seconds": 12.537
+    },
+    {
+      "event": "off B",
+      "seconds": 15.063
+    },
+    {
+      "event": "on B again",
+      "seconds": 17.053
+    },
+    {
+      "event": "B disconnected",
+      "seconds": 19.062
+    },
+    {
+      "event": "A explicitly restored",
+      "seconds": 19.521
+    },
+    {
+      "event": "end of sustained monitor",
+      "seconds": 71.524
+    },
+    {
+      "event": "final off still playing",
+      "seconds": 71.555
+    },
+    {
+      "event": "success",
+      "seconds": 73.139
+    }
+  ],
+  "audio_measurement": {
+    "phases": {
+      "initial off": {
+        "obs": {
+          "windows": 130,
+          "median_peaks": [
+            1697.33,
+            1700.42
+          ],
+          "max_peaks": [
+            1699.72,
+            1703.8
+          ],
+          "baseline_median": [
+            1697.33,
+            1700.42
+          ]
+        },
+        "physical_a": {
+          "windows": 130,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "physical_b": {
+          "windows": 130,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "system": {
+          "windows": 130,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "first on A": {
+        "obs": {
+          "windows": 137,
+          "median_peaks": [
+            1697.09,
+            1700.46
+          ],
+          "max_peaks": [
+            1699.71,
+            1703.8
+          ],
+          "baseline_median": [
+            1697.09,
+            1700.46
+          ]
+        },
+        "physical_a": {
+          "windows": 137,
+          "median_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "max_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "baseline_median": [
+            1699.93,
+            1699.96
+          ]
+        },
+        "physical_b": {
+          "windows": 137,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "system": {
+          "windows": 137,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "volume 40": {
+        "obs": {
+          "windows": 88,
+          "median_peaks": [
+            1697.47,
+            1700.57
+          ],
+          "max_peaks": [
+            2997.83,
+            3001.86
+          ],
+          "baseline_median": [
+            1697.35,
+            1700.37
+          ]
+        },
+        "physical_a": {
+          "windows": 88,
+          "median_peaks": [
+            679.95,
+            679.89
+          ],
+          "max_peaks": [
+            679.95,
+            679.89
+          ],
+          "baseline_median": [
+            679.95,
+            679.89
+          ]
+        },
+        "physical_b": {
+          "windows": 88,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "system": {
+          "windows": 88,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "muted": {
+        "obs": {
+          "windows": 73,
+          "median_peaks": [
+            1697.23,
+            1700.46
+          ],
+          "max_peaks": [
+            1699.7,
+            1703.8
+          ],
+          "baseline_median": [
+            1697.23,
+            1700.46
+          ]
+        },
+        "physical_a": {
+          "windows": 73,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "physical_b": {
+          "windows": 73,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "system": {
+          "windows": 72,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "volume 100": {
+        "obs": {
+          "windows": 228,
+          "median_peaks": [
+            1697.24,
+            1700.52
+          ],
+          "max_peaks": [
+            3004.28,
+            3001.76
+          ],
+          "baseline_median": [
+            1697.17,
+            1700.46
+          ]
+        },
+        "physical_a": {
+          "windows": 228,
+          "median_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "max_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "baseline_median": [
+            1699.93,
+            1699.96
+          ]
+        },
+        "physical_b": {
+          "windows": 228,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            3000.02,
+            2999.9
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "system": {
+          "windows": 228,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "live switch B": {
+        "obs": {
+          "windows": 168,
+          "median_peaks": [
+            1697.11,
+            1700.46
+          ],
+          "max_peaks": [
+            1699.67,
+            1703.8
+          ],
+          "baseline_median": [
+            1697.11,
+            1700.46
+          ]
+        },
+        "physical_a": {
+          "windows": 168,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "physical_b": {
+          "windows": 168,
+          "median_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "max_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "baseline_median": [
+            1699.93,
+            1699.96
+          ]
+        },
+        "system": {
+          "windows": 169,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "off B": {
+        "obs": {
+          "windows": 115,
+          "median_peaks": [
+            1697.33,
+            1700.57
+          ],
+          "max_peaks": [
+            3002.88,
+            3001.79
+          ],
+          "baseline_median": [
+            1697.23,
+            1700.46
+          ]
+        },
+        "physical_a": {
+          "windows": 115,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "physical_b": {
+          "windows": 115,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "system": {
+          "windows": 115,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "on B again": {
+        "obs": {
+          "windows": 117,
+          "median_peaks": [
+            1697.09,
+            1700.46
+          ],
+          "max_peaks": [
+            1699.63,
+            1704.14
+          ],
+          "baseline_median": [
+            1697.09,
+            1700.46
+          ]
+        },
+        "physical_a": {
+          "windows": 117,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "physical_b": {
+          "windows": 117,
+          "median_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "max_peaks": [
+            1699.93,
+            1699.96
+          ],
+          "baseline_median": [
+            1699.93,
+            1699.96
+          ]
+        },
+        "system": {
+          "windows": 117,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "B disconnected": {},
+      "A explicitly restored": {
+        "obs": {
+          "windows": 5116,
+          "median_peaks": [
+            1697.28,
+            1700.45
+          ],
+          "max_peaks": [
+            3013.24,
+            3012.66
+          ],
+          "baseline_median": [
+            1697.23,
+            1700.45
+          ]
+        },
+        "physical_a": {
+          "windows": 5116,
+          "median_peaks": [
+            1189.94,
+            1189.94
+          ],
+          "max_peaks": [
+            2100.15,
+            2100.05
+          ],
+          "baseline_median": [
+            1189.94,
+            1189.94
+          ]
+        },
+        "system": {
+          "windows": 5116,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "end of sustained monitor": {},
+      "final off still playing": {
+        "obs": {
+          "windows": 74,
+          "median_peaks": [
+            1697.19,
+            1700.47
+          ],
+          "max_peaks": [
+            1699.71,
+            1703.8
+          ],
+          "baseline_median": [
+            1697.19,
+            1700.47
+          ]
+        },
+        "physical_a": {
+          "windows": 75,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        },
+        "system": {
+          "windows": 75,
+          "median_peaks": [
+            0.0,
+            0.0
+          ],
+          "max_peaks": [
+            0.0,
+            0.0
+          ],
+          "baseline_median": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "recording_sha256": "e2d4a5ce0f657b91dd894a960de9ecf9d6985a2251cdddea6e6e1e7849923c67",
+    "decoded_obs_seconds": 73.17,
+    "obs_continuity": {
+      "windows": 7036,
+      "missing_or_low": 0,
+      "lowest_stereo_peak": 1659.46,
+      "max_stereo_peak": 3013.24
+    },
+    "relative_marker_offsets_ms": [
+      -68.19,
+      -68.19,
+      -68.19,
+      -68.19,
+      -68.19,
+      -68.19,
+      -68.19,
+      -68.19,
+      -68.19,
+      -68.19
+    ],
+    "sustained_monitor": {
+      "windows": 5090,
+      "missing_or_low": 0,
+      "shortest_stereo_peak": 1189.94
+    },
+    "system_max_peak": 0.0,
+    "obs_baseline_median_span_db": [
+      0.0013,
+      0.0005
+    ],
+    "monitor_offset_variation_ms": 0.0
+  },
+  "method": "Both expected channel peaks are computed in consecutive 10 ms windows of decoded OBS AAC and each digital monitor. Steady phase metrics omit transition edges. Timing uses the raised markers, so the range measures variation between the branches rather than absolute listener latency.",
+  "limitations": "Synthetic stereo; physical measurement before DAC; disconnect simulated by removal of the PipeWire node. Does not measure sub-window artifacts, prolonged live use, flatpak, or Windows."
+}

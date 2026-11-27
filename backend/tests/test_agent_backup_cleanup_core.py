@@ -155,11 +155,11 @@ def test_migration_0113_and_downgrade_guard(tmp_path,monkeypatch):
         with Session(engine) as s:assert core.read(p.request_id,s).status=='pending'
         engine.dispose()
         with sqlite3.connect(tmp_path/'newsrs.sqlite3') as db:
-            db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE agent_backup_cleanup_requests');db.execute('DROP TABLE agent_backup_cleanup_policy');db.execute("UPDATE alembic_version SET version_num='0113_agent_prompt_edits'")
+            db.execute('DROP TABLE IF EXISTS song_wizard_runs');db.execute('DROP TABLE IF EXISTS local_lyric_receipts');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');db.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');db.execute('DROP TABLE IF EXISTS agent_backup_uploads');db.execute('DROP TABLE agent_backup_cleanup_requests');db.execute('DROP TABLE agent_backup_cleanup_policy');db.execute("UPDATE alembic_version SET version_num='0113_agent_prompt_edits'")
         archive=tmp_path/'old.zip';create_backup(tmp_path,archive,source_schema='0113_agent_prompt_edits');upgrade_database(tmp_path/'newsrs.sqlite3');restore_backup(archive,tmp_path/'restored')
         for path in (tmp_path/'newsrs.sqlite3',tmp_path/'restored'/'newsrs.sqlite3'):
             with sqlite3.connect(path) as db:
-                assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+                assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
                 assert db.execute('SELECT count(*) FROM agent_backup_cleanup_requests').fetchone()[0]==0
     finally:engine.dispose()
 

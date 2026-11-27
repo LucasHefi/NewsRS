@@ -1,0 +1,121 @@
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=0 pid=8 comm="/usr/bin/python3 /usr/bin/orca --debug-file /work/" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[19]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=0 pid=8 comm="/usr/bin/python3 /usr/bin/orca --debug-file /work/" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[19]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.1' (uid=0 pid=13 comm="/usr/libexec/at-spi-bus-launcher" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.gtk.vfs.Daemon' requested by ':1.6' (uid=0 pid=42 comm="/usr/lib/x86_64-linux-gnu/../../lib/x86_64-linux-g" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Successfully activated service 'org.gtk.vfs.Daemon'
+fuse: device /dev/fuse not found. Kernel module not loaded?
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.10' (uid=0 pid=97 comm="/opt/google/chrome/chrome --disable-field-trial-co" label="bwrap//&chrome//&unpriv_bwrap (mixed)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+fuse: device /dev/fuse not found. Kernel module not loaded?
+error: fuse init failed: Can't mount path /work/home/.cache/doc
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.888: Document portal fuse mount point unknown: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name :1.13 was not provided by any .service files
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.888: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:193): Gtk-WARNING **: 23:24:32.899: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.901: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:214): Gtk-WARNING **: 23:24:32.912: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.914: The web-extensions portal requires an access impl
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.Notifications' requested by ':1.8' (uid=0 pid=97 comm="/opt/google/chrome/chrome --disable-field-trial-co" label="bwrap//&chrome//&unpriv_bwrap (mixed)")
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.925: Failed to create RealtimeKit proxy: Could not connect: No such file or directory
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.925: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:234): Gtk-WARNING **: 23:24:32.935: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.937: Failed to create settings proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.937: Not providing Settings portal: No working backend
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.937: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:237): Gtk-WARNING **: 23:24:32.946: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.948: Failed to create file chooser proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.948: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:241): Gtk-WARNING **: 23:24:32.958: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.959: Failed to create app chooser proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.959: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+Starting SwayNotificationCenter version swaync 0.12.4
+
+(xdg-desktop-portal-gtk:246): Gtk-WARNING **: 23:24:32.970: cannot open display: 
+
+(process:231): Gtk-WARNING **: 23:24:32.971: Failed to open display
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.972: Failed to create print proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.972: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.Notifications' failed: Process org.freedesktop.Notifications exited with status 1
+
+(xdg-desktop-portal-gtk:260): Gtk-WARNING **: 23:24:32.982: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.984: Failed to create notification proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.984: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:283): Gtk-WARNING **: 23:24:32.996: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.997: Failed to create inhibit proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.997: The location portal requires an access impl
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.997: The camera portal requires an access impl
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:32.997: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:299): Gtk-WARNING **: 23:24:33.009: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:33.011: Failed to create account proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:33.011: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:302): Gtk-WARNING **: 23:24:33.021: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:33.023: Failed to create email proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:33.023: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=0 pid=140 comm="/usr/libexec/xdg-desktop-portal" label="bwrap//&unpriv_bwrap (enforce)")
+
+(xdg-desktop-portal-gtk:306): Gtk-WARNING **: 23:24:33.036: cannot open display: 
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Activated service 'org.freedesktop.impl.portal.desktop.gtk' failed: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+
+(/usr/libexec/xdg-desktop-portal:140): xdg-desktop-portal-WARNING **: 23:24:33.038: Failed to create dynamic_launcher proxy: Error calling StartServiceByName for org.freedesktop.impl.portal.desktop.gtk: Process org.freedesktop.impl.portal.desktop.gtk exited with status 1
+dbus-daemon[3]: [session uid=0 pid=3 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+{"browser": {"ok": true, "keyboard_disclosure": true, "heading_focus": true, "viewport_width": 390}, "orca_running": true, "speech_line_count": 15, "speech_checks": {"group_name": true, "panel_name": true}, "speech_sample": ["23:24:33.228798 - SPEECH OUTPUT: 'document web' {'established': False}", "23:24:33.259936 - SPEECH OUTPUT: 'Browse mode' {'established': False}", "23:24:33.352760 - SPEECH OUTPUT: 'main content.' {'established': False}", "23:24:33.476051 - SPEECH OUTPUT: 'Playlist a místní přehrávání Změny pořadí a pravidel, spuštění a ovládání přehrávače.' {'established': False, 'family': {'name': '', 'gender': None, 'lang': 'cs', 'dialect': '', 'variant': None}}", "23:24:33.476133 - SPEECH OUTPUT: 'toggle button collapsed.' {'established': False}", "23:24:33.483139 - SPEECH OUTPUT: 'Focus mode' {'established': False}", "23:24:33.668461 - SPEECH OUTPUT: 'Backend dostupný' {'established': False}", "23:24:36.418627 - SPEECH OUTPUT: 'expanded' {'established': False}", "23:24:38.476106 - SPEECH OUTPUT: 'Agentní změny pravidel playlistu' {'established': False, 'family': {'name': '', 'gender': None, 'lang': 'cs', 'dialect': '', 'variant': None}}", "23:24:38.476172 - SPEECH OUTPUT: 'heading 2 clickable.' {'established': False}", "23:24:38.500405 - SPEECH OUTPUT: 'Browse mode' {'established': False}", "23:24:42.439561 - SPEECH OUTPUT: 'Screen reader off.' {'established': False}"], "private_profile": true, "private_network": true}
+A connection to the bus can't be made

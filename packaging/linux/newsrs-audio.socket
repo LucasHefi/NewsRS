@@ -1,0 +1,12 @@
+[Unit]
+Description=NewsRS audio bridge for Flatpak
+PartOf=graphical-session.target
+
+[Socket]
+ListenStream=%t/newsrs-audio/bridge.sock
+DirectoryMode=0700
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=graphical-session.target

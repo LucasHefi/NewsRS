@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select, text, or_, exists
+from sqlalchemy import select, text, or_, exists, literal_column
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -71,6 +71,7 @@ class FeedUpdate(BaseModel):
     url: str | None = Field(default=None, min_length=1, max_length=2048)
     enabled: bool | None = None
     refresh_interval_minutes: int | None = Field(default=None, ge=5, le=1440)
+    expected_version: int | None = Field(default=None, ge=0, le=2147483647)
 
     @field_validator("title")
     @classmethod
@@ -100,6 +101,7 @@ class FeedView(BaseModel):
 
 class FeedListView(FeedView):
     attention_required: bool
+    configuration_version: int
 
 
 def session_for_request() -> Generator[Session, None, None]:
@@ -137,14 +139,16 @@ def list_feeds(attention_only: bool = False, session: Session = Depends(session_
 @router.get('/attention-list', response_model=list[FeedListView])
 def list_feed_attention(session: Session = Depends(session_for_request)):
     """Read sources and their attention status from a single database snapshot."""
-    query = select(Feed, needs_attention().label('attention_required')).order_by(Feed.title, Feed.id)
-    return [FeedListView(**FeedView.model_validate(feed).model_dump(), attention_required=bool(attention))
-            for feed, attention in session.execute(query)]
+    version = literal_column('(SELECT COALESCE((SELECT version FROM feed_configuration_versions WHERE feed_id = feeds.id), 0))')
+    query = select(Feed, needs_attention().label('attention_required'), version).order_by(Feed.title, Feed.id)
+    return [FeedListView(**FeedView.model_validate(feed).model_dump(), attention_required=bool(attention), configuration_version=version)
+            for feed, attention, version in session.execute(query)]
 
 
 @router.post("", response_model=FeedView, status_code=status.HTTP_201_CREATED)
 def add_feed(data: FeedCreate, session: Session = Depends(session_for_request)):
-    feed = Feed(title=data.title, url=data.url, enabled=True)
+    feed = Feed(title=data.title, url=data.url, enabled=True, refresh_interval_minutes=10,
+                next_refresh_at=utc_now() + timedelta(minutes=10))
     session.add(feed)
     try:
         session.commit()
@@ -171,6 +175,10 @@ def update_feed(feed_id: str, data: FeedUpdate, session: Session = Depends(sessi
 def update_feed_locked(feed_id: str, data: FeedUpdate, session: Session):
     """Apply common update validation inside a transaction already held by the caller."""
     feed = get_feed(session, feed_id)
+    if data.expected_version is not None:
+        version = session.execute(text('SELECT version FROM feed_configuration_versions WHERE feed_id=:id'), {'id': feed_id}).scalar_one_or_none() or 0
+        if version != data.expected_version:
+            raise HTTPException(status_code=409, detail='Zdroj se mezitím změnil; obnovte seznam a zkontrolujte úpravu.')
     url_changed = data.url is not None and data.url != feed.url
     if url_changed:
         if session.scalar(select(Article.id).where(Article.feed_id == feed_id).limit(1)) is not None:
@@ -196,8 +204,13 @@ def update_feed_locked(feed_id: str, data: FeedUpdate, session: Session):
 
 
 @router.delete("/{feed_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_feed(feed_id: str, session: Session = Depends(session_for_request)):
+def delete_feed(feed_id: str, expected_version: int | None = None, session: Session = Depends(session_for_request)):
+    session.execute(text('BEGIN IMMEDIATE'))
     feed = get_feed(session, feed_id)
+    if expected_version is not None:
+        version = session.execute(text('SELECT version FROM feed_configuration_versions WHERE feed_id=:id'), {'id': feed_id}).scalar_one_or_none() or 0
+        if version != expected_version:
+            raise HTTPException(status_code=409, detail='Zdroj se mezitím změnil; obnovte seznam a zkontrolujte odstranění.')
     session.delete(feed)
     try:
         session.commit()

@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/flatpak_bundle_smoke.py", line 650, in <module>
+    main()
+    ~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/flatpak_bundle_smoke.py", line 218, in main
+    raise RuntimeError('Unexpected bundle permissions')
+RuntimeError: Unexpected bundle permissions

@@ -1,0 +1,276 @@
+{
+  "task": "NEWSRS-054",
+  "date": "2026-11-19",
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "flatpak": "Flatpak 1.16.6",
+    "newsrs_ref": "app/io.github.LucasHefi.NewsRS/x86_64/prototype",
+    "newsrs_commit": "f7434af0adddd2beda6ea23bb3ebb61ed5e990908b3ee72a420640a0a86cba5a",
+    "newsrs_bundle_sha256": "a7497da230499696836608dd04ae30a1d997bb6f09934c1065a9a4ccd044608a",
+    "obs_ref": "app/com.obsproject.Studio/x86_64/stable",
+    "obs_version": "33.0.1",
+    "obs_commit": "28b32b8f9e50b4fc6564266312cce8af79d22b72a2f39ba1556c7cbb516563ec",
+    "audio_server": "PipeWire-Pulse 1.6.2",
+    "physical_outputs": [
+      "RØDE NT-USB+ (hw:NTUSB,0)",
+      "ALC1220 Digital (hw:Generic,1)"
+    ]
+  },
+  "isolation": {
+    "newsrs": "Frozen NEWSRS-052 candidate sources and UI with the NEWSRS-054 bridge and package changes. Installed by flatpak install --bundle into a disposable user registry.",
+    "obs": "Actual installed OBS Flatpak, private profile, loopback network, local MKV recordings. OBS opened the named monitor directly. Desktop Audio was muted when present and OBS source monitoring was disabled.",
+    "audio": "Private Pulse/PipeWire graph, bus and runtime. Two idle ALSA playback/control endpoints were passed through. Device removal was simulated by removing audio nodes. Physical outputs were measured digitally before the DAC.",
+    "launcher": "The installed Flatpak entry point launched the private NewsRS UI. Only desktop dialogs and opening the URL were intercepted for automation.",
+    "service": "The actual installer was run with --no-start into a private home. The installed zipapp used an inherited socket from systemd-socket-activate. The service and socket units passed systemd-analyze verify --user. A host desktop logout was outside this private test.",
+    "public_stream_active": false
+  },
+  "permissions": {
+    "manifest": "xdg-run/newsrs-audio:ro",
+    "sandbox": {
+      "flatpak": true,
+      "pulse": false,
+      "raw_alsa": false,
+      "bridge": true,
+      "dir_write": false,
+      "arbitrary_operation_rejected": true
+    },
+    "sandbox_permission_removed": {
+      "flatpak": true,
+      "pulse": false,
+      "raw_alsa": false,
+      "bridge": false,
+      "dir_write": true
+    },
+    "backend_permission_removed": "unavailable",
+    "mutation_without_permission_status": 503
+  },
+  "lifecycle": {
+    "helper_restart_kept_system_default": "newsrs_system",
+    "close_during_playback_released_streams_and_http": true,
+    "helper_exited_with_private_session": true
+  },
+  "measurement_method": "Decoded OBS stereo 48 kHz PCM in 10 ms windows. Program required both 500/800 Hz tones over 900 S16. Ordinary system sound and library preview detection required both independent tones over 250 S16. Physical output measurements used sink monitors.",
+  "measurements": {
+    "obs_contiguous_program_intervals_seconds": [
+      [
+        0.58,
+        54.26
+      ],
+      [
+        57.96,
+        60.67
+      ]
+    ],
+    "obs_decoded_seconds": 61.97,
+    "obs_system_peak_s16": 115.03,
+    "obs_library_preview_peak_s16": 94.33,
+    "obs_detected_system_windows": 0,
+    "obs_detected_library_preview_windows": 0,
+    "system_detected_program_windows": 0,
+    "system_control_peak_s16": 1017.56,
+    "system_library_preview_intervals_seconds": [
+      [
+        12.8,
+        13.53
+      ]
+    ],
+    "physical_a_direct_program_intervals_seconds": [
+      [
+        2.19,
+        3.74
+      ]
+    ],
+    "physical_a_while_monitor_off": {
+      "windows": 85,
+      "min": 0.0,
+      "max": 0.0,
+      "median": [
+        0.0,
+        0.0
+      ]
+    },
+    "physical_b_while_monitor_off": {
+      "windows": 85,
+      "min": 0.0,
+      "max": 0.0,
+      "median": [
+        0.0,
+        0.0
+      ]
+    },
+    "physical_a_after_monitor_switch_off": {
+      "windows": 65,
+      "min": 0.0,
+      "max": 0.0,
+      "median": [
+        0.0,
+        0.0
+      ]
+    },
+    "physical_a_monitor_100_percent": {
+      "windows": 36,
+      "min": 1699.93,
+      "max": 1699.96,
+      "median": [
+        1699.93,
+        1699.96
+      ]
+    },
+    "physical_a_monitor_35_percent": {
+      "windows": 49,
+      "min": 595.06,
+      "max": 1049.93,
+      "median": [
+        595.06,
+        595.07
+      ]
+    },
+    "physical_b_monitor_after_switch": {
+      "windows": 15,
+      "min": 595.06,
+      "max": 595.07,
+      "median": [
+        595.06,
+        595.07
+      ]
+    },
+    "physical_a_sustained_monitor_55_percent": {
+      "windows": 3683,
+      "min": 935.02,
+      "max": 1650.19,
+      "median": [
+        935.11,
+        935.02
+      ]
+    },
+    "default_program_peak_while_virtual_or_missing_s16": 70.08,
+    "physical_a_program_peak_after_main_failure_s16": 0.0,
+    "sustained_monitor_relative_offsets_ms": [
+      -105.29,
+      -105.29,
+      -105.29,
+      -105.29,
+      -105.29,
+      -105.29,
+      -105.29
+    ],
+    "sustained_monitor_offset_variation_ms": 0.0,
+    "obs_recording_sha256": "b2f13a3f7f169af1bc67967c22343856c4fd0b0712430ed7c975933d6b5346ae",
+    "obs_program_median_s16_around_monitor_transitions": {
+      "monitor_on": [
+        1698.98,
+        1699.42
+      ],
+      "monitor_gain": [
+        1699.02,
+        1699.42
+      ],
+      "monitor_off": [
+        1698.99,
+        1699.51
+      ],
+      "monitor_card_switch": [
+        1699.02,
+        1699.51
+      ],
+      "monitor_card_loss": [
+        1698.99,
+        1699.59
+      ]
+    },
+    "helper_restart_obs_program_intervals_seconds": [
+      [
+        1.25,
+        3.94
+      ],
+      [
+        6.57,
+        9.79
+      ]
+    ],
+    "helper_restart_obs_recording_sha256": "7af8fe26581e396ae20caaf419ed2799fa03d3938f875a1db0f6509624bea8d4",
+    "raw_off_peak_s16": {
+      "physical_a": 0,
+      "physical_b": 0,
+      "physical_a_after_switch_off": 0
+    }
+  },
+  "events": [
+    {
+      "event": "physical main playback with shared Overview and Playlist controls",
+      "seconds_from_first_record_start": -1.832
+    },
+    {
+      "event": "virtual playback with monitor off",
+      "seconds_from_first_record_start": 0.876
+    },
+    {
+      "event": "monitor on RODE",
+      "seconds_from_first_record_start": 3.634
+    },
+    {
+      "event": "monitor gain 35 percent",
+      "seconds_from_first_record_start": 4.896
+    },
+    {
+      "event": "monitor off while OBS continues",
+      "seconds_from_first_record_start": 6.288
+    },
+    {
+      "event": "library preview played separately during native playlist",
+      "seconds_from_first_record_start": 8.225
+    },
+    {
+      "event": "monitor changed to ALC1220 during playback",
+      "seconds_from_first_record_start": 12.297
+    },
+    {
+      "event": "monitor removed and main remains open",
+      "seconds_from_first_record_start": 13.774
+    },
+    {
+      "event": "monitor manually rearmed on RODE for sustained test",
+      "seconds_from_first_record_start": 15.201
+    },
+    {
+      "event": "sustained playback verified",
+      "seconds_from_first_record_start": 53.231
+    },
+    {
+      "event": "primary removal pauses playlist with no fallback",
+      "seconds_from_first_record_start": 54.972
+    },
+    {
+      "event": "OBS receives playlist after explicit recovery and Play",
+      "seconds_from_first_record_start": 60.448
+    },
+    {
+      "event": "success",
+      "seconds_from_first_record_start": 61.853
+    },
+    {
+      "event": "continuous program and monitor before helper exit",
+      "seconds_from_first_record_start": 68.173
+    },
+    {
+      "event": "helper exit paused playlist and reported unavailable",
+      "seconds_from_first_record_start": 69.244
+    },
+    {
+      "event": "reconnected helper did not resume automatically",
+      "seconds_from_first_record_start": 70.653
+    },
+    {
+      "event": "OBS program resumes explicitly after helper restart",
+      "seconds_from_first_record_start": 73.755
+    },
+    {
+      "event": "desktop closed during active playback with browser still open",
+      "seconds_from_first_record_start": 73.906
+    },
+    {
+      "event": "desktop restart preserves configuration with monitor off",
+      "seconds_from_first_record_start": 82.448
+    }
+  ]
+}

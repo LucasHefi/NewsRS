@@ -1,0 +1,8 @@
+[Unit]
+Description=NewsRS host audio helper
+PartOf=newsrs-audio.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/lib/newsrs-audio/helper.pyz
+NoNewPrivileges=true
+UMask=0077

@@ -19,8 +19,10 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from newsrs.lyrics import _current, _document_sources_confirmed
+from newsrs.music_encoding import AudioFormat
+from newsrs.music_duration import duration_supported
 from newsrs.models import (ArticleRevision, GenerationJob, GenerationJobEvent, MusicModelPreference,
-                           GenerationJobAgentEvent, LyricDocument, LyricRevision, MusicArtifact, MusicStyleRevision, utc_now)
+                           GenerationJobAgentEvent, LyricDocument, LyricRevision, MusicArtifact, MusicStyle, MusicStyleRevision, utc_now)
 
 
 class JobConflict(Exception):
@@ -49,6 +51,7 @@ class JobSpec:
     prevent_early_end: bool = False
     style_revision_id: str | None = None
     creation_set_revision_id: str | None = None
+    audio_format: AudioFormat = "wav"
 
     def __post_init__(self):
         if (not isinstance(self.lyric_revision_id, str) or not 1 <= len(self.lyric_revision_id) <= 36
@@ -60,9 +63,10 @@ class JobSpec:
                 or not isinstance(self.style, str) or len(self.style) > 500
                 or any(ord(ch) == 0 or 0xD800 <= ord(ch) <= 0xDFFF for ch in self.style)
                 or type(self.steps) is not int or not 1 <= self.steps <= 64
+                or self.audio_format not in ("wav", "flac")
                 or type(self.prevent_early_end) is not bool
                 or (self.prevent_early_end and self.engine != 'yue2')
-                or (self.engine == "yue2" and not 5 <= self.duration_seconds <= 120)):
+                or (self.engine == "yue2" and not duration_supported(self.model, self.duration_seconds, self.prevent_early_end))):
             raise ValueError("Neplatné parametry úlohy.")
         if self.retry_of_job_id is not None:
             try:
@@ -93,6 +97,8 @@ class JobSpec:
             values['style_revision_id'] = self.style_revision_id
         if self.creation_set_revision_id is not None:
             values['creation_set_revision_id'] = self.creation_set_revision_id
+        if self.audio_format != "wav":
+            values["audio_format"] = self.audio_format
         return sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -109,6 +115,7 @@ class JobSnapshot:
     steps: int
     prevent_early_end: bool
     duration_seconds: int
+    audio_format: AudioFormat
     seed: int
     status: str
     attempt: int
@@ -163,7 +170,7 @@ def _owned(job: GenerationJob, token: str, now: datetime) -> None:
 
 def _lyric_currently_approved(session: Session, lyric: LyricRevision) -> bool:
     document = session.get(LyricDocument, lyric.document_id)
-    return bool(lyric.status == "approved" and _current(session, document.id).id == lyric.id
+    return bool(document.deleted_at is None and lyric.status == "approved" and _current(session, document.id).id == lyric.id
                 and _document_sources_confirmed(session, document))
 
 
@@ -195,7 +202,7 @@ class JobQueue:
                         raise JobConflict("Stav úlohy se změnil; načtěte jej znovu.")
                 parent_values = _snapshot(parent)
                 if any((getattr(parent_values, name) != getattr(spec, name)) for name in
-                       ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "style_revision_id", "creation_set_revision_id", "steps", "prevent_early_end")):
+                       ("lyric_revision_id", "engine", "model", "duration_seconds", "seed", "style", "style_revision_id", "creation_set_revision_id", "steps", "prevent_early_end", "audio_format")):
                     raise JobConflict("Zadání opakování neodpovídá původní úloze.")
                 if session.scalar(select(GenerationJob.id).where(GenerationJob.retry_of_job_id == parent.id)) is not None:
                     raise JobConflict("Tato úloha už má opakování; najdete jej ve frontě.")
@@ -207,10 +214,11 @@ class JobQueue:
                     except HTTPException as error: raise JobConflict(str(error.detail)) from None
                 if spec.style_revision_id is not None:
                     revision = session.get(MusicStyleRevision, spec.style_revision_id)
-                    latest = session.scalar(select(MusicStyleRevision).where(MusicStyleRevision.style_id == revision.style_id)
+                    latest = session.scalar(select(MusicStyleRevision).join(MusicStyle).where(
+                                            MusicStyleRevision.style_id == revision.style_id, MusicStyle.deleted_at.is_(None))
                                             .order_by(MusicStyleRevision.sequence.desc()).limit(1)) if revision else None
                     if not revision or not latest or latest.id != revision.id or not revision.enabled:
-                        raise JobConflict('Hudební styl se změnil nebo je pozastavený. Načtěte jej znovu.')
+                        raise JobConflict('Hudební styl se změnil, je pozastavený nebo byl smazán. Vyberte dostupný styl.')
             pending = session.scalar(select(func.count()).select_from(GenerationJob).where(
                 GenerationJob.status.in_(["queued", "running", "cancel_requested"])))
             if pending >= 20:
@@ -224,7 +232,7 @@ class JobQueue:
             job = GenerationJob(idempotency_key=key, request_hash=fingerprint,
                 lyric_revision_id=lyric.id, retry_of_job_id=spec.retry_of_job_id, engine='yue2_len' if spec.prevent_early_end else spec.engine, model=spec.model,
                 style=spec.style, style_revision_id=spec.style_revision_id, creation_set_revision_id=spec.creation_set_revision_id, steps=spec.steps, prevent_early_end=spec.prevent_early_end,
-                duration_seconds=spec.duration_seconds, seed=spec.seed, status="queued", attempt=0,
+                duration_seconds=spec.duration_seconds, audio_format=spec.audio_format, seed=spec.seed, status="queued", attempt=0,
                 max_attempts=spec.max_attempts, created_at=now, updated_at=now)
             session.add(job); session.flush(); _event(session, job, "queued", now, agent=agent)
             result = _snapshot(job); session.commit()
@@ -403,7 +411,7 @@ class JobQueue:
             job.status = "cancelled"; job.lease_token = None; job.lease_until = None; job.updated_at = now
             _event(session, job, "cancelled", now); result = _snapshot(job); session.commit(); return result
 
-    def finish_artifact(self, job_id: str, token: str, digest: str, metadata: dict[str, int]) -> JobSnapshot:
+    def finish_artifact(self, job_id: str, token: str, digest: str, metadata: dict[str, int], *, audio_format: AudioFormat = "wav") -> JobSnapshot:
         fields = {"bytes", "frames", "sample_rate", "channels", "sample_width"}
         if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or not isinstance(metadata, dict) or set(metadata) != fields
@@ -415,13 +423,15 @@ class JobQueue:
             session.execute(text("BEGIN IMMEDIATE")); job = _load(session, job_id); now = self.clock(); _owned(job, token, now)
             if job.status != "running":
                 raise JobConflict("Stornovanou úlohu nelze dokončit.")
+            if audio_format != job.audio_format:
+                raise JobConflict("Výsledný formát zvuku neodpovídá zadání.")
             if not _lyric_currently_approved(session, session.get(LyricRevision, job.lyric_revision_id)):
                 job.status = "failed"; job.lease_token = None; job.lease_until = None
                 job.failure_code = "source_changed"; job.updated_at = now
                 _event(session, job, "source_changed", now); session.commit()
                 raise JobConflict("Text nebo jeho zdroj se během generování změnil.")
             session.add(MusicArtifact(id=job.id, job_id=job.id, sha256=digest, size_bytes=metadata["bytes"],
-                                      frames=metadata["frames"], sample_rate=metadata["sample_rate"],
+                                      frames=metadata["frames"], audio_format=audio_format, sample_rate=metadata["sample_rate"],
                                       channels=metadata["channels"], sample_width=metadata["sample_width"], created_at=now))
             job.status = "succeeded"; job.lease_token = None; job.lease_until = None
             job.result_id = job.id; job.progress = 1.0; job.updated_at = now

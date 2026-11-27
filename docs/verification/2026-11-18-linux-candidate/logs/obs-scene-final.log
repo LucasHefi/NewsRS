@@ -1,0 +1,38 @@
+HTTP Request: GET http://127.0.0.1:60683/api/v1/obs-scene-creation/capabilities "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-creation/requests "HTTP/1.1 409 Conflict"
+Tool 'request_obs_scene_create' failed: 'Error executing tool request_obs_scene_create: Položka, její zdroj, soubor nebo očekávaná verze neprošly kontrolou. Před dalším pokusem ověřte aktuální stav.'
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/preview "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/requests "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 409 Conflict"
+Tool 'execute_obs_scene_switch' failed: 'Error executing tool execute_obs_scene_switch: Položka, její zdroj, soubor nebo očekávaná verze neprošly kontrolou. Před dalším pokusem ověřte aktuální stav.'
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 409 Conflict"
+Tool 'execute_obs_scene_switch' failed: 'Error executing tool execute_obs_scene_switch: Položka, její zdroj, soubor nebo očekávaná verze neprošly kontrolou. Před dalším pokusem ověřte aktuální stav.'
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/preview "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/requests "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 409 Conflict"
+Tool 'execute_obs_scene_switch' failed: 'Error executing tool execute_obs_scene_switch: Položka, její zdroj, soubor nebo očekávaná verze neprošly kontrolou. Před dalším pokusem ověřte aktuální stav.'
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/preview "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/requests "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 409 Conflict"
+Tool 'execute_obs_scene_switch' failed: 'Error executing tool execute_obs_scene_switch: Položka, její zdroj, soubor nebo očekávaná verze neprošly kontrolou. Před dalším pokusem ověřte aktuální stav.'
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/preview "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/requests "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/preview "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/requests "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 409 Conflict"
+Tool 'execute_obs_scene_audio' failed: 'Error executing tool execute_obs_scene_audio: Položka, její zdroj, soubor nebo očekávaná verze neprošly kontrolou. Před dalším pokusem ověřte aktuální stav.'
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/preview "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/requests "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 409 Conflict"
+Tool 'execute_obs_scene_audio' failed: 'Error executing tool execute_obs_scene_audio: Položka, její zdroj, soubor nebo očekávaná verze neprošly kontrolou. Před dalším pokusem ověřte aktuální stav.'
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:60683/api/v1/obs-scene-control/execute "HTTP/1.1 200 OK"
+{"ok": true, "real_obs": true, "obs_version": "32.1.0", "real_mcp": true, "scene_creation": "browser_source_unsupported_no_write", "browser_approval_and_rejection": true, "corrupt_response_recovered": true, "scene_changed_after_approval_blocked": true, "scene_readback": true, "audio_enabled_and_disabled": true, "audio_readback": true, "changed_playlist_rules_blocked_audio": true, "replayed_receipt": true, "private_network": true, "no_user_profile": true, "no_stream": true, "audio_endpoint_not_running": true}

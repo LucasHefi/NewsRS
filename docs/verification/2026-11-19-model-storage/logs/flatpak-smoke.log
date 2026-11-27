@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/flatpak_bundle_smoke.py", line 655, in <module>
+    main()
+    ~~~~^^
+  File "/run/media/jolanda/Work/Projekty/NewsRS/tools/probes/flatpak_bundle_smoke.py", line 232, in main
+    identity = subprocess.run(['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus',
+                               '--unshare=network', '--nodevice=all', '--env=PYTHONPATH=/app/lib/newsrs/python',
+    ...<2 lines>...
+                               'print(json.dumps({"home":os.environ["HOME"],"data":str(default_database_path())}))'],
+                              env=env, capture_output=True, text=True, check=True, timeout=20)
+  File "/usr/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['flatpak', 'run', '--user', '--branch=prototype', '--sandbox', '--no-session-bus', '--unshare=network', '--nodevice=all', '--env=PYTHONPATH=/app/lib/newsrs/python', '--command=python3', 'io.github.LucasHefi.NewsRS', '-c', 'import json,os; from newsrs.db import default_database_path; print(json.dumps({"home":os.environ["HOME"],"data":str(default_database_path())}))']' returned non-zero exit status 1.

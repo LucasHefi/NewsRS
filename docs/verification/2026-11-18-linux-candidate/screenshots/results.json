@@ -1,0 +1,1085 @@
+{
+  "samples": [
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Přehled",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Zprávy",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Texty",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Generování",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Playlist",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Stream",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Modely",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Statistiky",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "page": "Nastavení",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Přehled",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Zprávy",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Texty",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Generování",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Playlist",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Stream",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Modely",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Statistiky",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "page": "Nastavení",
+      "rootWidth": 1440,
+      "rootScrollWidth": 1440,
+      "mainWidth": 1190,
+      "mainScrollWidth": 1190,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Přehled",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Zprávy",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Texty",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Generování",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Playlist",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Stream",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Modely",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Statistiky",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "page": "Nastavení",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Přehled",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Zprávy",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Texty",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Generování",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Playlist",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Stream",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Modely",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Statistiky",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "page": "Nastavení",
+      "rootWidth": 390,
+      "rootScrollWidth": 390,
+      "mainWidth": 375,
+      "mainScrollWidth": 375,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Přehled",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Zprávy",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Texty",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Generování",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Playlist",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Stream",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Modely",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Statistiky",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "page": "Nastavení",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Přehled",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Zprávy",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Texty",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Generování",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Playlist",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Stream",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Modely",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Statistiky",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "page": "Nastavení",
+      "rootWidth": 320,
+      "rootScrollWidth": 320,
+      "mainWidth": 305,
+      "mainScrollWidth": 305,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Přehled",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Zprávy",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Texty",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Generování",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Playlist",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Stream",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Modely",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Statistiky",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "dark",
+      "page": "Nastavení",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Přehled",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Vítejte ve studiu"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Zprávy",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Zprávy"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Texty",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Texty"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Generování",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Generování"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Playlist",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Playlist"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Stream",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Stream"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Modely",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Modely"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Statistiky",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Statistiky"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    },
+    {
+      "width": 720,
+      "theme": "light",
+      "page": "Nastavení",
+      "rootWidth": 720,
+      "rootScrollWidth": 720,
+      "mainWidth": 705,
+      "mainScrollWidth": 705,
+      "mainFocused": true,
+      "headings": [
+        "Nastavení"
+      ],
+      "reducedMotion": true,
+      "overflows": []
+    }
+  ],
+  "pageErrors": []
+}

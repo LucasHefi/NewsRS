@@ -116,6 +116,8 @@ def build(wheelhouse: Path, output: Path) -> None:
         doc_dir.mkdir(parents=True)
         notice = NOTICE.replace('/usr/lib/newsrs-prototype/python', '/app/lib/newsrs/python')
         (doc_dir / 'PROTOTYPE.txt').write_text(notice, encoding='utf-8')
+        for name in ('LICENSE', 'NOTICE'):
+            shutil.copyfile(PROJECT / name, doc_dir / name)
         shutil.copyfile(PROJECT / 'backend/requirements.txt', doc_dir / 'python-requirements.lock.txt')
         shutil.copyfile(lock_path, doc_dir / 'frontend-package-lock.json')
         license_dir = doc_dir / 'frontend-licenses'
@@ -126,6 +128,7 @@ def build(wheelhouse: Path, output: Path) -> None:
                         '--command=newsrs-prototype', '--share=network', '--share=ipc',
                         '--socket=wayland', '--socket=fallback-x11',
                         '--talk-name=org.freedesktop.secrets',
+                        '--filesystem=xdg-run/newsrs-audio:ro',
                         f'--filesystem={STUDIO_ENGINE}:ro', f'--filesystem={STUDIO_MODELS}:ro',
                         str(stage)], check=True)
         subprocess.run(['flatpak', 'build-export', str(repo), str(stage), BRANCH], check=True)

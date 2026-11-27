@@ -30,7 +30,7 @@ def article_lyrics_status(article_id: str, response: Response, session: Session 
         LyricDocumentSource.document_id == LyricDocument.id,
         LyricDocumentSource.article_revision_id.in_(revisions)))
     related = session.scalar(select(exists(select(LyricDocument.id).where(
-        or_(LyricDocument.article_revision_id.in_(revisions), extra)))))
+        LyricDocument.deleted_at.is_(None), or_(LyricDocument.article_revision_id.in_(revisions), extra)))))
     return {'related_lyrics_exist': bool(related)}
 
 
@@ -52,14 +52,15 @@ def workflow_status(response: Response, session: Session = Depends(session_for_r
     latest_lyric_status = (select(LyricRevision.status).where(LyricRevision.document_id == LyricDocument.id)
                            .order_by(LyricRevision.sequence.desc()).limit(1).scalar_subquery())
     approved_lyrics = session.scalar(select(func.count()).select_from(LyricDocument)
-                                     .where(latest_lyric_status == "approved"))
-    lyric_documents = session.scalar(select(func.count()).select_from(LyricDocument))
+                                     .where(LyricDocument.deleted_at.is_(None), latest_lyric_status == "approved"))
+    lyric_documents = session.scalar(select(func.count()).select_from(LyricDocument).where(LyricDocument.deleted_at.is_(None)))
     tracks = session.scalar(select(func.count()).select_from(MusicArtifact)
                             .join(GenerationJob, GenerationJob.id == MusicArtifact.job_id)
                             .join(LyricRevision, LyricRevision.id == GenerationJob.lyric_revision_id)
                             .join(LyricDocument, LyricDocument.id == LyricRevision.document_id)
                             .join(ArticleRevision, ArticleRevision.id == LyricDocument.article_revision_id)
-                            .where(GenerationJob.status == "succeeded", GenerationJob.result_id == MusicArtifact.id))
+                            .where(GenerationJob.status == "succeeded", GenerationJob.result_id == MusicArtifact.id,
+                                   MusicArtifact.deleted_at.is_(None)))
     playlist_entries = session.scalar(select(func.count()).select_from(PlaylistEntry))
     return {"selected_articles": selected, "approved_lyrics": approved_lyrics, "lyric_documents": lyric_documents,
             "track_records": tracks, "playlist_entries": playlist_entries}

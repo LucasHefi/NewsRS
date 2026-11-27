@@ -1,0 +1,357 @@
+FFFFF
+=================================== FAILURES ===================================
+________________________ test_reviewed_plugin_lifecycle ________________________
+
+setup_generation = (<starlette.testclient.TestClient object at 0x755ac3548ad0>, {'request_key': '9deca18d-a3cd-4200-b09e-04a2d8c86554', '... {'id': '6232ded6-cfcd-4748-b7bd-1d90bd16f768', 'sequence': 1, 'instruction': 'Napiš sloku.', 'origin': 'local', ...}})
+tmp_path = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_reviewed_plugin_lifecycle0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x755ac49bf5c0>
+
+    def test_reviewed_plugin_lifecycle(setup_generation,tmp_path,monkeypatch):
+        monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST',raising=False);monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS',raising=False)
+>       manifest=copy_plugin(tmp_path);info=journal.inspect(str(manifest))
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_plugin_journal.py:18: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_plugin_registry.py:19: in copy_plugin
+    shutil.copytree(EXAMPLE, folder)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+src = PosixPath('/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template')
+dst = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_reviewed_plugin_lifecycle0/example-plugin')
+symlinks = False, ignore = None
+copy_function = <function copy2 at 0x755acaee7110>
+ignore_dangling_symlinks = False, dirs_exist_ok = False
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
+                 ignore_dangling_symlinks=False, dirs_exist_ok=False):
+        """Recursively copy a directory tree and return the destination directory.
+    
+        If exception(s) occur, an Error is raised with a list of reasons.
+    
+        If the optional symlinks flag is true, symbolic links in the
+        source tree result in symbolic links in the destination tree; if
+        it is false, the contents of the files pointed to by symbolic
+        links are copied. If the file pointed to by the symlink doesn't
+        exist, an exception will be added in the list of errors raised in
+        an Error exception at the end of the copy process.
+    
+        You can set the optional ignore_dangling_symlinks flag to true if you
+        want to silence this exception. Notice that this has no effect on
+        platforms that don't support os.symlink.
+    
+        The optional ignore argument is a callable. If given, it
+        is called with the `src` parameter, which is the directory
+        being visited by copytree(), and `names` which is the list of
+        `src` contents, as returned by os.listdir():
+    
+            callable(src, names) -> ignored_names
+    
+        Since copytree() is called recursively, the callable will be
+        called once for each directory that is copied. It returns a
+        list of names relative to the `src` directory that should
+        not be copied.
+    
+        The optional copy_function argument is a callable that will be used
+        to copy each file. It will be called with the source path and the
+        destination path as arguments. By default, copy2() is used, but any
+        function that supports the same signature (like copy()) can be used.
+    
+        If dirs_exist_ok is false (the default) and `dst` already exists, a
+        `FileExistsError` is raised. If `dirs_exist_ok` is true, the copying
+        operation will continue if it encounters existing directories, and files
+        within the `dst` tree will be overwritten by corresponding files from the
+        `src` tree.
+        """
+        sys.audit("shutil.copytree", src, dst)
+>       with os.scandir(src) as itr:
+             ^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template'
+
+/usr/lib/python3.14/shutil.py:652: FileNotFoundError
+___________________ test_stale_candidate_policy_and_recovery ___________________
+
+setup_generation = (<starlette.testclient.TestClient object at 0x755ac1e207d0>, {'request_key': 'b7994d40-14f4-4be1-9276-a10cf56ab472', '... {'id': '78d944b2-8d67-45df-8df9-755e6ad055cc', 'sequence': 1, 'instruction': 'Napiš sloku.', 'origin': 'local', ...}})
+tmp_path = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_stale_candidate_policy_an0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x755ac1fd2d70>
+
+    def test_stale_candidate_policy_and_recovery(setup_generation,tmp_path,monkeypatch):
+        monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST',raising=False);monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS',raising=False)
+>       manifest=copy_plugin(tmp_path);info=journal.inspect(str(manifest));request=proposal('add',info,path=str(manifest));journal.propose(request)
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_plugin_journal.py:37: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_plugin_registry.py:19: in copy_plugin
+    shutil.copytree(EXAMPLE, folder)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+src = PosixPath('/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template')
+dst = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_stale_candidate_policy_an0/example-plugin')
+symlinks = False, ignore = None
+copy_function = <function copy2 at 0x755acaee7110>
+ignore_dangling_symlinks = False, dirs_exist_ok = False
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
+                 ignore_dangling_symlinks=False, dirs_exist_ok=False):
+        """Recursively copy a directory tree and return the destination directory.
+    
+        If exception(s) occur, an Error is raised with a list of reasons.
+    
+        If the optional symlinks flag is true, symbolic links in the
+        source tree result in symbolic links in the destination tree; if
+        it is false, the contents of the files pointed to by symbolic
+        links are copied. If the file pointed to by the symlink doesn't
+        exist, an exception will be added in the list of errors raised in
+        an Error exception at the end of the copy process.
+    
+        You can set the optional ignore_dangling_symlinks flag to true if you
+        want to silence this exception. Notice that this has no effect on
+        platforms that don't support os.symlink.
+    
+        The optional ignore argument is a callable. If given, it
+        is called with the `src` parameter, which is the directory
+        being visited by copytree(), and `names` which is the list of
+        `src` contents, as returned by os.listdir():
+    
+            callable(src, names) -> ignored_names
+    
+        Since copytree() is called recursively, the callable will be
+        called once for each directory that is copied. It returns a
+        list of names relative to the `src` directory that should
+        not be copied.
+    
+        The optional copy_function argument is a callable that will be used
+        to copy each file. It will be called with the source path and the
+        destination path as arguments. By default, copy2() is used, but any
+        function that supports the same signature (like copy()) can be used.
+    
+        If dirs_exist_ok is false (the default) and `dst` already exists, a
+        `FileExistsError` is raised. If `dirs_exist_ok` is true, the copying
+        operation will continue if it encounters existing directories, and files
+        within the `dst` tree will be overwritten by corresponding files from the
+        `src` tree.
+        """
+        sys.audit("shutil.copytree", src, dst)
+>       with os.scandir(src) as itr:
+             ^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template'
+
+/usr/lib/python3.14/shutil.py:652: FileNotFoundError
+__________ test_registry_and_agent_requests_are_excluded_from_backup ___________
+
+setup_generation = (<starlette.testclient.TestClient object at 0x755ac1a13750>, {'request_key': '68fd99f3-ad50-4e85-933b-d01937049501', '... {'id': 'daa021bc-78e3-48c1-b763-2ecbc0bfb692', 'sequence': 1, 'instruction': 'Napiš sloku.', 'origin': 'local', ...}})
+tmp_path = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_registry_and_agent_reques0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x755ac1c3c710>
+
+    def test_registry_and_agent_requests_are_excluded_from_backup(setup_generation,tmp_path,monkeypatch):
+        from newsrs.backup_bundle import create_backup,restore_backup
+        monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST',raising=False);monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS',raising=False)
+>       manifest=copy_plugin(tmp_path);info=journal.inspect(str(manifest));data=proposal('add',info,path=str(manifest));journal.propose(data)
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_plugin_journal.py:60: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_plugin_registry.py:19: in copy_plugin
+    shutil.copytree(EXAMPLE, folder)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+src = PosixPath('/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template')
+dst = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_registry_and_agent_reques0/example-plugin')
+symlinks = False, ignore = None
+copy_function = <function copy2 at 0x755acaee7110>
+ignore_dangling_symlinks = False, dirs_exist_ok = False
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
+                 ignore_dangling_symlinks=False, dirs_exist_ok=False):
+        """Recursively copy a directory tree and return the destination directory.
+    
+        If exception(s) occur, an Error is raised with a list of reasons.
+    
+        If the optional symlinks flag is true, symbolic links in the
+        source tree result in symbolic links in the destination tree; if
+        it is false, the contents of the files pointed to by symbolic
+        links are copied. If the file pointed to by the symlink doesn't
+        exist, an exception will be added in the list of errors raised in
+        an Error exception at the end of the copy process.
+    
+        You can set the optional ignore_dangling_symlinks flag to true if you
+        want to silence this exception. Notice that this has no effect on
+        platforms that don't support os.symlink.
+    
+        The optional ignore argument is a callable. If given, it
+        is called with the `src` parameter, which is the directory
+        being visited by copytree(), and `names` which is the list of
+        `src` contents, as returned by os.listdir():
+    
+            callable(src, names) -> ignored_names
+    
+        Since copytree() is called recursively, the callable will be
+        called once for each directory that is copied. It returns a
+        list of names relative to the `src` directory that should
+        not be copied.
+    
+        The optional copy_function argument is a callable that will be used
+        to copy each file. It will be called with the source path and the
+        destination path as arguments. By default, copy2() is used, but any
+        function that supports the same signature (like copy()) can be used.
+    
+        If dirs_exist_ok is false (the default) and `dst` already exists, a
+        `FileExistsError` is raised. If `dirs_exist_ok` is true, the copying
+        operation will continue if it encounters existing directories, and files
+        within the `dst` tree will be overwritten by corresponding files from the
+        `src` tree.
+        """
+        sys.audit("shutil.copytree", src, dst)
+>       with os.scandir(src) as itr:
+             ^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template'
+
+/usr/lib/python3.14/shutil.py:652: FileNotFoundError
+____________ test_approved_candidate_is_rechecked_before_execution _____________
+
+setup_generation = (<starlette.testclient.TestClient object at 0x755ac19250f0>, {'request_key': '2c376f15-48e0-41db-bbcd-cdd3e919ceb2', '... {'id': 'bbfd869a-c0bc-497d-acce-b2b1be95cab5', 'sequence': 1, 'instruction': 'Napiš sloku.', 'origin': 'local', ...}})
+tmp_path = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_approved_candidate_is_rec0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x755ac1e4bac0>
+
+    def test_approved_candidate_is_rechecked_before_execution(setup_generation,tmp_path,monkeypatch):
+        monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST',raising=False);monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS',raising=False)
+>       manifest=copy_plugin(tmp_path);info=journal.inspect(str(manifest));data=proposal('add',info,path=str(manifest))
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_plugin_journal.py:69: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_plugin_registry.py:19: in copy_plugin
+    shutil.copytree(EXAMPLE, folder)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+src = PosixPath('/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template')
+dst = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_approved_candidate_is_rec0/example-plugin')
+symlinks = False, ignore = None
+copy_function = <function copy2 at 0x755acaee7110>
+ignore_dangling_symlinks = False, dirs_exist_ok = False
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
+                 ignore_dangling_symlinks=False, dirs_exist_ok=False):
+        """Recursively copy a directory tree and return the destination directory.
+    
+        If exception(s) occur, an Error is raised with a list of reasons.
+    
+        If the optional symlinks flag is true, symbolic links in the
+        source tree result in symbolic links in the destination tree; if
+        it is false, the contents of the files pointed to by symbolic
+        links are copied. If the file pointed to by the symlink doesn't
+        exist, an exception will be added in the list of errors raised in
+        an Error exception at the end of the copy process.
+    
+        You can set the optional ignore_dangling_symlinks flag to true if you
+        want to silence this exception. Notice that this has no effect on
+        platforms that don't support os.symlink.
+    
+        The optional ignore argument is a callable. If given, it
+        is called with the `src` parameter, which is the directory
+        being visited by copytree(), and `names` which is the list of
+        `src` contents, as returned by os.listdir():
+    
+            callable(src, names) -> ignored_names
+    
+        Since copytree() is called recursively, the callable will be
+        called once for each directory that is copied. It returns a
+        list of names relative to the `src` directory that should
+        not be copied.
+    
+        The optional copy_function argument is a callable that will be used
+        to copy each file. It will be called with the source path and the
+        destination path as arguments. By default, copy2() is used, but any
+        function that supports the same signature (like copy()) can be used.
+    
+        If dirs_exist_ok is false (the default) and `dst` already exists, a
+        `FileExistsError` is raised. If `dirs_exist_ok` is true, the copying
+        operation will continue if it encounters existing directories, and files
+        within the `dst` tree will be overwritten by corresponding files from the
+        `src` tree.
+        """
+        sys.audit("shutil.copytree", src, dst)
+>       with os.scandir(src) as itr:
+             ^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template'
+
+/usr/lib/python3.14/shutil.py:652: FileNotFoundError
+_____________________ test_real_stdio_mcp_plugin_lifecycle _____________________
+
+setup_generation = (<starlette.testclient.TestClient object at 0x755ac19275c0>, {'request_key': '5cf80e4a-4b04-4943-9f94-5fef8ce1e9c9', '... {'id': '842706cf-bd75-427a-947c-714da7b4a397', 'sequence': 1, 'instruction': 'Napiš sloku.', 'origin': 'local', ...}})
+tmp_path = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_real_stdio_mcp_plugin_lif0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x755ac1719150>
+
+    def test_real_stdio_mcp_plugin_lifecycle(setup_generation,tmp_path,monkeypatch):
+        monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFEST',raising=False);monkeypatch.delenv('NEWSRS_TEXT_PLUGIN_MANIFESTS',raising=False)
+        monkeypatch.setenv('NEWSRS_AGENT_PLUGIN_REGISTRY_READ_TOKEN',READ);monkeypatch.setenv('NEWSRS_AGENT_PLUGIN_INSPECT_TOKEN',INSPECT);monkeypatch.setenv('NEWSRS_AGENT_PLUGIN_REGISTRY_WRITE_TOKEN',WRITE)
+>       manifest=copy_plugin(tmp_path)
+                 ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_plugin_mcp.py:27: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_plugin_registry.py:19: in copy_plugin
+    shutil.copytree(EXAMPLE, folder)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+src = PosixPath('/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template')
+dst = PosixPath('/tmp/pytest-of-jolanda/pytest-22/test_real_stdio_mcp_plugin_lif0/example-plugin')
+symlinks = False, ignore = None
+copy_function = <function copy2 at 0x755acaee7110>
+ignore_dangling_symlinks = False, dirs_exist_ok = False
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
+                 ignore_dangling_symlinks=False, dirs_exist_ok=False):
+        """Recursively copy a directory tree and return the destination directory.
+    
+        If exception(s) occur, an Error is raised with a list of reasons.
+    
+        If the optional symlinks flag is true, symbolic links in the
+        source tree result in symbolic links in the destination tree; if
+        it is false, the contents of the files pointed to by symbolic
+        links are copied. If the file pointed to by the symlink doesn't
+        exist, an exception will be added in the list of errors raised in
+        an Error exception at the end of the copy process.
+    
+        You can set the optional ignore_dangling_symlinks flag to true if you
+        want to silence this exception. Notice that this has no effect on
+        platforms that don't support os.symlink.
+    
+        The optional ignore argument is a callable. If given, it
+        is called with the `src` parameter, which is the directory
+        being visited by copytree(), and `names` which is the list of
+        `src` contents, as returned by os.listdir():
+    
+            callable(src, names) -> ignored_names
+    
+        Since copytree() is called recursively, the callable will be
+        called once for each directory that is copied. It returns a
+        list of names relative to the `src` directory that should
+        not be copied.
+    
+        The optional copy_function argument is a callable that will be used
+        to copy each file. It will be called with the source path and the
+        destination path as arguments. By default, copy2() is used, but any
+        function that supports the same signature (like copy()) can be used.
+    
+        If dirs_exist_ok is false (the default) and `dst` already exists, a
+        `FileExistsError` is raised. If `dirs_exist_ok` is true, the copying
+        operation will continue if it encounters existing directories, and files
+        within the `dst` tree will be overwritten by corresponding files from the
+        `src` tree.
+        """
+        sys.audit("shutil.copytree", src, dst)
+>       with os.scandir(src) as itr:
+             ^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/newsrs-receipts-regression.AEqJjHXE/examples/plugins/text-template'
+
+/usr/lib/python3.14/shutil.py:652: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_agent_plugin_journal.py::test_reviewed_plugin_lifecycle - F...
+FAILED tests/test_agent_plugin_journal.py::test_stale_candidate_policy_and_recovery
+FAILED tests/test_agent_plugin_journal.py::test_registry_and_agent_requests_are_excluded_from_backup
+FAILED tests/test_agent_plugin_journal.py::test_approved_candidate_is_rechecked_before_execution
+FAILED tests/test_agent_plugin_mcp.py::test_real_stdio_mcp_plugin_lifecycle
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 5 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+5 failed in 3.19s

@@ -37,6 +37,9 @@ def test_audio_stats_checks_format_and_truncation(probe, tmp_path):
 
 
 def test_outside_audio_is_rejected_before_its_contents_are_read(probe, monkeypatch, tmp_path):
+    project = tmp_path / 'project'
+    (project / 'data/spikes').mkdir(parents=True)
+    monkeypatch.setattr(probe, 'ROOT', project)
     outside = tmp_path / 'outside.wav'; outside.write_bytes(b'not a test sample')
     args = ['probe', '--run-generated-vst3']
     for name in ('audio', 'host', 'plugin'):

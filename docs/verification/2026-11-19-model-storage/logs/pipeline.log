@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/newsrs-20261118-soak/flatpak_gpu_current.py", line 345, in <module>
+    if __name__=='__main__':sys.exit(main())
+                                     ~~~~^^
+  File "/tmp/newsrs-20261118-soak/flatpak_gpu_current.py", line 226, in main
+    raise RuntimeError('Test setup failed: '+seeded.stderr[-2000:])
+RuntimeError: Test setup failed: error: Failed to export bpf: System failure beyond the control of libseccomp
+

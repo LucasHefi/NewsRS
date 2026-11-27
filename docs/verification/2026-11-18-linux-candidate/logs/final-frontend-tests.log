@@ -1,0 +1,178 @@
+TAP version 13
+# Subtest: frontend/tests/agentReviewTargets.test.mjs
+ok 1 - frontend/tests/agentReviewTargets.test.mjs
+  ---
+  duration_ms: 159.423479
+  type: 'test'
+  ...
+# Subtest: frontend/tests/articleChoiceLabel.test.mjs
+ok 2 - frontend/tests/articleChoiceLabel.test.mjs
+  ---
+  duration_ms: 193.283602
+  type: 'test'
+  ...
+# Subtest: frontend/tests/articleHistoryValidation.test.mjs
+ok 3 - frontend/tests/articleHistoryValidation.test.mjs
+  ---
+  duration_ms: 162.1111
+  type: 'test'
+  ...
+# Subtest: frontend/tests/articleValidation.test.mjs
+ok 4 - frontend/tests/articleValidation.test.mjs
+  ---
+  duration_ms: 138.237116
+  type: 'test'
+  ...
+# Subtest: frontend/tests/duplicateName.test.mjs
+ok 5 - frontend/tests/duplicateName.test.mjs
+  ---
+  duration_ms: 165.549006
+  type: 'test'
+  ...
+# Subtest: frontend/tests/feedUpdateResolution.test.mjs
+ok 6 - frontend/tests/feedUpdateResolution.test.mjs
+  ---
+  duration_ms: 173.337064
+  type: 'test'
+  ...
+# Subtest: frontend/tests/historySegments.test.mjs
+ok 7 - frontend/tests/historySegments.test.mjs
+  ---
+  duration_ms: 166.333099
+  type: 'test'
+  ...
+# Subtest: frontend/tests/localNotifications.test.mjs
+ok 8 - frontend/tests/localNotifications.test.mjs
+  ---
+  duration_ms: 197.36211
+  type: 'test'
+  ...
+# Subtest: frontend/tests/localReviewReceipt.test.mjs
+ok 9 - frontend/tests/localReviewReceipt.test.mjs
+  ---
+  duration_ms: 167.888409
+  type: 'test'
+  ...
+# Subtest: frontend/tests/lyricMutationResult.test.mjs
+ok 10 - frontend/tests/lyricMutationResult.test.mjs
+  ---
+  duration_ms: 184.622368
+  type: 'test'
+  ...
+# Subtest: frontend/tests/musicJobSubmission.test.mjs
+ok 11 - frontend/tests/musicJobSubmission.test.mjs
+  ---
+  duration_ms: 189.102683
+  type: 'test'
+  ...
+# Subtest: frontend/tests/musicProgress.test.mjs
+ok 12 - frontend/tests/musicProgress.test.mjs
+  ---
+  duration_ms: 161.260744
+  type: 'test'
+  ...
+# Subtest: frontend/tests/obsAlert.test.mjs
+ok 13 - frontend/tests/obsAlert.test.mjs
+  ---
+  duration_ms: 186.30858
+  type: 'test'
+  ...
+# Subtest: frontend/tests/obsMonitor.test.mjs
+ok 14 - frontend/tests/obsMonitor.test.mjs
+  ---
+  duration_ms: 273.72566
+  type: 'test'
+  ...
+# Subtest: frontend/tests/obsVideoCompare.test.mjs
+ok 15 - frontend/tests/obsVideoCompare.test.mjs
+  ---
+  duration_ms: 195.377172
+  type: 'test'
+  ...
+# Subtest: frontend/tests/overviewMusicStatus.test.mjs
+ok 16 - frontend/tests/overviewMusicStatus.test.mjs
+  ---
+  duration_ms: 169.116523
+  type: 'test'
+  ...
+# Subtest: frontend/tests/overviewPreview.test.mjs
+ok 17 - frontend/tests/overviewPreview.test.mjs
+  ---
+  duration_ms: 167.217988
+  type: 'test'
+  ...
+# Subtest: frontend/tests/overviewPriority.test.mjs
+ok 18 - frontend/tests/overviewPriority.test.mjs
+  ---
+  duration_ms: 189.309977
+  type: 'test'
+  ...
+# Subtest: frontend/tests/playbackLease.test.mjs
+ok 19 - frontend/tests/playbackLease.test.mjs
+  ---
+  duration_ms: 214.655498
+  type: 'test'
+  ...
+# Subtest: frontend/tests/playbackWatchdog.test.mjs
+ok 20 - frontend/tests/playbackWatchdog.test.mjs
+  ---
+  duration_ms: 183.829312
+  type: 'test'
+  ...
+# Subtest: frontend/tests/playlistDuration.test.mjs
+ok 21 - frontend/tests/playlistDuration.test.mjs
+  ---
+  duration_ms: 229.187224
+  type: 'test'
+  ...
+# Subtest: frontend/tests/playlistRules.test.mjs
+ok 22 - frontend/tests/playlistRules.test.mjs
+  ---
+  duration_ms: 198.113965
+  type: 'test'
+  ...
+# Subtest: frontend/tests/restoreResult.test.mjs
+ok 23 - frontend/tests/restoreResult.test.mjs
+  ---
+  duration_ms: 195.732218
+  type: 'test'
+  ...
+# Subtest: frontend/tests/sceneTrackReport.test.mjs
+ok 24 - frontend/tests/sceneTrackReport.test.mjs
+  ---
+  duration_ms: 148.008342
+  type: 'test'
+  ...
+# Subtest: frontend/tests/settingsReviewGroups.test.mjs
+ok 25 - frontend/tests/settingsReviewGroups.test.mjs
+  ---
+  duration_ms: 150.216554
+  type: 'test'
+  ...
+# Subtest: frontend/tests/streamChartData.test.mjs
+ok 26 - frontend/tests/streamChartData.test.mjs
+  ---
+  duration_ms: 133.110719
+  type: 'test'
+  ...
+# Subtest: frontend/tests/textGenerationRequest.test.mjs
+ok 27 - frontend/tests/textGenerationRequest.test.mjs
+  ---
+  duration_ms: 143.14488
+  type: 'test'
+  ...
+# Subtest: frontend/tests/verifiedSessionTracking.test.mjs
+ok 28 - frontend/tests/verifiedSessionTracking.test.mjs
+  ---
+  duration_ms: 114.831191
+  type: 'test'
+  ...
+1..28
+# tests 28
+# suites 0
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 332.758692

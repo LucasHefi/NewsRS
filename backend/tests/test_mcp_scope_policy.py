@@ -62,7 +62,7 @@ def test_real_stdio_client_cannot_call_hidden_write_tool():
                 'decision':'selected', 'expected_revision_id':'00000000-0000-4000-8000-000000000002', 'expected_sequence':0})
             assert result.is_error
             assert 'povolen' in str(result.content)
-    asyncio.run(exercise())
+    asyncio.run(asyncio.wait_for(exercise(), timeout=30))
 
 
 def test_real_stdio_client_sees_full_registered_catalogue():
@@ -75,7 +75,7 @@ def test_real_stdio_client_sees_full_registered_catalogue():
             tools = (await client.list_tools()).tools
             assert len(tools) == len(TOOL_SCOPES)
             assert {item.name for item in tools} == set(TOOL_SCOPES)
-    asyncio.run(exercise())
+    asyncio.run(asyncio.wait_for(exercise(), timeout=30))
 
 
 def test_documented_mcp_index_matches_registry_and_test_mentions():

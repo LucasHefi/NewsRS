@@ -1,0 +1,10 @@
+locator.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for getByRole('link', { name: 'Zobrazit texty k této zprávě' })
+
+    at main (/run/media/jolanda/Work/Projekty/NewsRS/docs/verification/2026-11-19-model-storage/texts-revisions-browser.cjs:75:76) {
+  log: [
+    "  - waiting for getByRole('link', { name: 'Zobrazit texty k této zprávě' })"
+  ],
+  name: 'TimeoutError'
+}

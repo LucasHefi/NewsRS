@@ -227,6 +227,7 @@ class Article(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    image_url: Mapped[str | None] = mapped_column(String(2048))
     # Restrict deletion so a source cannot silently erase provenance.
     feed_id: Mapped[str] = mapped_column(ForeignKey("feeds.id", ondelete="RESTRICT"), nullable=False)
     identity_key: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -332,6 +333,7 @@ class MusicStyle(Base):
     __tablename__ = 'music_styles'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class MusicStyleRevision(Base):
@@ -351,6 +353,7 @@ class CreationSet(Base):
     __tablename__ = 'creation_sets'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class CreationSetRevision(Base):
@@ -386,6 +389,7 @@ class LyricDocument(Base):
     source_title: Mapped[str] = mapped_column(String(300), nullable=False)
     source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class LyricDocumentSource(Base):
@@ -459,6 +463,7 @@ class GenerationJob(Base):
     creation_set_revision_id: Mapped[str | None] = mapped_column(ForeignKey('creation_set_revisions.id', ondelete='RESTRICT'), nullable=True)
     steps: Mapped[int] = mapped_column(Integer, nullable=False, default=8, server_default="8")
     prevent_early_end: Mapped[bool] = mapped_column(Boolean, CheckConstraint('prevent_early_end IN (0,1)'), nullable=False, default=False, server_default=text('0'))
+    audio_format: Mapped[str] = mapped_column(String(4), CheckConstraint("audio_format IN ('wav', 'flac')"), nullable=False, default='wav', server_default='wav')
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     seed: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -568,6 +573,9 @@ class MusicArtifact(Base):
     channels: Mapped[int] = mapped_column(Integer, nullable=False)
     sample_width: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    audio_purge: Mapped[str | None] = mapped_column(String(7))
+    audio_format: Mapped[str] = mapped_column(String(4), CheckConstraint("audio_format IN ('wav', 'flac')"), nullable=False, default='wav', server_default='wav')
 
 
 class Vst3ParameterSetting(Base):

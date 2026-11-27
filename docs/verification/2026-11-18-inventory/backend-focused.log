@@ -1,0 +1,2 @@
+<frozen site>:107: RuntimeWarning: Unexpected value in sys.prefix, expected /run/media/jolanda/Work/Projekty/NewsRS/.venv, got /run/media/jolanda/Work/Projekty/NewsRS/backend/../.venv
+<frozen site>:107: RuntimeWarning: Unexpected value in sys.exec_prefix, expected /run/media/jolanda/Work/Projekty/NewsRS/.venv, got /run/media/jolanda/Work/Projekty/NewsRS/backend/../.venv

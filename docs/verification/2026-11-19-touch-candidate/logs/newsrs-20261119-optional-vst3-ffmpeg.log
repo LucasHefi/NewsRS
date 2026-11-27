@@ -1,0 +1,51 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+rootdir: /tmp/newsrs-20261119-regression.CRu81ZQL/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collected 93 items
+
+tests/test_managed_live_vst3.py .....F.FFFF....                          [ 16%]
+tests/test_agent_vst3_preview.py ............                            [ 29%]
+tests/test_agent_vst3_render.py .............                            [ 43%]
+tests/test_agent_vst3_scan.py ..........                                 [ 53%]
+tests/test_agent_hls_control_live.py .                                   [ 54%]
+tests/test_obs_hls_runtime.py .......................................... [100%]
+
+=================================== FAILURES ===================================
+____ test_effect_reset_discards_delayed_audio_and_continues[removed-False] _____
+tests/test_managed_live_vst3.py:416: in test_effect_reset_discards_delayed_audio_and_continues
+    else: pytest.fail('fresh effect or following track did not resume')
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: fresh effect or following track did not resume
+__ test_effect_reset_discards_delayed_audio_and_continues[changed_file-True] ___
+tests/test_managed_live_vst3.py:408: in test_effect_reset_discards_delayed_audio_and_continues
+    else: pytest.fail('effect did not reset after invalidation or skip')
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: effect did not reset after invalidation or skip
+______ test_effect_reset_discards_delayed_audio_and_continues[skip-True] _______
+tests/test_managed_live_vst3.py:398: in test_effect_reset_discards_delayed_audio_and_continues
+    assert playback.get('entry_id') == entries[0]
+E   AssertionError: assert '615f05e4-e98...-9f2b7cf51a27' == '785baba6-bd7...-f88b936e0803'
+E     
+E     - 785baba6-bd7a-4643-959b-f88b936e0803
+E     + 615f05e4-e982-46a4-80c9-9f2b7cf51a27
+__ test_effect_reset_discards_delayed_audio_and_continues[skip_strict-False] ___
+tests/test_managed_live_vst3.py:398: in test_effect_reset_discards_delayed_audio_and_continues
+    assert playback.get('entry_id') == entries[0]
+E   AssertionError: assert 'a219fa16-b27...-f02871f3ef2c' == 'e6f40161-12a...-ed45148189c6'
+E     
+E     - e6f40161-12ac-4a18-a89c-ed45148189c6
+E     + a219fa16-b276-4b60-844d-f02871f3ef2c
+_ test_effect_reset_discards_delayed_audio_and_continues[previous_removed-False] _
+tests/test_managed_live_vst3.py:416: in test_effect_reset_discards_delayed_audio_and_continues
+    else: pytest.fail('fresh effect or following track did not resume')
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: fresh effect or following track did not resume
+=========================== short test summary info ============================
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[removed-False]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[changed_file-True]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[skip-True]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[skip_strict-False]
+FAILED tests/test_managed_live_vst3.py::test_effect_reset_discards_delayed_audio_and_continues[previous_removed-False]
+=================== 5 failed, 88 passed in 244.04s (0:04:04) ===================

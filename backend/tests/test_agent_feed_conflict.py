@@ -171,8 +171,8 @@ def test_restore_0072_and_reject_tampered_context(setup,monkeypatch,tmp_path):
         c.execute('DROP TABLE agent_local_control_policy')
         c.execute('DROP TABLE local_player_report')
         c.execute('DROP TABLE agent_feed_conflict_requests');c.execute('DROP TABLE agent_feed_conflict_policy')
-        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0072_agent_opml'")
+        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0072_agent_opml'")
     archive=tmp_path/'old.zip';create_backup(tmp_path,archive,source_schema='0072_agent_opml');restore_backup(archive,tmp_path/'old-restored')
     with sqlite3.connect(tmp_path/'old-restored'/'newsrs.sqlite3') as c:
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0116_agent_work_link_cleanup'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0125_article_images'
         assert c.execute('SELECT count(*) FROM agent_feed_conflict_requests').fetchone()[0]==0

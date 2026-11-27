@@ -87,12 +87,12 @@ def test_restore_0064_database(tmp_path, monkeypatch):
         c.execute('DROP TRIGGER feed_configuration_version_changed')
         c.execute('DROP TABLE feed_configuration_versions')
         c.execute('DROP TABLE agent_feed_creations')
-        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0064_agent_alert_settings'")
+        c.execute('DROP TABLE IF EXISTS agent_style_edit_receipts');c.execute('DROP TABLE IF EXISTS agent_set_edit_receipts');c.execute('DROP TABLE IF EXISTS song_wizard_runs');c.execute('DROP TABLE IF EXISTS local_lyric_receipts');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_work_link_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_backup_uploads');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_requests');c.execute('DROP TABLE IF EXISTS agent_backup_cleanup_policy');c.execute('DROP TABLE IF EXISTS agent_prompt_edit_receipts');c.execute("UPDATE alembic_version SET version_num='0064_agent_alert_settings'")
     archive=tmp_path/'old.zip';create_backup(tmp_path,archive,source_schema='0064_agent_alert_settings')
     restored=tmp_path/'restored';restore_backup(archive,restored)
     with sqlite3.connect(restored/'newsrs.sqlite3') as c:
         assert c.execute('SELECT count(*) FROM agent_feed_creations').fetchone()[0] == 0
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '0116_agent_work_link_cleanup'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '0125_article_images'
 
 def test_real_mcp_recover_interrupted_creation(tmp_path, monkeypatch):
     import asyncio
@@ -159,3 +159,54 @@ uvicorn.run(app,host='127.0.0.1',port=int(sys.argv[1]),proxy_headers=False,acces
     finally:
         process.terminate(); out, err=process.communicate(timeout=10); engine.dispose()
     assert READ not in out+err and WRITE not in out+err
+
+
+def test_agent_creation_schedules_refresh_and_replay_preserves_manual_choice(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    _, engine, ordinary, agent = setup(tmp_path, monkeypatch)
+    try:
+        data = request()
+        before = datetime.now(timezone.utc)
+        response = agent.post('/api/v1/feed-creations', headers=auth(WRITE), json=data)
+        after = datetime.now(timezone.utc)
+        assert response.status_code == 200
+        feed = next(item for item in ordinary.get('/api/v1/feeds').json() if item['id'] == data['request_id'])
+        assert feed['refresh_interval_minutes'] == 10
+        scheduled = datetime.fromisoformat(feed['next_refresh_at'].replace('Z', '+00:00'))
+        assert before + timedelta(minutes=10) <= scheduled <= after + timedelta(minutes=10)
+        assert ordinary.patch('/api/v1/feeds/' + data['request_id'], json={'refresh_interval_minutes': None}).status_code == 200
+        assert agent.post('/api/v1/feed-creations', headers=auth(WRITE), json=data).json() == response.json()
+        unchanged = next(item for item in ordinary.get('/api/v1/feeds').json() if item['id'] == data['request_id'])
+        assert unchanged['refresh_interval_minutes'] is None and unchanged['next_refresh_at'] is None
+    finally:
+        engine.dispose()
+
+
+def test_agent_source_is_refreshed_when_due_after_database_reopen(tmp_path, monkeypatch):
+    from datetime import datetime
+    from newsrs.feed_scheduler import run_one
+    from newsrs.rss_fetch import FeedResponse
+
+    db, engine, ordinary, agent = setup(tmp_path, monkeypatch)
+    try:
+        existing = ordinary.get('/api/v1/feeds').json()[0]
+        assert ordinary.patch('/api/v1/feeds/' + existing['id'], json={'refresh_interval_minutes': None}).status_code == 200
+        data = request()
+        fetched = []
+        def fetch(url, **_kwargs):
+            fetched.append(url)
+            return FeedResponse(200, b'<rss><channel><item><guid>agent-one</guid><title>Test</title></item></channel></rss>', None, None, url)
+        monkeypatch.setattr('newsrs.refresh.fetch_feed', fetch)
+        assert agent.post('/api/v1/feed-creations', headers=auth(WRITE), json=data).status_code == 200
+        assert fetched == []
+        feed = next(item for item in ordinary.get('/api/v1/feeds').json() if item['id'] == data['request_id'])
+        scheduled = datetime.fromisoformat(feed['next_refresh_at'].replace('Z', '+00:00'))
+        engine.dispose()
+        assert run_one(db, clock=lambda: scheduled) is True
+        assert fetched == [data['url']]
+        assert run_one(db, clock=lambda: scheduled) is False
+        matches = [item for item in ordinary.get('/api/v1/articles').json() if item['feed_id'] == data['request_id']]
+        assert len(matches) == 1
+    finally:
+        engine.dispose()

@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Radio } from 'lucide-react'
 import { ObsMonitor, type ObsState } from './obsMonitor'
 
 export function useObsMonitor() {
@@ -16,6 +17,7 @@ export function ObsStatus({ state, monitor }: ReturnType<typeof useObsMonitor>) 
   const [port, setPort] = useState(() => String(state.port ?? 4455))
   const [password, setPassword] = useState('')
   const [source, setSource] = useState<'direct' | 'broker'>(() => state.source ?? 'direct')
+  const startButton = useRef<HTMLButtonElement>(null)
   const busy = state.phase === 'checking' || state.phase === 'watching' || state.phase === 'retrying'
   const snapshot = state.snapshot
   function start(repeat: boolean) {
@@ -26,20 +28,20 @@ export function ObsStatus({ state, monitor }: ReturnType<typeof useObsMonitor>) 
     monitor.start(Number(port), secret, repeat)
   }
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); start(true) }
-  return <section className="panel articles-panel"><div className="panel-heading"><h2>Stav OBS</h2></div>
-    <form className="feed-form" onSubmit={submit}>
-      <p>Spusťte OBS sami a zapněte v něm WebSocket s ověřováním heslem. Čtení stavu je experimentální; ověřilo se ve zvlášť oddělené instanci OBS, běžné spuštění zatím ne.</p>
+  return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Radio size={20} aria-hidden /><h2>Stav OBS</h2></div></div>
+    <form className="feed-form obs-monitor-form" onSubmit={submit}>
+      <p>Zapněte v OBS WebSocket s heslem. Čtení stavu je experimentální; běžné spuštění zatím nebylo ověřeno.</p>
       <fieldset className="obs-source" disabled={busy}><legend>Způsob připojení</legend>
         <label><input type="radio" name="obs-source" checked={source === 'direct'} onChange={() => { setSource('direct'); setPassword(''); monitor.stop() }} /> Přímé místní připojení</label>
         <label><input type="radio" name="obs-source" checked={source === 'broker'} onChange={() => { setSource('broker'); setPassword(''); monitor.stop() }} /> Oddělená místní čtecí služba</label>
       </fieldset>
       {source === 'direct' ? <>
-        <p>Při sledování zůstává heslo pro opakování v paměti této karty a při každé kontrole se přechodně předá místnímu backendu. Ověřte, že port patří vašemu OBS; jiná místní služba se za něj může vydávat.</p>
-        <label htmlFor="obs-port">Port WebSocketu OBS</label><input id="obs-port" type="number" required min={1} max={65535} disabled={busy} value={port} onChange={event => { setPort(event.target.value); if (snapshot || state.phase === 'error') monitor.stop() }} />
-        <label htmlFor="obs-password">Heslo WebSocketu OBS</label><input id="obs-password" type="password" required maxLength={1024} autoComplete="off" spellCheck={false} disabled={busy} value={password} onChange={event => setPassword(event.target.value)} />
+        <p>Heslo zůstává v paměti karty a při každé kontrole se přechodně předává místnímu backendu. Ověřte port OBS; jiná místní služba se za něj může vydávat.</p>
+        <div className="obs-monitor-credentials"><div><label htmlFor="obs-port">Port</label><input id="obs-port" aria-label="Port WebSocketu OBS" type="number" required min={1} max={65535} disabled={busy} value={port} onChange={event => { setPort(event.target.value); if (snapshot || state.phase === 'error') monitor.stop() }} /></div>
+        <div><label htmlFor="obs-password">Heslo</label><input id="obs-password" aria-label="Heslo WebSocketu OBS" type="password" required maxLength={1024} autoComplete="off" spellCheck={false} disabled={busy} value={password} onChange={event => setPassword(event.target.value)} /></div></div>
       </> : <p>Čtecí službu je třeba předem spustit a připojit k aplikaci podle dokumentace. Heslo se zadává službě, nikoli do tohoto formuláře. Přístup ke službě mají také jiné procesy stejného uživatele, které znají její adresu.</p>}
-      <p>Jednorázová kontrola spojení ukončí. Sledování lze zastavit a uzavřením karty končí; již zahájený dotaz může doběhnout.</p>
-      <div className="feed-actions"><button type="submit" className="primary-button" disabled={busy || (source === 'direct' && !password)}>Spustit sledování</button><button type="button" className="subtle-button enabled-button" disabled={busy || (source === 'direct' && !password)} onClick={() => start(false)}>Zjistit stav jednorázově</button>{busy && <button type="button" className="subtle-button enabled-button" onClick={() => monitor.stop()}>Zastavit sledování</button>}</div>
+      <details><summary>Jak funguje sledování</summary><p>Jednorázová kontrola spojení ukončí. Sledování lze zastavit a uzavřením karty končí; již zahájený dotaz může doběhnout.</p></details>
+      <div className="feed-actions"><button ref={startButton} type="submit" className="primary-button" aria-disabled={busy || (source === 'direct' && !password)}>Spustit sledování</button><button type="button" className="subtle-button enabled-button" aria-disabled={busy || (source === 'direct' && !password)} onClick={() => start(false)}>Zjistit stav jednorázově</button>{busy && <button type="button" className="subtle-button enabled-button" onClick={() => { monitor.stop(); startButton.current?.focus() }}>Zastavit sledování</button>}</div>
       {state.phase === 'checking' && <p role="status">Zjišťuji stav OBS…</p>}
       {state.phase === 'watching' && <p role="status">Sledování je zapnuté. Po každé kontrole se spojení ukončí; další kontrola začne přibližně za 5 sekund.</p>}
       {state.phase === 'retrying' && <p role="status">{state.error} Stav není známý; další pokus přibližně za {state.retrySeconds} sekund.</p>}

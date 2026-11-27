@@ -5,7 +5,7 @@ async function main(){
  const browser=await chromium.launch({headless:true,executablePath:'/opt/google/chrome/google-chrome',args:['--no-sandbox','--disable-background-networking']})
  try{
   const page=await browser.newPage({viewport:{width:390,height:850}});await page.goto(origin)
-  const open=async()=>{await page.getByRole('button',{name:'Nastavení',exact:true}).first().click();await page.locator('details.agent-review-group > summary').filter({hasText:'Vysílání a OBS'}).click();return page.locator('section').filter({has:page.getByRole('heading',{name:'Agentní ovládání scén OBS',exact:true})})}
+  const open=async()=>{await page.getByRole('button',{name:'Nastavení',exact:true}).first().click();await page.getByRole('button',{name:'Agentní žádosti',exact:true}).click();await page.locator('details.agent-review-group > summary').filter({hasText:'Vysílání a OBS'}).click();return page.locator('section').filter({has:page.getByRole('heading',{name:'Agentní ovládání scén OBS',exact:true})})}
   let panel=await open();const row=panel.locator('li').filter({has:page.locator('code').filter({hasText:id})});try{await row.waitFor({timeout:10000})}catch{throw Error('Request not visible: '+(await panel.innerText()).slice(0,1200))}
   let calls=0
   await page.route(`**/api/v1/agent-scene-control/requests/${id}/${action}`,async route=>{calls++;const response=await route.fetch();const data=await response.json();data.id='00000000-0000-4000-8000-000000000000';await route.fulfill({response,json:data})})

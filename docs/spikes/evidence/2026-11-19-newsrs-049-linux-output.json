@@ -1,0 +1,132 @@
+{
+  "task": "NEWSRS-049",
+  "date": "2026-11-19",
+  "environment": {
+    "os": "Ubuntu 26.04.1 LTS",
+    "pipewire_pulse": "1.6.2",
+    "wireplumber": "0.5.13",
+    "hardware": "RØDE NT-USB+ headphone output",
+    "isolation": "Independent audio session, private OBS profile and application data, Xvfb software rendering, no host Pulse socket and no public network. Only the idle RØDE playback and control nodes were exposed."
+  },
+  "package": {
+    "version": "0.0.0~prototype20261119.9050",
+    "sha256": "85e0381554281744b83e062ef09268871071a4f6e02ac3b09c62db695fa289a2",
+    "execution": "Extracted .deb, real newsrs-prototype init and serve against temporary data, built UI in Chromium."
+  },
+  "checks": {
+    "before": {
+      "state": "ready",
+      "selected": null,
+      "devices": [
+        {
+          "id": "newsrs_a",
+          "label": "ALSA Sink on hw:NTUSB,0",
+          "kind": "physical"
+        },
+        {
+          "id": "newsrs_b",
+          "label": "newsrs_b Audio/Sink sink",
+          "kind": "virtual"
+        },
+        {
+          "id": "newsrs_program",
+          "label": "newsrs_program Audio/Sink sink",
+          "kind": "virtual"
+        },
+        {
+          "id": "newsrs_system",
+          "label": "newsrs_system Audio/Sink sink",
+          "kind": "virtual"
+        }
+      ],
+      "virtual": "absent",
+      "obs_source": null
+    },
+    "obs_version": "32.1.0",
+    "stream_active": false,
+    "virtual": {
+      "state": "ready",
+      "selected": "newsrs_obs",
+      "devices": [
+        {
+          "id": "newsrs_a",
+          "label": "ALSA Sink on hw:NTUSB,0",
+          "kind": "physical"
+        },
+        {
+          "id": "newsrs_obs",
+          "label": "NewsRS → OBS",
+          "kind": "obs"
+        },
+        {
+          "id": "newsrs_b",
+          "label": "newsrs_b Audio/Sink sink",
+          "kind": "virtual"
+        },
+        {
+          "id": "newsrs_program",
+          "label": "newsrs_program Audio/Sink sink",
+          "kind": "virtual"
+        },
+        {
+          "id": "newsrs_system",
+          "label": "newsrs_system Audio/Sink sink",
+          "kind": "virtual"
+        }
+      ],
+      "virtual": "ready",
+      "obs_source": "newsrs_obs.monitor"
+    },
+    "app_restart": true,
+    "removed_while_open": "Vybraný zvukový výstup byl odpojen nebo jej nelze otevřít.",
+    "service_restart": {
+      "unavailable_with_saved_choice": true,
+      "missing_detected": true,
+      "refused_without_eligible_default": true,
+      "restored_explicitly": true,
+      "default_preserved": "newsrs_system"
+    },
+    "browser": {
+      "browser_flow": true,
+      "persisted_across_reload": true,
+      "test_signal_confirmed": true
+    },
+    "collision": "A pre-existing sink named newsrs_obs without the NewsRS ownership property caused HTTP 409 and remained unchanged.",
+    "duplicate_provisioning": "Repeated POST returned the same single named sink.",
+    "origin_and_forwarded_access": "Foreign Origin rejected for mutation. Forwarded request did not expose local device data.",
+    "stale_selection": "Test request with a previously selected device was rejected with HTTP 409.",
+    "physical_release": "ALSA PCM returned to closed after the test."
+  },
+  "audio_analysis": {
+    "physical": {
+      "peak_full_pcm_s16": 1800,
+      "max_bin_stereo_s16": [
+        1800.01,
+        1799.953
+      ],
+      "stereo_windows_over_500_s16": 39,
+      "duration_s": 7.16
+    },
+    "default": {
+      "peak_full_pcm_s16": 0,
+      "max_bin_stereo_s16": [
+        0.0,
+        0.0
+      ],
+      "stereo_windows_over_500_s16": 0,
+      "duration_s": 7.07
+    },
+    "obs": {
+      "peak_full_pcm_s16": 1811,
+      "max_bin_stereo_s16": [
+        1804.524,
+        1803.628
+      ],
+      "stereo_windows_over_500_s16": 39,
+      "duration_s": 2.368
+    },
+    "recording_sha256": "8e3d8609cc531f4342f0c560034ea987265e81c5aba1fb6a23ac05a3e3c3596d"
+  },
+  "audio_method": "A 400 ms test tone with 500 Hz left and 800 Hz right. Sample peaks and adjacent 10 ms tone bins were measured on both Pulse monitors and on decoded AAC from the real OBS recording.",
+  "limitations": "This verifies explicit device output with the test tone. Playlist routing, live monitor toggle, longer operation, Flatpak, and Windows are separate tasks. The candidate was extracted into the isolated test directory and is not installed."
+}

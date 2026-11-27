@@ -1,12 +1,13 @@
+import { articleChoiceLabel } from './articleChoiceLabel'
 import { failures } from './textGenerationFailures'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Pencil, Sparkles } from 'lucide-react'
 import { apiRequest } from './api'
 import { GenerationHistory } from './GenerationHistory'
 import { AdditionalSources } from './AdditionalSources'
 import { ArticleSearch } from './ArticleSearch'
 import type { ArticleHandoff } from './selectedArticles'
-import type { PreparedSet } from './CreationSets'
+import type { CreationSet, PreparedSet } from './CreationSets'
 import { parseGeneration, sendTextGeneration, textGenerationUncertain, type Generation } from './textGenerationRequest'
 
 type Article = { id: string; title: string; feed_title: string; current_revision_id: string }
@@ -31,7 +32,7 @@ function readLastKey(): string {
   try { return sessionStorage.getItem(storageKey) || '' } catch { return '' }
 }
 
-export function LocalTextGeneration({ articles, templates, promptScope, preparedSet, onClearSet, handoff = null, onCreated, onDiscover, onSelection, onDirtyChange, articleLoading = false }: { articles: Article[]; templates: Template[]; promptScope: string; preparedSet:PreparedSet|null; onClearSet:()=>void; handoff?: ArticleHandoff | null; onCreated: () => void; onDiscover: (article: Article) => void; onSelection: (items: Pick<Article, 'id' | 'current_revision_id'>[]) => void; onDirtyChange: (dirty:boolean) => void; articleLoading?: boolean }) {
+export function LocalTextGeneration({ articles, templates, promptScope, preparedSet, onClearSet, onOpenTextStyle, savedTextStyle, handoff = null, onOpenPrompt, onOpenLyric, onCreated, onDiscover, onSelection, onDirtyChange, articleLoading = false }: { articles: Article[]; templates: Template[]; promptScope: string; preparedSet:PreparedSet|null; onClearSet:()=>void; onOpenTextStyle: (setId?: string) => void; savedTextStyle: CreationSet | null; handoff?: ArticleHandoff | null; onOpenPrompt: (id: string) => void; onOpenLyric: (id?: string) => void; onCreated: () => void; onDiscover: (article: Article) => void; onSelection: (items: Pick<Article, 'id' | 'current_revision_id'>[]) => void; onDirtyChange: (dirty:boolean) => void; articleLoading?: boolean }) {
   const [articleId, setArticleId] = useState('')
   const [additionalIds, setAdditionalIds] = useState<string[]>([])
   const [additionalRevisions, setAdditionalRevisions] = useState<Record<string, string>>({})
@@ -57,7 +58,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
   // After a reload the last attempt must be checked again before starting another.
   const [unresolved, setUnresolved] = useState(() => !!readLastKey())
   const inFlight = useRef(false)
-  const handoffApplied = useRef(false)
+  const appliedHandoff = useRef<ArticleHandoff | null>(null)
   const [pinnedArticle, setPinnedArticle] = useState<ArticleHandoff | null>(null)
   const [usedSet, setUsedSet] = useState<PreparedSet|null>(null)
   const formSignature = JSON.stringify([articleId,pinnedArticle?.revisionId ?? null,additionalIds,additionalRevisions,templateId,usedSet?.set.id ?? null,title,endpoint,provider,pluginId,model,style,limit,timeout])
@@ -76,6 +77,12 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
   useEffect(() => { setTemplateId(previous => previous === usedSet?.prompt.id ? previous : '') }, [promptScope])
   useEffect(() => { if (!articleLoading && templateId && !templates.some(item => item.enabled && item.id === templateId) && usedSet?.prompt.id !== templateId) setTemplateId('') }, [articleLoading, templates, templateId, usedSet])
   useEffect(() => { if (!preparedSet) return; setUsedSet(preparedSet); setTemplateId(preparedSet.prompt.id); setStyle(preparedSet.set.lyric_style); setLimit(String(preparedSet.set.output_limit)); setTimeoutSeconds(String(preparedSet.set.timeout_seconds)) }, [preparedSet])
+  useEffect(() => {
+    if (!savedTextStyle || !usedSet || savedTextStyle.set_id !== usedSet.set.set_id || savedTextStyle.sequence <= usedSet.set.sequence) return
+    if (!savedTextStyle.enabled || savedTextStyle.prompt_revision_id !== usedSet.set.prompt_revision_id || savedTextStyle.style_revision_id !== usedSet.set.style_revision_id) return
+    setStyle(current => current === usedSet.set.lyric_style ? savedTextStyle.lyric_style : current)
+    setUsedSet({ ...usedSet, set: savedTextStyle })
+  }, [savedTextStyle, usedSet])
   const selectedPlugin = pluginCatalog?.plugins.find(item => item.plugin_id === pluginId)
   const confirmationContext = JSON.stringify([provider, pluginId, selectedPlugin?.manifest_sha256, articleId,
     pinnedArticle?.revisionId, additionalIds.map(id => [id, additionalRevisions[id]]),
@@ -91,13 +98,14 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
   }, [articleId, pinnedArticle, additionalIds, additionalRevisions, onSelection])
 
   useEffect(() => {
-    if (!handoff || handoffApplied.current) return
+    if (!handoff || appliedHandoff.current === handoff || busy) return
     if (articles.some(item => item.id === handoff.id && item.current_revision_id === handoff.revisionId)) {
-      handoffApplied.current = true
+      appliedHandoff.current = handoff
       setArticleId(handoff.id)
       setPinnedArticle(handoff)
+      setAdditionalIds(ids => ids.filter(id => id !== handoff.id))
     }
-  }, [handoff, articles])
+  }, [handoff, articles, busy])
 
   useEffect(() => {
     if (provider !== 'plugin') return
@@ -183,22 +191,27 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
   const changedAdditional = additionalIds.some(id => articles.find(item => item.id === id)?.current_revision_id !== additionalRevisions[id])
   const changedPrimary = !!pinnedArticle && (!articleId || articles.find(item => item.id === articleId)?.current_revision_id !== pinnedArticle.revisionId)
 
-  return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Navrhnout text pomocí AI</h2></div></div>
+  return <section className="panel articles-panel"><div className="panel-heading"><div className="heading-icon"><Sparkles size={20} aria-hidden /><h2>Navrhnout text pomocí AI</h2></div><button type="button" className="song-link" onClick={() => onOpenLyric()}>Otevřít texty</button></div>
     <form className="feed-form" onSubmit={event => void generate(event)}>
       {formDirty && <p role="status">Rozepsané zadání návrhu textu je pouze v tomto formuláři. Při odchodu bez dokončení se ztratí.</p>}
       <label htmlFor="text-gen-provider">Poskytovatel</label><select id="text-gen-provider" value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setConfirmExternal(false) }}><option value="local">Místní služba</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="plugin">Místní plugin (experimentální)</option></select>
       {provider === 'local' ? <p>Funkce vyžaduje samostatně spuštěnou místní službu kompatibilní s OpenAI API. Aplikace jí po stisku tlačítka předá pokyny, titulek, souhrn a odkazy zprávy. Místní služba může podle svého nastavení komunikovat dál a účtovat náklady.</p> : provider === 'plugin' ? <><p>Plugin dostane prompt, styl a všechny vybrané zprávy. Používejte pouze prověřený plugin; jeho izolace neposkytuje úplnou ochranu před škodlivým kódem. Otisky nepotvrzují jeho původ ani bezpečnost. Přiložená ukázka není AI model. Limit tokenů pluginu předáváme, ale bez jeho údaje nelze počet ověřit.</p>{!pluginCatalog ? <p role="status">Kontroluji pluginy…</p> : pluginCatalog.plugins.length ? <><label htmlFor="text-gen-plugin">Vybraný plugin</label><select id="text-gen-plugin" required value={pluginId} onChange={event => { setPluginId(event.target.value); setConfirmExternal(false) }}><option value="">Vyberte plugin</option>{pluginCatalog.plugins.map(item => <option key={item.plugin_id} value={item.plugin_id}>{item.plugin_id} · verze {item.version}</option>)}</select>{selectedPlugin && <p>Plugin {selectedPlugin.plugin_id} · verze {selectedPlugin.version}<br />Otisk manifestu: {selectedPlugin.manifest_sha256}<br />Otisk kódu: {selectedPlugin.entrypoint_sha256}. Dostupnost běhového prostředí se ověří až při spuštění.</p>}</> : <p role="status">{pluginCatalog.reason === 'unavailable' ? 'Seznam pluginů není dostupný.' : 'Pluginy nejsou nastavené nebo jejich konfigurace neprošla kontrolou.'}</p>}<button type="button" className="subtle-button enabled-button" onClick={() => setPluginCheck(value => value + 1)}>Znovu zkontrolovat pluginy</button></> : <p>Experimentální propojení zatím nebylo ověřeno se skutečným účtem. Generování odešle službě {provider === 'openai' ? 'OpenAI' : 'Anthropic'} vybraný prompt, styl, titulek a souhrn zprávy a odkazy na zprávu a zdroj. Zpracování se řídí podmínkami poskytovatele a může být zpoplatněno. Klíč nastavíte v Nastavení.</p>}
-      <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required disabled={busy || articleLoading} value={articleId} onChange={event => { const id = event.target.value; const item = articles.find(article => article.id === id); handoffApplied.current = true; setArticleId(id); setPinnedArticle(item ? { id, revisionId: item.current_revision_id } : null); chooseAdditional(additionalIds.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map(item => <option key={item.id} value={item.id}>{item.feed_title}: {item.title}</option>)}</select>
-      <ArticleSearch busy={busy || articleLoading} onPrimary={article => { onDiscover(article); handoffApplied.current = true; setArticleId(article.id); setPinnedArticle({ id: article.id, revisionId: article.current_revision_id }); chooseAdditional(additionalIds.filter(id => id !== article.id)); setError('') }} onAdditional={article => { if (!articleId || article.id === articleId) { setError('Nejprve zvolte jinou hlavní zprávu.'); return } if (!additionalIds.includes(article.id) && additionalIds.length >= 9) { setError('Lze vybrat nejvýše devět dalších zpráv.'); return } onDiscover(article); setAdditionalIds(ids => ids.includes(article.id) ? ids : [...ids, article.id]); setAdditionalRevisions(previous => ({ ...previous, [article.id]: article.current_revision_id })); setError('') }} />
+      <label htmlFor="local-gen-article">Hlavní potvrzená zpráva</label><select id="local-gen-article" required disabled={busy || articleLoading} value={articleId} onChange={event => { const id = event.target.value; const item = articles.find(article => article.id === id); appliedHandoff.current = handoff; setArticleId(id); setPinnedArticle(item ? { id, revisionId: item.current_revision_id } : null); chooseAdditional(additionalIds.filter(existing => existing !== id)) }}><option value="">Vyberte zprávu</option>{articles.map((item, index) => <option key={item.id} value={item.id}>{articleChoiceLabel(item, index)}</option>)}</select>
+      <ArticleSearch busy={busy || articleLoading} onPrimary={article => { onDiscover(article); appliedHandoff.current = handoff; setArticleId(article.id); setPinnedArticle({ id: article.id, revisionId: article.current_revision_id }); chooseAdditional(additionalIds.filter(id => id !== article.id)); setError('') }} onAdditional={article => { if (!articleId || article.id === articleId) { setError('Nejprve zvolte jinou hlavní zprávu.'); return } if (!additionalIds.includes(article.id) && additionalIds.length >= 9) { setError('Lze vybrat nejvýše devět dalších zpráv.'); return } onDiscover(article); setAdditionalIds(ids => ids.includes(article.id) ? ids : [...ids, article.id]); setAdditionalRevisions(previous => ({ ...previous, [article.id]: article.current_revision_id })); setError('') }} />
       <AdditionalSources articles={articles} primaryId={articleId} selectedIds={additionalIds} onChange={chooseAdditional} disabled={busy || articleLoading} note={provider === 'plugin' ? 'Každá zpráva se spolu se souhrnem předá pluginu. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.' : 'Každá zpráva se spolu se souhrnem předá vybrané službě. Po změně kteréhokoli zdroje bude nutné vytvořit nový návrh.'} />
       {changedPrimary && <p role="alert" className="error-message">Hlavní zpráva se změnila nebo není dostupná. Vyberte ji znovu.</p>}
       {changedAdditional && <p role="alert" className="error-message">Některá další zpráva se změnila nebo není dostupná. Odeberte ji a zvolte znovu.</p>}
-      <label htmlFor="local-gen-prompt">Prompt</label><select id="local-gen-prompt" required disabled={busy || articleLoading} value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
+      <div className="text-style-field-heading"><label htmlFor="local-gen-prompt">Prompt</label><button type="button" className="song-link" disabled={busy} onClick={() => onOpenPrompt(templateId)}><Pencil size={14} aria-hidden />{templateId ? 'Upravit prompt' : 'Spravovat prompty'}</button></div>
+      <select id="local-gen-prompt" required disabled={busy || articleLoading} value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Vyberte prompt</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · verze {item.current.sequence}</option>)}</select>
       {usedSet && <p>Výchozí sada: {usedSet.set.name} · verze {usedSet.set.sequence}. Hodnoty lze pro tento návrh upravit. {templateId === usedSet.prompt.id ? 'Pro návrh je vybrána verze promptu ze sady.' : templateId ? 'Pro tento návrh je vybrán jiný prompt; sada zůstává výchozím podkladem.' : 'Pro návrh vyberte prompt.'} Při odeslání se ověří aktuálnost sady, jejího původního promptu a hudebního stylu i právě vybraného promptu. <button type="button" onClick={() => { setUsedSet(null); onClearSet() }}>Odpojit původ sady</button></p>}
       <label htmlFor="local-gen-title">Název návrhu</label><input id="local-gen-title" required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
       {provider === 'local' && <><label htmlFor="local-gen-endpoint">Adresa místní služby</label><input id="local-gen-endpoint" required maxLength={128} value={endpoint} onChange={event => setEndpoint(event.target.value)} /></>}
       <label htmlFor="local-gen-model">Název modelu ve službě</label><input id="local-gen-model" required maxLength={200} value={model} onChange={event => setModel(event.target.value)} />
-      <label htmlFor="local-gen-style">Styl (volitelně)</label><input id="local-gen-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
+      <div className="text-style-field-heading">
+        <label htmlFor="local-gen-style">Styl (volitelně)</label>
+        <button type="button" className="song-link" disabled={busy} onClick={() => onOpenTextStyle(usedSet?.set.set_id)}><Pencil size={14} aria-hidden /> Upravit styl v předvolbě</button>
+      </div>
+      <input id="local-gen-style" maxLength={500} value={style} onChange={event => setStyle(event.target.value)} />
       <label htmlFor="local-gen-limit">Nejvýše výstupních tokenů</label><input id="local-gen-limit" type="number" required min={provider === 'local' || provider === 'plugin' ? 1 : 16} max={8192} step={1} value={limit} onChange={event => setLimit(event.target.value)} />
       <label htmlFor="text-gen-timeout">Časový limit v sekundách</label><input id="text-gen-timeout" type="number" required min={1} max={120} step={1} value={timeout} onChange={event => setTimeoutSeconds(event.target.value)} />
       <p>Po překročení limitu aplikace přestane čekat. Poskytovatel může již odeslaný požadavek dál zpracovávat nebo účtovat; požadavek se automaticky neopakuje.</p>
@@ -210,7 +223,7 @@ export function LocalTextGeneration({ articles, templates, promptScope, prepared
       <button className="primary-button" type="submit" disabled={busy || unresolved || articleLoading || !articleId || changedPrimary || changedAdditional || !templateId || (provider !== 'local' && !confirmExternal) || (provider === 'plugin' && (!selectedPlugin || pluginCatalog?.runtime !== 'unchecked'))}>Vytvořit návrh</button>
       {busy && <p role="status">Čekám na odpověď…</p>}
       {error && <p role="alert" className="error-message">{error}</p>}
-      {result?.status === 'completed' && <p role="status">Návrh je uložený mezi texty písní.</p>}
+      {result?.status === 'completed' && <div className="feed-actions"><p role="status">Návrh je uložený mezi texty písní.</p><button type="button" className="song-link" onClick={() => { if (result.document_id) onOpenLyric(result.document_id) }}><Pencil size={15} aria-hidden /> Upravit vytvořený text</button></div>}
       {result?.status === 'running' && <p role="status">Požadavek se zpracovává.</p>}
       {result?.status === 'uncertain' && <p role="status">Výsledek zatím není známý. Požadavek se automaticky neopakuje.</p>}
       {result?.status === 'interrupted' && <p role="status">Zpracování bylo přerušeno; služba mohla výpočet zahájit.</p>}

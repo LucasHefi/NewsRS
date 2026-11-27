@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from newsrs.db import default_database_path
 from newsrs.feeds import session_for_request
+from newsrs.music_encoding import MEDIA_TYPE, audio_name, decode_flac
 from newsrs.models import GenerationJob, LyricRevision, MusicArtifact
 from newsrs.tracks import FdResponse, _canonical
 from newsrs.yue_worker import MAX_WAV_BYTES, WorkerError, inspect_wav_fd
@@ -105,6 +106,16 @@ def _candidate(session: Session, job_id: str):
     return job
 
 
+def _verified_size(fd: int, encoding: str) -> int:
+    try:
+        if encoding == 'flac':
+            decode_flac(fd, None)
+            return os.fstat(fd).st_size
+        return inspect_wav_fd(fd)['bytes']
+    except (WorkerError, OSError, OverflowError, ValueError):
+        raise HTTPException(409, 'Zvukový soubor není úplný nebo má nepodporovaný formát.') from None
+
+
 def _partials(folder: int, job_id: str):
     """Return bounded opaque identifiers; never expose filename lease tokens."""
     prefix = f'.{job_id}.'
@@ -170,7 +181,9 @@ def download_partial(job_id: str, candidate_id: str, request: Request, session: 
     fd = output_fd = None
     transferred = False
     try:
-        session.execute(text('BEGIN')); _candidate(session, job_id); session.rollback()
+        session.execute(text('BEGIN'))
+        encoding = _candidate(session, job_id).audio_format
+        session.rollback()
         folder = _folder()
         if folder is None:
             raise HTTPException(404, 'Soubor již není dostupný.')
@@ -185,10 +198,7 @@ def download_partial(job_id: str, candidate_id: str, request: Request, session: 
             before = os.fstat(fd)
             if not _safe_file(before) or before.st_nlink != 1 or before.st_size > MAX_PARTIAL_EXPORT_BYTES:
                 raise HTTPException(409, 'Soubor vyžaduje ruční kontrolu.')
-            try:
-                metadata = inspect_wav_fd(fd)
-            except (WorkerError, OSError, OverflowError, ValueError):
-                raise HTTPException(409, 'Soubor není úplný WAV v podporovaném formátu.') from None
+            verified_size = _verified_size(fd, encoding)
             os.lseek(fd, 0, os.SEEK_SET)
             digest = sha256(); remaining = before.st_size
             with tempfile.TemporaryFile(mode='w+b') as copy:
@@ -202,15 +212,15 @@ def download_partial(job_id: str, candidate_id: str, request: Request, session: 
                 current = os.stat(name, dir_fd=folder, follow_symlinks=False)
                 signature = lambda s: (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink)
                 if (signature(before) != signature(after) or signature(current) != signature(after)
-                        or not _safe_file(after) or after.st_nlink != 1 or after.st_size > MAX_PARTIAL_EXPORT_BYTES or metadata['bytes'] != after.st_size):
+                        or not _safe_file(after) or after.st_nlink != 1 or after.st_size > MAX_PARTIAL_EXPORT_BYTES or verified_size != after.st_size):
                     raise HTTPException(409, 'Soubor se během kontroly změnil.')
                 session.execute(text('BEGIN')); _candidate(session, job_id); session.rollback()
                 output_fd = os.dup(copy.fileno())
             headers = {'Content-Length': str(after.st_size), 'Cache-Control': 'no-store',
-                       'Content-Disposition': f'attachment; filename="newsrs-neovereno-{job_id}.wav"',
+                       'Content-Disposition': f'attachment; filename="newsrs-neovereno-{audio_name(job_id, encoding)}"',
                        'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
                        'Content-Security-Policy': "default-src 'none'; sandbox", 'ETag': f'"{digest.hexdigest()}"'}
-            result = _RecoveryFdResponse(output_fd, 0, after.st_size, status_code=200, headers=headers)
+            result = _RecoveryFdResponse(output_fd, 0, after.st_size, status_code=200, headers=headers, media_type=MEDIA_TYPE[encoding])
             output_fd = None
             transferred = True
             return result
@@ -242,7 +252,7 @@ def list_unregistered(response: Response, offset: int = Query(default=0, ge=0, l
                 results.append({'job_id': job.id, 'title': title, 'status': job.status, 'file_state': 'no_final'})
                 continue
             try:
-                info = os.stat(f'{job.id}.wav', dir_fd=folder, follow_symlinks=False)
+                info = os.stat(audio_name(job.id, job.audio_format), dir_fd=folder, follow_symlinks=False)
             except FileNotFoundError:
                 results.append({'job_id': job.id, 'title': title, 'status': job.status, 'file_state': 'no_final'})
                 continue
@@ -274,13 +284,13 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
     transferred = False
     try:
         session.execute(text('BEGIN'))
-        _candidate(session, job_id)
+        encoding = _candidate(session, job_id).audio_format
         session.rollback()
         folder = _folder()
         if folder is None:
             raise HTTPException(404, 'Soubor již není dostupný.')
         try:
-            fd = os.open(f'{job_id}.wav', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            fd = os.open(audio_name(job_id, encoding), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
             before = os.fstat(fd)
             if not _safe_links(folder, job_id, before):
                 raise HTTPException(409, 'Soubor vyžaduje ruční kontrolu.')
@@ -290,10 +300,7 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
             raise HTTPException(409, 'Soubor nelze bezpečně otevřít.') from None
         finally:
             os.close(folder)
-        try:
-            metadata = inspect_wav_fd(fd)
-        except (WorkerError, OSError, OverflowError, ValueError):
-            raise HTTPException(409, 'Soubor není úplný WAV v podporovaném formátu.') from None
+        verified_size = _verified_size(fd, encoding)
         os.lseek(fd, 0, os.SEEK_SET)
         digest = sha256(); remaining = before.st_size
         with tempfile.TemporaryFile(mode='w+b') as copy:
@@ -306,13 +313,13 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
             output_fd = os.dup(copy.fileno())
         after = os.fstat(fd)
         signature = lambda s: (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink)
-        if signature(before) != signature(after) or not _safe_file(after) or metadata['bytes'] != after.st_size:
+        if signature(before) != signature(after) or not _safe_file(after) or verified_size != after.st_size:
             raise HTTPException(409, 'Soubor se během kontroly změnil.')
         folder = _folder()
         if folder is None:
             raise HTTPException(409, 'Složka výsledků již není dostupná.')
         try:
-            current = os.stat(f'{job_id}.wav', dir_fd=folder, follow_symlinks=False)
+            current = os.stat(audio_name(job_id, encoding), dir_fd=folder, follow_symlinks=False)
             if signature(current) != signature(after) or not _safe_links(folder, job_id, current):
                 raise HTTPException(409, 'Soubor se během kontroly změnil.')
         finally:
@@ -321,10 +328,10 @@ def download_unregistered(job_id: str, request: Request, session: Session = Depe
         _candidate(session, job_id)
         session.rollback()
         headers = {'Content-Length': str(after.st_size), 'Cache-Control': 'no-store',
-                   'Content-Disposition': f'attachment; filename="newsrs-neovereno-{job_id}.wav"',
+                   'Content-Disposition': f'attachment; filename="newsrs-neovereno-{audio_name(job_id, encoding)}"',
                    'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
                    'Content-Security-Policy': "default-src 'none'; sandbox", 'ETag': f'"{digest.hexdigest()}"'}
-        response = _RecoveryFdResponse(output_fd, 0, after.st_size, status_code=200, headers=headers)
+        response = _RecoveryFdResponse(output_fd, 0, after.st_size, status_code=200, headers=headers, media_type=MEDIA_TYPE[encoding])
         output_fd = None
         transferred = True
         return response
@@ -358,14 +365,14 @@ def _completed_publication_links(session: Session, folder: int):
                     continue
                 try:
                     partial = os.stat(entry.name, dir_fd=folder, follow_symlinks=False)
-                    final = os.stat(f'{match[1]}.wav', dir_fd=folder, follow_symlinks=False)
+                    final = os.stat(audio_name(artifact.id, artifact.audio_format), dir_fd=folder, follow_symlinks=False)
                 except OSError:
                     continue
                 if (not _safe_file(partial) or not _safe_file(final) or partial.st_nlink != 2 or final.st_nlink != 2
                         or partial.st_size != artifact.size_bytes
                         or (partial.st_dev, partial.st_ino) != (final.st_dev, final.st_ino)):
                     continue
-                candidates.append((entry.name, match[1], partial.st_dev, partial.st_ino))
+                candidates.append((entry.name, match[1], partial.st_dev, partial.st_ino, artifact.audio_format))
                 if len(candidates) > PARTIAL_RESULT_LIMIT:
                     break
     finally:
@@ -394,9 +401,9 @@ def _completed_cleanup(request: Request, remove: bool):
                         session.execute(text('BEGIN'))
                         candidates = _completed_publication_links(session, folder)
                         if remove:
-                            for name, job_id, dev, ino in candidates[:PARTIAL_RESULT_LIMIT]:
+                            for name, job_id, dev, ino, encoding in candidates[:PARTIAL_RESULT_LIMIT]:
                                 partial = os.stat(name, dir_fd=folder, follow_symlinks=False)
-                                final = os.stat(f'{job_id}.wav', dir_fd=folder, follow_symlinks=False)
+                                final = os.stat(audio_name(job_id, encoding), dir_fd=folder, follow_symlinks=False)
                                 if (not _safe_file(partial) or not _safe_file(final) or partial.st_nlink != 2
                                         or final.st_nlink != 2 or (partial.st_dev, partial.st_ino) != (dev, ino)
                                         or (final.st_dev, final.st_ino) != (dev, ino)):
