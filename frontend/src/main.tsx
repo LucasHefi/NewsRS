@@ -1,32 +1,33 @@
 import { lyricMutationKey } from './lyricMutationResult'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Check, ChevronLeft, ChevronRight, ExternalLink, Filter, List, AlignJustify, Info, Archive, Inbox, Layers, Plus, RefreshCw, Search, X, AudioLines, BarChart3, Box, CircleAlert, FileText, Home, ListMusic, LoaderCircle, Moon, Music2, Newspaper, Radio, Rss, Settings, Sparkles, Sun } from 'lucide-react'
 import { SectionJump } from './SectionJump'
 import { apiRequest as feedRequest } from './api'
 import { isArticlePage, type Article, type Decision } from './articleValidation'
 import { isArticleHistory, type ArticleHistoryData } from './articleHistoryValidation'
-import { PromptPanel } from './PromptPanel'
-import { MusicPanel, type MusicDraft } from './MusicPanel'
+import type { MusicDraft } from './MusicPanel'
 import { readPendingTrackDecision, trackDecisionKey, type PendingTrackDecision } from './trackDecisionReceipt'
-import { PlaylistPanel } from './PlaylistPanel'
-import { StreamPanel } from './StreamPanel'
 import { useObsMonitor } from './ObsStatus'
-import { SceneOutput } from './SceneOutput'
-import { ModelsPanel } from './ModelsPanel'
-import { SettingsPanel } from './SettingsPanel'
-import { AgentSessionRelay } from './AgentSessions'
-import { StatisticsPanel } from './StatisticsPanel'
+const PromptPanel = lazy(() => import('./PromptPanel').then(module => ({ default: module.PromptPanel })))
+const MusicPanel = lazy(() => import('./MusicPanel').then(module => ({ default: module.MusicPanel })))
+const PlaylistPanel = lazy(() => import('./PlaylistPanel').then(module => ({ default: module.PlaylistPanel })))
+const StreamPanel = lazy(() => import('./StreamPanel').then(module => ({ default: module.StreamPanel })))
+const SceneOutput = lazy(() => import('./SceneOutput').then(module => ({ default: module.SceneOutput })))
+const ModelsPanel = lazy(() => import('./ModelsPanel').then(module => ({ default: module.ModelsPanel })))
+const SettingsPanel = lazy(() => import('./SettingsPanel').then(module => ({ default: module.SettingsPanel })))
+const AgentSessionRelay = lazy(() => import('./AgentSessions').then(module => ({ default: module.AgentSessionRelay })))
+const StatisticsPanel = lazy(() => import('./StatisticsPanel').then(module => ({ default: module.StatisticsPanel })))
 import type { ActivityDestination } from './ActivityPanel'
-import { OverviewDeck } from './OverviewDeck'
+const OverviewDeck = lazy(() => import('./OverviewDeck').then(module => ({ default: module.OverviewDeck })))
 import { PlaybackControls, usePlaylistPlayback } from './PlaylistPlayback'
 import { OverviewLibrary, OverviewLyric, OverviewPlaylist, OverviewPriority } from './OverviewStatus'
 import type { ReviewTarget } from './agentReviewTargets'
-import { AlertCenter } from './AlertCenter'
+const AlertCenter = lazy(() => import('./AlertCenter').then(module => ({ default: module.AlertCenter })))
 import type { OperationalNotice } from './operationalNotice'
 import { isObsSnapshotFresh } from './obsAlert'
-import { FeedConflicts } from './FeedConflicts'
-import { FeedSelectionRule } from './FeedSelectionRule'
+const FeedConflicts = lazy(() => import('./FeedConflicts').then(module => ({ default: module.FeedConflicts })))
+const FeedSelectionRule = lazy(() => import('./FeedSelectionRule').then(module => ({ default: module.FeedSelectionRule })))
 import type { ArticleHandoff } from './selectedArticles'
 import type { MusicHandoff } from './musicHandoff'
 import type { CreationSet, PreparedSet, TextStyleRequest } from './CreationSets'
@@ -1012,4 +1013,8 @@ function App() {
 const outputParams = new URLSearchParams(window.location.search)
 const outputIds = outputParams.getAll('newsrs_visual_scene')
 const currentFlags = outputParams.getAll('now_playing')
-createRoot(document.getElementById('root')!).render(outputIds.length ? <SceneOutput id={outputIds.length === 1 ? outputIds[0] : ''} showCurrent={currentFlags.length === 1 && currentFlags[0] === '1'} /> : <App />)
+createRoot(document.getElementById('root')!).render(
+  <Suspense fallback={<div role="status" className="panel-loading">Načítání…</div>}>
+    {outputIds.length ? <SceneOutput id={outputIds.length === 1 ? outputIds[0] : ''} showCurrent={currentFlags.length === 1 && currentFlags[0] === '1'} /> : <App />}
+  </Suspense>,
+)
