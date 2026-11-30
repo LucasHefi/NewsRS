@@ -298,7 +298,7 @@ class Browser:
 
     def fill(self, css, value):
         element = self.element(css)
-        self.run('POST', '/element/' + element + '/value', {'text': value})
+        self.run('POST', '/element/' + element + '/value', {'text': value, 'value': list(value)})
 
     def close(self):
         try:
