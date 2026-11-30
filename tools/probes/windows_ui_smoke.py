@@ -416,6 +416,7 @@ def main():
                 verify_prompt_search(browser)
                 verify_scene_revision_restore(browser)
                 browser.click('aside nav li:nth-child(2) button')
+                browser.click('button[aria-label="Spravovat zdroje"]')
                 browser.fill('#feed-title', 'Testovací český zdroj')
                 browser.fill('#feed-url', RSS)
                 browser.click('form.feed-form button[type="submit"]')

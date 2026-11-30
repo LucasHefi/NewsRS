@@ -692,6 +692,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
                 browser.element('nav[aria-label="Hlavní navigace"]')
                 browser.click('aside nav li:nth-child(2) button')
+                browser.click('button[aria-label="Spravovat zdroje"]')
                 browser.fill('#feed-title','Fiktivní zdroj')
                 browser.fill('#feed-url','https://example.org/newsrs-test.xml')
                 browser.click('form.feed-form button[type="submit"]')
