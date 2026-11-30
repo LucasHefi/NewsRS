@@ -279,7 +279,11 @@ class Browser:
             raise
 
     def command(self, method, path, payload=None):
-        status, data = request(self.base + path, method, payload, timeout=60 if path == '/session' else 10)
+        try:
+            status, data = request(self.base + path, method, payload, timeout=60 if path == '/session' else 10)
+        except urllib.error.HTTPError as error:
+            detail = error.read(2048).decode('utf-8', errors='replace')
+            raise RuntimeError(f'WebDriver HTTP {error.code}: {detail}') from error
         if status != 200:
             raise RuntimeError('WebDriver request failed')
         return json.loads(data)['value']
