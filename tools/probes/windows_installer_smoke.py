@@ -17,7 +17,7 @@ import urllib.error
 from uuid import uuid4
 import zipfile
 
-from windows_ui_smoke import BASE, Browser, app_ready, open_model_settings, request, stop, wait_for
+from windows_ui_smoke import BASE, Browser, app_ready, open_model_settings, open_settings_area, request, stop, wait_for
 
 
 def wait_listener_closed():
@@ -782,7 +782,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if state_after['variants'][0]['sources'][1]['present'] or not state_after['sources'][1]['files'][1]['present']:
                     raise RuntimeError('Browser removal did not preserve the VAE')
                 print(json.dumps({'windows_model_download_controls_and_consent_verified':True}), flush=True)
-                browser.click('aside nav li:nth-child(4) button')
+                browser.click('aside nav li:nth-child(3) button')
                 def unavailable_generation():
                     return browser.run('POST', '/execute/sync', {'script': '''
 const message = 'Generování hudby zatím není na tomto systému dostupné.';
@@ -827,7 +827,7 @@ return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeigh
                 wait_for(lambda: click_text('Odebrat ze scény'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return ![...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Odebrat ze scény')", 'args': []}))
-                browser.click('aside nav li:nth-child(9) button')
+                open_settings_area(browser, 8)
                 def backup_controls():
                     return browser.run('POST', '/execute/sync', {'script': '''
 const panel = [...document.querySelectorAll('section')].find(x => x.querySelector('h2')?.textContent === 'Záloha a obnova');
@@ -927,7 +927,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 browser.fill('#feed-url', 'https://example.org/after-backup.xml')
                 browser.click('form.feed-form button[type="submit"]')
                 wait_for(lambda: len(json.loads(request(BASE+'/api/v1/feeds')[1])) == 2)
-                browser.click('aside nav li:nth-child(9) button')
+                open_settings_area(browser, 6)
                 browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
                 wait_for(lambda: click_text('Použít při dalším spuštění'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
@@ -952,7 +952,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 print(json.dumps({'restored_image_available_after_restart': True,
                                   'restored_image_matches_original': True}), flush=True)
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
-                browser.click('aside nav li:nth-child(9) button')
+                open_settings_area(browser, 6)
                 browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
                 wait_for(lambda: click_text('Při dalším spuštění použít původní data'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
@@ -983,7 +983,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if request(BASE+'/api/v1/playlist/entries/'+restored_entry['id']+'/audio')[1] != saved_audio:
                     raise RuntimeError('Restored audio delivered to player differs')
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
-                browser.click('aside nav li:nth-child(9) button')
+                open_settings_area(browser, 8)
                 wait_for(backup_controls)
                 wait_for(lambda: click_text('Vytvořit zálohu'))
                 audio_backup = wait_for(completed_backup, timeout=60)

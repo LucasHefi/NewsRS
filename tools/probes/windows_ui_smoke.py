@@ -339,8 +339,7 @@ return !!element && !element.disabled && element.getClientRects().length > 0;
 
 
 def open_model_settings(browser):
-    browser.click('aside nav li:nth-child(6) button')
-    browser.click('nav[aria-label="Oblasti nastavení"] button:nth-child(3)')
+    open_settings_area(browser, 3)
     try:
         browser.click_text('Modely a místní engine')
     except RuntimeError as error:
@@ -356,6 +355,15 @@ return {
 };
 ''', 'args': []})
         raise RuntimeError(f'{error}; settings UI state: {json.dumps(state, ensure_ascii=False)}') from error
+
+
+def open_settings_area(browser, area_index):
+    browser.click('aside nav li:nth-child(6) button')
+    browser.click(f'nav[aria-label="Oblasti nastavení"] button:nth-child({area_index})')
+    wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const button = document.querySelectorAll('nav[aria-label="Oblasti nastavení"] button')[arguments[0] - 1];
+return !!button && button.getAttribute('aria-pressed') === 'true';
+''', 'args': [area_index]}))
 
 
 def verify_model_catalog(browser):
