@@ -293,7 +293,12 @@ class Browser:
 
     def element(self, css):
         def find():
-            value = self.run('POST', '/element', {'using': 'css selector', 'value': css})
+            try:
+                value = self.run('POST', '/element', {'using': 'css selector', 'value': css})
+            except RuntimeError as error:
+                if '"error":"no such element"' in str(error):
+                    return None
+                raise
             return value.get('element-6066-11e4-a52e-4f735466cecf')
         return wait_for(find)
 
@@ -301,6 +306,10 @@ class Browser:
         self.run('POST', '/element/' + self.element(css) + '/click', {})
 
     def fill(self, css, value):
+        wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
+const element = document.querySelector(arguments[0]);
+return !!element && !element.disabled && element.getClientRects().length > 0;
+''', 'args': [css]}))
         element = self.element(css)
         self.run('POST', '/element/' + element + '/value', {'text': value, 'value': list(value)})
 
