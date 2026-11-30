@@ -32,7 +32,9 @@ V části Stream lze na výslovný pokyn porovnat některé hodnoty návrhu s ko
 
 V Generování lze přepnout seznam pouze na čekající úlohy. Nejstarší čekající úloha podporovaná místním workerem se ukáže i tehdy, když je starší než zobrazená stránka historie; její název je stav při poslední kontrole, nikoli rezervace. Při výpadku se místo starého údaje zobrazí nedostupný stav. [Popis a omezení](docs/spikes/2026-11-02-fronta.md).
 
-Vlastní zdrojový kód NewsRS je od rozhodnutí vlastníka 18. 11. 2026 licencován pod **Mozilla Public License 2.0** (`MPL-2.0`); úplné znění je v [LICENSE](LICENSE), rozsah v [NOTICE](NOTICE). Licence použitých knihoven, modelů, externích enginů, pluginů a médií se posuzují samostatně. Volba licence aplikace nepotvrzuje práva k modelům ani připravenost balíků k distribuci.
+Vlastní zdrojový kód NewsRS je pro nekomerční použití zdarma pod licencí **PolyForm Noncommercial 1.0.0** (`PolyForm-Noncommercial-1.0.0`). Úplné znění je v [LICENSE](LICENSE) a rozsah v [NOTICE](NOTICE).
+
+O placenou licenci pro komerční použití NewsRS požádejte Jolandu na [jolanda@mediamaker.cz](mailto:jolanda@mediamaker.cz). Knihovny, váhy modelů, externí enginy, pluginy a média mají vlastní licenční podmínky. Pro komerční použití vah YuE2 se oprávnění řeší přímo s jejich držitelem práv.
 
 ## Místní vývoj na Linuxu
 

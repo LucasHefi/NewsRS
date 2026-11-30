@@ -2,7 +2,7 @@
 """Build a local-only Ubuntu 26.04 amd64 DEB prototype from an offline wheelhouse.
 
 No system installation, migration, model download or release is performed.
-Original NewsRS source is MPL-2.0; third-party distribution review remains open.
+Original NewsRS source uses PolyForm Noncommercial 1.0.0.
 """
 import argparse
 from datetime import datetime
@@ -30,7 +30,7 @@ Maintainer: NewsRS local prototype <newsrs@invalid>
 Depends: python3.14 (>= 3.14), libc6 (>= 2.43), libstdc++6, libpulse0, libsndfile1, zenity, xdg-utils, openssh-client
 Description: Local NewsRS prototype for Ubuntu 26.04 amd64
  Browser interface and backend, for local testing only.
- Original NewsRS source: MPL-2.0; third-party redistribution review remains open.
+ Original NewsRS source: PolyForm-Noncommercial-1.0.0.
 '''
 LAUNCHER = '''#!/bin/sh
 set -eu
@@ -102,7 +102,8 @@ Terminal=false
 Categories=AudioVideo;Audio;
 Keywords=RSS;Hudba;OBS;Playlist;
 '''
-NOTICE = '''NewsRS local package prototype; original NewsRS source is licensed MPL-2.0.
+NOTICE = '''NewsRS local package prototype.
+Original NewsRS source is licensed under PolyForm-Noncommercial-1.0.0.
 Not a release. Do not redistribute this prototype until applicable rights,
 third-party license terms and package completeness have been reviewed.
 Third-party distribution metadata and included license files are in the

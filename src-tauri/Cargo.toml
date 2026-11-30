@@ -3,7 +3,7 @@ name = "newsrs-window"
 version = "0.1.1"
 description = "Desktopové okno pro NewsRS"
 edition = "2021"
-license = "MPL-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 
 [build-dependencies]
