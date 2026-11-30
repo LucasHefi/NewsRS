@@ -17,7 +17,7 @@ import urllib.error
 from uuid import uuid4
 import zipfile
 
-from windows_ui_smoke import BASE, Browser, app_ready, request, stop, wait_for
+from windows_ui_smoke import BASE, Browser, app_ready, open_model_settings, request, stop, wait_for
 
 
 def wait_listener_closed():
@@ -698,7 +698,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                 browser.click('form.feed-form button[type="submit"]')
                 feeds=wait_for(lambda: json.loads(request(BASE+'/api/v1/feeds')[1]) or None)
                 if len(feeds)!=1 or feeds[0]['title']!='Fiktivní zdroj':raise RuntimeError('Browser did not save the test feed.')
-                browser.click('aside nav li:nth-child(7) button')
+                open_model_settings(browser)
                 def model_download_controls(require_enabled):
                     return browser.run('POST', '/execute/sync', {'script': '''
 const text = document.body.textContent;
@@ -741,7 +741,7 @@ for part in ('models', 'yue2-gguf', REVISION):
                 subprocess.run([str(python), '-I', '-c', create_files, str(installed), str(data), variant, vae],
                                env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
                 browser.click('aside nav li:nth-child(4) button')
-                browser.click('aside nav li:nth-child(7) button')
+                open_model_settings(browser)
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const summary = [...document.querySelectorAll('summary')].find(x => x.textContent.includes('Začít přípravu souborů znovu'));
 if (!summary) return false; summary.click(); return true;

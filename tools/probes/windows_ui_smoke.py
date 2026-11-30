@@ -321,8 +321,14 @@ return !!element && !element.disabled && element.getClientRects().length > 0;
             stop(self.process)
 
 
+def open_model_settings(browser):
+    browser.click('aside nav li:nth-child(6) button')
+    browser.click('nav[aria-label="Oblasti nastavení"] button:nth-child(3)')
+    browser.click('section.settings-links button:first-child')
+
+
 def verify_model_catalog(browser):
-    browser.click('aside nav li:nth-child(7) button')
+    open_model_settings(browser)
     def execute(script): return browser.run('POST', '/execute/sync', {'script': script, 'args': []})
     # The select appears only after the real catalog passed UI validation.
     wait_for(lambda: execute("return [...document.querySelectorAll('section')].some(s=>s.querySelector('h2')?.textContent==='YuE2 3B' && [...s.querySelectorAll('label')].some(l=>l.textContent.includes('Varianta vah') && l.querySelector('select')?.options.length===3))"))
