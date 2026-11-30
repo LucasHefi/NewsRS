@@ -393,7 +393,7 @@ def main():
                                   'different_directory_lock_available': True}), flush=True)
                 browser = Browser(root)
                 browser.run('POST', '/url', {'url': BASE + '/'})
-                browser.element('aside[aria-label="Hlavní navigace"]')
+                browser.element('nav[aria-label="Hlavní navigace"]')
                 browser.element('progress[aria-label="CPU"]')
                 browser.element('progress[aria-label="RAM · odhad využití"]')
                 verify_model_catalog(browser)

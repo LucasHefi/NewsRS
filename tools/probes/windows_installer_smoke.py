@@ -690,7 +690,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
                 wait_for(lambda: app_ready(process), timeout=60)
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
-                browser.element('aside[aria-label="Hlavní navigace"]')
+                browser.element('nav[aria-label="Hlavní navigace"]')
                 browser.click('aside nav li:nth-child(2) button')
                 browser.fill('#feed-title','Fiktivní zdroj')
                 browser.fill('#feed-url','https://example.org/newsrs-test.xml')
