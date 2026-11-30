@@ -303,6 +303,13 @@ class Browser:
         return wait_for(find)
 
     def click(self, css):
+        wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
+const element = document.querySelector(arguments[0]);
+if (!element || element.disabled) return false;
+element.scrollIntoView({ block: 'center', inline: 'nearest' });
+const rect = element.getBoundingClientRect();
+return rect.width > 0 && rect.height > 0;
+''', 'args': [css]}))
         self.run('POST', '/element/' + self.element(css) + '/click', {})
 
     def fill(self, css, value):
