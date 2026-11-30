@@ -312,6 +312,16 @@ return rect.width > 0 && rect.height > 0;
 ''', 'args': [css]}))
         self.run('POST', '/element/' + self.element(css) + '/click', {})
 
+    def click_text(self, text):
+        wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
+const button = [...document.querySelectorAll('button')].find(element =>
+  element.textContent.trim() === arguments[0] && !element.disabled && element.getClientRects().length > 0);
+if (!button) return false;
+button.scrollIntoView({ block: 'center', inline: 'nearest' });
+button.click();
+return true;
+''', 'args': [text]}))
+
     def fill(self, css, value):
         wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
 const element = document.querySelector(arguments[0]);
@@ -332,7 +342,7 @@ def open_model_settings(browser):
     browser.click('aside nav li:nth-child(6) button')
     browser.click('nav[aria-label="Oblasti nastavení"] button:nth-child(3)')
     try:
-        browser.click('section.settings-links button:first-child')
+        browser.click_text('Modely a místní engine')
     except RuntimeError as error:
         state = browser.run('POST', '/execute/sync', {'script': '''
 return {
