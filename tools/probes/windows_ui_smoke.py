@@ -331,7 +331,21 @@ return !!element && !element.disabled && element.getClientRects().length > 0;
 def open_model_settings(browser):
     browser.click('aside nav li:nth-child(6) button')
     browser.click('nav[aria-label="Oblasti nastavení"] button:nth-child(3)')
-    browser.click('section.settings-links button:first-child')
+    try:
+        browser.click('section.settings-links button:first-child')
+    except RuntimeError as error:
+        state = browser.run('POST', '/execute/sync', {'script': '''
+return {
+  title: document.title,
+  visibleText: document.body.innerText.slice(0, 1800),
+  settingsAreas: [...document.querySelectorAll('nav[aria-label="Oblasti nastavení"] button')]
+    .map(button => ({ text: button.innerText, pressed: button.getAttribute('aria-pressed') })),
+  visibleButtons: [...document.querySelectorAll('button')]
+    .filter(button => button.getClientRects().length > 0)
+    .map(button => button.innerText.trim()).filter(Boolean).slice(0, 30)
+};
+''', 'args': []})
+        raise RuntimeError(f'{error}; settings UI state: {json.dumps(state, ensure_ascii=False)}') from error
 
 
 def verify_model_catalog(browser):
