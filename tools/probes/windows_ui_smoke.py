@@ -335,6 +335,16 @@ button.click();
 return true;
 ''', 'args': [label]}))
 
+    def click_visible(self, css):
+        wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
+const element = [...document.querySelectorAll(arguments[0])].find(candidate =>
+  candidate.getClientRects().length > 0 && getComputedStyle(candidate).visibility !== 'hidden');
+if (!element) return false;
+element.scrollIntoView({ block: 'center', inline: 'nearest' });
+element.click();
+return true;
+''', 'args': [css]}))
+
     def fill(self, css, value):
         wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
 const element = document.querySelector(arguments[0]);
