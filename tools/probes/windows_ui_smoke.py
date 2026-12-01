@@ -381,12 +381,12 @@ return {
 
 
 def open_settings_area(browser, area_index):
-    browser.click('aside nav li:nth-child(6) button')
+    browser.click_visible('aside nav li:nth-child(6) button')
     wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const items = [...document.querySelectorAll('nav[aria-label="Oblasti nastavení"] button')];
 return items.length >= arguments[0] && items[arguments[0] - 1].getClientRects().length > 0;
 ''', 'args': [area_index]}))
-    browser.click(f'nav[aria-label="Oblasti nastavení"] button:nth-child({area_index})')
+    browser.click_visible(f'nav[aria-label="Oblasti nastavení"] button:nth-child({area_index})')
     wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const button = document.querySelectorAll('nav[aria-label="Oblasti nastavení"] button')[arguments[0] - 1];
 return !!button && button.getAttribute('aria-pressed') === 'true';
