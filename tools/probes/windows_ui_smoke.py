@@ -361,21 +361,19 @@ return true;
             element = self.element(css)
             self.run('POST', '/element/' + element + '/value', {'text': value, 'value': list(value)})
             return
-        wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
+        element = wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
 const element = [...document.querySelectorAll(arguments[0])].find(candidate =>
-  !candidate.disabled && candidate.getClientRects().length > 0 &&
+  !candidate.disabled && !candidate.readOnly && candidate.getClientRects().length > 0 &&
   getComputedStyle(candidate).visibility !== 'hidden');
-if (!element) return false;
+if (!element) return null;
 element.scrollIntoView({ block: 'center', inline: 'nearest' });
-const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
-  element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-if (!setter) return false;
-setter.call(element, arguments[1]);
-element.dispatchEvent(new Event('input', { bubbles: true }));
-element.dispatchEvent(new Event('change', { bubbles: true }));
-return true;
-''', 'args': [css, value]}))
+return element;
+''', 'args': [css]}))
+        element_id = element.get('element-6066-11e4-a52e-4f735466cecf')
+        if not element_id:
+            raise RuntimeError(f'Could not locate visible input: {css}')
+        self.run('POST', '/element/' + element_id + '/clear', {})
+        self.run('POST', '/element/' + element_id + '/value', {'text': value, 'value': list(value)})
 
     def close(self):
         try:
