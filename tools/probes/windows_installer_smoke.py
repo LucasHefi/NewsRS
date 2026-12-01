@@ -740,7 +740,11 @@ for part in ('models', 'yue2-gguf', REVISION):
 '''
                 subprocess.run([str(python), '-I', '-c', create_files, str(installed), str(data), variant, vae],
                                env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
-                browser.click('aside nav li:nth-child(4) button')
+                browser.click_visible('aside nav li:nth-child(4) button')
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
+const library = document.querySelector('nav[aria-label="Knihovna"]');
+return !!library && library.getClientRects().length > 0;
+''', 'args': []}))
                 open_model_settings(browser)
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const summary = [...document.querySelectorAll('summary')].find(x => x.textContent.includes('Začít přípravu souborů znovu'));
