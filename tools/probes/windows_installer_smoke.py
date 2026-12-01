@@ -792,7 +792,7 @@ const button = [...document.querySelectorAll('button')].find(x => x.textContent.
 return document.body.textContent.includes(message) && !!button && button.disabled;
 ''', 'args': []})
                 wait_for(unavailable_generation)
-                browser.click('aside nav li:nth-child(6) button')
+                browser.click('aside nav li:nth-child(5) button')
                 visual_data = root/'backup-primitives'/'fresh-parent'/'fresh-media-data'
                 image_path = next((visual_data/'visual-assets').glob('*.bin'))
                 upload_path = root/'synthetic-image.png'; upload_path.write_bytes(image_path.read_bytes())
