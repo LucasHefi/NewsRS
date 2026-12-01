@@ -1012,12 +1012,13 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if len(json.loads(request(BASE+'/api/v1/playlist')[1])['entries']) != 1:
                     raise RuntimeError('Playlist changed during download')
                 print(json.dumps({'windows_installed_browser_track_download_verified': True}), flush=True)
-                browser.click('aside nav li:nth-child(5) button')
+                browser.click('aside nav li:nth-child(1) button')
+                browser.click_visible('button[aria-label="Otevřít playlist"]')
                 selector = 'button[aria-label^="Přehrát playlist od 1."]'
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
-const button = document.querySelector(arguments[0]); return !!button && !button.disabled;
+const button = document.querySelector(arguments[0]); return !!button && button.getClientRects().length > 0;
 ''', 'args': [selector]}))
-                browser.click(selector)
+                browser.click_visible(selector)
                 restored_playback = wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const audio = document.querySelector('audio');
 if (!audio || audio.paused || audio.error || audio.currentTime < 1) return null;
@@ -1048,16 +1049,17 @@ window.fetch = function(input, options) {
   return window.newsrsOriginalFetch.call(this, input, options);
 };
 ''', 'args': []})
-                browser.click('aside nav li:nth-child(5) button')
+                browser.click('aside nav li:nth-child(1) button')
+                browser.click_visible('button[aria-label="Otevřít playlist"]')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 return document.body.textContent.includes('Nabídku skladeb se nepodařilo načíst.') &&
        document.querySelector('#playlist-track')?.disabled === true;
 ''', 'args': []}))
                 selector = 'button[aria-label^="Přehrát playlist od 1."]'
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
-const button = document.querySelector(arguments[0]); return !!button && !button.disabled;
+const button = document.querySelector(arguments[0]); return !!button && button.getClientRects().length > 0;
 ''', 'args': [selector]}))
-                browser.click(selector)
+                browser.click_visible(selector)
                 playback = wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const audio = document.querySelector('audio');
 if (!audio || audio.paused || audio.error || audio.currentTime < 1) return null;
