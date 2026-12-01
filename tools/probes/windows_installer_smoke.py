@@ -28,6 +28,18 @@ def wait_listener_closed():
     wait_for(closed, timeout=15)
 
 
+def stop_app(process):
+    process.send_signal(signal.CTRL_BREAK_EVENT)
+    wait_listener_closed()
+    # The app has shut down, but cmd.exe may be waiting at its batch-job
+    # confirmation prompt. Stop that wrapper tree so the smoke cannot hang.
+    if process.poll() is None:
+        stop(process, tree=True)
+    else:
+        process.wait(timeout=10)
+    wait_listener_closed()
+
+
 def read_schema_when_available(path):
     attempts = 0
     def read():
@@ -926,8 +938,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if len(json.loads(request(BASE+'/api/v1/feeds')[1])) != 2:
                     raise RuntimeError('Dataset changed before restart')
                 browser.close();browser=None
-                process.send_signal(signal.CTRL_BREAK_EVENT)
-                process.wait(timeout=30);process=None;wait_listener_closed()
+                stop_app(process);process=None
                 wait_for(lambda: b'Application shutdown complete.' in (root/'application.log').read_bytes(), timeout=15)
                 if not (data/'newsrs.sqlite3').is_file():raise RuntimeError('Fresh database was not created.')
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
@@ -978,8 +989,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
                     "return document.body.textContent.includes('Výběr je připraven pro další spuštění.')", 'args': []}))
                 browser.close();browser=None
-                process.send_signal(signal.CTRL_BREAK_EVENT)
-                process.wait(timeout=30);process=None;wait_listener_closed()
+                stop_app(process);process=None
                 process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=restored_env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
@@ -1028,8 +1038,7 @@ return {time: audio.currentTime, duration: audio.duration};
                     raise RuntimeError('Restored synthetic browser audio did not advance')
                 browser.click_aria_label('Zastavit')
                 browser.close();browser=None
-                process.send_signal(signal.CTRL_BREAK_EVENT)
-                process.wait(timeout=30);process=None;wait_listener_closed()
+                stop_app(process);process=None
                 print(json.dumps({'ui_backup_restore_selected_audio_matches_original':True,
                                   'restored_playlist_audio_matches_file':True,
                                   'restored_synthetic_browser_playback_advanced':True}), flush=True)
@@ -1154,8 +1163,7 @@ return !!panel && !select.disabled && select.value === window.newsrsSelectedSour
        document.querySelector('#lyric-body').value === 'Rozepsaná zkušební sloka';
 ''', 'args': []}), timeout=20)
                 browser.close();browser=None
-                process.send_signal(signal.CTRL_BREAK_EVENT)
-                process.wait(timeout=30);process=None;wait_listener_closed()
+                stop_app(process);process=None
             before, schema_read_attempts=read_schema_when_available(data/'newsrs.sqlite3')
             with closing(sqlite3.connect(data/'newsrs.sqlite3')) as database:
                 database.execute("UPDATE alembic_version SET version_num='unsupported-test-schema'");database.commit()
