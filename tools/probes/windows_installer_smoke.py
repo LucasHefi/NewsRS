@@ -1094,6 +1094,8 @@ window.fetch = function(input, options) {
 };
 ''', 'args': []})
                 browser.click('aside nav li:nth-child(3) button')
+                browser.click_text('Ruční tvorba a fronta generování')
+                browser.click_text('Generování a skladby')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const queue = [...document.querySelectorAll('section')].find(s => [...s.querySelectorAll('h2')].some(h => h.textContent.trim() === 'Fronta generování'));
 return !!queue && queue.textContent.includes('Frontu úloh nelze ověřit.') &&
