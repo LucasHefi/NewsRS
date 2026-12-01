@@ -1093,7 +1093,7 @@ window.fetch = function(input, options) {
   return window.newsrsOriginalFetch.call(this, input, options);
 };
 ''', 'args': []})
-                browser.click('aside nav li:nth-child(4) button')
+                browser.click('aside nav li:nth-child(3) button')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const queue = [...document.querySelectorAll('section')].find(s => [...s.querySelectorAll('h2')].some(h => h.textContent.trim() === 'Fronta generování'));
 return !!queue && queue.textContent.includes('Frontu úloh nelze ověřit.') &&
