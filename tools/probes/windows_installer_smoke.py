@@ -909,7 +909,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 browser.fill('#feed-url', 'https://example.org/after-backup.xml')
                 browser.click('form.feed-form button[type="submit"]')
                 wait_for(lambda: len(json.loads(request(BASE+'/api/v1/feeds')[1])) == 2)
-                open_settings_area(browser, 6)
+                open_settings_area(browser, 8)
                 browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
                 wait_for(lambda: click_text('Použít při dalším spuštění'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
@@ -933,7 +933,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 print(json.dumps({'windows_visual_media_unavailable_verified': True,
                                   'restored_dataset_reopened_after_restart': True}), flush=True)
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
-                open_settings_area(browser, 6)
+                open_settings_area(browser, 8)
                 browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
                 wait_for(lambda: click_text('Při dalším spuštění použít původní data'))
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
