@@ -794,8 +794,10 @@ return document.body.textContent.includes(message) && !!button && button.disable
                 wait_for(unavailable_generation)
                 browser.click('aside nav li:nth-child(5) button')
                 media_capabilities = json.loads(request(BASE+'/api/v1/visual/capabilities')[1])
-                if media_capabilities != {'media_files_available': False}:
-                    raise RuntimeError('Windows visual-media capability did not match the supported platform state')
+                if media_capabilities != {'media_files_available': True}:
+                    raise RuntimeError('Windows visual-media capability is unavailable')
+                if not browser.run('POST', '/execute/sync', {'script': "return !!document.querySelector('#visual-file') && !document.querySelector('#visual-file').disabled", 'args': []}):
+                    raise RuntimeError('Windows visual-media upload control is not enabled')
                 if json.loads(request(BASE+'/api/v1/visual/assets')[1]):
                     raise RuntimeError('Windows-only visual-media probe expected an empty library')
                 def click_text(label):
