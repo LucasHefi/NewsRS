@@ -1132,6 +1132,12 @@ window.newsrsSelectedSource = select.value;
 ''', 'args': []})
                 browser.fill('#lyric-title', 'Rozepsaný zkušební text')
                 browser.fill('#lyric-body', 'Rozepsaná zkušební sloka')
+                typed_values = browser.run('POST', '/execute/sync', {'script': '''
+return {title: document.querySelector('#lyric-title').value,
+        body: document.querySelector('#lyric-body').value};
+''', 'args': []})
+                if typed_values != {'title': 'Rozepsaný zkušební text', 'body': 'Rozepsaná zkušební sloka'}:
+                    raise RuntimeError(f'Visible lyrics input did not retain typed values: {typed_values!r}')
                 browser.run('POST', '/execute/sync', {'script': '''
 window.fetch = function(input, options) {
   const url = typeof input === 'string' ? input : input.url;
