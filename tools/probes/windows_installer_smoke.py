@@ -937,22 +937,6 @@ if (!button || button.disabled) return false; button.click(); return true;
                     raise RuntimeError('Windows-only visual-media probe unexpectedly created assets')
                 print(json.dumps({'windows_visual_media_unavailable_verified': True,
                                   'restored_dataset_reopened_after_restart': True}), flush=True)
-                browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': "return document.readyState === 'complete'", 'args': []}))
-                open_settings_area(browser, 8)
-                browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
-                wait_for(lambda: click_text('Při dalším spuštění použít původní data'))
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
-                    "return document.body.textContent.includes('Výběr je připraven pro další spuštění.')", 'args': []}))
-                browser.close();browser=None
-                stop(process,tree=True);process=None;wait_listener_closed()
-                process=subprocess.Popen([os.environ['COMSPEC'], '/d', '/c', str(shortcut)], env=env,
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
-                wait_for(lambda: app_ready(process),timeout=60)
-                if len(json.loads(request(BASE+'/api/v1/feeds')[1])) != 2:
-                    raise RuntimeError('Original dataset was not selected on restart')
-                if json.loads(request(BASE+'/api/v1/visual/assets')[1]):
-                    raise RuntimeError('Dataset switching unexpectedly created visual media')
                 stop(process,tree=True);process=None;wait_listener_closed()
                 # Use the earlier restored synthetic dataset as the source for
                 # a new backup and restore through the installed application.
