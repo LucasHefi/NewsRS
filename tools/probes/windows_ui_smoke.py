@@ -358,11 +358,20 @@ return true;
 
     def fill(self, css, value):
         wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
-const element = document.querySelector(arguments[0]);
-return !!element && !element.disabled && element.getClientRects().length > 0;
-''', 'args': [css]}))
-        element = self.element(css)
-        self.run('POST', '/element/' + element + '/value', {'text': value, 'value': list(value)})
+const element = [...document.querySelectorAll(arguments[0])].find(candidate =>
+  !candidate.disabled && candidate.getClientRects().length > 0 &&
+  getComputedStyle(candidate).visibility !== 'hidden');
+if (!element) return false;
+element.scrollIntoView({ block: 'center', inline: 'nearest' });
+const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype :
+  element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+if (!setter) return false;
+setter.call(element, arguments[1]);
+element.dispatchEvent(new Event('input', { bubbles: true }));
+element.dispatchEvent(new Event('change', { bubbles: true }));
+return true;
+''', 'args': [css, value]}))
 
     def close(self):
         try:
