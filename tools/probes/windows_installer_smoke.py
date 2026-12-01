@@ -1000,6 +1000,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 download_selector = f'a[download="newsrs-{track_id}.wav"]'
                 browser.element(download_selector)
                 before_tracks = json.loads(request(BASE+'/api/v1/tracks?artifact_id='+track_id)[1])
+                browser.expand_row_for(download_selector)
                 browser.click_visible(download_selector)
                 downloaded = downloads / f'newsrs-{track_id}.wav'
                 wait_for(lambda: downloaded.is_file() and downloaded.stat().st_size == len(saved_audio), timeout=30)

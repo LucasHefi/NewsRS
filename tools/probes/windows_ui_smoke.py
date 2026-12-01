@@ -345,6 +345,17 @@ element.click();
 return true;
 ''', 'args': [css]}))
 
+    def expand_row_for(self, css):
+        wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
+const target = document.querySelector(arguments[0]);
+if (!target) return false;
+const row = target.closest('li');
+const toggle = row && row.querySelector('button.track-title-button');
+if (!toggle) return false;
+if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+return true;
+''', 'args': [css]}))
+
     def fill(self, css, value):
         wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
 const element = document.querySelector(arguments[0]);
