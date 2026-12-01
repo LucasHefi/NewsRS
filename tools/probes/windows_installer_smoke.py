@@ -1069,10 +1069,10 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
                     raise RuntimeError('Synthetic browser playback did not advance as expected')
                 browser.click_aria_label('Zastavit')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
-const button = document.querySelector('button[aria-label^="Odebrat skladbu"]');
-return !!button && !button.disabled;
+const button = document.querySelector('button[aria-label^="Odebrat 1. skladbu"]');
+return !!button && !button.disabled && button.getClientRects().length > 0;
 ''', 'args': []}))
-                browser.click('button[aria-label^="Odebrat skladbu"]')
+                browser.click_visible('button[aria-label^="Odebrat 1. skladbu"]')
                 wait_for(lambda: len(json.loads(request(BASE+'/api/v1/playlist')[1])['entries']) == 0)
                 browser.run('POST', '/execute/sync', {'script': 'window.fetch = window.newsrsOriginalFetch;', 'args': []})
                 browser.run('POST', '/execute/sync', {'script': '''
@@ -1082,7 +1082,7 @@ button.click();
 ''', 'args': []})
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const selector = document.querySelector('#playlist-track');
-return !!selector && !selector.disabled && !document.body.textContent.includes('Nabídku skladeb se nepodařilo načíst.');
+return !!selector && !selector.disabled && !document.body.textContent.includes('Nabídku skladeb se nepodařilo ověřit.');
 ''', 'args': []}))
                 browser.run('POST', '/execute/sync', {'script': '''
 window.fetch = function(input, options) {
