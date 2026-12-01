@@ -63,6 +63,9 @@ def main():
         with desktop_lock(database):
             if not os.path.lexists(database) and not os.path.lexists(marker_path(database.parent)):
                 initialize_database(database)
+            if os.path.lexists(database):
+                from newsrs.local_ui import check_database
+                check_database(database)
     except (LocalUIError, OSError) as error:
         print(f'Data nelze připravit: {error}', file=sys.stderr)
         return 2
