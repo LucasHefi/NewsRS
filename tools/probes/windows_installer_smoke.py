@@ -1112,7 +1112,7 @@ return !!queue && !queue.textContent.includes('Frontu úloh nelze ověřit.') &&
                 browser.click_text('Texty')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const select = document.querySelector('#lyric-article');
-return !!select && !select.disabled && select.options.length > 1 && !!document.querySelector('#lyrics-list ul.article-list li');
+return !!select && !select.disabled && select.options.length > 1 && !!document.querySelector('#lyrics-list ul.lyrics-list li');
 ''', 'args': []}))
                 browser.run('POST', '/execute/sync', {'script': '''
 const select = document.querySelector('#lyric-article');
@@ -1136,7 +1136,7 @@ const panel = document.querySelector('#lyric-article').closest('section');
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const select = document.querySelector('#lyric-article'), panel = select?.closest('section');
 return !!panel && panel.textContent.includes('Potvrzené zprávy se nepodařilo načíst.') && select.disabled &&
-       panel.querySelector('button[type="submit"]').disabled && !!document.querySelector('#lyrics-list ul.article-list li') &&
+       panel.querySelector('button[type="submit"]').disabled && !!document.querySelector('#lyrics-list ul.lyrics-list li') &&
        document.querySelector('#lyric-title').value === 'Rozepsaný zkušební text' &&
        document.querySelector('#lyric-body').value === 'Rozepsaná zkušební sloka';
 ''', 'args': []}))
