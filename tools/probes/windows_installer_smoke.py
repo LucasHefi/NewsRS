@@ -1151,11 +1151,18 @@ const panel = document.querySelector('#lyric-article').closest('section');
 ''', 'args': []})
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const select = document.querySelector('#lyric-article'), panel = select?.closest('section');
-return !!panel && panel.textContent.includes('Potvrzené zprávy se nepodařilo načíst.') && select.disabled &&
-       panel.querySelector('button[type="submit"]').disabled && !!document.querySelector('#lyrics-list ul.lyrics-list li') &&
-       document.querySelector('#lyric-title').value === 'Rozepsaný zkušební text' &&
-       document.querySelector('#lyric-body').value === 'Rozepsaná zkušební sloka';
+return !!panel && panel.textContent.includes('Potvrzené zprávy se nepodařilo načíst.') && select.disabled;
 ''', 'args': []}))
+                retained_values = browser.run('POST', '/execute/sync', {'script': '''
+const select = document.querySelector('#lyric-article'), panel = select?.closest('section');
+return {title: document.querySelector('#lyric-title')?.value,
+        body: document.querySelector('#lyric-body')?.value,
+        submitDisabled: panel?.querySelector('button[type="submit"]')?.disabled,
+        lyricsListVisible: !!document.querySelector('#lyrics-list ul.lyrics-list li')};
+''', 'args': []})
+                if retained_values != {'title': 'Rozepsaný zkušební text', 'body': 'Rozepsaná zkušební sloka',
+                                       'submitDisabled': True, 'lyricsListVisible': True}:
+                    raise RuntimeError(f'Lyrics draft state after source outage: {retained_values!r}')
                 browser.run('POST', '/execute/sync', {'script': '''
 window.fetch = window.newsrsOriginalFetch;
 const panel = document.querySelector('#lyric-article').closest('section');
