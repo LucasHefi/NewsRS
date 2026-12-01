@@ -1052,7 +1052,7 @@ window.fetch = function(input, options) {
                 browser.click('aside nav li:nth-child(1) button')
                 browser.click_visible('button[aria-label="Otevřít playlist"]')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
-return document.body.textContent.includes('Nabídku skladeb se nepodařilo načíst.') &&
+return document.body.textContent.includes('Nabídku skladeb se nepodařilo ověřit.') &&
        document.querySelector('#playlist-track')?.disabled === true;
 ''', 'args': []}))
                 selector = 'button[aria-label^="Přehrát playlist od 1."]'
@@ -1067,7 +1067,7 @@ return {time: audio.currentTime, duration: audio.duration, muted: audio.muted};
 ''', 'args': []}), timeout=20)
                 if not 1 <= playback['time'] < playback['duration'] or playback['duration'] < 5 or playback['muted']:
                     raise RuntimeError('Synthetic browser playback did not advance as expected')
-                browser.click('button[aria-label="Zastavit"]')
+                browser.click_aria_label('Zastavit')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const button = document.querySelector('button[aria-label^="Odebrat skladbu"]');
 return !!button && !button.disabled;
