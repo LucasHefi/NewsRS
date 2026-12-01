@@ -1096,7 +1096,7 @@ window.fetch = function(input, options) {
                 browser.click('aside nav li:nth-child(4) button')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const queue = [...document.querySelectorAll('section')].find(s => [...s.querySelectorAll('h2')].some(h => h.textContent.trim() === 'Fronta generování'));
-return !!queue && queue.textContent.includes('Frontu úloh se nepodařilo načíst.') &&
+return !!queue && queue.textContent.includes('Frontu úloh nelze ověřit.') &&
        !queue.textContent.includes('Na této stránce nejsou žádné úlohy.') &&
        document.body.textContent.includes('Generování hudby zatím není na tomto systému dostupné.') &&
        !!document.querySelector('#track-library ul.article-list li');
@@ -1104,7 +1104,7 @@ return !!queue && queue.textContent.includes('Frontu úloh se nepodařilo načí
                 browser.run('POST', '/execute/sync', {'script': 'window.fetch = window.newsrsOriginalFetch;', 'args': []})
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const queue = [...document.querySelectorAll('section')].find(s => [...s.querySelectorAll('h2')].some(h => h.textContent.trim() === 'Fronta generování'));
-return !!queue && !queue.textContent.includes('Frontu úloh se nepodařilo načíst.') && !!queue.querySelector('ul.article-list li');
+return !!queue && !queue.textContent.includes('Frontu úloh nelze ověřit.') && !!queue.querySelector('ul.article-list li');
 ''', 'args': []}), timeout=20)
                 browser.click('aside nav li:nth-child(3) button')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
