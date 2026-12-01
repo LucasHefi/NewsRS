@@ -357,6 +357,10 @@ return true;
 ''', 'args': [css]}))
 
     def fill(self, css, value):
+        if css == '#restore-file':
+            element = self.element(css)
+            self.run('POST', '/element/' + element + '/value', {'text': value, 'value': list(value)})
+            return
         wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
 const element = [...document.querySelectorAll(arguments[0])].find(candidate =>
   !candidate.disabled && candidate.getClientRects().length > 0 &&
