@@ -793,12 +793,15 @@ return document.body.textContent.includes(message) && !!button && button.disable
 ''', 'args': []})
                 wait_for(unavailable_generation)
                 browser.click('aside nav li:nth-child(5) button')
-                visual_data = root/'backup-primitives'/'fresh-parent'/'fresh-media-data'
-                image_path = next((visual_data/'visual-assets').glob('*.bin'))
-                upload_path = root/'synthetic-image.png'; upload_path.write_bytes(image_path.read_bytes())
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
-                    "return !!document.querySelector('#visual-file') && !document.querySelector('#visual-file').disabled", 'args': []}))
-                browser.fill('#visual-file', str(upload_path))
+                def windows_visual_media_unavailable():
+                    return browser.run('POST', '/execute/sync', {'script': '''
+const notice = [...document.querySelectorAll('[role="status"]')].some(x => x.textContent.includes('Práce se soubory obrazových médií zatím není ve Windows dostupná.'));
+const input = document.querySelector('#visual-file');
+return notice && !!input && input.disabled;
+''', 'args': []})
+                wait_for(windows_visual_media_unavailable)
+                if json.loads(request(BASE+'/api/v1/visual/assets')[1]):
+                    raise RuntimeError('Windows-only visual-media probe expected an empty library')
                 def click_text(label):
                     return browser.run('POST', '/execute/sync', {'script': """
 const button = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === arguments[0] && !x.disabled);
@@ -809,26 +812,6 @@ if (!button) return false; button.click(); return true;
 const button = document.querySelector('#restore-file')?.closest('form')?.querySelector('button[type="submit"]');
 if (!button || button.disabled) return false; button.click(); return true;
 """, 'args': []})
-                wait_for(lambda: click_text('Importovat médium'))
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
-                    "return document.body.textContent.includes('Médium je uložené v knihovně.')", 'args': []}))
-                assets = json.loads(request(BASE+'/api/v1/visual/assets')[1])
-                if len(assets) != 1:
-                    raise RuntimeError('Expected one synthetic image in the library')
-                image_id = assets[0]['id']
-                image_content = upload_path.read_bytes()
-                if request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content:
-                    raise RuntimeError('Original synthetic image content differed')
-                wait_for(lambda: click_text('Přidat do scény'))
-                wait_for(lambda: click_text('Spustit místní náhled'))
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': """
-const image = document.querySelector('[aria-label="Náhled scény"] img');
-return !!image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
-""", 'args': []}))
-                wait_for(lambda: click_text('Ukončit náhled'))
-                wait_for(lambda: click_text('Odebrat ze scény'))
-                wait_for(lambda: browser.run('POST', '/execute/sync', {'script':
-                    "return ![...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Odebrat ze scény')", 'args': []}))
                 open_settings_area(browser, 8)
                 def backup_controls():
                     return browser.run('POST', '/execute/sync', {'script': '''
@@ -948,11 +931,10 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if len(after_restart) != 1 or after_restart[0]['id'] != feeds[0]['id']:
                     raise RuntimeError('Restored dataset was not selected on restart')
                 restored_assets = json.loads(request(BASE+'/api/v1/visual/assets')[1])
-                if (len(restored_assets) != 1 or restored_assets[0]['id'] != image_id
-                        or request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content):
-                    raise RuntimeError('Restored image could not be read after restart')
-                print(json.dumps({'restored_image_available_after_restart': True,
-                                  'restored_image_matches_original': True}), flush=True)
+                if restored_assets:
+                    raise RuntimeError('Windows-only visual-media probe unexpectedly created assets')
+                print(json.dumps({'windows_visual_media_unavailable_verified': True,
+                                  'restored_dataset_reopened_after_restart': True}), flush=True)
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
                 open_settings_area(browser, 6)
                 browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
@@ -966,8 +948,8 @@ if (!button || button.disabled) return false; button.click(); return true;
                 wait_for(lambda: app_ready(process),timeout=60)
                 if len(json.loads(request(BASE+'/api/v1/feeds')[1])) != 2:
                     raise RuntimeError('Original dataset was not selected on restart')
-                if request(BASE+f'/api/v1/visual/assets/{image_id}/content')[1] != image_content:
-                    raise RuntimeError('Original image changed after restore and dataset switching')
+                if json.loads(request(BASE+'/api/v1/visual/assets')[1]):
+                    raise RuntimeError('Dataset switching unexpectedly created visual media')
                 stop(process,tree=True);process=None;wait_listener_closed()
                 # Use the earlier restored synthetic dataset as the source for
                 # a new backup and restore through the installed application.
