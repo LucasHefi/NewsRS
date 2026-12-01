@@ -692,7 +692,7 @@ print(json.dumps({'symbolic_link_checked': symlink_checked, 'directory_link_chec
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
                 browser.element('nav[aria-label="Hlavní navigace"]')
                 browser.click('aside nav li:nth-child(2) button')
-                browser.click('button[aria-label="Spravovat zdroje"]')
+                browser.click_aria_label('Spravovat zdroje')
                 browser.fill('#feed-title','Fiktivní zdroj')
                 browser.fill('#feed-url','https://example.org/newsrs-test.xml')
                 browser.click('form.feed-form button[type="submit"]')
@@ -909,7 +909,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if len(json.loads(request(BASE+'/api/v1/backups')[1])['backups']) != 1:
                     raise RuntimeError('Backup did not reappear after security checks')
                 browser.click('aside nav li:nth-child(2) button')
-                browser.click('button[aria-label="Spravovat zdroje"]')
+                browser.click_aria_label('Spravovat zdroje')
                 browser.fill('#feed-title', 'Zdroj po záloze')
                 browser.fill('#feed-url', 'https://example.org/after-backup.xml')
                 browser.click('form.feed-form button[type="submit"]')

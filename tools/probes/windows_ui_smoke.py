@@ -324,6 +324,17 @@ button.click();
 return true;
 ''', 'args': [text]}))
 
+    def click_aria_label(self, label):
+        wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
+const button = [...document.querySelectorAll('button[aria-label]')].find(element =>
+  element.getAttribute('aria-label') === arguments[0] && !element.disabled &&
+  element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
+if (!button) return false;
+button.scrollIntoView({ block: 'center', inline: 'nearest' });
+button.click();
+return true;
+''', 'args': [label]}))
+
     def fill(self, css, value):
         wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
 const element = document.querySelector(arguments[0]);
@@ -467,7 +478,7 @@ def main():
                 verify_prompt_search(browser)
                 verify_scene_revision_restore(browser)
                 browser.click('aside nav li:nth-child(2) button')
-                browser.click('button[aria-label="Spravovat zdroje"]')
+                browser.click_aria_label('Spravovat zdroje')
                 browser.fill('#feed-title', 'Testovací český zdroj')
                 browser.fill('#feed-url', RSS)
                 browser.click('form.feed-form button[type="submit"]')
