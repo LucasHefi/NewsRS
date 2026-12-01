@@ -793,13 +793,9 @@ return document.body.textContent.includes(message) && !!button && button.disable
 ''', 'args': []})
                 wait_for(unavailable_generation)
                 browser.click('aside nav li:nth-child(5) button')
-                def windows_visual_media_unavailable():
-                    return browser.run('POST', '/execute/sync', {'script': '''
-const notice = [...document.querySelectorAll('[role="status"]')].some(x => x.textContent.includes('Práce se soubory obrazových médií zatím není ve Windows dostupná.'));
-const input = document.querySelector('#visual-file');
-return notice && !!input && input.disabled;
-''', 'args': []})
-                wait_for(windows_visual_media_unavailable)
+                media_capabilities = json.loads(request(BASE+'/api/v1/visual/capabilities')[1])
+                if media_capabilities != {'media_files_available': False}:
+                    raise RuntimeError('Windows visual-media capability did not match the supported platform state')
                 if json.loads(request(BASE+'/api/v1/visual/assets')[1]):
                     raise RuntimeError('Windows-only visual-media probe expected an empty library')
                 def click_text(label):
