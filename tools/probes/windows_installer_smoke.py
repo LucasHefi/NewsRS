@@ -881,6 +881,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if list((data/'backup-incoming').iterdir()): raise RuntimeError('Invalid uploaded archive was not cleaned up')
                 if len(json.loads(request(BASE+'/api/v1/backups')[1])['restores']) != 1:
                     raise RuntimeError('Invalid archive changed the restored datasets')
+                wait_for(lambda: click_text('Obnovit seznam'))
                 wait_for(lambda: click_text('Zkontroloval(a) jsem obnovené složky'))
                 backup_file = data/'backups'/(backup['backups'][0]['id']+'.zip')
                 linked_backup = backup_file.with_suffix('.link'); os.link(backup_file, linked_backup)
