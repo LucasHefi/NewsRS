@@ -27,12 +27,14 @@ BASE = 'http://127.0.0.1:18765'
 RSS = 'https://www.irozhlas.cz/rss/irozhlas/sportovni-zpravy'
 
 
-def request(url, method='GET', payload=None, timeout=10):
+def request(url, method='GET', payload=None, timeout=10, limit=2 * 1024 * 1024):
     data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8')
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={'Content-Type': 'application/json'} if data is not None else {})
     with OPENER.open(req, timeout=timeout) as response:
-        raw = response.read(2 * 1024 * 1024)
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise RuntimeError(f'Response exceeded the {limit}-byte probe limit')
         return response.status, raw
 
 

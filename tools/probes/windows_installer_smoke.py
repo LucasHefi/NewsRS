@@ -853,7 +853,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                         raise RuntimeError('Failed verification left a temporary copy')
                 finally:
                     bad_backup.unlink()
-                archive_bytes = request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download')[1]
+                archive_bytes = request(BASE+'/api/v1/backups/'+backup['backups'][0]['id']+'/download', limit=128 * 1024 * 1024)[1]
                 with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                     if 'newsrs.sqlite3' not in archive.namelist() or 'manifest.json' not in archive.namelist():
                         raise RuntimeError('Downloaded backup is incomplete')
@@ -968,7 +968,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 wait_for(backup_controls)
                 wait_for(lambda: click_text('Vytvořit zálohu'))
                 audio_backup = wait_for(completed_backup, timeout=60)
-                audio_archive = request(BASE+'/api/v1/backups/'+audio_backup['backups'][0]['id']+'/download')[1]
+                audio_archive = request(BASE+'/api/v1/backups/'+audio_backup['backups'][0]['id']+'/download', limit=128 * 1024 * 1024)[1]
                 audio_upload = root/'audio-backup.zip'; audio_upload.write_bytes(audio_archive)
                 browser.fill('#restore-file', str(audio_upload))
                 wait_for(click_uploaded_restore)
