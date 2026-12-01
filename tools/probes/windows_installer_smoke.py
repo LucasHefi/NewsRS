@@ -938,6 +938,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 print(json.dumps({'windows_visual_media_unavailable_verified': True,
                                   'restored_dataset_reopened_after_restart': True}), flush=True)
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': "return document.readyState === 'complete'", 'args': []}))
                 open_settings_area(browser, 8)
                 browser.run('POST', '/execute/sync', {'script': 'window.confirm = () => true;', 'args': []})
                 wait_for(lambda: click_text('Při dalším spuštění použít původní data'))
