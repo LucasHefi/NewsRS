@@ -1157,11 +1157,11 @@ return !!panel && panel.textContent.includes('Potvrzené zprávy se nepodařilo 
 const select = document.querySelector('#lyric-article'), panel = select?.closest('section');
 return {title: document.querySelector('#lyric-title')?.value,
         body: document.querySelector('#lyric-body')?.value,
-        submitDisabled: panel?.querySelector('button[type="submit"]')?.disabled,
+        submitAriaDisabled: panel?.querySelector('button[type="submit"]')?.getAttribute('aria-disabled'),
         lyricsListVisible: !!document.querySelector('#lyrics-list ul.lyrics-list li')};
 ''', 'args': []})
                 if retained_values != {'title': 'Rozepsaný zkušební text', 'body': 'Rozepsaná zkušební sloka',
-                                       'submitDisabled': True, 'lyricsListVisible': True}:
+                                       'submitAriaDisabled': 'true', 'lyricsListVisible': True}:
                     raise RuntimeError(f'Lyrics draft state after source outage: {retained_values!r}')
                 browser.run('POST', '/execute/sync', {'script': '''
 window.fetch = window.newsrsOriginalFetch;
@@ -1171,7 +1171,7 @@ const panel = document.querySelector('#lyric-article').closest('section');
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const select = document.querySelector('#lyric-article'), panel = select?.closest('section');
 return !!panel && !select.disabled && select.value === window.newsrsSelectedSource &&
-       !panel.querySelector('button[type="submit"]').disabled &&
+       panel.querySelector('button[type="submit"]').getAttribute('aria-disabled') !== 'true' &&
        document.querySelector('#lyric-title').value === 'Rozepsaný zkušební text' &&
        document.querySelector('#lyric-body').value === 'Rozepsaná zkušební sloka';
 ''', 'args': []}), timeout=20)
