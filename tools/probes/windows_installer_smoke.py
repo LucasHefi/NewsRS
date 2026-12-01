@@ -1026,7 +1026,7 @@ return {time: audio.currentTime, duration: audio.duration};
 ''', 'args': []}), timeout=20)
                 if not 1 <= restored_playback['time'] < restored_playback['duration'] or restored_playback['duration'] < 5:
                     raise RuntimeError('Restored synthetic browser audio did not advance')
-                browser.click('button[aria-label="Zastavit"]')
+                browser.click_aria_label('Zastavit')
                 browser.close();browser=None
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 process.wait(timeout=30);process=None;wait_listener_closed()
