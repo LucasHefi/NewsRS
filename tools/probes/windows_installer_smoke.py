@@ -783,6 +783,8 @@ if (!button || button.disabled) return false; button.click(); return true;
                     raise RuntimeError('Browser removal did not preserve the VAE')
                 print(json.dumps({'windows_model_download_controls_and_consent_verified':True}), flush=True)
                 browser.click('aside nav li:nth-child(3) button')
+                browser.click_text('Ruční tvorba a fronta generování')
+                browser.click_text('Generování a skladby')
                 def unavailable_generation():
                     return browser.run('POST', '/execute/sync', {'script': '''
 const message = 'Generování hudby zatím není na tomto systému dostupné.';

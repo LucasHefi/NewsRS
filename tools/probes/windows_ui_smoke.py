@@ -314,7 +314,7 @@ return rect.width > 0 && rect.height > 0;
 
     def click_text(self, text):
         wait_for(lambda: self.run('POST', '/execute/sync', {'script': '''
-const button = [...document.querySelectorAll('button')].find(element =>
+const button = [...document.querySelectorAll('button, summary')].find(element =>
   element.textContent.trim() === arguments[0] && !element.disabled && element.getClientRects().length > 0);
 if (!button) return false;
 button.scrollIntoView({ block: 'center', inline: 'nearest' });
