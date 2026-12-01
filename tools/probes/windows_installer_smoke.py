@@ -1110,6 +1110,7 @@ return !!queue && !queue.textContent.includes('Frontu úloh nelze ověřit.') &&
 ''', 'args': []}), timeout=20)
                 browser.click('aside nav li:nth-child(4) button')
                 browser.click_text('Texty')
+                browser.click_text('Napsat ručně')
                 wait_for(lambda: browser.run('POST', '/execute/sync', {'script': '''
 const select = document.querySelector('#lyric-article');
 return !!select && !select.disabled && select.options.length > 1 && !!document.querySelector('#lyrics-list ul.lyrics-list li');
