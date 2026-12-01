@@ -954,6 +954,7 @@ if (!button || button.disabled) return false; button.click(); return true;
                 if request(BASE+'/api/v1/playlist/entries/'+restored_entry['id']+'/audio')[1] != saved_audio:
                     raise RuntimeError('Restored audio delivered to player differs')
                 browser=Browser(root);browser.run('POST','/url',{'url':BASE+'/'})
+                wait_for(lambda: browser.run('POST', '/execute/sync', {'script': "return document.readyState === 'complete'", 'args': []}))
                 open_settings_area(browser, 8)
                 wait_for(backup_controls)
                 wait_for(lambda: click_text('Vytvořit zálohu'))
